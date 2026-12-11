@@ -142,6 +142,26 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
     assert result == EctoEventRepository.fetch(draft.id)
   end
 
+  # A retried submission of the place the draft already has, racing a
+  # publish of it: the publish commits between this set's read and its
+  # answer. The set stores nothing, yet the answer must show the event as
+  # stored, published with its forum channel, never the draft as read.
+  test "answers a set of the place the event already has with the event as stored, when a publish overtook it" do
+    draft = draft!()
+    place = "The lakeside pavilion"
+    publish = %{event_id: draft.id.value, acting_person_id: @organizer_id}
+    {:ok, _with_place} = set_place(draft.id.value, @organizer_id, place)
+
+    LateEventRepository.compete_after_fetch(fn ->
+      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, publish, @now)
+    end)
+
+    result = SetPlace.run(LateEventRepository, Map.put(publish, :place, place))
+
+    assert {result, length(recorded("PlaceSet"))} ==
+             {EctoEventRepository.fetch(draft.id), 1}
+  end
+
   defp compete(:cancel, event_id),
     do:
       CancelEvent.run(EctoEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})

@@ -17,6 +17,10 @@ defmodule Server.EventPlanning.LateEventRepository do
   - a process's first marking of an event as took place first runs the
     competing write the test gave `compete_before_mark/1`, as if the other
     request committed between the run's read of the event and its mark.
+  - a process's first fetch of an event, once the test gave
+    `compete_after_fetch/1` a competing write, runs it just after the read,
+    as if the other request committed between the use case's read of the
+    event and whatever it does next. Later fetches read the table.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -94,8 +98,24 @@ defmodule Server.EventPlanning.LateEventRepository do
   def record_forum_post(event_id, post_id),
     do: EctoEventRepository.record_forum_post(event_id, post_id)
 
+  @doc "Commits `write` just after this process's next fetch of an event, once."
+  @spec compete_after_fetch((-> term())) :: :ok
+  def compete_after_fetch(write) do
+    Process.put(:competing_fetch_write, write)
+    :ok
+  end
+
   @impl true
-  def fetch(event_id), do: EctoEventRepository.fetch(event_id)
+  def fetch(event_id) do
+    fetched = EctoEventRepository.fetch(event_id)
+
+    case Process.delete(:competing_fetch_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    fetched
+  end
 
   @impl true
   def latest_time_zone(discord_server_id),
