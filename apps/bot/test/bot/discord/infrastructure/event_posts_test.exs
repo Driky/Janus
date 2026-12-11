@@ -435,10 +435,13 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
   # What the error line of a failed withdrawal notice says when time ran
   # out: the search says it ran out of time and how many pages it read,
-  # so a post too busy to search within a run shows as the cause; the
+  # so a post too busy to search within a run shows as the cause, while
+  # a search that read no page names what used the time instead; the
   # drawing of the post the notice handed over is repaired by the retry
   # of the frozen event.
   for {failure, expected} <- [
+        {{:search_out_of_time, 0},
+         "too little time was left before the handler timeout to read the first page of the post's messages, the drawing of the post or the reads before it having used the time; the retry of the frozen event searches again"},
         {{:search_out_of_time, 42},
          "the search for the notice in the post ran out of time after reading 42 pages of its messages since the withdrawal; the retry of the frozen event searches again, but a post with more messages since the withdrawal than a run can read in time keeps the event frozen until a Janus admin dismisses the held domain event"},
         {:out_of_time,
