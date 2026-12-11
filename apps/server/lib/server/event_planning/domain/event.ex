@@ -261,13 +261,17 @@ defmodule Server.EventPlanning.Domain.Event do
   Archives `event`, which took place, and the `EventArchived` it records:
   it is Done, over for good, and its post is closed and locked. An event
   done already is answered as it is, with nothing recorded, so archiving
-  it again is harmless.
+  it again is harmless. Any other status is refused, recording nothing
+  (`:not_took_place`): one before Took place is not over, one settling up
+  still has transfers open, and a cancelled one is off.
   """
-  @spec archive(t()) :: {:ok, t(), [EventArchived.t()]}
+  @spec archive(t()) :: {:ok, t(), [EventArchived.t()]} | {:error, :not_took_place}
   def archive(%__MODULE__{status: :took_place} = event),
     do: {:ok, %{event | status: :done}, [%EventArchived{event_id: event.id}]}
 
   def archive(%__MODULE__{status: :done} = event), do: {:ok, event, []}
+
+  def archive(%__MODULE__{}), do: {:error, :not_took_place}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published
