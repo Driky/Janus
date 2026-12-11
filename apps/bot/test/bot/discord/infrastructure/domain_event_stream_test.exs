@@ -592,6 +592,42 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "the Event version of a domain event" do
+    # Its successors already ran: skipping it would lose its effect, so it
+    # is handled, and the log says it came late, for whoever looks into an
+    # effect that went wrong.
+    test "dispatches a domain event at or below the last Event version dispatched for its Event, warning that it is late",
+         context do
+      later = roster_changed("0193f1a2-0000-7000-8000-000000003101", 5)
+      late = roster_changed("0193f1a2-0000-7000-8000-000000003102", 4)
+      late_position = "7431-2"
+      expect_handled(Bot.DomainEventHandlerMock, 2)
+
+      expected_warning =
+        "[warning] Dispatched the domain event #{late.id} (RosterChanged, position " <>
+          "#{late_position}) late: it carries Event version 4 of Event #{late.event_id}, " <>
+          "which this bot dispatched up to version 5 already"
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7431-1", roster_changed_json(later.id, later.event_version)),
+           message(late_position, roster_changed_json(late.id, late.event_version))
+         ]}
+      ])
+
+      log =
+        capture_log(fn ->
+          start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+          assert_receive {:handled, Bot.DomainEventHandlerMock, ^later}, @network_wait
+          assert_receive {:handled, Bot.DomainEventHandlerMock, ^late}, @network_wait
+        end)
+
+      assert log =~ expected_warning
+      finish(context)
+    end
+  end
+
   describe "a replay of a parked stream message" do
     # Out of the stream's order: a Janus admin asked for it, so the
     # remembered envelope IDs do not skip it, and the position stays.
