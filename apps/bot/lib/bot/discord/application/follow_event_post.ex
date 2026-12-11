@@ -54,6 +54,10 @@ defmodule Bot.Discord.Application.FollowEventPost do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.Following
 
+  # The statuses past the point where the event takes interest, cancelled
+  # aside: declaring interest is refused then.
+  @no_longer_open ["took_place", "settling_up", "done"]
+
   @typedoc """
   The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
   which it hands an event with no post recorded or cancelled since, with
@@ -86,6 +90,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
           | {:post_gone, post_id :: String.t()}
           | :not_published
           | :cancelled
+          | :no_longer_open
           | :no_person
           | :no_discord_account
 
@@ -159,6 +164,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   defp follow_event(%{server: server} = ports, event_id, person_id) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{status: "cancelled"}} -> {:ok, :cancelled}
+      {:ok, %Event{status: status}} when status in @no_longer_open -> {:ok, :no_longer_open}
       {:ok, %Event{} = event} -> follow_as(ports, event, person_id)
       {:error, :not_found} -> {:ok, :not_published}
       {:error, reason} -> {:error, {:read_event, reason}}
