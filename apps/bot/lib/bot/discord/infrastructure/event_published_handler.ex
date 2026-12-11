@@ -75,10 +75,7 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   # post, and a status that is never tagged never goes back to one that
   # has a tag. Nothing can be drawn, ever, so the Event does not freeze.
   defp no_post_ever(event_id, status) do
-    Logger.warning(
-      "The event #{event_id} has no forum post, and its status, #{status}, has no tag to " <>
-        "create one with, so it will not get a post."
-    )
+    Logger.warning(EventPosts.no_post_ever(event_id, status))
 
     :ok
   end
