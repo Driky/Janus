@@ -73,4 +73,29 @@ defmodule Bot.Discord.Domain.WithdrawalNotice do
       }
     }
   end
+
+  # Discord's clock and the server's may differ: a message that seems
+  # posted up to this long, in milliseconds, before the domain event can
+  # still be its notice, as a post that seems created before its event can
+  # still be its post.
+  @clock_skew 60_000
+
+  # The first millisecond of 2015, in Unix milliseconds, from which a
+  # Discord snowflake counts its creation time.
+  @discord_epoch 1_420_070_400_000
+
+  @doc """
+  The snowflake after which the notice of the domain event `envelope_id`
+  is looked for, as Discord's `after` takes it: that of a minute before
+  the domain event was recorded. The envelope ID is a UUIDv7, whose first
+  48 bits are that instant, and a snowflake carries its creation time, so
+  a notice posted for it comes after; the minute allows for Discord's
+  clock running behind the server's.
+  """
+  @spec search_from(String.t()) :: String.t()
+  def search_from(envelope_id) do
+    <<high::binary-size(8), "-", low::binary-size(4), _rest::binary>> = envelope_id
+    recorded_at = String.to_integer(high <> low, 16)
+    Integer.to_string(Bitwise.bsl(max(recorded_at - @clock_skew - @discord_epoch, 0), 22))
+  end
 end
