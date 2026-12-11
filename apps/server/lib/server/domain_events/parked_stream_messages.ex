@@ -420,6 +420,51 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     end
   end
 
+  @doc """
+  Asks for a replay of the open held record `parked` for `requested_by`, a
+  marker such as `Server.DomainEvents.FrozenEvents.automatic_retry/0`, in
+  the caller's transaction, which has locked its frozen record: marks it
+  `"replaying"`, as `replay/4` does, only while it is still open, and
+  returns it, or `{:error, refusal}` when its outbox row is gone or no
+  domain event the stream sends, or `{:error, :not_open}` when it is no
+  longer open. It logs nothing and wakes no stream: the caller does, once
+  its transaction committed.
+  """
+  @spec request_held_replay(ParkedStreamMessageRow.t(), String.t(), DateTime.t()) ::
+          {:ok, ParkedStreamMessageRow.t()} | {:error, refusal() | :not_open}
+  def request_held_replay(%ParkedStreamMessageRow{} = parked, requested_by, now) do
+    position = Position.of(parked)
+
+    with :ok <- replayable(position) do
+      still_open =
+        where(at(parked.consumer, position), [open], open.status == "open")
+        |> select([open], open)
+
+      case Repo.update_all(still_open,
+             set: [
+               status: "replaying",
+               replay_requested_at: now,
+               replay_requested_by: requested_by,
+               replay_sent_at: nil,
+               updated_at: now
+             ],
+             inc: [replays: 1]
+           ) do
+        {1, [replaying]} -> {:ok, replaying}
+        {0, []} -> {:error, :not_open}
+      end
+    end
+  end
+
+  @doc """
+  Wakes the readers of the outbox once replays were asked for, so the
+  consumers' streams send them at once rather than at their next poll.
+  Best effort: a lost wake-up is logged, and only delays them. Takes
+  `:pubsub` as `replay/4` does.
+  """
+  @spec wake_streams(keyword()) :: :ok
+  def wake_streams(options \\ []), do: wake(Keyword.take(options, [:pubsub]))
+
   # There must be an outbox row to hand on, and one the stream sends.
   defp replayable(position) do
     case Repo.one(select(outbox_row(position), [row], row.type)) do

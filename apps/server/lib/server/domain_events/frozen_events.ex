@@ -28,12 +28,22 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   require Logger
 
-  alias Server.DomainEvents.{ConsumerPositions, FrozenEventRow, ParkedStreamMessages, Position}
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    FrozenEventRow,
+    ParkedStreamMessageRow,
+    ParkedStreamMessages,
+    Position
+  }
+
   alias Server.Repo
 
   # Emitted once per stream message that froze its Event, or found it
   # frozen; ServerWeb.Telemetry counts it.
   @frozen_event [:server, :domain_events, :frozen_event, :frozen]
+
+  # Who asks for the replays of the automatic retry.
+  @automatic_retry "automatic retry"
 
   # The retry schedule's defaults, which config/config.exs sets too: the
   # first retry this long after the freeze, in ms.
@@ -134,6 +144,86 @@ defmodule Server.DomainEvents.FrozenEvents do
       type: held.type,
       envelope_id: held.envelope_id
     })
+  end
+
+  @doc """
+  Who asks for the replays of the automatic retry, in a parked stream
+  message's `replay_requested_by`: a fixed marker, not a Janus admin.
+  """
+  @spec automatic_retry() :: String.t()
+  def automatic_retry, do: @automatic_retry
+
+  @doc """
+  Runs the retry job once, at `now`: asks for the replay of the head of
+  each frozen Event whose next retry is due and whose head is open, as
+  the automatic retry, counts the retry and clears the next retry, which
+  the replay's outcome sets again should it fail. Each frozen Event is
+  retried in a transaction of its own, with its frozen record locked, and
+  the replay is asked for only while the head is still open, so several
+  server nodes never ask twice for one. Once any was asked for, it wakes
+  the streams. Returns how many replays it asked for.
+
+  Options: `:pubsub`, as `Server.DomainEvents.ParkedStreamMessages.replay/4`
+  takes it.
+  """
+  @spec retry_due(DateTime.t(), keyword()) :: non_neg_integer()
+  def retry_due(%DateTime{} = now, options \\ []) do
+    due =
+      Repo.all(
+        from frozen in FrozenEventRow,
+          where: frozen.status == "frozen" and frozen.next_retry_at <= ^now,
+          order_by: frozen.next_retry_at,
+          select: frozen.id
+      )
+
+    requested = Enum.count(due, &(retry(&1, now) == :requested))
+    if requested > 0, do: :ok = ParkedStreamMessages.wake_streams(options)
+    requested
+  end
+
+  defp retry(frozen_id, now) do
+    {:ok, retried} =
+      Repo.transact(fn ->
+        query =
+          from frozen in FrozenEventRow,
+            where:
+              frozen.id == ^frozen_id and frozen.status == "frozen" and
+                frozen.next_retry_at <= ^now,
+            lock: "FOR UPDATE"
+
+        case Repo.one(query) do
+          nil -> {:ok, :not_due}
+          %FrozenEventRow{} = frozen -> {:ok, retry_head(frozen, head(frozen.id), now)}
+        end
+      end)
+
+    retried
+  end
+
+  defp retry_head(frozen, %ParkedStreamMessageRow{status: "open"} = head, now) do
+    {:ok, _replaying} = ParkedStreamMessages.request_held_replay(head, @automatic_retry, now)
+
+    frozen
+    |> Ecto.Changeset.change(retries: frozen.retries + 1, next_retry_at: nil, updated_at: now)
+    |> Repo.update!()
+
+    :requested
+  end
+
+  # A Janus admin asked for the head's replay before its retry was due:
+  # its outcome sets the next retry, should it fail.
+  defp retry_head(_frozen, _replaying_head, _now), do: :not_open
+
+  # The frozen Event's head: its open or replaying held record with the
+  # lowest position. Only the head is ever replayed or dismissed; the
+  # others wait in position order.
+  defp head(frozen_id) do
+    Repo.one(
+      from parked in ParkedStreamMessageRow,
+        where: parked.frozen_event_id == ^frozen_id and parked.status in ["open", "replaying"],
+        order_by: [parked.transaction_id, parked.sequence],
+        limit: 1
+    )
   end
 
   # One statement finds the Event's frozen record, created by an overlapping
