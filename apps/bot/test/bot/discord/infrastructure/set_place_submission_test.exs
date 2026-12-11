@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
   import Mox
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.PlaceForm
   alias Bot.Discord.Infrastructure.ModalRouter
 
   setup :set_mox_private
@@ -55,6 +56,38 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
     assert_received {:acknowledged, %{type: 6}}
     assert_received {:edited, %{embeds: [%{fields: fields}]}}
     assert {expected_field in fields, ended} == {true, :done}
+  end
+
+  # The card stays as it was, still true as of its last draw: a private
+  # message beside it says why the place was not set, and the interaction
+  # log names the refusal.
+  for reason <- [
+        :not_found,
+        :not_an_organizer,
+        :already_took_place,
+        :already_cancelled,
+        :place_too_long,
+        :unavailable,
+        :rejected
+      ] do
+    test "says privately why the place was not set when the server answers #{reason}, leaving the card, and ends refused" do
+      reason = unquote(reason)
+      interaction = modal_submit_interaction(@custom_id, %{"place" => @place})
+      expected_message = %{content: PlaceForm.failure(reason), flags: 64}
+      test_pid = self()
+
+      expect(Bot.ServerMock, :set_place, fn @event_id, _request -> {:error, reason} end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+      assert ended == {:refused, reason}
+    end
   end
 
   defp event do
