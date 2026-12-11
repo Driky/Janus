@@ -431,7 +431,8 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   # other source is refused with one message, so the answer tells nothing
   # of an event the Person may not see.
   for {label, source} <- [
-        {"an ID no event has", :missing}
+        {"an ID no event has", :missing},
+        {"an ID that is no EventId", :not_an_event_id}
       ] do
     test "refuses to draft again from #{label}, naming the field, and drafts nothing", %{
       idempotency_key: idempotency_key
@@ -544,6 +545,8 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   # The ID of a source to draft again from, of each kind the use case
   # refuses.
   defp source_id(:missing), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a99"
+  # A UUID, as the API takes it, but not a UUIDv7, as every EventId is.
+  defp source_id(:not_an_event_id), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a99"
 
   # A draft of the acting Person, drafted under a key of its own, whose
   # place they then set to `place`.
