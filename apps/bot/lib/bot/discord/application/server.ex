@@ -302,14 +302,36 @@ defmodule Bot.Discord.Application.Server do
   @type set_date_request :: %{person_id: String.t(), schedule: DraftEventForm.schedule()}
 
   @typedoc """
-  Why the server did not set the date.
+  Why the server did not set the date: no event the Person may see
+  (`:not_found`); the Person does not organize the event
+  (`:not_an_organizer`); the event is a draft (`:not_published`), its
+  date is fixed already (`:already_scheduled`), it took place, is
+  settling up or done (`:already_took_place`), or it is cancelled
+  (`:already_cancelled`); the time zone is one the server does not know
+  (`:unknown_time_zone`); the server refused the start, with its words
+  (`{:refused_start, why}`: in the past, or skipped by the zone's clocks);
+  the server could not be reached, timed out, failed, gave up waiting for
+  the request or limited the bot's rate (`:unavailable`); or it refused
+  the request otherwise (`:rejected`).
   """
-  @type set_date_failure :: :not_found | :unavailable | :rejected
+  @type set_date_failure ::
+          :not_found
+          | :not_an_organizer
+          | :not_published
+          | :already_scheduled
+          | :already_took_place
+          | :already_cancelled
+          | :unknown_time_zone
+          | {:refused_start, String.t()}
+          | :unavailable
+          | :rejected
 
   @doc """
   Sets the date of the event `event_id`, fixing it for good: the event is
   scheduled. Returns the event as the server stored it, or a coarse
-  reason, the implementation having logged the whole cause.
+  reason, the implementation having logged the whole cause. It is not
+  tried again: a set date that reached the server is refused as
+  scheduled already the second time.
   """
   @callback set_date(event_id :: String.t(), set_date_request()) ::
               {:ok, Event.t()} | {:error, set_date_failure()}

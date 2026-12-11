@@ -81,6 +81,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.RosterParticipant
   alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
+  alias Janus.Client.SetDateConflict
   alias Janus.Client.SetDateRequest
   alias Janus.Client.SetPlaceConflict
   alias Janus.Client.SetPlaceRequest
@@ -693,16 +694,45 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       {:ok, event} ->
         {:ok, to_event(event)}
 
-      {:error, %Error{reason: reason} = error} ->
+      {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
           action: "Setting the date of event #{event_id} for Person #{request.person_id}",
           response: "Event"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, read_failure(reason)}
+        {:error, set_date_failure(reason, details)}
     end
   end
+
+  # The 403 is the one the spec describes: the Person does not organize the
+  # event. The 409 says which conflict it is, machine readably, and the
+  # 422 which field it refused: the time zone or the start, which the
+  # member can put right, quoting the server's words on a refused start,
+  # or another, which they cannot. A 409 without a reason the spec
+  # describes is refused otherwise.
+  @date_conflicts %{
+    "not_published" => :not_published,
+    "already_scheduled" => :already_scheduled,
+    "already_took_place" => :already_took_place,
+    "already_cancelled" => :already_cancelled
+  }
+
+  defp set_date_failure({:error_response, 403}, _details), do: :not_an_organizer
+
+  defp set_date_failure({:error_response, 409}, %SetDateConflict{errors: %{reason: reason}})
+       when is_map_key(@date_conflicts, reason),
+       do: Map.fetch!(@date_conflicts, reason)
+
+  defp set_date_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}) do
+    case errors.fields do
+      [%{pointer: "/schedule/time_zone"} | _more] -> :unknown_time_zone
+      [%{pointer: "/schedule/starts_at_local", message: why} | _more] -> {:refused_start, why}
+      _other_fields -> :rejected
+    end
+  end
+
+  defp set_date_failure(reason, _details), do: read_failure(reason)
 
   @impl true
   def declare_interest(event_id, person_id),
