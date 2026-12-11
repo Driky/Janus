@@ -269,10 +269,17 @@ defmodule Server.DomainEvents.FrozenEvents do
   Event `event_id`, when that Event is frozen for the consumer: parks it as
   a held stream message of the frozen Event and saves the consumer's checkpoint at
   `position`, in one transaction with the frozen record locked, and answers
-  `{:ok, :held}`. When the Event is not frozen
-  for the consumer (it resumed since the consumer learnt it was), it
-  changes nothing and answers `{:ok, :not_frozen}`: the consumer then
-  handles the stream message as any other.
+  `{:ok, :held}`. When the Event is not frozen for the consumer, it
+  checks itself whether the stream message is early (`Feed.early/1`: an
+  outbox row of its Event with a lower Event version lies at a later
+  position), never trusting the consumer: if so, it freezes the Event for
+  order, creating its frozen record with the cause `out_of_order`, its
+  first retry due at once, parks the stream message as held and saves the
+  checkpoint, in the same transaction, logs at info, emits the frozen
+  telemetry event and answers `{:ok, :held}`. Otherwise (the Event resumed
+  since the consumer learnt it was frozen, and the stream message is not
+  early) it changes nothing and answers `{:ok, :not_frozen}`: the
+  consumer then handles the stream message as any other.
   """
   @spec hold(String.t(), Position.t(), Ecto.UUID.t()) ::
           {:ok, :held | :not_frozen} | {:error, other_event()}
