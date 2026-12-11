@@ -13,6 +13,11 @@ defmodule Server.EventPlanning.Domain.Event do
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`).
 
+  A call for interest's date is tentative (`tentative_date?/1`) until one
+  of its organizers sets its date (`set_date/3`), once it is published and
+  before its date is fixed (gauging interest or picking a date): that
+  fixes it for good and makes it scheduled, `date_set` true from then on.
+
   Once published, it takes declarations of interest (`takes_interest/1`)
   and declines, Can't make it (`takes_decline/1`), until it took place or
   is cancelled, and once scheduled, its date fixed for good,
@@ -60,7 +65,7 @@ defmodule Server.EventPlanning.Domain.Event do
     :schedule,
     :organizer_ids
   ]
-  defstruct @enforce_keys ++ [place: nil, forum_post: nil]
+  defstruct @enforce_keys ++ [place: nil, forum_post: nil, date_set: false]
 
   @typedoc """
   How an event starts, chosen when it is drafted: a fixed date, or a call
@@ -78,7 +83,8 @@ defmodule Server.EventPlanning.Domain.Event do
           schedule: Schedule.t() | nil,
           place: Place.t() | nil,
           organizer_ids: [PersonId.t(), ...],
-          forum_post: ForumPostReference.t() | nil
+          forum_post: ForumPostReference.t() | nil,
+          date_set: boolean()
         }
 
   @doc """
@@ -339,10 +345,23 @@ defmodule Server.EventPlanning.Domain.Event do
         {:error, :already_cancelled}
 
       true ->
-        {:ok, %{event | status: :scheduled, schedule: schedule},
+        {:ok, %{event | status: :scheduled, schedule: schedule, date_set: true},
          [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
     end
   end
+
+  @doc """
+  Whether the date of `event` is tentative: a call for interest's date,
+  the organizers' guess so far, until one of them sets the date
+  (`set_date/3`), which fixes it for good. A fixed date is fixed from the
+  start, and an event with no date has none to mark. The cards mark a
+  tentative date as such.
+  """
+  @spec tentative_date?(t()) :: boolean()
+  def tentative_date?(%__MODULE__{mode: :call_for_interest, schedule: %Schedule{}} = event),
+    do: not event.date_set
+
+  def tentative_date?(%__MODULE__{}), do: false
 
   @doc """
   Marks `event` as took place at `now`, the current instant, and the
