@@ -17,6 +17,7 @@ defmodule Server.DomainEvents.ConsumerTest do
 
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.ConsumerSpy
+  alias Server.DomainEventsFixture.WireEvent
 
   describe "catch_up/3" do
     test "hands each domain event past the consumer's checkpoint to its handler, in reading order" do
@@ -209,8 +210,13 @@ defmodule Server.DomainEvents.ConsumerTest do
     test "hands a parked domain event a Janus admin asked to replay to its handler, and reports it handled" do
       consumer = new_consumer()
       notebook = new_notebook_reported()
-      bodies = ["Bring the tent"]
-      {:ok, _note_ids, [parked]} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+      # Only a domain event the stream sends can be replayed.
+      sent_type = "RosterChanged"
+      payload = %{"notebook" => notebook, "body" => "Bring the tent"}
+
+      {:ok, :recorded, [parked]} =
+        DomainEvents.transact(fn -> {:ok, :recorded, [WireEvent.new(sent_type, payload)]} end)
+
       position = Position.of(parked)
       error = "** (RuntimeError) a bug since fixed"
 

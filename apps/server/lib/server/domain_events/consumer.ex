@@ -14,7 +14,15 @@ defmodule Server.DomainEvents.Consumer do
 
   require Logger
 
-  alias Server.DomainEvents.{ConsumerPositions, Feed, Position, StoredEvent, StreamCrashes}
+  alias Server.DomainEvents.{
+    ClaimedReplay,
+    ConsumerPositions,
+    Feed,
+    ParkedStreamMessages,
+    Position,
+    StoredEvent,
+    StreamCrashes
+  }
 
   @default_batch_size 100
 
@@ -45,6 +53,7 @@ defmodule Server.DomainEvents.Consumer do
   end
 
   defp read_from(consumer, handler, position, batch_size) do
+    :ok = replay(consumer, handler)
     {events, _horizon} = Feed.list_after(position, batch_size)
 
     handled =
@@ -71,6 +80,22 @@ defmodule Server.DomainEvents.Consumer do
       :database_away ->
         :database_away
     end
+  end
+
+  # The replays a Janus admin asked for the consumer, claimed in one
+  # statement so two servers side by side never both hand one on, each
+  # handed to the handler again, out of the outbox's order and moving no
+  # checkpoint, and its outcome reported.
+  defp replay(consumer, handler) do
+    for %ClaimedReplay{event: event, replay: replay} <-
+          ParkedStreamMessages.claim_replays(consumer) do
+      :ok = handler.handle(event)
+
+      _reported =
+        ParkedStreamMessages.report_replay(consumer, Position.of(event), replay, :handled)
+    end
+
+    :ok
   end
 
   defp handle(consumer, handler, %StoredEvent{} = event) do
