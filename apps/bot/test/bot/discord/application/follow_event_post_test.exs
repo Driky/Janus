@@ -807,6 +807,16 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:error, {:read_post, refusal}}
   end
 
+  # A post a moderator deleted is left gone, as anywhere else: there is
+  # nothing to close, and failing would hold the event back for nothing.
+  test "reports the post gone when Discord no longer has the post of a cancelled event" do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :unknown_channel} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, {:post_gone, @post_id}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
