@@ -498,27 +498,16 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @doc """
   Confirms a Person's attendance like `confirm_attendance/2`, giving up
-  on an attempt after `timeout_ms` milliseconds, with `client_options` as
-  for `ping/2`. An attempt that timed out, could not reach the server, or
-  got a 5xx, a 408 or a 429 is tried once more, as for
-  `declare_interest/4`: the server answers a repeat confirmation the same
-  and records nothing more, so a first attempt that committed after all is
-  not told as a failure. Each failed attempt is logged.
+  after `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  A failure is logged. The call is never tried again: a timeout, a lost
+  connection or a 5xx may come after the server committed it, and a retry
+  could then land after a newer answer of the same member, a click on
+  Interested, and make them Going again. Such a failure is `:unavailable`,
+  and the member's next click is their latest answer.
   """
   @spec confirm_attendance(String.t(), String.t(), pos_integer(), keyword()) ::
           :ok | {:error, Server.confirm_attendance_failure()}
   def confirm_attendance(event_id, person_id, timeout_ms, client_options \\ []) do
-    attempt = fn ->
-      attempt_confirm_attendance(event_id, person_id, timeout_ms, client_options)
-    end
-
-    # As for draft_event/3.
-    with {:error, {:retry, _reason}} <- attempt.(),
-         {:error, {:retry, _reason}} <- attempt.(),
-         do: {:error, :unavailable}
-  end
-
-  defp attempt_confirm_attendance(event_id, person_id, timeout_ms, client_options) do
     options = operation_options(timeout_ms, client_options)
     body = %ConfirmAttendanceRequest{acting_person_id: person_id}
 
@@ -533,13 +522,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-
-        failure =
-          if may_pass?(reason),
-            do: {:retry, reason},
-            else: confirm_attendance_failure(reason, details)
-
-        {:error, failure}
+        {:error, confirm_attendance_failure(reason, details)}
     end
   end
 
