@@ -9,6 +9,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
   alias Server.DomainEvents.{
     ConsumerPositions,
+    FrozenEventRow,
     FrozenEvents,
     Outbox,
     ParkedStreamMessageRow,
@@ -16,6 +17,12 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   }
 
   alias Server.DomainEventsFixture.WireEvent
+
+  # The marker of the automatic retry's replays, pinned once here; the
+  # tests use FrozenEvents.automatic_retry/0.
+  test "names the automatic retry as who asks for its replays" do
+    assert FrozenEvents.automatic_retry() == "automatic retry"
+  end
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
 
@@ -193,6 +200,27 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: later.sequence) ==
                before
+    end
+  end
+
+  describe "retry_due/2" do
+    # The retry reuses the replay of a parked stream message: the
+    # consumer's stream claims it once and sends it as event: replay.
+    test "asks for the replay of the head of a frozen Event whose retry is due, as the automatic retry" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      due_at = DateTime.add(frozen.next_retry_at, 1, :second)
+
+      _requested = FrozenEvents.retry_due(due_at)
+
+      replaying = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+      retried = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {replaying.status, replaying.replay_requested_by, replaying.replays, retried.retries,
+              retried.next_retry_at} ==
+               {"replaying", FrozenEvents.automatic_retry(), 1, 1, nil}
     end
   end
 
