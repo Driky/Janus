@@ -204,7 +204,9 @@ defmodule ServerWeb.DomainEventStreamTest do
     [_before_message] = receive_events(1)
 
     {:ok, [unannounced]} =
-      Repo.transact(fn -> {:ok, Outbox.append([WireEvent.roster_changed()])} end)
+      Repo.transact(fn ->
+        {:ok, Outbox.append(Server.DomainEventsFixture.versioned([WireEvent.roster_changed()]))}
+      end)
 
     expected_id = id_of(unannounced)
 
@@ -825,7 +827,11 @@ defmodule ServerWeb.DomainEventStreamTest do
     do: %Position{transaction_id: published.transaction_id, sequence: published.sequence - 1}
 
   defp record(events, pubsub),
-    do: DomainEvents.transact(fn -> {:ok, :recorded, events} end, pubsub: pubsub)
+    do:
+      DomainEvents.transact(
+        fn -> {:ok, :recorded, Server.DomainEventsFixture.versioned(events)} end,
+        pubsub: pubsub
+      )
 
   # Runs the stream in a task, on a connection that reports to the test, with
   # no poll or keep-alive unless the test asks for one. The task shares the

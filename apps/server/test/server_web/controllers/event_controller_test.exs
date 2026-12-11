@@ -5,8 +5,7 @@ defmodule ServerWeb.EventControllerTest do
   import OpenApiSpex.TestAssertions
   import Server.SnowflakeFixture
 
-  alias Server.DomainEvents.{FrozenEvents, Outbox, Position}
-  alias Server.DomainEventsFixture.WireEvent
+  alias Server.DomainEvents.{FrozenEvents, Position}
   alias Server.Repo
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
@@ -588,9 +587,16 @@ defmodule ServerWeb.EventControllerTest do
     event_id = published["event_id"]
     error = "The domain event handler Bot.Notify failed: it returned :error"
 
-    roster_changed = WireEvent.new("RosterChanged", %{"event_id" => event_id})
-    {:ok, [recorded]} = Repo.transact(fn -> {:ok, Outbox.append([roster_changed])} end)
-    {:ok, _frozen} = FrozenEvents.freeze(consumer, Position.of(recorded), event_id, error)
+    # The stream message its EventPublished is: the last recorded about it.
+    %{rows: [[transaction_id, sequence]]} =
+      Repo.query!(
+        "SELECT transaction_id, sequence FROM domain_events.outbox " <>
+          "WHERE payload->>'event_id' = $1 ORDER BY transaction_id DESC, sequence DESC LIMIT 1",
+        [event_id]
+      )
+
+    position = %Position{transaction_id: transaction_id, sequence: sequence}
+    {:ok, _frozen} = FrozenEvents.freeze(consumer, position, event_id, error)
 
     conn = get(conn, ~p"/api/events/#{event_id}")
 

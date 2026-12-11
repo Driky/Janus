@@ -13,6 +13,7 @@ defmodule Server.DomainEventsFixture do
   use Boundary, top_level?: true, check: [in: false, out: false]
 
   alias Ecto.Adapters.SQL.Sandbox
+  alias Server.DomainEvents.{Contract, VersionedDomainEvent}
   alias Server.DomainEventsFixture.NoteWritten
   alias Server.Repo
 
@@ -97,5 +98,54 @@ defmodule Server.DomainEventsFixture do
     Enum.map(rows, fn [event_id, type, payload] ->
       %{event_id: event_id, type: type, payload: payload}
     end)
+  end
+
+  @doc """
+  `domain_events` as a command hands them to the outbox: each about an
+  Event (its payload names an `event_id`) paired with the next Event
+  version of that Event, after the highest its outbox rows carry, as a
+  command that advanced the Event's version would pair it; the others as
+  they are. The fixture's Events have no row of their own, so their
+  version is the outbox's alone.
+  """
+  @spec versioned([struct()]) :: [struct()]
+  def versioned(domain_events) do
+    {versioned, _next} =
+      Enum.map_reduce(domain_events, %{}, fn domain_event, next ->
+        case about_event(domain_event) do
+          nil ->
+            {domain_event, next}
+
+          event_id ->
+            version = Map.get_lazy(next, event_id, fn -> highest_version(event_id) + 1 end)
+
+            {VersionedDomainEvent.new(domain_event, version),
+             Map.put(next, event_id, version + 1)}
+        end
+      end)
+
+    versioned
+  end
+
+  defp about_event(domain_event) do
+    payload = Contract.payload(domain_event)
+    # Kept as the outbox's check reads it, payload->>'event_id': a
+    # payload's event_id that is no UUID still names an Event there.
+    case Map.get(payload, :event_id, Map.get(payload, "event_id")) do
+      nil -> nil
+      event_id when is_binary(event_id) -> event_id
+      event_id -> JSON.encode!(event_id)
+    end
+  end
+
+  defp highest_version(event_id) do
+    %{rows: [[highest]]} =
+      Repo.query!(
+        "SELECT coalesce(max(event_version), 0) FROM domain_events.outbox " <>
+          "WHERE payload->>'event_id' = $1",
+        [to_string(event_id)]
+      )
+
+    highest
   end
 end

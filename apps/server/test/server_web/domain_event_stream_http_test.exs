@@ -321,7 +321,11 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
 
   defp id_of(published), do: StreamPosition.event_id(Position.of(published))
 
-  defp record(events), do: DomainEvents.transact(fn -> {:ok, :recorded, events} end)
+  defp record(events),
+    do:
+      DomainEvents.transact(fn ->
+        {:ok, :recorded, Server.DomainEventsFixture.versioned(events)}
+      end)
 
   defp request_headers(extra \\ []) do
     token = :janus_server |> Application.fetch_env!(:api_tokens) |> Keyword.fetch!(:bot)

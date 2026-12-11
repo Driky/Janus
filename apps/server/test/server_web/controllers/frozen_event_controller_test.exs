@@ -256,7 +256,9 @@ defmodule ServerWeb.FrozenEventControllerTest do
   # Records one RosterChanged about the Event `gathering_id`, or the domain
   # event `event`, and returns its position.
   defp record!(%WireEvent{} = event) do
-    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    {:ok, [published]} =
+      Repo.transact(fn -> {:ok, Outbox.append(Server.DomainEventsFixture.versioned([event]))} end)
+
     Position.of(published)
   end
 

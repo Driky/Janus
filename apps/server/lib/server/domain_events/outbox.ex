@@ -40,7 +40,8 @@ defmodule Server.DomainEvents.Outbox do
   Inserts one row per domain event, in list order, and returns the domain
   events as published, with the identity Postgres gave each row. A domain
   event about an Event comes as a `Server.DomainEvents.VersionedDomainEvent`,
-  whose Event version its row carries.
+  whose Event version its row carries, and it raises `ArgumentError` for
+  one that comes bare, so the command rolls back.
   """
   @spec append([struct()]) :: [Published.t()]
   def append([]), do: []
@@ -55,10 +56,31 @@ defmodule Server.DomainEvents.Outbox do
   end
 
   defp row(%VersionedDomainEvent{domain_event: domain_event, event_version: event_version}),
-    do: %{row(domain_event) | event_version: event_version}
+    do: %{unversioned_row(domain_event) | event_version: event_version}
 
-  defp row(domain_event),
+  defp row(domain_event) do
+    row = unversioned_row(domain_event)
+
+    if about_event?(row.payload) do
+      raise ArgumentError,
+            "#{row.type} names an Event (its payload's event_id) but comes without its Event " <>
+              "version: a command that records a domain event about an Event advances the " <>
+              "Event's version on its row, in its transaction, by one per domain event, and " <>
+              "hands each to Server.DomainEvents.transact/2 as a " <>
+              "Server.DomainEvents.VersionedDomainEvent with the version it produced (see " <>
+              "Server.EventPlanning.Infrastructure.EventVersions)"
+    end
+
+    row
+  end
+
+  defp unversioned_row(domain_event),
     do: %OutboxRow{type: Contract.type(domain_event), payload: Contract.payload(domain_event)}
+
+  # A payload names an Event when its event_id is set, with an atom key or
+  # a string one: the rule the outbox's check applies to the JSON stored.
+  defp about_event?(payload),
+    do: Map.get(payload, :event_id, Map.get(payload, "event_id")) != nil
 
   defp domain_event(%VersionedDomainEvent{domain_event: domain_event}), do: domain_event
   defp domain_event(domain_event), do: domain_event

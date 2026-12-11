@@ -54,7 +54,9 @@ defmodule ServerWeb.StreamCrashControllerTest do
       consumer = "bot"
 
       {:ok, [published]} =
-        Repo.transact(fn -> {:ok, Outbox.append([WireEvent.roster_changed()])} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned([WireEvent.roster_changed()]))}
+        end)
 
       position = Position.of(published)
       token = Position.to_string(position)

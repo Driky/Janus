@@ -136,7 +136,9 @@ defmodule Server.DomainEvents.StreamCrashesTest do
   defp record_stream_message!, do: Position.of(record!(WireEvent.roster_changed()))
 
   defp record!(event) do
-    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    {:ok, [published]} =
+      Repo.transact(fn -> {:ok, Outbox.append(Server.DomainEventsFixture.versioned([event]))} end)
+
     published
   end
 

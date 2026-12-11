@@ -425,7 +425,11 @@ defmodule Server.ReleaseTest do
   end
 
   defp record!(event) do
-    {:ok, [published]} = Server.Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    {:ok, [published]} =
+      Server.Repo.transact(fn ->
+        {:ok, Outbox.append(Server.DomainEventsFixture.versioned([event]))}
+      end)
+
     published
   end
 

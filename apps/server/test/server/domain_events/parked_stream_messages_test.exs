@@ -557,7 +557,9 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
   # Records one domain event in the outbox and returns it as published.
   defp record!(event) do
-    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    {:ok, [published]} =
+      Repo.transact(fn -> {:ok, Outbox.append(Server.DomainEventsFixture.versioned([event]))} end)
+
     published
   end
 

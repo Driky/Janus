@@ -131,13 +131,19 @@ defmodule Server.DomainEventsCommitTest do
     # wait of an append that queues behind the open transaction.
     commit_limit = 2_000
 
-    first = hold_open_after(tasks, fn -> Outbox.append([first_event]) end)
+    first =
+      hold_open_after(tasks, fn ->
+        Outbox.append(Server.DomainEventsFixture.versioned([first_event]))
+      end)
+
     assert_receive {:held_open, first_pid, _first_published}
 
     second =
       Task.Supervisor.async(tasks, fn ->
         Sandbox.unboxed_run(Repo, fn ->
-          Repo.transact(fn -> {:ok, Outbox.append([second_event])} end)
+          Repo.transact(fn ->
+            {:ok, Outbox.append(Server.DomainEventsFixture.versioned([second_event]))}
+          end)
         end)
       end)
 
@@ -159,12 +165,18 @@ defmodule Server.DomainEventsCommitTest do
     second_event = NoteWritten.new(notebook, 2, "Bring the stove")
     start = Position.start()
 
-    first = hold_open_after(tasks, fn -> Outbox.append([first_event]) end)
+    first =
+      hold_open_after(tasks, fn ->
+        Outbox.append(Server.DomainEventsFixture.versioned([first_event]))
+      end)
+
     assert_receive {:held_open, first_pid, [first_published]}
 
     {:ok, [second_published]} =
       Fixture.outside_sandbox(tasks, fn ->
-        Repo.transact(fn -> {:ok, Outbox.append([second_event])} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned([second_event]))}
+        end)
       end)
 
     read_while_first_open = read_notebook(tasks, notebook, start)
@@ -198,7 +210,12 @@ defmodule Server.DomainEventsCommitTest do
         send(test_pid, :first_wrote)
 
         receive do
-          :append -> Outbox.append([NoteWritten.new(notebook, note_id, first_body)])
+          :append ->
+            Outbox.append(
+              Server.DomainEventsFixture.versioned([
+                NoteWritten.new(notebook, note_id, first_body)
+              ])
+            )
         end
       end)
 
@@ -206,7 +223,9 @@ defmodule Server.DomainEventsCommitTest do
 
     {:ok, [second_published]} =
       Fixture.outside_sandbox(tasks, fn ->
-        Repo.transact(fn -> {:ok, Outbox.append([second_event])} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned([second_event]))}
+        end)
       end)
 
     send(first.pid, :append)
@@ -244,12 +263,22 @@ defmodule Server.DomainEventsCommitTest do
         send(test_pid, :first_wrote)
 
         receive do
-          :append -> Outbox.append([NoteWritten.new(notebook, note_id, first_body)])
+          :append ->
+            Outbox.append(
+              Server.DomainEventsFixture.versioned([
+                NoteWritten.new(notebook, note_id, first_body)
+              ])
+            )
         end
       end)
 
     assert_receive :first_wrote
-    second = hold_open_after(tasks, fn -> Outbox.append([second_event]) end)
+
+    second =
+      hold_open_after(tasks, fn ->
+        Outbox.append(Server.DomainEventsFixture.versioned([second_event]))
+      end)
+
     assert_receive {:held_open, second_pid, [second_published]}
 
     send(first.pid, :append)
@@ -282,7 +311,9 @@ defmodule Server.DomainEventsCommitTest do
 
     {:ok, _second_published} =
       Fixture.outside_sandbox(tasks, fn ->
-        Repo.transact(fn -> {:ok, Outbox.append([second_event])} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned([second_event]))}
+        end)
       end)
 
     {events, horizon} =
@@ -312,7 +343,9 @@ defmodule Server.DomainEventsCommitTest do
 
     {:ok, [second_first, second_last]} =
       Fixture.outside_sandbox(tasks, fn ->
-        Repo.transact(fn -> {:ok, Outbox.append(events)} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned(events))}
+        end)
       end)
 
     horizons =
@@ -359,7 +392,12 @@ defmodule Server.DomainEventsCommitTest do
     {:ok, _second_published} =
       Fixture.outside_sandbox(tasks, fn ->
         Repo.transact(fn ->
-          {:ok, Outbox.append([NoteWritten.new(notebook, 2, "Bring the stove")])}
+          {:ok,
+           Outbox.append(
+             Server.DomainEventsFixture.versioned([
+               NoteWritten.new(notebook, 2, "Bring the stove")
+             ])
+           )}
         end)
       end)
 
@@ -419,7 +457,9 @@ defmodule Server.DomainEventsCommitTest do
 
     {:ok, _published} =
       Fixture.outside_sandbox(tasks, fn ->
-        Repo.transact(fn -> {:ok, Outbox.append([wire_event(notebook)])} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned([wire_event(notebook)]))}
+        end)
       end)
 
     _stream =
@@ -463,7 +503,9 @@ defmodule Server.DomainEventsCommitTest do
 
     {:ok, _published} =
       Fixture.outside_sandbox(tasks, fn ->
-        Repo.transact(fn -> {:ok, Outbox.append([wire_event(notebook)])} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned([wire_event(notebook)]))}
+        end)
       end)
 
     _stream =
@@ -515,7 +557,9 @@ defmodule Server.DomainEventsCommitTest do
 
     {:ok, _published} =
       Fixture.outside_sandbox(tasks, fn ->
-        Repo.transact(fn -> {:ok, Outbox.append([wire_event(notebook)])} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned([wire_event(notebook)]))}
+        end)
       end)
 
     {first_metadata, log} =
@@ -572,7 +616,9 @@ defmodule Server.DomainEventsCommitTest do
 
     {:ok, [second_published]} =
       Fixture.outside_sandbox(tasks, fn ->
-        Repo.transact(fn -> {:ok, Outbox.append([wire_event(notebook)])} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned([wire_event(notebook)]))}
+        end)
       end)
 
     expected_position = StreamPosition.event_id(Position.of(second_published))
@@ -624,12 +670,18 @@ defmodule Server.DomainEventsCommitTest do
         keep_alive_interval: 60_000
       )
 
-    first = hold_open_after(tasks, fn -> Outbox.append([first_event]) end)
+    first =
+      hold_open_after(tasks, fn ->
+        Outbox.append(Server.DomainEventsFixture.versioned([first_event]))
+      end)
+
     assert_receive {:held_open, first_pid, [first_published]}
 
     {:ok, [second_published]} =
       Fixture.outside_sandbox(tasks, fn ->
-        Repo.transact(fn -> {:ok, Outbox.append([second_event])} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned([second_event]))}
+        end)
       end)
 
     withheld = stream_messages(notebook, 1, withheld_for)
@@ -668,7 +720,9 @@ defmodule Server.DomainEventsCommitTest do
 
     {:ok, [published]} =
       Fixture.outside_sandbox(tasks, fn ->
-        Repo.transact(fn -> {:ok, Outbox.append([wire_event(notebook)])} end)
+        Repo.transact(fn ->
+          {:ok, Outbox.append(Server.DomainEventsFixture.versioned([wire_event(notebook)]))}
+        end)
       end)
 
     _stream =

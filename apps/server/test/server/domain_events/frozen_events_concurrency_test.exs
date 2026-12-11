@@ -246,7 +246,10 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
 
   defp record!(gathering_id) do
     event = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
-    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+
+    {:ok, [published]} =
+      Repo.transact(fn -> {:ok, Outbox.append(Server.DomainEventsFixture.versioned([event]))} end)
+
     Position.of(published)
   end
 
