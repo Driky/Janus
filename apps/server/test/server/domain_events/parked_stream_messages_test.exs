@@ -357,6 +357,23 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "why_refused/1" do
+    # A Janus admin reads the refusal of a head not ready yet in the log
+    # and in what bin/server eval prints: it names the version awaited and
+    # what to do instead of replaying.
+    test "says a head not ready yet waits for the lower Event version named, and what to do" do
+      awaited_version = 1
+
+      expected =
+        "its Event waits for its Event version 1, which lies past the consumer's checkpoint: " <>
+          "a replay now would hand this stream message on before that lower version, so let " <>
+          "the consumer reach it, after which the server replays the head itself, or dismiss " <>
+          "the head"
+
+      assert ParkedStreamMessages.why_refused({:not_ready, awaited_version}) == expected
+    end
+  end
+
   describe "replay/4, waking the stream" do
     # The consumer's stream checks for replays on every read: the wake-up
     # it already listens to makes it read at once, rather than at its
