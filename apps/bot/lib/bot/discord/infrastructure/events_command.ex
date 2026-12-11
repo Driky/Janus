@@ -5,7 +5,17 @@ defmodule Bot.Discord.Infrastructure.EventsCommand do
   acknowledged with a deferred private reply, then, with the Person
   resolved, the first page of the list is read from the server for them
   and the reply edited to show it
-  (`Bot.Discord.Infrastructure.EventListMessage`).
+  (`Bot.Discord.Infrastructure.EventListMessage`), its dropdown and
+  buttons included.
+
+  The reply says instead that the events could not be shown
+  (`Bot.Discord.Domain.EventList.not_shown/1`) when the server could not
+  be reached or failed or the Person could not be resolved
+  (`:unavailable`), the server refused (`:rejected`), or the bot crashed
+  reading the list or drawing it (`:crashed`, logged without its
+  arguments), ending refused with that reason. Running it again is safe:
+  the list only reads. A reply Discord refuses, or whose call crashes, is
+  logged.
   """
 
   @behaviour Bot.Discord.Infrastructure.CommandHandler

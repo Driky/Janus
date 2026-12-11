@@ -8,6 +8,16 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   (`Bot.Discord.Infrastructure.EventViewReply`), the list staying as it
   is: the pick is acknowledged with a deferred private reply (type 5,
   flag 64), which is then edited to show the view.
+
+  The list was a snapshot, and Discord hands back whatever the pick
+  carries: a value that is no event ID, which the bot never posts and so
+  does not send to the server, an event of another Discord server, or
+  one the server finds the Person may no longer see is answered that the
+  event is no longer available
+  (`Bot.Discord.Domain.OverviewTab.no_longer_available/0`), ending
+  refused as `:not_found`, as Details answers an event gone. The server
+  failing or refusing, the Person unresolved or a crash get Details'
+  answers (`Bot.Discord.Domain.OverviewTab.not_shown/1`).
   """
 
   @behaviour Bot.Discord.Infrastructure.SelectHandler

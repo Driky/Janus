@@ -9,7 +9,16 @@ defmodule Bot.Discord.Infrastructure.EventListButton do
   again. The list is a private card, a snapshot, so a click
   reads the page from the server at click time, for the Person who
   clicked, and redraws the list in place: it is acknowledged with a
-  deferred update (type 6) of the message the button sits on.
+  deferred update (type 6) of the message the button sits on. A page
+  paged to that holds no event says there are no more events this way.
+
+  When the server could not be reached, failed or refused, the Person
+  could not be resolved (`:unavailable`, `:rejected`), or the bot crashed
+  reading the page or drawing the list (`:crashed`, logged without its
+  arguments), the list stays as it was, still true as of its last draw,
+  and a private follow-up says it was not updated and what may fix it
+  (`Bot.Discord.Domain.EventList.not_redrawn/1`). An edit or follow-up
+  Discord refuses, or whose call crashes, is logged.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
