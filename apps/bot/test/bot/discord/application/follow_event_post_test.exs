@@ -821,6 +821,26 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :cancelled}
   end
 
+  # The post found open on a cancelled event, which this run did not
+  # reopen, cannot be drawn closed, here since someone renamed the
+  # Cancelled tag: the follow does not hold the event back over it, and
+  # reports why, for the caller to warn of.
+  test "reports the post of a cancelled event not closed when it finds it open and cannot draw it" do
+    forum_without_tags = %{forum() | available_tags: []}
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum_without_tags} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post(%{archived?: false})} end)
+    stub(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id -> :ok end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+             {:ok, {:cancelled_post_not_closed, @post_id, {:tag_missing, "Cancelled"}}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
