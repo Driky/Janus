@@ -779,6 +779,21 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert_received :closed_and_locked
   end
 
+  # A cancelled event whose post was never recorded has none the follow
+  # could have reopened: nothing to read or close; the EventCancelled
+  # handler draws it. Any Discord call fails the test.
+  test "follows nothing, touching no post, for a cancelled event with no post recorded" do
+    unrecorded =
+      event(%{
+        status: "cancelled",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}
+      })
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, unrecorded} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :cancelled}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
