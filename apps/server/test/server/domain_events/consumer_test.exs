@@ -298,6 +298,21 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       assert {outcome, log =~ expected_line} == {:failed, true}
     end
+
+    test "warns when the database being away kept it from reading the outbox" do
+      consumer = new_consumer()
+      failure = %DBConnection.ConnectionError{message: "the connection to Postgres was lost"}
+      :ok = FailingFeed.fail_with(failure)
+
+      expected_line =
+        "[warning] consumer #{consumer} could not catch up with the outbox, the database is " <>
+          "away; it tries again later: the connection to Postgres was lost"
+
+      {outcome, log} =
+        with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy, feed: FailingFeed) end)
+
+      assert {outcome, log =~ expected_line} == {:database_away, true}
+    end
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
