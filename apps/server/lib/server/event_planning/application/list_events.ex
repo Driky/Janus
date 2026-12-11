@@ -44,18 +44,30 @@ defmodule Server.EventPlanning.Application.ListEvents do
   one of `Server.EventPlanning.Domain.ParticipationRepository`.
   """
   @spec run(module(), module(), input()) :: {:ok, page()}
-  def run(events, _participations, input) do
+  def run(events, participations, input) do
+    reader = PersonId.new!(input.acting_person_id)
+
     page =
       events.list_page(
         DiscordServerId.new!(input.discord_server_id),
-        PersonId.new!(input.acting_person_id),
+        reader,
         page(input.page),
         @limit
       )
 
+    # The reader's participations in the page's events, read at once.
+    participation_by_event_id =
+      reader
+      |> participations.of_person(Enum.map(page.events, & &1.id))
+      |> Map.new(&{&1.event_id, &1})
+
     {:ok,
      %{
-       entries: Enum.map(page.events, &%{event: &1, participation: nil}),
+       entries:
+         Enum.map(
+           page.events,
+           &%{event: &1, participation: Map.get(participation_by_event_id, &1.id)}
+         ),
        has_older: page.has_older,
        has_newer: page.has_newer
      }}
