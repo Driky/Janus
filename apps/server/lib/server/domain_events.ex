@@ -35,6 +35,8 @@ defmodule Server.DomainEvents do
       ConsumerPositions,
       Contract,
       Feed,
+      FrozenEventRow,
+      FrozenEvents,
       Handler,
       ParkedStreamMessageRow,
       ParkedStreamMessages,

@@ -23,6 +23,8 @@ defmodule Server do
       DomainEvents.ClaimedReplay,
       DomainEvents.ConsumerPositions,
       DomainEvents.Feed,
+      DomainEvents.FrozenEventRow,
+      DomainEvents.FrozenEvents,
       DomainEvents.ParkedStreamMessageRow,
       DomainEvents.ParkedStreamMessages,
       DomainEvents.Position,
