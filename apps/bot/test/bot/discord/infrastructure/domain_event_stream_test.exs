@@ -751,6 +751,43 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "an event: held message" do
+    # The server marks the stream messages of an Event frozen for the bot,
+    # which a restarted or an overlapping bot does not know is frozen.
+    test "holds back the stream message, handing it to no handler, and keeps the Event as frozen",
+         context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000004601")
+      position = "7421-71"
+      gathering_id = event.event_id
+      test_process = self()
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      expect(Bot.FrozenEventsMock, :hold_stream_message, fn "bot", ^position, ^gathering_id, _c ->
+        send(test_process, :held)
+        {:ok, :held}
+      end)
+
+      serve_script(context, [
+        {:last, ["event: held\n" <> message(position, roster_changed_json(event.id))]}
+      ])
+
+      stream = start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive :held, @network_wait
+      finish(context)
+      refute_received {:handled, _event}
+      refute_received {:saved, _position}
+
+      assert {:sys.get_state(stream).position, :sys.get_state(stream).frozen} ==
+               {position, MapSet.new([gathering_id])}
+    end
+  end
+
   describe "a message of an SSE event type it does not know" do
     # A later server may send another kind of message: the bot skips it,
     # as it skips a domain event type it does not know, and goes on.
