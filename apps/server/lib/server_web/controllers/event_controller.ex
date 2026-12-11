@@ -485,7 +485,7 @@ defmodule ServerWeb.EventController do
     operation_id: "declineParticipation",
     summary: "Decline a published event, Can't make it, the Person becoming Declined",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster.",
+      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster. A participant who withdrew (withdrawParticipation) cannot decline: Declined would let them skip the rule that they come back on their own only while the event accepts new attendees, and would lose that they withdrew.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person declining", "application/json", DeclineParticipationRequest, required: true},
@@ -498,7 +498,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
-        {"The event takes no decline, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open). The reasons are checked in that order",
+        {"The Person cannot decline, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Person withdrew from it (reason withdrawn). The reasons are checked in that order",
          "application/json", DeclineParticipationConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
@@ -545,6 +545,10 @@ defmodule ServerWeb.EventController do
 
   defp not_declined_detail(:no_longer_open),
     do: "The event no longer takes a decline: it took place, is settling up, done or cancelled."
+
+  defp not_declined_detail(:withdrawn),
+    do:
+      "The Person withdrew from the event: they come back by declaring interest, while the event accepts new attendees, and cannot decline instead."
 
   operation :withdraw_participation,
     operation_id: "withdrawParticipation",

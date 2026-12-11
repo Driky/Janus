@@ -21,9 +21,9 @@ defmodule ServerWeb.Schemas.DeclineParticipationConflict do
             detail: %Schema{type: :string, description: "Why, in words."},
             reason: %Schema{
               type: :string,
-              enum: ["not_published", "no_longer_open"],
+              enum: ["not_published", "no_longer_open", "withdrawn"],
               description:
-                "not_published: the event is a draft, which only its organizers see, and takes no decline until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more RSVP answers."
+                "not_published: the event is a draft, which only its organizers see, and takes no decline until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more RSVP answers. withdrawn: the Person withdrew from the event, and comes back by declaring interest, on their own, while the event accepts new attendees, rather than by declining, which would let them skip that rule and lose that they withdrew."
             }
           },
           required: [:detail, :reason],
