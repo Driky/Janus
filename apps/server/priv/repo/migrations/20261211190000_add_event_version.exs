@@ -1,0 +1,45 @@
+defmodule Server.Repo.Migrations.AddEventVersion do
+  use Ecto.Migration
+
+  # The Event version: how many domain events were recorded about an Event,
+  # held on its row, and the version each outbox row about an Event carries
+  # (see Server.EventPlanning.Infrastructure.EventVersions and
+  # Server.DomainEvents.Outbox). The outbox rows already recorded about an
+  # Event take the versions 1..n in outbox order, (transaction_id,
+  # sequence), and each Event the highest of its own, 0 when none is
+  # retained. The backfill writes event_version alone: it never sets
+  # transaction_id (see Server.DomainEvents.OutboxRow).
+  def up do
+    execute "ALTER TABLE event_planning.events ADD COLUMN version bigint NOT NULL DEFAULT 0"
+    execute "ALTER TABLE domain_events.outbox ADD COLUMN event_version bigint"
+
+    execute """
+    UPDATE domain_events.outbox AS outbox SET event_version = numbered.event_version
+    FROM (
+      SELECT sequence,
+        row_number() OVER (
+          PARTITION BY payload->>'event_id' ORDER BY transaction_id, sequence
+        ) AS event_version
+      FROM domain_events.outbox
+      WHERE payload->>'event_id' IS NOT NULL
+    ) AS numbered
+    WHERE outbox.sequence = numbered.sequence
+    """
+
+    execute """
+    UPDATE event_planning.events AS events SET version = highest.event_version
+    FROM (
+      SELECT payload->>'event_id' AS event_id, max(event_version) AS event_version
+      FROM domain_events.outbox
+      WHERE event_version IS NOT NULL
+      GROUP BY payload->>'event_id'
+    ) AS highest
+    WHERE events.id::text = highest.event_id
+    """
+  end
+
+  def down do
+    execute "ALTER TABLE domain_events.outbox DROP COLUMN event_version"
+    execute "ALTER TABLE event_planning.events DROP COLUMN version"
+  end
+end
