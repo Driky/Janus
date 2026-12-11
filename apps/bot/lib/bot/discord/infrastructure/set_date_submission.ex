@@ -41,6 +41,15 @@ defmodule Bot.Discord.Infrastructure.SetDateSubmission do
     end
   end
 
+  # Without the Person, the date cannot be set for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _form_id, {:unresolved, _member}),
+    do: SetupCardChange.not_made(interaction, change(), :unavailable)
+
+  def handle(interaction, _form_id, :error),
+    do: SetupCardChange.not_made(interaction, change(), :crashed)
+
   # What the date change says, apart from how it is made.
   defp change,
     do: %{
