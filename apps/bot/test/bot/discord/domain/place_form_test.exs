@@ -46,4 +46,31 @@ defmodule Bot.Discord.Domain.PlaceFormTest do
       assert PlaceForm.read(unquote(Macro.escape(submitted))) == unquote(expected)
     end
   end
+
+  # Each says why, privately, and what may fix it; none repeats the place
+  # the member typed.
+  for {reason, expected} <- [
+        {:not_found, "Could not set the place: this event is no longer available to you."},
+        {:not_an_organizer, "Could not set the place: only the event's organizers can set it."},
+        {:already_took_place,
+         "Could not set the place: the event already took place, and only an event that has " <>
+           "not can have its place set."},
+        {:already_cancelled, "Could not set the place: the event is cancelled."},
+        {:place_too_long,
+         "Could not set the place: it is too long. Shorten it to at most 1024 characters, " <>
+           "then click Set place again."},
+        {:unavailable,
+         "Could not set the place: the server could not be reached or failed. " <>
+           "Try again in a moment."},
+        {:rejected,
+         "Could not set the place: the server refused. Ask whoever runs the bot, " <>
+           "whose log says why."},
+        {:crashed,
+         "Could not set the place: something went wrong in the bot. Try again, and if " <>
+           "it happens again, ask whoever runs the bot."}
+      ] do
+    test "says why the place was not set: #{reason}" do
+      assert PlaceForm.failure(unquote(reason)) == unquote(expected)
+    end
+  end
 end
