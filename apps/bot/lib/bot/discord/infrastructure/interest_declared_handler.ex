@@ -21,21 +21,26 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   Event (see `Bot.Discord.Infrastructure.DomainEventHandler`), holding
   back its later domain events until the server's retry follows. Because
   of that, the handler fails only when following could still work on a
-  retry (a read the follow needs or the mention refused, the post closed
-  again after its reopen, a drawing of a post not yet recorded that
-  failed), and when a moderator deleted the post or its status card,
-  which only a Janus admin can settle, by dismissing the held stream
-  message. Everything else succeeds: nothing to follow (an event a reader
-  acting for no Person does not see, a cancelled event, whose post is
-  closed and locked, no Person under the PersonId, or a Person with no
-  Discord account) is logged at info, naming the Person by PersonId
-  alone; a mention Discord refused to edit away is logged as a warning
-  naming the event and the post, since the Person follows already and
-  the redraw of the card on the `RosterChanged` that follows clears the
-  text.
+  retry (a read the follow needs, the mention or the reopen refused, the
+  post closed again after its reopen, a drawing of a post not yet
+  recorded that failed, a server that does not know the read of a
+  Person's Discord account yet, too little time left). Everything else
+  succeeds: nothing to follow (an event a reader acting for no Person
+  does not see, a cancelled event, whose post is closed and locked, an
+  event that took place, is settling up or done, no Person under the
+  PersonId, a Person with no Discord account, or one no longer on the
+  roster) is logged at info, naming the Person by PersonId alone; a post
+  or status card a moderator deleted, which nobody can follow, now or on
+  a retry, is logged as a warning naming the event and the post; a
+  mention Discord refused to edit away is logged as a warning naming the
+  event and the post, since the Person follows already and the redraw of
+  the card on the `RosterChanged` that follows clears the text.
 
-  Every step is idempotent, so a second delivery, a replay or a retry
-  makes the Person follow again, which changes nothing.
+  Every step is idempotent: a second delivery, a replay or a retry while
+  the Person is still on the roster and the event still takes interest
+  makes them follow again, which changes nothing for one who still
+  follows, and brings back one who left the post themselves, as any
+  mention of them would; one later than that follows nothing.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

@@ -9,43 +9,72 @@ defmodule Bot.Discord.Application.FollowEventPost do
   nobody. Only the text is edited, never the card's embed or buttons, so
   a follow never undoes a redraw of the card that ran meanwhile.
 
+  A follow runs while it still makes sense: the domain event may be
+  handled long after the click, by a replay or by the server's retry of
+  a frozen event, hours later.
+
   1. It reads the event as a reader acting for no Person. One it does not
      see (a draft, or gone) has no post: nothing to follow. A cancelled
      event's post is closed and locked, and reopening it so someone
-     follows an event that is off would be wrong: nothing to follow.
+     follows an event that is off would be wrong: nothing to follow. An
+     event that took place, is settling up or done takes no more
+     interest, and its post was likely closed for quiet long ago: nothing
+     to follow either.
   2. It reads the Person's Discord account. No Person has the PersonId (a
      merge of two Persons will leave one gone), or the Person has no
      Discord account (a web-only Person): nothing to follow.
-  3. An event with no post recorded has its whole post drawn by
+  3. It reads the Person's own participation status, from their personal
+     event view: one no longer on the roster (neither Interested nor
+     Going) follows nothing.
+  4. An event with no post recorded has its whole post drawn by
      `Bot.Discord.Application.DrawEventPost` first, as every handler for
-     an event makes sure its post exists, then the follow runs again.
-  4. The mention: a post Discord closed for quiet is not read first to
+     an event makes sure its post exists, then the follow runs again; an
+     event that still names no post then fails it (`:post_not_recorded`).
+  5. The mention: a post Discord closed for quiet is not read first to
      find it closed: Discord refuses the edit of a message in a closed
      post (`:post_closed`), and on that refusal the post is reopened, its
      lock left as a moderator set it, and the mention edited once more; a
      second refusal fails the follow rather than reopen the post again.
-     A post or status card a moderator deleted fails it too: the
-     reference is first writer wins, so no other post can be recorded,
-     and nobody can follow this one.
-  5. The mention edited away. The Person follows already, so a refusal
+     A post or status card a moderator deleted is reported, not failed:
+     the reference is first writer wins, so no other post can be
+     recorded, and nobody can follow this one, now or on a retry.
+  6. The mention edited away. The Person follows already, so a refusal
      here does not fail the follow: the redraw of the card that the
      `RosterChanged` recorded after `InterestDeclared` asks for sends an
      empty text, which clears the mention. The caller logs what was left.
-  6. The follow may have read the event before it was cancelled: the post
+  7. The follow may have read the event before it was cancelled: the post
      it reopened may be the one the cancel's run closed and locked, and
      its edits of the open post may land after the cancel's run drew it
-     and before that run closes it. So, whatever the clearing answered,
-     it reads the event again, and has the whole post of one cancelled
-     since drawn by `DrawEventPost`, which closes and locks it, as
-     `Bot.Discord.Application.UpdateStatusCard` does.
+     and before that run closes it. So once the edits are done, whatever
+     the clearing answered, and on every way out once it reopened the
+     post, a failed mention included, it reads the event again, and has
+     the whole post of one cancelled since drawn by `DrawEventPost`,
+     which closes and locks it, as `Bot.Discord.Application.UpdateStatusCard`
+     does; a follow that failed on an event cancelled since then has
+     nothing left to follow and ends as `:cancelled`. An event gone by
+     then has no post left to close. The retry knows whether the first
+     attempt reopened the post, and closes and locks again that of an
+     event it finds cancelled. One case is left: when that read fails on
+     the retry too, the follow fails, and a later run knows nothing of
+     the reopen, so it reads the event cancelled and leaves the post as
+     it is; the `EventCancelled` held behind the frozen event closes it,
+     unless a second bot of an overlapping deploy handled that one
+     before.
 
-  Any read the follow needs that the server refuses, and a mention
-  Discord refuses, fail the follow with the step and why. A follow
-  stopped by a failure that may pass is run again once, whole, the retry
-  started only with an attempt's time left before the deadline (see
-  `Bot.Discord.Application.Retry`): every step is idempotent, and a
-  Person who follows already follows again. A drawing it hands over keeps
-  its own rules, and its failure is the follow's.
+  Any read the follow needs that the server refuses, and a mention or
+  reopen Discord refuses, fail the follow with the step and why. Each
+  attempt, the first included, starts only with an attempt's time left
+  before the deadline (`:no_time_to_follow` otherwise), since the stream
+  kills the handler at its timeout, maybe between the mention and its
+  clearing. A follow stopped by a failure that may pass is run again
+  once, whole, the retry started only with an attempt's time left (see
+  `Bot.Discord.Application.Retry`): every step is idempotent. A drawing it
+  hands over keeps its own rules, and its failure is the follow's.
+
+  A Person still on the roster who left the post themselves is made to
+  follow it again by a replay of their `InterestDeclared`, as any mention
+  of them in the post would (an open point of the follow-system-line
+  spike, for the "Someone leaves the event post" policy).
   """
 
   alias Bot.Discord.Application.DrawEventPost
@@ -86,7 +115,9 @@ defmodule Bot.Discord.Application.FollowEventPost do
   from Discord (a moderator deleted it, or its status card), so nobody
   can follow it; or there was nothing to follow: the event is not one a
   reader acting for no Person sees (a draft, or gone), it is cancelled,
-  no Person has the PersonId, or the Person has no Discord account.
+  it takes no more interest (it took place, is settling up or done), the
+  Person is no longer on its roster, no Person has the PersonId, or the
+  Person has no Discord account.
   """
   @type outcome ::
           :followed
@@ -101,10 +132,11 @@ defmodule Bot.Discord.Application.FollowEventPost do
 
   @typedoc """
   Why a follow failed: too little time was left before the deadline to
-  start an attempt (`:no_time_to_follow`); the server names no post for the event once its
-  post was drawn (`:post_not_recorded`); the step the server or Discord
-  refused, and why; a failure that may pass with no time left to
-  retry; or why the drawing of the post it handed over failed.
+  start an attempt (`:no_time_to_follow`); the server names no post for
+  the event once its post was drawn (`:post_not_recorded`); the step the
+  server or Discord refused, and why; a failure that may pass with no
+  time left to retry; or why the drawing of the post it handed over
+  failed.
   """
   @type failure ::
           :no_time_to_follow
