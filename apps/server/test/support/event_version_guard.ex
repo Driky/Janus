@@ -4,10 +4,14 @@ defmodule Server.EventVersionGuard do
   test of `Server.DataCase` and `ServerWeb.ConnCase` ends by checking, in
   its own sandbox, that each Event's version on its row equals the highest
   Event version among its outbox rows (0 when it has none), and that its
-  outbox rows' versions are distinct, and fails naming the Events that
-  break it. A command that records a domain event about an Event without
-  advancing the Event's version, or by another count, fails the test that
-  runs it.
+  outbox rows' versions are exactly 1 up to that highest, each once
+  (distinct, and as many as the highest: within a test's sandbox no
+  retention deletes a row), and fails naming the Events that break it. A
+  command that records a domain event about an Event without advancing
+  the Event's version, or by another count, fails the test that runs it,
+  and so does one that advances it by more than it records while its last
+  domain event still takes the new version, which leaves a version
+  missing for good.
 
   A test that breaks it on purpose opts out with a tag named for what it
   does: `:writes_past_the_event_version`, for one that records or changes
@@ -32,6 +36,7 @@ defmodule Server.EventVersionGuard do
   GROUP BY events.id, events.version
   HAVING events.version <> coalesce(max(outbox.event_version), 0)
     OR count(outbox.event_version) <> count(DISTINCT outbox.event_version)
+    OR count(outbox.event_version) <> coalesce(max(outbox.event_version), 0)
   ORDER BY events.id
   """
 
@@ -49,7 +54,8 @@ defmodule Server.EventVersionGuard do
         raise ExUnit.AssertionError,
           message:
             "the Event version is broken: each Event's version on its row must equal the " <>
-              "highest Event version of its outbox rows, which must be distinct. A command " <>
+              "highest Event version of its outbox rows, which must be exactly 1 up to that " <>
+              "highest, each once. A command " <>
               "that records domain events about an Event advances its version by one per " <>
               "domain event (see Server.EventPlanning.Infrastructure.EventVersions):\n" <>
               Enum.map_join(breaking, "\n", &describe/1)
