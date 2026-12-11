@@ -693,6 +693,63 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert_received :closed_and_locked
   end
 
+  # The follow reopened the post, the mention failed for a moment and so
+  # did the read that would have said the event was cancelled since. The
+  # retry reads it cancelled: it remembers the post was reopened, so it
+  # draws the whole post, which closes and locks it again, rather than
+  # leave it open.
+  test "closes and locks again the post the first attempt reopened when its retry finds the event cancelled since" do
+    stale = event(%{})
+    cancelled = %{stale | status: "cancelled"}
+    unavailable = {:discord_unavailable, :timeout}
+
+    reopened = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: stale.title,
+      applied_tag_ids: [@cancelled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: true
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, reopened} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+      {:error, unavailable}
+    end)
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :cancelled}
+    assert_received :closed_and_locked
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
