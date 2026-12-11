@@ -480,7 +480,8 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     test_pid = self()
 
     stub_no_other_posts()
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    # Read again once the post is redrawn, as a run that reopens a post does.
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
 

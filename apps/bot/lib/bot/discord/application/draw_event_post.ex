@@ -204,6 +204,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
           {:ok, :drawn} -> sweep(ports, event, scan)
           {:ok, {:post_gone, _post_id}} = gone -> {gone, scan}
           {:error, _failure} = failed -> {failed, scan}
+          {:cancelled_since, current} -> ensure_post(ports, current, scan)
         end
 
       # A moderator deleted it. The reference is first writer wins, so no
@@ -228,12 +229,31 @@ defmodule Bot.Discord.Application.DrawEventPost do
         with {:ok, :drawn} <- edit_status_card(ports, event, post_id),
              do: retitle(ports, event, post, tag_ids)
 
-      close(ports, event, post_id, drawn)
+      ports |> close(event, post_id, drawn) |> read_again(ports, event, post)
     else
       {:error, _failure} = failed ->
         if post.archived?, do: failed, else: close(ports, event, post_id, failed)
     end
   end
+
+  # A run that read the event before it was cancelled may have reopened
+  # the post the cancel's run had closed and locked, then redrawn it as it
+  # read it, whatever its redraw did after: so a run that reopened the post
+  # of an event it read not cancelled reads the event again once done
+  # with the post, and one cancelled since has its post drawn again, as
+  # cancelled, which closes and locks it. A cancel's run that comes after
+  # the reopen closes the post itself. A read that fails fails the run,
+  # which runs again when the failure may pass.
+  defp read_again(drawn, ports, %Event{status: status} = event, %ForumPost{archived?: true})
+       when status != "cancelled" do
+    case ports.server.get_event(event.event_id, nil) do
+      {:ok, %Event{status: "cancelled"} = current} -> {:cancelled_since, current}
+      {:ok, %Event{}} -> drawn
+      {:error, reason} -> {:error, {:read_event, reason}}
+    end
+  end
+
+  defp read_again(drawn, _ports, _event, _post), do: drawn
 
   defp edit_status_card(ports, event, post_id) do
     case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
