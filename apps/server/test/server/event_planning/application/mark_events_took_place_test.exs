@@ -103,6 +103,33 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
              {%{marked: 0, failed: []}, :cancelled, []}
   end
 
+  # The event's date changes between the run's read of it, ended, and its
+  # mark, as a reschedule committing then would (written with SQL, since
+  # no use case changes a date yet): the run decided on a date that is no
+  # longer the event's, so it leaves the event scheduled, for the next run
+  # to judge by its new date.
+  for {label, new_date} <- [
+        {"start", "starts_at = starts_at + make_interval(days => 1)"},
+        {"duration", "duration_minutes = duration_minutes + 60"}
+      ] do
+    test "skips an event whose #{label} changed between the run's read and its mark, recording no EventTookPlace" do
+      event = publish!()
+      after_its_end = DateTime.add(@ends_at, 1, :second)
+
+      LateEventRepository.compete_before_mark(fn ->
+        Repo.query!(
+          "UPDATE event_planning.events SET #{unquote(new_date)} WHERE id = $1",
+          [Ecto.UUID.dump!(event.id.value)]
+        )
+      end)
+
+      outcome = MarkEventsTookPlace.run(LateEventRepository, after_its_end, @batch_size)
+
+      assert {outcome, stored_status(event), recorded("EventTookPlace")} ==
+               {%{marked: 0, failed: []}, :scheduled, []}
+    end
+  end
+
   # Only a scheduled event is marked, once its end has passed: one under
   # way has not taken place yet, a tentative date says nothing, a draft
   # was never published and a cancelled event is off.
