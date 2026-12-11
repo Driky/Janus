@@ -240,6 +240,25 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:ok, expected_participation, expected_recorded}
   end
 
+  # The fact first, then the roster change it caused: a participant on the
+  # roster who says they are not coming leaves it.
+  for status <- [:interested, :going] do
+    test "makes a participant #{status} Declined, recording ParticipationDeclined, then RosterChanged" do
+      event = event(:scheduled)
+      on_roster = participation(unquote(status))
+      expected_participation = participation(:declined)
+
+      expected_recorded = [
+        %ParticipationDeclined{event_id: @event_id, person_id: @person},
+        %RosterChanged{event_id: @event_id}
+      ]
+
+      result = Participation.decline_participation(event, @person, on_roster)
+
+      assert result == {:ok, expected_participation, expected_recorded}
+    end
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
