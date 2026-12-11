@@ -101,6 +101,19 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert received_in_order(1) == Enum.map(expected, &{:posted, &1})
   end
 
+  # Another run holds the request, its lease not over: a second bot of an
+  # overlapping deploy, handling the same domain event live, may be
+  # posting it right now. This run posts nothing and fails, so the Event
+  # freezes and the server's retry finds the request completed, or
+  # resumes it once that run's lease is over.
+  test "posts nothing and fails when another run holds the claim" do
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+    stub_claim(:held)
+
+    assert AskToConfirm.run(ports(), request()) == {:error, {:claim_request, :held}}
+  end
+
   # Nobody to ask: those on the roster are all Going already, or have no
   # Discord account. No message is read nor posted.
   test "asks nobody, posting nothing, when nobody Interested has a Discord account" do
