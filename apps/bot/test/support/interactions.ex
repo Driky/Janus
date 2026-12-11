@@ -14,10 +14,13 @@ defmodule Bot.Test.Interactions do
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
   alias Nostrum.Struct.Component
+  alias Nostrum.Struct.Component.Option
+  alias Nostrum.Struct.Embed
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.Member
   alias Nostrum.Struct.Guild.Role
   alias Nostrum.Struct.Interaction
+  alias Nostrum.Struct.Message
   alias Nostrum.Struct.User
 
   # Discord's interaction types for a slash command and for a click on a
@@ -67,7 +70,8 @@ defmodule Bot.Test.Interactions do
   component interaction (type 3) on a string select (component type 3),
   by the member Ada, with the values of the options she picked, `values`.
   The custom ID and the values are all the pick says about the dropdown,
-  as after a restart.
+  as after a restart. The message it came from is the event list
+  (`event_list_message/0`).
   """
   def select_interaction(custom_id, values) do
     %Interaction{
@@ -81,8 +85,64 @@ defmodule Bot.Test.Interactions do
         component_type: @string_select,
         values: values
       },
+      message: event_list_message(),
       member: member(),
       user: %User{id: @user_id, username: "ada", global_name: "Ada"}
+    }
+  end
+
+  @doc """
+  The event list as Discord hands it back with a pick in its dropdown,
+  decoded by Nostrum into its structs, every field Discord left out nil:
+  an embed of one event, the dropdown in an action row, then Refresh in
+  another.
+  """
+  def event_list_message do
+    %Message{
+      id: 1_400_000_000_000_000_001,
+      channel_id: 1_400_000_000_000_000_002,
+      content: "",
+      embeds: [
+        %Embed{
+          type: "rich",
+          title: "Events",
+          fields: [
+            %Embed.Field{name: "Picnic by the lake", value: "Scheduled", inline: false}
+          ]
+        }
+      ],
+      components: [
+        %Component{
+          type: @action_row,
+          components: [
+            %Component{
+              type: @string_select,
+              custom_id: "open_listed_event",
+              placeholder: "Open an event",
+              min_values: 1,
+              max_values: 1,
+              options: [
+                %Option{
+                  label: "Picnic by the lake",
+                  value: "0193f1a2-7b3c-7def-8123-456789abcdef",
+                  description: "Scheduled"
+                }
+              ]
+            }
+          ]
+        },
+        %Component{
+          type: @action_row,
+          components: [
+            %Component{
+              type: @button,
+              style: 2,
+              label: "Refresh",
+              custom_id: "refresh_event_list"
+            }
+          ]
+        }
+      ]
     }
   end
 

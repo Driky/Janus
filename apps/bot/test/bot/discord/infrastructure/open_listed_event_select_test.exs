@@ -26,6 +26,10 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
       {:ok, %{person_id: @person_id, created?: false, roles: []}}
     end)
 
+    # The list drawn again after each pick; the tests of that redraw
+    # expect it.
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
     stub_guild_without_admin_rights()
   end
 
@@ -156,6 +160,78 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
 
       assert_received {:followed_up, ^expected_follow_up}
       assert ended == expected_ending
+    end
+  end
+
+  # Discord keeps the option picked shown in the dropdown, and sends no
+  # interaction for the same option picked again, until the message is
+  # edited: the list is drawn again as the pick handed it back, which the
+  # server is not asked for, whatever the answer.
+  for {label, values} <- [
+        {"the view of the event picked", [@event_id]},
+        {"the answer to a value that is no event ID", ["Picnic by the lake"]}
+      ] do
+    test "draws the list again as the pick handed it back after #{label}, so its dropdown shows no pick" do
+      interaction = select_interaction(@custom_id, unquote(values))
+
+      expected_reset = %{
+        embeds: [
+          %{
+            type: "rich",
+            title: "Events",
+            fields: [%{name: "Picnic by the lake", value: "Scheduled", inline: false}]
+          }
+        ],
+        components: [
+          %{
+            type: 1,
+            components: [
+              %{
+                type: 3,
+                custom_id: "open_listed_event",
+                placeholder: "Open an event",
+                min_values: 1,
+                max_values: 1,
+                options: [
+                  %{
+                    label: "Picnic by the lake",
+                    value: "0193f1a2-7b3c-7def-8123-456789abcdef",
+                    description: "Scheduled"
+                  }
+                ]
+              }
+            ]
+          },
+          %{
+            type: 1,
+            components: [
+              %{type: 2, style: 2, label: "Refresh", custom_id: "refresh_event_list"}
+            ]
+          }
+        ]
+      }
+
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+      stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+        {:ok, view(@discord_server_id)}
+      end)
+
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> {:ok} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {_ended, _log} =
+        with_interaction_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert_received {:edited, ^expected_reset}
     end
   end
 
