@@ -5,6 +5,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   `Bot.Discord.Domain.WithdrawalNotice`).
   """
 
+  alias Bot.Discord.Application.Retry
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.PersonalEventView
@@ -23,7 +24,13 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   `person_id` withdrew, for the domain event `envelope_id`, with `ports`.
   """
   @spec run(map(), String.t(), String.t(), String.t()) :: {:ok, term()} | {:error, term()}
-  def run(%{server: server} = ports, envelope_id, event_id, person_id) do
+  def run(ports, envelope_id, event_id, person_id) do
+    Retry.once(ports, attempt(ports, envelope_id, event_id, person_id), fn ->
+      attempt(ports, envelope_id, event_id, person_id)
+    end)
+  end
+
+  defp attempt(%{server: server} = ports, envelope_id, event_id, person_id) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{status: status}} when status in @no_longer_open -> {:ok, :no_longer_open}
       {:ok, %Event{} = event} -> name_participant(ports, envelope_id, event, person_id)
@@ -72,9 +79,29 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
          notice,
          unmentionable
        ) do
-    {:ok, bot_user_id} = forums.bot_user_id()
     search_from = WithdrawalNotice.search_from(envelope_id)
 
+    with {:ok, bot_user_id} <- bot_user(forums),
+         do:
+           post_once(
+             messages,
+             post_id,
+             bot_user_id,
+             envelope_id,
+             search_from,
+             notice,
+             unmentionable
+           )
+  end
+
+  defp bot_user(forums) do
+    case forums.bot_user_id() do
+      {:ok, bot_user_id} -> {:ok, bot_user_id}
+      {:error, reason} -> {:error, {:bot_user, reason}}
+    end
+  end
+
+  defp post_once(messages, post_id, bot_user_id, envelope_id, search_from, notice, unmentionable) do
     case posted?(messages, post_id, bot_user_id, envelope_id, search_from) do
       {:ok, true} -> {:ok, {:already_posted, unmentionable}}
       {:ok, false} -> posted(messages.create_message(post_id, notice), post_id, unmentionable)
