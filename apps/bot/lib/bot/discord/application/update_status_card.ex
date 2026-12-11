@@ -105,11 +105,16 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   defp attempt(%{server: server} = ports, event_id, missing_post) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{forum_post: %EventForumPost{post_id: nil}}} -> missing(missing_post)
-      {:ok, %Event{status: "cancelled"}} -> :whole_post
-      {:ok, %Event{} = event} -> edit(ports, event)
+      {:ok, %Event{} = event} -> edit_or_draw(ports, event)
       {:error, :not_found} -> {:ok, :not_published}
       {:error, reason} -> {:error, {:read_event, reason}}
     end
+  end
+
+  # An event whose post ends closed for good (cancelled or done) has its
+  # whole post drawn, which closes and locks it again once redrawn.
+  defp edit_or_draw(ports, event) do
+    if Event.post_closed_for_good?(event), do: :whole_post, else: edit(ports, event)
   end
 
   defp missing(:draw), do: :whole_post
