@@ -4,6 +4,8 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
   # mode.
   use Server.DataCase, async: false
 
+  import ExUnit.CaptureLog
+
   alias Server.DomainEvents
   alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed}
   alias Server.DomainEventsFixture, as: Fixture
@@ -83,6 +85,37 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
     expected_envelope_id = written.event_id
 
     assert_receive {:handled, %{event_id: ^expected_envelope_id}}
+  end
+
+  # The database away for a moment: the consumer tries again soon, well
+  # before the poll, rather than wait for a wake-up that may not come.
+  test "tries again after a failure, long before the poll" do
+    consumer = new_consumer()
+    notebook = new_notebook_reported()
+    failure_backoff = 10
+    :ok = ConsumerPositions.save(consumer, Feed.last_position())
+    _pubsub = start_supervised!({Phoenix.PubSub, name: @quiet_pubsub})
+
+    {:ok, _note_ids, [written]} =
+      DomainEvents.transact(Fixture.write_notes(notebook, ["database away once"]))
+
+    expected_envelope_id = written.event_id
+
+    {_pid, _log} =
+      with_log(fn ->
+        pid =
+          start_supervised!(
+            {Consumer,
+             consumer: consumer,
+             handler: ConsumerSpy,
+             poll_interval: @no_poll,
+             failure_backoff: failure_backoff,
+             pubsub: @quiet_pubsub}
+          )
+
+        assert_receive {:handled, %{event_id: ^expected_envelope_id}}
+        pid
+      end)
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.

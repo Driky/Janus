@@ -9,7 +9,8 @@ defmodule Server.DomainEventsFixture.ConsumerSpy do
 
   A note's body scripts what handling it does: `"crash"` raises, as a bug
   would; `"database away"` raises the error of a pool that could not hand
-  out a connection.
+  out a connection; `"database away once"` raises it the first time the
+  process handling it handles it, and handles it the next.
   """
 
   @behaviour Server.DomainEvents.ConsumerHandler
@@ -38,6 +39,12 @@ defmodule Server.DomainEventsFixture.ConsumerSpy do
 
   defp act(_pid, "database away", _stored),
     do: raise(DBConnection.ConnectionError, "the connection to Postgres was lost")
+
+  defp act(pid, "database away once", stored) do
+    if Process.put({__MODULE__, :away_once, stored.event_id}, true),
+      do: act(pid, :handled, stored),
+      else: act(pid, "database away", stored)
+  end
 
   defp act(pid, _body, stored) do
     send(pid, {:handled, stored})
