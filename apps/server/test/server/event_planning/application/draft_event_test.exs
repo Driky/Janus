@@ -430,37 +430,79 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   end
 
   # The draft drafted again from is part of what a key names, as any other
-  # field of the request: reusing the key with another is a client's
-  # mistake. Each row: the first request's source and the retry's, nil for
-  # a new event.
-  for {label, first_source, retry_source} <- [
-        {"drafted again from a draft, under a key that drafted a new event", nil, :first},
-        {"drafted again from another draft, under a key that drafted again", :first, :second},
-        {"for a new event, under a key that drafted again", :first, nil}
-      ] do
-    test "refuses a request #{label}", %{idempotency_key: idempotency_key} do
-      expected_field_path = [:idempotency_key]
-      sources = %{first: drafted_with_place!("The boathouse"), second: drafted_with_place!("")}
-      source_id = fn name -> name && sources[name].id.value end
+  # field of the request: reusing the key with another source, or with
+  # none, is a client's mistake, refused naming the key.
+  test "refuses a key that drafted a new event, reused to draft again from a draft",
+       %{idempotency_key: idempotency_key} do
+    expected_field_path = [:idempotency_key]
+    source = drafted_with_place!("The boathouse")
 
-      {:ok, _first, :drafted} =
-        DraftEvent.run(
-          EctoEventRepository,
-          ForumChannelsStubs.WithForum,
-          request(idempotency_key, %{drafted_again_from: source_id.(unquote(first_source))}),
-          @now
-        )
+    {:ok, _first, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: nil}),
+        @now
+      )
 
-      result =
-        DraftEvent.run(
-          EctoEventRepository,
-          ForumChannelsStubs.WithForum,
-          request(idempotency_key, %{drafted_again_from: source_id.(unquote(retry_source))}),
-          @now
-        )
+    result =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: source.id.value}),
+        @now
+      )
 
-      assert {:error, {:invalid, ^expected_field_path, _message}} = result
-    end
+    assert {:error, {:invalid, ^expected_field_path, _message}} = result
+  end
+
+  test "refuses a key that drafted again from a draft, reused to draft again from another",
+       %{idempotency_key: idempotency_key} do
+    expected_field_path = [:idempotency_key]
+    first_source = drafted_with_place!("The boathouse")
+    other_source = drafted_with_place!("The lakeside pavilion")
+
+    {:ok, _first, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: first_source.id.value}),
+        @now
+      )
+
+    result =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: other_source.id.value}),
+        @now
+      )
+
+    assert {:error, {:invalid, ^expected_field_path, _message}} = result
+  end
+
+  test "refuses a key that drafted again from a draft, reused for a new event",
+       %{idempotency_key: idempotency_key} do
+    expected_field_path = [:idempotency_key]
+    source = drafted_with_place!("The boathouse")
+
+    {:ok, _first, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: source.id.value}),
+        @now
+      )
+
+    result =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: nil}),
+        @now
+      )
+
+    assert {:error, {:invalid, ^expected_field_path, _message}} = result
   end
 
   # The mode is part of what a key names: a call for interest and a fixed
