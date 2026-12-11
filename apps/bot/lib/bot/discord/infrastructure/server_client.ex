@@ -537,7 +537,12 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @doc """
   Declines a Person's participation like `decline_participation/2`,
   giving up after `timeout_ms` milliseconds, with `client_options` as for
-  `ping/2`. A failure is logged.
+  `ping/2`. A failure is logged. The call is never tried again: a
+  timeout, a lost connection or a 5xx may come after the server committed
+  it, and a retry could then land after a newer answer of the same
+  member, a click on Interested, and make them Declined again. Such a
+  failure is `:unavailable`, and the member's next click is their latest
+  answer.
   """
   @spec decline_participation(String.t(), String.t(), pos_integer(), keyword()) ::
           :ok | {:error, Server.decline_participation_failure()}
