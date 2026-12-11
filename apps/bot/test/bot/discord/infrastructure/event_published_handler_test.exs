@@ -43,13 +43,15 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
   end
 
   # The dispatcher logs only the shape of what a handler returns, so the
-  # handler logs why, with what fixes it, as an error.
+  # handler logs why, with what fixes it, as an error. The stream logs
+  # that the Event froze; meanwhile Refresh draws the post.
   test "logs why it could not draw the post, with what fixes it, and returns the failure" do
     untagged_forum = %{forum() | available_tags: []}
 
     expected_line =
       "[error] Drawing the forum post of event #{@event_id} failed: the forum has no " <>
-        "Gauging interest tag (someone renamed or deleted it): run /setup again"
+        "Gauging interest tag (someone renamed or deleted it): run /setup again, which puts " <>
+        "the tags back. Meanwhile the organizer's Refresh on the setup card draws it."
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
