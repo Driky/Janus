@@ -79,11 +79,11 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   ports' `drawn`, for the caller to log what only the log can say.
   """
 
+  alias Bot.Discord.Application.ClosedForGoodPost
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Application.Retry
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
-  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.WithdrawalNotice
 
@@ -243,25 +243,8 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # Nothing is posted on a cancelled or done event, whose post must stay
   # closed and locked (`Event.post_closed_for_good?/1`). `nothing` is the
   # outcome that says why.
-  defp closed_for_good(_ports, %Event{forum_post: %EventForumPost{post_id: nil}}, nothing),
-    do: {:ok, nothing}
-
-  defp closed_for_good(
-         %{posts: posts},
-         %Event{forum_post: %EventForumPost{post_id: post_id}},
-         nothing
-       ) do
-    case posts.fetch_post(post_id) do
-      {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, nothing}
-      {:ok, %ForumPost{}} -> {:close_for_good, post_id, nothing}
-      # A moderator deleted it: nothing to close.
-      {:error, :unknown_channel} -> {:ok, nothing}
-      # This run did not reopen the post: closing a cancelled or done
-      # event's post is its own handler's job, so the notice does not hold
-      # the event back over it, and reports it.
-      {:error, reason} -> {:ok, {:cancelled_post_not_closed, post_id, {:read_post, reason}}}
-    end
-  end
+  defp closed_for_good(%{posts: posts}, event, nothing),
+    do: ClosedForGoodPost.check(posts, event, nothing)
 
   defp name_participant(%{server: server} = ports, envelope_id, event, person_id) do
     case server.get_person_discord_account_and_name(person_id) do
@@ -327,9 +310,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   defp read_again(%{server: server} = ports, %Event{event_id: event_id}, posted) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{} = event} ->
-        if Event.post_closed_for_good?(event),
-          do: with({:ok, _drawn} <- draw(ports, event_id), do: posted),
-          else: posted
+        closed_again(ports, event, posted)
 
       # Gone since: no post is left to close.
       {:error, :not_found} ->
@@ -338,6 +319,12 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
       {:error, reason} ->
         {:error, {:read_event, reason}}
     end
+  end
+
+  defp closed_again(ports, %Event{event_id: event_id} = event, posted) do
+    if Event.post_closed_for_good?(event),
+      do: with({:ok, _drawn} <- draw(ports, event_id), do: posted),
+      else: posted
   end
 
   defp bot_user(forums) do

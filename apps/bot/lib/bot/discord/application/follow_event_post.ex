@@ -94,12 +94,12 @@ defmodule Bot.Discord.Application.FollowEventPost do
   spike, for the "Someone leaves the event post" policy).
   """
 
+  alias Bot.Discord.Application.ClosedForGoodPost
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Application.Retry
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.Following
-  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.PersonalEventView
 
   # The statuses past the point where the event takes interest, cancelled
@@ -271,25 +271,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # follow may have reopened it and stopped before it could close it
   # again. A post found open has its whole post drawn, which closes and
   # locks it. `nothing` is the outcome that says why nothing is followed.
-  defp closed_for_good(_ports, %Event{forum_post: %EventForumPost{post_id: nil}}, nothing),
-    do: {:ok, nothing}
-
-  defp closed_for_good(
-         %{posts: posts},
-         %Event{forum_post: %EventForumPost{post_id: post_id}},
-         nothing
-       ) do
-    case posts.fetch_post(post_id) do
-      {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, nothing}
-      {:ok, %ForumPost{}} -> {:close_for_good, post_id, nothing}
-      # A moderator deleted it: nothing to close.
-      {:error, :unknown_channel} -> {:ok, nothing}
-      # This run did not reopen the post: closing a cancelled or done
-      # event's post is its own handler's job, so the follow does not hold
-      # the event back over it, and reports it.
-      {:error, reason} -> {:ok, {:cancelled_post_not_closed, post_id, {:read_post, reason}}}
-    end
-  end
+  defp closed_for_good(%{posts: posts}, event, nothing),
+    do: ClosedForGoodPost.check(posts, event, nothing)
 
   defp follow_as(%{server: server} = ports, event, person_id) do
     case server.get_person_discord_account(person_id) do
