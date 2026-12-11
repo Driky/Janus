@@ -28,6 +28,26 @@ defmodule Bot.Discord.Domain.EventChoiceTest do
     assert EventChoice.choice(entry) == expected_choice
   end
 
+  # A call for interest's date may still move, as every card marks it.
+  test "marks the date of a call for interest as tentative" do
+    entry =
+      entry(%{
+        title: "Board games",
+        mode: :call_for_interest,
+        status: "gauging_interest",
+        schedule: %EventSchedule{
+          starts_at: ~U[2026-12-12 18:00:00Z],
+          ends_at: ~U[2026-12-12 21:00:00Z],
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        }
+      })
+
+    expected_name = "Board games · Sat 12 Dec 2026 (tentative)"
+
+    assert EventChoice.choice(entry).name == expected_name
+  end
+
   # A call for interest with no date yet, or a date poll still open.
   test "names an event with no start yet by its title and that it has no date" do
     entry = entry(%{title: "Board games", mode: :call_for_interest, status: "gauging_interest"})
