@@ -20,7 +20,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   With a post recorded, the draw reopens it when it is closed (its lock
   kept), edits its status card, changes its title and tag when they
   differ, closes and locks a cancelled event's post again, and sweeps
-  the forum for duplicates: it repairs what a change to the roster, which only edits the status card, never does (a status
+  the forum for duplicates: it repairs what a change to the roster or
+  the place, which only edits the status card, never does (a status
   change that reached the bot through no domain event it handles, a
   duplicate whose delete Discord refused, a sweep that stopped) and a
   status card redraw of the status card edits that failed or was lost.
@@ -41,13 +42,14 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   acknowledged with a deferred update first, so a draw of a few seconds
   keeps the interaction alive. It may race a redraw of the same status
   card by the status card edits: both read the event when they run, so
-  the card ends up right after the next change to the roster or Refresh.
+  the card ends up right after the next change to the roster or the
+  place, or Refresh.
 
   The card is private and ephemeral: once the organizer dismissed it or
   reloaded Discord, nothing draws that post until a later domain event
   handler for the event runs (for a recorded post, nothing but a change
-  to the roster, which edits the status card alone), and only the log
-  says so.
+  to the roster or the place, which edits the status card alone), and
+  only the log says so.
   """
 
   alias Bot.Discord.Application.ReadEvent
