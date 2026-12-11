@@ -144,6 +144,27 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert_received {:sent, %{"drafted_again_from" => ^source_id}}
   end
 
+  # A New event form names no draft. The key is left out, not sent as
+  # null, so a server older than the field, which takes none it does not
+  # describe, still drafts the submissions of the New event and Call for
+  # interest forms.
+  test "draft_event leaves out the draft drafted again from for a new event", %{bypass: bypass} do
+    absent_key = "drafted_again_from"
+    request = Map.put(draft_request(), :drafted_again_from, nil)
+    test_process = self()
+
+    Bypass.expect_once(bypass, "POST", "/api/events", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:sent, JSON.decode!(body)})
+      respond(conn, 201, @event_body)
+    end)
+
+    _result = ServerClient.draft_event(request)
+
+    assert_received {:sent, body}
+    refute Map.has_key?(body, absent_key)
+  end
+
   # The reply tells the member what to do from the reason, so a refusal of
   # each rule the member can put right has its own; the server's words on
   # a refused start say whether it is past or skipped by the zone's clocks.
