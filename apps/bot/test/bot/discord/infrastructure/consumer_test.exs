@@ -86,7 +86,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # Every member sees /event, which drafts an event or opens one, but only
   # in a server (context 0), where events belong. Each subcommand is an
   # option of type 1; /event view takes the event's name, a string option
-  # (type 3) whose suggestions the bot gives as the member types.
+  # (type 3) whose suggestions the bot gives as the member types, at most
+  # 100 characters, as a title holds.
   @event_command %{
     name: "event",
     description: "Draft an event, or open your view of one",
@@ -108,7 +109,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
             name: "name",
             description: "The event's name: pick one of the suggestions",
             required: true,
-            autocomplete: true
+            autocomplete: true,
+            max_length: 100
           }
         ]
       }
