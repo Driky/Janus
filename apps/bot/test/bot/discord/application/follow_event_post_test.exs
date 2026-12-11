@@ -126,6 +126,44 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert received_in_order(2) == [:created, {:text_edited, mention}]
   end
 
+  # Discord closes a post that goes quiet and refuses to edit a message in
+  # it (50083). The refusal, not a read of the post first, has it
+  # reopened, its lock left as a moderator set it: reopen_post would clear
+  # the lock.
+  test "reopens a post Discord closed when the mention is refused for it, leaving its lock, and mentions again" do
+    mention = %{content: "<@#{@discord_user_id}>", mentions: [@discord_user_id]}
+    cleared = %{content: "", mentions: []}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, ^mention ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id ->
+      send(test_pid, :reopened)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->
+      send(test_pid, {:text_edited, text})
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
+
+    assert received_in_order(3) == [
+             :reopened,
+             {:text_edited, mention},
+             {:text_edited, cleared}
+           ]
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
