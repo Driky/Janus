@@ -74,6 +74,19 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert ended_lines(log) == 1
   end
 
+  # A dropdown is a message component, as a button is, but not one.
+  test "logs one info line naming a pick in a dropdown and its dropdown's custom ID" do
+    interaction = select_interaction("retired_dropdown", ["0193f1a2-7b3c-7def-8123-456789abcdef"])
+
+    expected_line =
+      ~r/\[info\] Interaction 1300000000000000012 \(dropdown, custom ID "retired_dropdown"\) by member 80351110224678912 in Discord server 1100000000000000001 ended in \d+ ms: refused \(unknown_action\)\.\n/
+
+    log = handle_logging(interaction)
+
+    assert log =~ expected_line
+    assert ended_lines(log) == 1
+  end
+
   # What the member typed (a title, a description) may name people or
   # places, so it never reaches the log: only IDs and outcome names do.
   test "logs one info line naming a form submission and its form's custom ID, without what the member typed" do
