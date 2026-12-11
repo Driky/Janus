@@ -169,6 +169,34 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButtonTest do
     assert ended == {:refused, :rejected}
   end
 
+  # A bug in the bot still gets the member an answer, and is logged without
+  # the arguments its stack frames carry.
+  test "says privately that it could not withdraw the member, logs the crash and ends refused as crashed, when withdrawing crashes" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: WithdrawReply.not_confirmed(), flags: 64}
+
+    expected_line =
+      "[error] Withdrawing from the button interaction 1300000000000000002 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :withdraw_participation, fn _event_id, _person_id ->
+      raise ArgumentError, "bad port"
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert log =~ expected_line
+    refute log =~ "bad port"
+    assert ended == {:refused, :crashed}
+  end
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :withdraw_participation, fn _event_id, _person_id ->
