@@ -247,6 +247,12 @@ defmodule ServerWeb.EventControllerTest do
            "/schedule/starts_at_local"},
           {"a time zone the server does not know",
            %{"schedule" => %{"time_zone" => "Europe/Pariss"}}, "/schedule/time_zone"},
+          {"a fixed date with a null schedule", %{"schedule" => nil}, "/schedule"},
+          {"a call for interest's tentative start in the past",
+           %{
+             "mode" => "call_for_interest",
+             "schedule" => %{"starts_at_local" => "2020-06-12T18:00"}
+           }, "/schedule/starts_at_local"},
           {"a Discord server ID with a final newline",
            %{
              "server" => %{
