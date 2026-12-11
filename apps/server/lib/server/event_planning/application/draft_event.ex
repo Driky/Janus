@@ -36,6 +36,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
+  alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
@@ -58,16 +59,19 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   nil when the client states none, as a client older than the mode does,
   and its schedule, nil for a call for interest with no date yet. With no
   mode, the schedule states it, as it did before the mode: a schedule is
-  a fixed date, none a call for interest.
+  a fixed date, none a call for interest. A request drafted again from a
+  draft names that draft by its EventId (`drafted_again_from`); a new
+  event names none, the key left out or nil.
   """
   @type input :: %{
-          acting_person_id: String.t(),
-          idempotency_key: String.t(),
-          discord_server_id: String.t(),
-          title: String.t(),
-          description: String.t(),
-          mode: String.t() | nil,
-          schedule: schedule() | nil
+          optional(:drafted_again_from) => String.t() | nil,
+          required(:acting_person_id) => String.t(),
+          required(:idempotency_key) => String.t(),
+          required(:discord_server_id) => String.t(),
+          required(:title) => String.t(),
+          required(:description) => String.t(),
+          required(:mode) => String.t() | nil,
+          required(:schedule) => schedule() | nil
         }
 
   @typedoc """
@@ -189,7 +193,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
          {:ok, title} <- valid([:title], Title.new(input.title)),
          {:ok, description} <- valid([:description], Description.new(input.description)),
          {:ok, mode} <- mode(input.mode),
-         {:ok, schedule} <- schedule(mode, input.schedule, now) do
+         {:ok, schedule} <- schedule(mode, input.schedule, now),
+         {:ok, place} <- place(events, Map.get(input, :drafted_again_from)) do
       {event, event_drafted} =
         Event.draft(
           events.next_id(),
@@ -199,11 +204,20 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           description,
           mode,
           schedule,
-          nil
+          place
         )
 
       {:ok, {event, event_drafted}}
     end
+  end
+
+  # A new event has no place; one drafted again from a draft gets the
+  # place that draft holds now.
+  defp place(_events, nil), do: {:ok, nil}
+
+  defp place(events, drafted_again_from) do
+    {:ok, source} = events.fetch(EventId.new!(drafted_again_from))
+    {:ok, source.place}
   end
 
   # An event is posted in its Discord server's forum channel, which a
