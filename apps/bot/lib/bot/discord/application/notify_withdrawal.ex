@@ -46,7 +46,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
      earlier delivery, a replay or a retry, and nothing is posted again.
      The marker deduplicates runs one after another, not runs at the same
      time: two bots of an overlapping deploy may both search before
-     either posts, and both post (see 7). Each page is read only with an
+     either posts, and both post (see 9). Each page is read only with an
      attempt's time left before the deadline (`{:search_out_of_time,
      pages_read}` otherwise, saying how many pages it read): a run the
      stream kills between its search and its post could post twice. So
@@ -67,19 +67,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
      again. A post a moderator deleted, found by the search or the post,
      is reported, not failed: the reference is first writer wins, so no
      other post can be recorded, and nobody can read a notice in this one,
-     now or on a retry. Once it posted the notice, or found one, it
-     searches the post again, by the same rules, for every notice of the
-     domain event the bot posted, and deletes all but the oldest (the
-     lowest snowflake), so every run that ends leaves the same one notice:
-     of two overlapping runs, the last to post sees both, since its search
-     follows its own post, which follows the other's. Both may have
-     notified the organizers once each before the sweep, and a mention's
-     notification may outlive the deleted message. A duplicate another
-     run deleted first counts as deleted. A delete Discord refuses, or a
-     sweep it refuses to list for or that runs out of time, does not fail
-     the run: the notice is posted, and failing would freeze the Event
-     for a retry that posts nothing new. It goes to the ports' `swept`,
-     for the caller to warn of, naming the post and the message.
+     now or on a retry.
   8. The run may have read the event before it was cancelled or archived:
      the post it reopened may be the one the cancel's run closed and
      locked, and its notice may have landed on the open post after that
@@ -89,7 +77,36 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
      `Bot.Discord.Application.FollowEventPost` does. Should that read or
      drawing fail, the run fails, and the retry of the frozen event finds
      the notice posted and the event cancelled, and closes the post as in
-     1.
+     1; a drawing that had too little time left fails it with
+     `:no_time_to_close`, since that retry tells nobody again. This comes
+     before the sweep (9), which never fails the run and so must not use
+     up the time the closing needs.
+  9. Once it posted the notice, or found one, it searches the post again,
+     by the same rules, for every notice of the domain event the bot
+     posted, and deletes all but the oldest (the lowest snowflake), so
+     every run that ends leaves the same one notice: of two overlapping
+     runs, the last to post sees both, since its search follows its own
+     post, which follows the other's. Both may have notified the
+     organizers once each before the sweep, and a mention's notification
+     may outlive the deleted message. The sweep stops at the first
+     message created more than the stream's handler timeout after the
+     oldest notice it saw, by their snowflakes, both Discord's clock, so
+     it reads no further page of a busy post: a duplicate exists only
+     when two runs searched before either posted, and each run posts
+     within its handler timeout of its start, so the later run's notice
+     follows the earlier one's by less than the handler timeout, while a
+     run that starts later finds the notice and posts none. A duplicate
+     another run deleted first counts as deleted. Each page is read, and
+     each duplicate deleted, only with an attempt's time left, as in the
+     search: a delete Nostrum holds for a rate limit could otherwise run
+     past the deadline. A delete Discord refuses, a duplicate left for
+     want of time (`:no_time_to_delete`), or a sweep Discord refuses to
+     list for or that runs out of time, does not fail the run: the notice
+     is posted, and failing would freeze the Event for a retry that posts
+     nothing new. It goes to the ports' `swept`, for the caller to log,
+     naming the post and the message, with whether this run posted the
+     notice or found it posted already: a run that posted none cannot
+     have posted a duplicate.
 
   Any read the server or Discord refuses, and a post or reopen Discord
   refuses, fail the run with the step and why, which a retry may get
@@ -370,13 +387,15 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
 
   # Two bots of an overlapping deploy may both search before either
   # posts, and both post. Once posted, the post is searched again for
-  # every notice of the domain event, and all but the oldest, the lowest
-  # snowflake, are deleted, so every run that ends leaves the same one.
-  # The notice is posted whatever the sweep meets: a duplicate Discord
-  # refuses to delete, and a sweep Discord refuses to list for or that
-  # runs out of time, are handed to the ports' `swept`, for the caller to
-  # warn of, rather than fail the run, which would freeze the Event for a
-  # retry that posts nothing new.
+  # every notice of the domain event, up to the first message created
+  # more than the handler timeout after the oldest notice seen (no
+  # duplicate comes later), and all but the oldest, the lowest snowflake,
+  # are deleted, so every run that ends leaves the same one. The notice
+  # is posted whatever the sweep meets: a duplicate Discord refuses to
+  # delete or left for want of time, and a sweep Discord refuses to list
+  # for or that runs out of time, are handed to the ports' `swept`, for
+  # the caller to log, rather than fail the run, which would freeze the
+  # Event for a retry that posts nothing new.
   # `told` says whether this run posted the notice or found it posted
   # already: a run that posted none cannot have posted a duplicate.
   defp sweep(%{swept: swept} = ports, post_id, bot_user_id, envelope_id, told) do

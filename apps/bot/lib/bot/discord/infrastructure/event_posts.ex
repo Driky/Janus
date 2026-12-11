@@ -26,8 +26,10 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   recorded that a moderator deleted, which the bot leaves be;
   duplicates of the post Discord refused to delete; and a sweep for
   duplicates that stopped, out of time or refused by Discord; and, for a
-  withdrawal notice, a duplicate notice Discord refused to delete, or its
-  sweep stopped, which stays until a moderator deletes it. Once the
+  withdrawal notice, a duplicate notice Discord refused to delete or left
+  for want of time, which stays until a moderator deletes it, or its
+  sweep stopped, after which duplicates may remain (at info when the run
+  found the notice posted already, and so posted none). Once the
   post is recorded, the organizer's Refresh of the event's setup card
   (or Publish clicked again), while they still have the card, sweeps the
   forum again and tries those duplicates again; a refusal for a lasting

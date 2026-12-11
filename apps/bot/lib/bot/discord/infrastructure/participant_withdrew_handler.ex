@@ -28,13 +28,14 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandler do
   yet, would reach, is logged at info by PersonId; a post a moderator
   deleted, in which nobody can read a notice, now or on a retry, is
   logged as a warning naming the event and the post; a duplicate notice
-  Discord refused to delete, or a sweep for duplicates that stopped, is
-  logged as a warning naming the post and the message, through
+  Discord refused to delete, or left for want of time, is logged as a
+  warning naming the post and the message, and a sweep for duplicates
+  that stopped as a warning that duplicates may remain, or at info when
+  the run found the notice posted already and so posted none, through
   `Bot.Discord.Infrastructure.EventPosts`, since the notice is posted;
-  and a cancelled
-  event's post that an earlier run left open and this run could not read
-  or close is logged as a warning, since closing it is the
-  `EventCancelled` handler's job. Every line names Persons by PersonId
+  and a cancelled event's post that an earlier run left open and this
+  run could not read or close is logged as a warning, since closing it
+  is the `EventCancelled` handler's job. Every line names Persons by PersonId
   alone. Each drawing of the post the notice runs is logged as any
   drawing is, through `Bot.Discord.Infrastructure.EventPosts`.
 
