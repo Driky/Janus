@@ -622,13 +622,13 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   defp request_retry(frozen, head, now, retried) do
-    {requested_by, counted} = asker(frozen, retried)
+    {requested_by, counts} = asker(frozen, retried)
 
     case ParkedStreamMessages.request_held_replay(head, requested_by, now) do
       {:ok, _replaying} ->
         frozen
         |> Ecto.Changeset.change(
-          retries: frozen.retries + counted,
+          retries: frozen.retries + counts,
           next_retry_at: nil,
           retry_asked_at: nil,
           updated_at: now
@@ -638,17 +638,22 @@ defmodule Server.DomainEvents.FrozenEvents do
         retried
 
       # Its outbox row is gone (deleted by hand: retention keeps it): it
-      # counts as a failed retry. It opens again with why, so a stuck
-      # replay is not found stuck again at the next tick, and the head and
-      # schedule rules take over; the retries go on, on the schedule, and
-      # alert the Janus admin as failed ones do, until they dismiss it.
+      # fails as its replay would, a counted retry unless asked for now. It
+      # opens again with why, so a stuck replay is not found stuck again at
+      # the next tick, and the head and schedule rules take over; the
+      # retries go on, on the schedule, and alert the Janus admin as failed
+      # ones do, until they dismiss it.
       {:error, refusal} ->
         why = why_not_replayed(refusal)
         reopened = ParkedStreamMessages.reopen_unreplayable(head, why, now)
 
         counted =
           frozen
-          |> Ecto.Changeset.change(retries: frozen.retries + 1, updated_at: now)
+          |> Ecto.Changeset.change(
+            retries: frozen.retries + counts,
+            retry_asked_at: nil,
+            updated_at: now
+          )
           |> Repo.update!()
 
         followup = after_outcome(counted, reopened, {:failed, why}, now)
