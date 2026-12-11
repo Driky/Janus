@@ -25,4 +25,7 @@ defmodule Server.EventPlanning.ParticipationFetchedBeforeInterest do
 
   @impl true
   defdelegate add(participation, events), to: EctoParticipationRepository
+
+  @impl true
+  defdelegate update(participation, from, events), to: EctoParticipationRepository
 end
