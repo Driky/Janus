@@ -215,7 +215,7 @@ defmodule Server.DomainEvents.FrozenEvents do
       )
 
     retried = Enum.map(due, &retry(&1, now, stuck_before))
-    requested = Enum.count(retried, &(&1 != :not_due))
+    requested = Enum.count(retried, &requested?/1)
     if requested > 0, do: :ok = ParkedStreamMessages.wake_streams(options)
     Enum.each(retried, &warn_retried/1)
     requested
@@ -265,13 +265,26 @@ defmodule Server.DomainEvents.FrozenEvents do
   defp retry_head(_frozen, _head, _now, _stuck_before), do: :not_due
 
   defp request_retry(frozen, head, now, retried) do
-    {:ok, _replaying} = ParkedStreamMessages.request_held_replay(head, @automatic_retry, now)
+    case ParkedStreamMessages.request_held_replay(head, @automatic_retry, now) do
+      {:ok, _replaying} ->
+        frozen
+        |> Ecto.Changeset.change(retries: frozen.retries + 1, next_retry_at: nil, updated_at: now)
+        |> Repo.update!()
 
-    frozen
-    |> Ecto.Changeset.change(retries: frozen.retries + 1, next_retry_at: nil, updated_at: now)
-    |> Repo.update!()
+        retried
 
-    retried
+      # Its outbox row is gone (deleted by hand: retention keeps it): the
+      # retries go on, on the schedule, until a Janus admin dismisses it.
+      {:error, refusal} ->
+        frozen
+        |> Ecto.Changeset.change(
+          next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
+          updated_at: now
+        )
+        |> Repo.update!()
+
+        {:unreplayable, head, frozen, refusal}
+    end
   end
 
   # After the commit: the replay sent may still be handled by a consumer
@@ -286,7 +299,29 @@ defmodule Server.DomainEvents.FrozenEvents do
     )
   end
 
+  defp warn_retried({:unreplayable, head, frozen, refusal}) do
+    token = Position.to_string(Position.of(head))
+
+    Logger.warning(
+      "cannot replay the head of Event #{frozen.event_id} of consumer #{frozen.consumer}, the " <>
+        "stream message at position #{token}: " <>
+        "#{why_not_replayed(refusal)}. The Event stays frozen: dismiss the " <>
+        "head with bin/server eval " <>
+        ~s|'Server.Release.dismiss_parked_stream_message("#{frozen.consumer}", "#{token}", | <>
+        ~s|"<Janus admin>", "<reason>")'|
+    )
+  end
+
   defp warn_retried(_retried), do: :ok
+
+  # The head changed under the frozen record's lock: only a crash parked at
+  # its position (a consumer that crashed while it held it back) does that.
+  defp why_not_replayed(:changed), do: "it changed while the retry asked for it"
+  defp why_not_replayed(refusal), do: ParkedStreamMessages.why_refused(refusal)
+
+  defp requested?(:requested), do: true
+  defp requested?({:stuck, _head, _frozen}), do: true
+  defp requested?(_not_requested), do: false
 
   @doc """
   Who asks for the replays of the held records after the head, as the
