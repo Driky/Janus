@@ -34,6 +34,22 @@ defmodule Bot.Discord.Domain.EventChoiceTest do
     assert EventChoice.choice(entry).name == expected_name
   end
 
+  # The member is told which events are not the open ones people act on.
+  for {status, words} <- [
+        {"draft", "Draft"},
+        {"took_place", "Took place"},
+        {"settling_up", "Settling up"},
+        {"done", "Done"},
+        {"cancelled", "Cancelled"}
+      ] do
+    test "names an event whose status is #{status} with its status in words after its date" do
+      entry = entry(%{title: "Board games", status: unquote(status)})
+      expected_name = "Board games · no date · " <> unquote(words)
+
+      assert EventChoice.choice(entry).name == expected_name
+    end
+  end
+
   defp entry(fields) do
     struct!(
       %EventListEntry{
