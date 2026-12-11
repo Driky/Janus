@@ -10,6 +10,7 @@ defmodule Bot.Discord.Domain.EventTime do
 
   alias Bot.Discord.Domain.EventSchedule
 
+  @day "%a %-d %b %Y"
   @day_and_time "%a %-d %b %Y, %H:%M"
   @time "%H:%M"
 
@@ -28,6 +29,17 @@ defmodule Bot.Discord.Domain.EventTime do
 
     Calendar.strftime(starts_at, @day_and_time) <>
       " to " <> Calendar.strftime(ends_at, end_format) <> ", " <> zone_label
+  end
+
+  @doc """
+  The day the event starts on, in its own zone, such as `Sat 12 Dec 2026`,
+  for a text that renders no timestamp markup. A zone the bot's database
+  does not know gives the day in UTC.
+  """
+  @spec local_date(EventSchedule.t()) :: String.t()
+  def local_date(%EventSchedule{} = schedule) do
+    {_zone_label, starts_at, _ends_at} = on_wall_clock(schedule)
+    Calendar.strftime(starts_at, @day)
   end
 
   @doc """
