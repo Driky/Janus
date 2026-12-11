@@ -178,6 +178,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
           discord_server_id: "1100000000000000001",
           title: "Picnic by the lake",
           description: "Bring something to share.",
+          mode: mode(starts_at_local),
           schedule: schedule(starts_at_local)
         },
         Server.EventPlanning.ForumChannelsStubs.WithForum,
@@ -186,6 +187,9 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
 
     event
   end
+
+  defp mode(nil = _call_for_interest), do: "call_for_interest"
+  defp mode(_starts_at_local), do: "fixed_date"
 
   defp schedule(nil = _call_for_interest), do: nil
 

@@ -163,6 +163,7 @@ defmodule ServerWeb.EventControllerTest do
           discord_server_id: request["server"]["discord_server_id"],
           title: request["title"],
           description: request["description"],
+          mode: "fixed_date",
           schedule: %{
             starts_at_local: request["schedule"]["starts_at_local"],
             time_zone: request["schedule"]["time_zone"],
@@ -790,6 +791,7 @@ defmodule ServerWeb.EventControllerTest do
           discord_server_id: without_forum_channel,
           title: request["title"],
           description: request["description"],
+          mode: "fixed_date",
           schedule: %{
             starts_at_local: request["schedule"]["starts_at_local"],
             time_zone: request["schedule"]["time_zone"],
@@ -835,6 +837,7 @@ defmodule ServerWeb.EventControllerTest do
           discord_server_id: request["server"]["discord_server_id"],
           title: request["title"],
           description: request["description"],
+          mode: "fixed_date",
           schedule: %{
             starts_at_local: past_start_local,
             time_zone: request["schedule"]["time_zone"],

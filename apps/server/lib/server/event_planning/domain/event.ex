@@ -5,9 +5,10 @@ defmodule Server.EventPlanning.Domain.Event do
   Person who drafted it first, and its status follows the lifecycle of
   `Server.EventPlanning.Domain.EventStatus`.
 
-  An event starts as a draft (`draft/6`), with a fixed start and duration,
-  or with no schedule for a call for interest, which has no start yet (a
-  date poll will have none either, until its date is chosen). Publishing
+  An event starts as a draft (`draft/7`) in its mode, how it starts: a
+  fixed date, with a start and a duration, or a call for interest, to see
+  who would come, with a tentative date or none (a date poll will have no
+  start either, until its date is chosen). Publishing
   it (`publish/3`) makes it visible to every reader and fixes the forum
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`).
@@ -36,10 +37,17 @@ defmodule Server.EventPlanning.Domain.Event do
     :status,
     :title,
     :description,
+    :mode,
     :schedule,
     :organizer_ids
   ]
   defstruct @enforce_keys ++ [place: nil, forum_post: nil]
+
+  @typedoc """
+  How an event starts, chosen when it is drafted: a fixed date, or a call
+  for interest, to see who would come before the date is fixed.
+  """
+  @type mode :: :fixed_date | :call_for_interest
 
   @type t :: %__MODULE__{
           id: EventId.t(),
@@ -47,6 +55,7 @@ defmodule Server.EventPlanning.Domain.Event do
           status: EventStatus.t(),
           title: Title.t(),
           description: Description.t(),
+          mode: mode(),
           schedule: Schedule.t() | nil,
           place: String.t() | nil,
           organizer_ids: [PersonId.t(), ...],
@@ -54,9 +63,10 @@ defmodule Server.EventPlanning.Domain.Event do
         }
 
   @doc """
-  Drafts an event with `schedule`, a fixed date, or nil for a call for
-  interest: a draft, private to its organizers until it is published,
-  whose one organizer is `drafter`, and the `EventDrafted` it records.
+  Drafts an event in `mode` with `schedule`: a fixed date has one; a call
+  for interest has a tentative one or none (nil). A draft, private to its
+  organizers until it is published, whose one organizer is `drafter`, and
+  the `EventDrafted` it records.
   """
   @spec draft(
           EventId.t(),
@@ -64,6 +74,7 @@ defmodule Server.EventPlanning.Domain.Event do
           PersonId.t(),
           Title.t(),
           Description.t(),
+          mode(),
           Schedule.t() | nil
         ) ::
           {t(), EventDrafted.t()}
@@ -73,15 +84,18 @@ defmodule Server.EventPlanning.Domain.Event do
         %PersonId{} = drafter,
         %Title{} = title,
         %Description{} = description,
+        mode,
         schedule
       )
-      when is_struct(schedule, Schedule) or is_nil(schedule) do
+      when (mode == :fixed_date and is_struct(schedule, Schedule)) or
+             (mode == :call_for_interest and (is_struct(schedule, Schedule) or is_nil(schedule))) do
     event = %__MODULE__{
       id: id,
       discord_server_id: discord_server_id,
       status: :draft,
       title: title,
       description: description,
+      mode: mode,
       schedule: schedule,
       organizer_ids: [drafter]
     }

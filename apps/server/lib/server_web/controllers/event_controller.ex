@@ -142,9 +142,14 @@ defmodule ServerWeb.EventController do
       discord_server_id: request.server.discord_server_id,
       title: request.title,
       description: request.description,
+      mode: mode_input(request.schedule),
       schedule: schedule_input(request.schedule)
     }
   end
+
+  # The schedule states the mode until the request states it.
+  defp mode_input(nil), do: "call_for_interest"
+  defp mode_input(_schedule), do: "fixed_date"
 
   # A call for interest states a null schedule.
   defp schedule_input(nil), do: nil

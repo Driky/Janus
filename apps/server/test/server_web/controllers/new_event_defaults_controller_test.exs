@@ -64,7 +64,7 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
 
     {:ok, _call_for_interest, :drafted} =
       Server.EventPlanning.draft_event(
-        %{draft_input(discord_server_id, time_zone) | schedule: nil},
+        %{draft_input(discord_server_id, time_zone) | mode: "call_for_interest", schedule: nil},
         Server.EventPlanning.ForumChannelsStubs.WithForum
       )
 
@@ -152,6 +152,7 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
       discord_server_id: discord_server_id,
       title: "Picnic by the lake",
       description: "",
+      mode: "fixed_date",
       schedule: %{starts_at_local: "2999-06-12T18:00", time_zone: time_zone, duration_minutes: 60}
     }
   end

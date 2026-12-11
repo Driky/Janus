@@ -69,7 +69,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       DraftEvent.run(
         EctoEventRepository,
         ForumChannelsStubs.WithForum,
-        request(idempotency_key, %{schedule: nil}),
+        request(idempotency_key, %{mode: "call_for_interest", schedule: nil}),
         @now
       )
 
@@ -144,14 +144,14 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       DraftEvent.run(
         EctoEventRepository,
         ForumChannelsStubs.WithForum,
-        request(idempotency_key, %{schedule: nil}),
+        request(idempotency_key, %{mode: "call_for_interest", schedule: nil}),
         @now
       )
 
     assert DraftEvent.run(
              EctoEventRepository,
              ForumChannelsStubs.WithForum,
-             request(idempotency_key, %{schedule: nil}),
+             request(idempotency_key, %{mode: "call_for_interest", schedule: nil}),
              @now
            ) == {:ok, first, :replayed}
   end
@@ -274,8 +274,10 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   # The mode is part of what a key names: a call for interest and a fixed
   # date are two drafts, whichever came first.
   for {label, first_changes, then_changes} <- [
-        {"a call for interest under a key that drafted a fixed date", %{}, %{schedule: nil}},
-        {"a fixed date under a key that drafted a call for interest", %{schedule: nil}, %{}}
+        {"a call for interest under a key that drafted a fixed date", %{},
+         %{mode: "call_for_interest", schedule: nil}},
+        {"a fixed date under a key that drafted a call for interest",
+         %{mode: "call_for_interest", schedule: nil}, %{}}
       ] do
     test "refuses #{label}", %{idempotency_key: idempotency_key} do
       expected_field_path = [:idempotency_key]
@@ -416,6 +418,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
         discord_server_id: "1100000000000000001",
         title: "Picnic by the lake",
         description: "Bring something to share.",
+        mode: "fixed_date",
         schedule: %{
           starts_at_local: "2027-06-12T18:00",
           time_zone: "Europe/Paris",

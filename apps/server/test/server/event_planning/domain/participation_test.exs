@@ -94,6 +94,7 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
       status: status,
       title: Title.new!("Picnic by the lake"),
       description: Description.new!(""),
+      mode: :call_for_interest,
       schedule: nil,
       organizer_ids: [@organizer],
       forum_post: forum_post(status)

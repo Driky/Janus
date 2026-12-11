@@ -182,6 +182,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
           discord_server_id: "1100000000000000099",
           title: "Picnic by the lake",
           description: "",
+          mode: "fixed_date",
           schedule: %{
             starts_at_local: "2999-06-12T18:00",
             time_zone: "Europe/Paris",

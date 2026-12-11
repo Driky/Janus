@@ -49,7 +49,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
         }
 
   @typedoc """
-  The draft request, its schedule nil for a call for interest.
+  The draft request: its mode, `fixed_date` or `call_for_interest`, and
+  its schedule, nil for a call for interest with no date yet.
   """
   @type input :: %{
           acting_person_id: String.t(),
@@ -57,6 +58,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           discord_server_id: String.t(),
           title: String.t(),
           description: String.t(),
+          mode: String.t(),
           schedule: schedule() | nil
         }
 
@@ -165,6 +167,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
          :ok <- has_forum_channel(forum_channels, discord_server_id),
          {:ok, title} <- valid([:title], Title.new(input.title)),
          {:ok, description} <- valid([:description], Description.new(input.description)),
+         {:ok, mode} <- mode(input.mode),
          {:ok, schedule} <- schedule(input.schedule, now) do
       {event, event_drafted} =
         Event.draft(
@@ -173,6 +176,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           acting_person_id,
           title,
           description,
+          mode,
           schedule
         )
 
@@ -190,7 +194,13 @@ defmodule Server.EventPlanning.Application.DraftEvent do
     end
   end
 
-  # A call for interest states no schedule, and has none.
+  defp mode("fixed_date"), do: {:ok, :fixed_date}
+  defp mode("call_for_interest"), do: {:ok, :call_for_interest}
+
+  defp mode(_other),
+    do: {:error, {:invalid, [:mode], "the mode is fixed_date or call_for_interest"}}
+
+  # A call for interest with no date yet states no schedule, and has none.
   defp schedule(nil, _now), do: {:ok, nil}
 
   defp schedule(schedule, now) do

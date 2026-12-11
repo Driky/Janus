@@ -49,7 +49,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   test "fetches an event stored with no schedule as one whose schedule is nil" do
     event_id = Uniq.UUID.uuid7()
     {drafted, _event_drafted} = draft(event_id)
-    expected_event = %{drafted | schedule: nil}
+    expected_event = %{drafted | mode: :call_for_interest, schedule: nil}
 
     Repo.insert!(%EventRecord{
       id: event_id,
@@ -57,6 +57,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       status: drafted.status,
       title: drafted.title.value,
       description: drafted.description.value,
+      mode: :call_for_interest,
       organizer_ids: [@drafter.value]
     })
 
@@ -67,7 +68,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # whatever drafted it, which only the use case relates to the event.
   test "stores an event with no schedule as null schedule columns" do
     {drafted, event_drafted} = draft(Uniq.UUID.uuid7())
-    event = %{drafted | schedule: nil}
+    event = %{drafted | mode: :call_for_interest, schedule: nil}
     expected_columns = {nil, nil, nil}
 
     :ok = EctoEventRepository.add_draft(event, request(drafted), [event_drafted])
@@ -114,7 +115,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # A call for interest states no schedule, and its request keeps none.
   test "finds the request that drafted a call for interest, with no schedule" do
     {drafted, event_drafted} = draft(Uniq.UUID.uuid7())
-    event = %{drafted | schedule: nil}
+    event = %{drafted | mode: :call_for_interest, schedule: nil}
     request = %{request(drafted) | starts_at: nil, time_zone: nil, duration_minutes: nil}
     :ok = EctoEventRepository.add_draft(event, request, [event_drafted])
 
@@ -272,6 +273,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
         status: unquote(status),
         title: "Picnic by the lake",
         description: "",
+        mode: :call_for_interest,
         organizer_ids: [@drafter.value],
         forum_channel_id: unquote(forum_channel_id),
         forum_post_id: unquote(forum_post_id),
@@ -311,6 +313,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       @drafter,
       Title.new!("Picnic by the lake"),
       Description.new!("Bring something to share."),
+      :fixed_date,
       schedule
     )
   end

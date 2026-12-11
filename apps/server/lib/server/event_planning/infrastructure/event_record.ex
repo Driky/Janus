@@ -18,6 +18,7 @@ defmodule Server.EventPlanning.Infrastructure.EventRecord do
     field :status, Ecto.Enum, values: EventStatus.all()
     field :title, :string
     field :description, :string
+    field :mode, Ecto.Enum, values: [:fixed_date, :call_for_interest]
     field :starts_at, :utc_datetime
     field :time_zone, :string
     field :duration_minutes, :integer

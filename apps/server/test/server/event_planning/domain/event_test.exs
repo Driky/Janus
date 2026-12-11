@@ -39,6 +39,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
       status: :draft,
       title: @title,
       description: @description,
+      mode: :fixed_date,
       schedule: @schedule,
       organizer_ids: [@drafter]
     }
@@ -123,7 +124,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
     long_after_any_start = ~U[2999-01-01 00:00:00Z]
     expected_status = :gauging_interest
     {event, _event_drafted} = draft()
-    unscheduled = %{event | schedule: nil}
+    unscheduled = %{event | mode: :call_for_interest, schedule: nil}
 
     {:ok, published, _event_published} =
       Event.publish(unscheduled, forum_channel_id, long_after_any_start)
@@ -330,5 +331,14 @@ defmodule Server.EventPlanning.Domain.EventTest do
   defp model_command(model, {:record, _post_id}), do: {{:error, :another_post_recorded}, model}
 
   defp draft,
-    do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
+    do:
+      Event.draft(
+        @event_id,
+        @discord_server_id,
+        @drafter,
+        @title,
+        @description,
+        :fixed_date,
+        @schedule
+      )
 end

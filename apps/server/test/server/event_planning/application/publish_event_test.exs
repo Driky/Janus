@@ -182,6 +182,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
           discord_server_id: @discord_server_id,
           title: "Picnic by the lake",
           description: "Bring something to share.",
+          mode: "fixed_date",
           schedule: %{
             starts_at_local: "2027-06-12T18:00",
             time_zone: "Europe/Paris",
