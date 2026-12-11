@@ -1620,6 +1620,26 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # The bot sends a Set place form left empty as a null place, and another
+  # client may send a blank one: both clear the place, across the spec's
+  # check of a place both required and nullable.
+  for {label, cleared_place} <- [{"a null place", nil}, {"a blank place", "   "}] do
+    test "PUT /api/events/:event_id/place clears the place of an event that has one on #{label}, recording PlaceSet with none, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      [organizer_id] = published["organizer_ids"]
+      path = ~p"/api/events/#{published["event_id"]}/place"
+      put_json(conn, path, set_place_request(organizer_id, "The lakeside pavilion"))
+
+      conn = put_json(conn, path, set_place_request(organizer_id, unquote(cleared_place)))
+
+      assert {json_response(conn, 200)["place"], last_place_set()["place"], place_set_count()} ==
+               {nil, nil, 2}
+
+      assert_operation_response(conn, @set_place_operation_id)
+    end
+  end
+
   # A draft is private to its organizers; telling it apart from a missing
   # event would reveal it.
   test "PUT /api/events/:event_id/place answers the 404 the API spec describes to a Person who does not organize the draft, setting no place",
@@ -1865,6 +1885,19 @@ defmodule ServerWeb.EventControllerTest do
     Server.Repo.aggregate(
       from(row in Server.DomainEvents.OutboxRow, where: row.type == "PlaceSet"),
       :count
+    )
+  end
+
+  # The payload of the last PlaceSet the outbox holds.
+  defp last_place_set do
+    import Ecto.Query
+
+    Server.Repo.one(
+      from row in Server.DomainEvents.OutboxRow,
+        where: row.type == "PlaceSet",
+        order_by: [desc: row.transaction_id, desc: row.sequence],
+        limit: 1,
+        select: row.payload
     )
   end
 
