@@ -611,13 +611,18 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
-  # Nothing sets a place yet, so the test writes it past the API, as the
-  # story that lets organizers set one will through it.
   test "GET /api/events/:event_id gives the event's place, as the API spec describes",
        %{conn: conn, discord_server_id: discord_server_id} do
     place = "The boathouse, north shore"
     published = publish!(conn, discord_server_id)
-    set_place!(published["event_id"], place)
+    [organizer_id] = published["organizer_ids"]
+
+    conn
+    |> put_json(
+      ~p"/api/events/#{published["event_id"]}/place",
+      set_place_request(organizer_id, place)
+    )
+    |> json_response(200)
 
     conn = get(conn, ~p"/api/events/#{published["event_id"]}")
 
@@ -1409,6 +1414,15 @@ defmodule ServerWeb.EventControllerTest do
            {409, "DeclareInterestConflict"},
            {422, "ValidationErrorResponse"}
          ]},
+        {"setPlace", :put, "/api/events/{event_id}/place",
+         [
+           {200, "Event"},
+           {400, "ErrorResponse"},
+           {403, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "SetPlaceConflict"},
+           {422, "ValidationErrorResponse"}
+         ]},
         {"recordEventForumPost", :put, "/api/events/{event_id}/forum-post",
          [
            {200, "Event"},
@@ -1827,19 +1841,6 @@ defmodule ServerWeb.EventControllerTest do
           where: event.id == ^event_id
         ),
         set: [status: :took_place]
-      )
-  end
-
-  # The stored event, with `place` as its place.
-  defp set_place!(event_id, place) do
-    import Ecto.Query
-
-    {1, nil} =
-      Server.Repo.update_all(
-        from(event in Server.EventPlanning.Infrastructure.EventRecord,
-          where: event.id == ^event_id
-        ),
-        set: [place: place]
       )
   end
 

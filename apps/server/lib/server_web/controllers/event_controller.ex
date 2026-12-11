@@ -466,13 +466,16 @@ defmodule ServerWeb.EventController do
     summary:
       "Set the place of an event, change it or clear it, so that participants know where it happens",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its place: being Discord server admin of its Discord server makes nobody an organizer.",
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its place: being Discord server admin of its Discord server makes nobody an organizer. The place can be set, changed or cleared (null, or a blank string) on a draft, an event gauging interest, picking a date or scheduled. It records PlaceSet, from which the bot redraws the event's status card. The place the event already has, once trimmed, none included, is answered with the event as it is, and nothing more is recorded, so a retried request reads as the first one did.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person setting the place, and the place", "application/json", SetPlaceRequest,
        required: true},
     responses: [
-      ok: {"The event, with its place", "application/json", Event},
+      ok:
+        {"The event, with its place as kept, trimmed, or null once cleared: newly, or as it was already",
+         "application/json", Event},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden:
         {"The acting Person does not organize the event, which they may see since it is published: only its organizers set its place, whatever their role in its Discord server. Nothing is recorded",
          "application/json", ErrorResponse},
