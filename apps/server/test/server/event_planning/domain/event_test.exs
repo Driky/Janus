@@ -6,6 +6,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventCancelled
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
@@ -279,6 +280,15 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
       assert cancelled.status == :cancelled
     end
+  end
+
+  test "records that the event was cancelled, naming it and the organizer who cancelled it" do
+    expected_recorded = [%EventCancelled{event_id: @event_id, person_id: @drafter}]
+    {event, _event_drafted} = draft()
+
+    {:ok, _cancelled, recorded} = Event.cancel(event, @drafter)
+
+    assert recorded == expected_recorded
   end
 
   # The invariants the table's checks hold too: a forum post reference
