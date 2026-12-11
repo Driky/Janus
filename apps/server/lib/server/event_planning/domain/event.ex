@@ -168,7 +168,8 @@ defmodule Server.EventPlanning.Domain.Event do
   recording nothing, in this order: to a Person who is not one of its
   organizers (`:not_an_organizer`), whatever their role in its Discord
   server; then once the event took place, is settling up or done
-  (`:already_took_place`).
+  (`:already_took_place`). An event cancelled already is answered as it
+  is, with nothing recorded, so a retried click is harmless.
   """
   @spec cancel(t(), PersonId.t()) ::
           {:ok, t(), [EventCancelled.t()]} | {:error, :not_an_organizer | :already_took_place}
@@ -179,6 +180,9 @@ defmodule Server.EventPlanning.Domain.Event do
 
       event.status in [:took_place, :settling_up, :done] ->
         {:error, :already_took_place}
+
+      event.status == :cancelled ->
+        {:ok, event, []}
 
       true ->
         {:ok, %{event | status: :cancelled},
