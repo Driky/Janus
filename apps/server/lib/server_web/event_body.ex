@@ -82,6 +82,35 @@ defmodule ServerWeb.EventBody do
     }
   end
 
+  @doc """
+  The `RosterParticipant` bodies of `participations`, the roster of the
+  event `event_id`, in its order. Identity says who the participants are:
+  a PersonId no Person has any more (a merge of two Persons will leave one
+  gone) is left out here, logged, so the roster is still answered.
+  """
+  @spec roster(String.t(), [Participation.t()]) :: [map()]
+  def roster(event_id, participations) do
+    status_by_person_id = Map.new(participations, &{&1.person_id.value, &1.status})
+    person_ids = Enum.map(participations, & &1.person_id.value)
+    persons = Server.Identity.persons(person_ids)
+    warn_of_gone_participants(event_id, person_ids -- Enum.map(persons, & &1.id.value))
+
+    Enum.map(persons, fn person ->
+      person
+      |> person()
+      |> Map.put(:status, Atom.to_string(Map.fetch!(status_by_person_id, person.id.value)))
+    end)
+  end
+
+  defp warn_of_gone_participants(_event_id, []), do: :ok
+
+  defp warn_of_gone_participants(event_id, gone) do
+    Logger.warning(
+      "Event #{event_id} has participants on its roster no Person has any more, left out " <>
+        "of its roster: " <> Enum.join(gone, ", ")
+    )
+  end
+
   defp warn_of_gone_organizers(_event_id, []), do: :ok
 
   defp warn_of_gone_organizers(event_id, gone) do

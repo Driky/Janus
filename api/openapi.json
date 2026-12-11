@@ -1150,6 +1150,24 @@
         "title": "EventPublishedData",
         "type": "object"
       },
+      "EventRoster": {
+        "additionalProperties": false,
+        "description": "The roster of an event, as a reader acting for no Person reads it: the participants who are Interested or Going.",
+        "properties": {
+          "roster": {
+            "description": "The participants on the event's roster, those Interested and those Going, in the order they joined the roster, a participant who declined and came back counting from their return, as the personal event view lists them. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than the event's participation_counts gives, which counts every participant and is read apart from it.",
+            "items": {
+              "$ref": "#/components/schemas/RosterParticipant"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "roster"
+        ],
+        "title": "EventRoster",
+        "type": "object"
+      },
       "EventSchedule": {
         "additionalProperties": false,
         "description": "When an event takes place, or null while it has no start yet (a call for interest with no date, or a date poll still open): its start and end as UTC instants, the IANA time zone its organizer stated the start in, and its duration. A client shows the time in the event's zone (as emails do) or in the viewer's own (as the web app and Discord timestamps do) from the instants and the zone. The server keeps the start as the instant its zone's rules gave when the event was drafted: should those rules change before the event, the instant keeps its UTC moment, and the local time it shows moves.",
@@ -4836,6 +4854,88 @@
           }
         },
         "summary": "Publish a draft event, so that the bot posts it in the Discord server's forum",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/roster": {
+      "get": {
+        "callbacks": {},
+        "description": "For a reader acting for no Person, such as the bot's domain event handlers, which render current state with no actor: the bot reads who is Interested now to ask them to confirm once an event's date is set. It names no Person, so it sees published events only, as getEvent does for such a reader; a Person reads the roster with their own status through getPersonalEventView.",
+        "operationId": "getEventRoster",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventRoster"
+                }
+              }
+            },
+            "description": "The event's roster"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft, cancelled or not: a draft is private to its organizers until it is published, so a reader acting for no Person sees none"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID is not a UUID"
+          }
+        },
+        "summary": "Read the roster of a published event, as a reader acting for no Person",
         "tags": []
       }
     },

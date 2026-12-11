@@ -403,6 +403,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/roster": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the roster of a published event, as a reader acting for no Person
+     * @description For a reader acting for no Person, such as the bot's domain event handlers, which render current state with no actor: the bot reads who is Interested now to ask them to confirm once an event's date is set. It names no Person, so it sees published events only, as getEvent does for such a reader; a Person reads the roster with their own status through getPersonalEventView.
+     */
+    get: operations["getEventRoster"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/persons/discord": {
     parameters: {
       query?: never;
@@ -1121,6 +1141,14 @@ export interface components {
        * @description The event that was published.
        */
       event_id: string;
+    };
+    /**
+     * EventRoster
+     * @description The roster of an event, as a reader acting for no Person reads it: the participants who are Interested or Going.
+     */
+    EventRoster: {
+      /** @description The participants on the event's roster, those Interested and those Going, in the order they joined the roster, a participant who declined and came back counting from their return, as the personal event view lists them. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than the event's participation_counts gives, which counts every participant and is read apart from it. */
+      roster: components["schemas"]["RosterParticipant"][];
     };
     /**
      * EventSchedule
@@ -3625,6 +3653,67 @@ export interface operations {
         };
       };
       /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  getEventRoster: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The event's roster */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EventRoster"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not: a draft is private to its organizers until it is published, so a reader acting for no Person sees none */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID is not a UUID */
       422: {
         headers: {
           [name: string]: unknown;

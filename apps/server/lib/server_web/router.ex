@@ -81,6 +81,7 @@ defmodule ServerWeb.Router do
     post "/events", EventController, :draft
     get "/events/:event_id", EventController, :show
     get "/events/:event_id/personal-view", PersonalEventViewController, :show
+    get "/events/:event_id/roster", EventRosterController, :show
     post "/events/:event_id/publish", EventController, :publish
     post "/events/:event_id/declare-interest", EventController, :declare_interest
     post "/events/:event_id/confirm-attendance", EventController, :confirm_attendance

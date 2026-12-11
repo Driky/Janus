@@ -41,6 +41,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
   alias Server.EventPlanning.Application.GetPersonalEventView
+  alias Server.EventPlanning.Application.GetRoster
   alias Server.EventPlanning.Application.LatestTimeZone
   alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.PublishEvent
@@ -195,6 +196,14 @@ defmodule Server.EventPlanning do
   """
   @spec set_place(SetPlace.input()) :: {:ok, Event.t()} | {:error, SetPlace.error()}
   def set_place(input), do: SetPlace.run(EctoEventRepository, input)
+
+  @doc """
+  The roster of a published event, for a reader acting for no Person; see
+  `Server.EventPlanning.Application.GetRoster`.
+  """
+  @spec get_roster(String.t()) :: {:ok, [Participation.t()]} | {:error, :not_found}
+  def get_roster(event_id),
+    do: GetRoster.run(EctoEventRepository, EctoParticipationRepository, event_id)
 
   @doc """
   Sets the date of an event gauging interest or picking a date, for one

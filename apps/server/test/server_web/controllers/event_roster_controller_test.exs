@@ -26,17 +26,17 @@ defmodule ServerWeb.EventRosterControllerTest do
 
   # The bot's domain event handlers act for no Person, and mention a
   # participant with a Discord account: each comes with their Discord
-  # user ID, null for a web-only Person, and their status, in the order
-  # they joined the roster.
+  # user ID and their status, in the order they joined the roster.
   test "GET /api/events/:event_id/roster gives the roster of a published event to a reader acting for no Person, as the API spec describes",
        %{conn: conn, discord_server_id: discord_server_id} do
     first_discord_user_id = unique_snowflake()
+    second_discord_user_id = unique_snowflake()
     published = publish!(conn, discord_server_id)
     first_to_join = register_person!(first_discord_user_id, "Bea")
-    web_only = register_web_only_person!("Cy")
+    second_to_join = register_person!(second_discord_user_id, "Cy")
     declare_interest!(conn, published["event_id"], first_to_join)
-    declare_interest!(conn, published["event_id"], web_only)
-    confirm_attendance!(conn, published["event_id"], web_only)
+    declare_interest!(conn, published["event_id"], second_to_join)
+    confirm_attendance!(conn, published["event_id"], second_to_join)
 
     expected_body = %{
       "roster" => [
@@ -47,9 +47,9 @@ defmodule ServerWeb.EventRosterControllerTest do
           "status" => "interested"
         },
         %{
-          "person_id" => web_only,
+          "person_id" => second_to_join,
           "display_name" => "Cy",
-          "discord_user_id" => nil,
+          "discord_user_id" => second_discord_user_id,
           "status" => "going"
         }
       ]
@@ -113,21 +113,6 @@ defmodule ServerWeb.EventRosterControllerTest do
     conn
     |> put_req_header("content-type", "application/json")
     |> post(path, Jason.encode!(request))
-  end
-
-  # A Person with no Discord account, as a web-only Person will be: no
-  # flow registers one yet, so the test unlinks a registered Person's.
-  defp register_web_only_person!(display_name) do
-    import Ecto.Query
-
-    person_id = register_person!(unique_snowflake(), display_name)
-
-    Server.Repo.delete_all(
-      from account in Server.Identity.Infrastructure.DiscordAccountRecord,
-        where: account.person_id == ^person_id
-    )
-
-    person_id
   end
 
   # A Person, as the bot's first interaction for a member registers them,

@@ -367,6 +367,32 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Read the roster of a published event, as a reader acting for no Person
+
+  For a reader acting for no Person, such as the bot's domain event handlers, which render current state with no actor: the bot reads who is Interested now to ask them to confirm once an event's date is set. It names no Person, so it sees published events only, as getEvent does for such a reader; a Person reads the roster with their own status through getPersonalEventView.
+  """
+  @spec get_event_roster(event_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.EventRoster.t()} | {:error, Janus.Client.Error.t()}
+  def get_event_roster(event_id, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id],
+      call: {Janus.Client.Operations, :get_event_roster},
+      url: "/api/events/#{event_id}/roster",
+      method: :get,
+      response: [
+        {200, {Janus.Client.EventRoster, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Read what the form of a new event is prefilled with for a Discord member
 
   Only the bot may call it: it names Discord IDs. The bot reads it before it opens the form, which is the first answer to a click or a command and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody. It also says whether the Discord server has a forum channel, without which draftEvent refuses a draft, so the bot answers that rather than open a form filled in for nothing.
