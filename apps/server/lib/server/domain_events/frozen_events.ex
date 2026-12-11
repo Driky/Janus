@@ -395,15 +395,19 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   @doc """
-  Whether the Event `event_id` is frozen for any consumer: a consumer
-  holds back its domain events behind a failed critical handler, so its
-  organizers are told its updates are paused.
+  Whether the Event `event_id` is frozen for any consumer after a critical
+  failure: a consumer holds back its domain events behind a failed
+  critical handler, so its organizers are told its updates are paused. An
+  Event frozen for order only is not: nothing failed, and it resumes as
+  soon as the consumer reached its lower versions.
   """
   @spec frozen?(Ecto.UUID.t()) :: boolean()
   def frozen?(event_id) do
     Repo.exists?(
       from frozen in FrozenEventRow,
-        where: frozen.event_id == ^event_id and frozen.status == "frozen"
+        where:
+          frozen.event_id == ^event_id and frozen.status == "frozen" and
+            frozen.cause == @critical_failure
     )
   end
 
