@@ -47,6 +47,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   @automatic_retry "automatic retry"
   @resume "resume"
 
+  # Emitted once per frozen Event whose head failed too many automatic
+  # retries; ServerWeb.Telemetry counts it, and it is the one to alert on.
+  @alert_event [:server, :domain_events, :frozen_event, :alert]
+
   # Emitted once per frozen Event that resumed, with how long it was frozen
   # in ms; ServerWeb.Telemetry counts it.
   @resumed_event [:server, :domain_events, :frozen_event, :resumed]
@@ -372,6 +376,14 @@ defmodule Server.DomainEvents.FrozenEvents do
         ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
         ~s|"<Janus admin>", "<reason>")'|
     )
+
+    :telemetry.execute(@alert_event, %{count: 1, retries: frozen.retries}, %{
+      consumer: consumer,
+      event_id: frozen.event_id,
+      position: token,
+      type: head.type,
+      envelope_id: head.envelope_id
+    })
   end
 
   # The stream sends the resume notice, so the consumer redraws the Event:
