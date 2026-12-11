@@ -57,6 +57,29 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
     assert {result, recorded()} == {{:error, :not_on_roster}, expected_recorded}
   end
 
+  # A draft is private to its organizers, as for declaring interest:
+  # anyone else gets what a missing event gets, since telling them apart
+  # would reveal it. The API spec takes any UUID, and EventIds are UUIDv7s
+  # only.
+  for {label, arrangement} <- [
+        {"a draft the Person does not organize", :draft},
+        {"an ID no event has", :no_event},
+        {"a UUID of another version, which no event has", :other_version}
+      ] do
+    test "finds no event for #{label}, recording nothing" do
+      event_id = event_id(unquote(arrangement))
+      expected_recorded = []
+
+      result = confirm(event_id, @person_id)
+
+      assert {result, recorded()} == {{:error, :not_found}, expected_recorded}
+    end
+  end
+
+  defp event_id(:draft), do: draft!(:fixed_date).id.value
+  defp event_id(:no_event), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+  defp event_id(:other_version), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
+
   defp confirm(event_id, person_id) do
     ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
       event_id: event_id,
