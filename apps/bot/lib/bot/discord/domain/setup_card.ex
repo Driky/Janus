@@ -130,8 +130,11 @@ defmodule Bot.Discord.Domain.SetupCard do
   What a click on Cancel event is answered with, privately, before
   anything is cancelled: cancelling `event` cannot be undone, and is
   public once it is published (a draft becomes cancelled, and nobody but
-  its organizers ever sees it), so the organizer confirms it with Yes, cancel
-  it, a danger button, or answers Keep it.
+  its organizers ever sees it), so the organizer confirms it with Yes,
+  cancel it, a danger button, or answers Keep it. The confirmation is
+  message content, which Discord reads as markdown, so it names the event
+  by its title escaped (`Bot.Discord.Domain.DiscordText.escape_markdown/1`),
+  to show as typed.
   """
   @spec cancel_confirmation(Event.t()) :: message()
   def cancel_confirmation(%Event{event_id: event_id, title: title} = event) do
@@ -159,8 +162,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   off, which everyone will see once it was published, while a draft
   cancelled before it was published, which keeps no forum post
   reference, is kept, cancelled, and nobody but its organizers ever sees
-  it; and the setup
-  card, another message, shows it once refreshed.
+  it; and the setup card, another message, shows it once refreshed. It
+  names the event by its title escaped, as the confirmation does.
   """
   @spec cancelled(Event.t()) :: String.t()
   def cancelled(%Event{title: title} = event) do
