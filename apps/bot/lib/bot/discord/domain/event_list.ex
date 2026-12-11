@@ -1,0 +1,39 @@
+defmodule Bot.Discord.Domain.EventList do
+  @moduledoc """
+  The event list `/events` shows: a private card listing one page of the
+  events of a Discord server as the viewer may see them, newest drafted
+  first, each in a field of its own, named by its title, with when it
+  starts in the viewer's own zone (Discord timestamp markup), its status
+  in words and the viewer's own status.
+  """
+
+  alias Bot.Discord.Domain.EventCard
+  alias Bot.Discord.Domain.EventListEntry
+  alias Bot.Discord.Domain.EventListPage
+  alias Bot.Discord.Domain.EventTime
+
+  @typedoc "The card as an embed's parts (title and fields)."
+  @type t :: %{title: String.t(), fields: [EventCard.field()]}
+
+  @doc """
+  The card of `page`, the first page of the list (`:first`) or one paged
+  to (`:paged`).
+  """
+  @spec card(EventListPage.t(), :first | :paged) :: t()
+  def card(%EventListPage{entries: entries}, _which) do
+    %{title: "Events", fields: Enum.map(entries, &field/1)}
+  end
+
+  defp field(%EventListEntry{} = entry) do
+    EventCard.field(
+      entry.title,
+      EventTime.start_for_viewer(entry.schedule) <>
+        "\n" <>
+        in_words(entry.status) <> " · Your status: " <> in_words(entry.participation_status)
+    )
+  end
+
+  # A status as the server names it, in words: `took_place` is "Took
+  # place".
+  defp in_words(status), do: status |> String.replace("_", " ") |> String.capitalize()
+end

@@ -17,6 +17,7 @@ defmodule Bot.Discord.Domain do
       EventChoice,
       EventForumPost,
       EventId,
+      EventList,
       EventListEntry,
       EventListPage,
       EventOrganizer,
