@@ -13,11 +13,12 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   on the setup card is what draws a post this handler failed to draw,
   whether the post was recorded or not: Refresh draws the whole post of
   every published event. A `RosterChanged` edits the status card of a
-  post recorded and draws the whole post of an event with none, but so
-  far only a declaration of interest records one, which needs the
+  post recorded and draws the whole post of an event with none, and so
+  does an `InterestDeclared` before the Person follows it, but so far
+  only a declaration of interest records either, which needs the
   Interested button of a post already drawn, or a web client that
-  declares interest, which does not exist yet, so it does not repair a
-  post that was never drawn. An `EventCancelled` draws the whole post
+  declares interest, which does not exist yet, so neither repairs a post
+  that was never drawn. An `EventCancelled` draws the whole post
   too, finding or creating it, so a published event cancelled later gets
   its post then (`Bot.Discord.Infrastructure.EventCancelledHandler`).
   """

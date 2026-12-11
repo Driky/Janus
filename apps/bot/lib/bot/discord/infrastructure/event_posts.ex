@@ -13,6 +13,10 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   event's roster; it runs the use case with tallied ports instead, which
   count its Discord requests and note its event's Discord server (see
   `Bot.Discord.Infrastructure.RedrawTally`), and reports both.
+  `follow/2` runs `Bot.Discord.Application.FollowEventPost`, which makes
+  a Person who declared interest follow the post, drawing it first when
+  none is recorded, for the `InterestDeclared` handler, which logs how it
+  went.
 
   It logs, once for every caller, what only the log can say: a post
   recorded that a moderator deleted, which the bot leaves be;

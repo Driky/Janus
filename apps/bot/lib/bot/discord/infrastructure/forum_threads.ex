@@ -5,7 +5,10 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   forum post is a thread in the forum; this translates Discord's threads
   into `Bot.Discord.Domain.ForumPost`s, and the buttons of the Start here
   message and of a status card into Discord's components, so no Discord
-  type crosses inward.
+  type crosses inward. A resolved mention makes its user follow the post,
+  so every message it creates or draws resolves none, and only the edit
+  of a first message's text alone resolves the mentions it lists (see
+  `Bot.Discord.Domain.Following`).
   """
 
   @behaviour Bot.Discord.Application.ForumPosts

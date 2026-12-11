@@ -1,10 +1,41 @@
 defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   @moduledoc """
   The handler of `InterestDeclared`: a Person declared interest in an
-  event, so the bot makes them follow the event's forum post
+  event, so the bot makes them follow the event's forum post, so the
+  mentions and messages posted in it reach them
   (`Bot.Discord.Application.FollowEventPost`, run by
-  `Bot.Discord.Infrastructure.EventPosts`). Every other domain event is
-  left alone.
+  `Bot.Discord.Infrastructure.EventPosts`): it edits the status card's
+  text to mention them, resolving that mention alone, then edits the
+  mention away (see `Bot.Discord.Domain.Following`). The server records
+  `InterestDeclared` only when the click put the Person on the roster, so
+  a repeat click follows nothing again. Every other domain event is left
+  alone; the `RosterChanged` recorded after it has the card redrawn by its
+  own handler.
+
+  **Critical.** Following is a one-time effect that nothing repeats: no
+  later redraw of the status card makes anyone follow the post, since
+  every other edit of it resolves no mention. And later handlers depend
+  on it: the post's milestones, digests and poll bumps are posted in the
+  post to reach the people who follow it, and the "Someone leaves the
+  event post" policy presumes they followed. So a failure freezes the
+  Event (see `Bot.Discord.Infrastructure.DomainEventHandler`), holding
+  back its later domain events until the server's retry follows. Because
+  of that, the handler fails only when following could still work on a
+  retry (a read the follow needs or the mention refused, the post closed
+  again after its reopen, a drawing of a post not yet recorded that
+  failed), and when a moderator deleted the post or its status card,
+  which only a Janus admin can settle, by dismissing the held stream
+  message. Everything else succeeds: nothing to follow (an event a reader
+  acting for no Person does not see, a cancelled event, whose post is
+  closed and locked, no Person under the PersonId, or a Person with no
+  Discord account) is logged at info, naming the Person by PersonId
+  alone; a mention Discord refused to edit away is logged as a warning
+  naming the event and the post, since the Person follows already and
+  the redraw of the card on the `RosterChanged` that follows clears the
+  text.
+
+  Every step is idempotent, so a second delivery, a replay or a retry
+  makes the Person follow again, which changes nothing.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
