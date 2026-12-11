@@ -121,7 +121,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   defp log_outcome(_event_id, _outcome), do: :ok
 
   @doc "Why a run failed, in words for the log, saying what fixes it where something does."
-  @spec describe(DrawEventPost.failure()) :: String.t()
+  @spec describe(DrawEventPost.failure() | FollowEventPost.failure()) :: String.t()
   def describe({:tag_missing, name}),
     do:
       "the forum has no #{name} tag (someone renamed or deleted it): " <>
@@ -140,7 +140,13 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def describe({:no_status_tag, status}),
     do: "the event has no post yet and its status, #{status}, has no tag to create one with"
 
-  def describe({step, reason}) when step in [:read_event, :record_post],
+  def describe({:post_gone, post_id}),
+    do:
+      "the forum post #{post_id} is gone from Discord (a moderator deleted it or its status " <>
+        "card), and no other post can be recorded for the event, so nobody can follow it: " <>
+        "a Janus admin dismisses the held stream message to resume the event"
+
+  def describe({step, reason}) when step in [:read_event, :read_discord_account, :record_post],
     do: "the server failed at #{step}: #{inspect(reason)}"
 
   def describe({step, reason}), do: "Discord refused at #{step}: #{inspect(reason)}"
