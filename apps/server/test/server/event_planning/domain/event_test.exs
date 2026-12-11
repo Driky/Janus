@@ -31,7 +31,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   @seconds_in_a_day 86_400
   @seconds_in_two_minutes 120
   # What the property's model knows of a fresh draft.
-  @drafted_model %{published?: false, first_post: nil}
+  @drafted_model %{published?: false, cancelled?: false, first_post: nil}
 
   test "drafts an event as a draft whose one organizer is the Person who drafted it" do
     expected_event = %Event{
@@ -319,13 +319,14 @@ defmodule Server.EventPlanning.Domain.EventTest do
   end
 
   # The invariants the table's checks hold too: a forum post reference
-  # exactly when the event is past the draft, and its first post kept
-  # whatever is recorded after it. Each command answers as a model of the
-  # rules says: only a draft is published (`:not_a_draft` first), and only
-  # while its start has not passed (`:start_passed`), publishing at a
-  # chance instant before the start, at it, or after it, often within
-  # seconds of it.
-  property "keeps its forum post reference exactly past the draft, and its first post, whatever is asked at whatever instant" do
+  # exactly once the event was published, cancelled or not, and its first
+  # post kept whatever is recorded after it. Each command answers as a
+  # model of the rules says, with the domain events it records: only a
+  # draft is published (`:not_a_draft` first), and only while its start
+  # has not passed (`:start_passed`), publishing at a chance instant
+  # before the start, at it, or after it, often within seconds of it; an
+  # organizer cancels it from any of those statuses, once.
+  property "keeps its forum post reference exactly once published, and its first post, whatever is asked at whatever instant" do
     channel_ids =
       map(integer(1..20), &ChannelId.new!(Integer.to_string(1_578_694_137_836_732_400 + &1)))
 
@@ -345,7 +346,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
     command =
       one_of([
         tuple({constant(:publish), channel_ids, publish_instants}),
-        tuple({constant(:record), channel_ids})
+        tuple({constant(:record), channel_ids}),
+        constant({:cancel})
       ])
 
     check all commands <- list_of(command, max_length: 8) do
@@ -359,34 +361,45 @@ defmodule Server.EventPlanning.Domain.EventTest do
           assert outcome(result) == expected_outcome
 
           case result do
-            {:ok, changed} -> {changed, model}
+            {:ok, changed, _recorded} -> {changed, model}
             {:error, _reason} -> {event, model}
           end
         end)
 
-      assert final.status == :draft == is_nil(final.forum_post)
+      assert is_nil(final.forum_post) == not model.published?
+      assert final.status == :cancelled == model.cancelled?
       assert model.first_post == (final.forum_post && final.forum_post.post_id)
     end
   end
 
   defp apply_command(event, {:publish, forum_channel_id, now}) do
-    with {:ok, published, _event_published} <- Event.publish(event, forum_channel_id, now),
-         do: {:ok, published}
+    with {:ok, published, event_published} <- Event.publish(event, forum_channel_id, now),
+         do: {:ok, published, [event_published]}
   end
 
-  defp apply_command(event, {:record, post_id}), do: Event.record_forum_post(event, post_id)
+  defp apply_command(event, {:record, post_id}) do
+    with {:ok, recorded} <- Event.record_forum_post(event, post_id), do: {:ok, recorded, []}
+  end
 
-  defp outcome({:ok, _changed}), do: :ok
+  defp apply_command(event, {:cancel}), do: Event.cancel(event, @drafter)
+
+  defp outcome({:ok, _changed, recorded}), do: {:ok, Enum.map(recorded, & &1.__struct__)}
   defp outcome({:error, reason}), do: {:error, reason}
 
   # The model: the outcome a command should have, and the model after it.
-  defp model_command(%{published?: true} = model, {:publish, _forum_channel_id, _now}),
-    do: {{:error, :not_a_draft}, model}
+  defp model_command(%{cancelled?: true} = model, {:cancel}), do: {{:ok, []}, model}
+
+  defp model_command(model, {:cancel}),
+    do: {{:ok, [EventCancelled]}, %{model | cancelled?: true}}
+
+  defp model_command(%{published?: published?, cancelled?: cancelled?} = model, {:publish, _, _})
+       when published? or cancelled?,
+       do: {{:error, :not_a_draft}, model}
 
   defp model_command(model, {:publish, _forum_channel_id, now}) do
     case DateTime.compare(@schedule.starts_at, now) do
       :lt -> {{:error, :start_passed}, model}
-      _not_passed -> {:ok, %{model | published?: true}}
+      _not_passed -> {{:ok, [EventPublished]}, %{model | published?: true}}
     end
   end
 
@@ -394,9 +407,9 @@ defmodule Server.EventPlanning.Domain.EventTest do
     do: {{:error, :not_published}, model}
 
   defp model_command(%{first_post: nil} = model, {:record, post_id}),
-    do: {:ok, %{model | first_post: post_id}}
+    do: {{:ok, []}, %{model | first_post: post_id}}
 
-  defp model_command(%{first_post: post_id} = model, {:record, post_id}), do: {:ok, model}
+  defp model_command(%{first_post: post_id} = model, {:record, post_id}), do: {{:ok, []}, model}
 
   defp model_command(model, {:record, _post_id}), do: {{:error, :another_post_recorded}, model}
 
