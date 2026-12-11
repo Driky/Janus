@@ -281,6 +281,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # The index events_by_discord_server_index, the Discord server then the
+  # ID, serves it, read backward so it stops at the limit; the title and
+  # the visibility filter its rows.
   @impl true
   @spec find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t(), pos_integer()) ::
           [Event.t()]
