@@ -1537,6 +1537,29 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @cancel_operation_id)
   end
 
+  # The bot sends only_while_draft for the cancel an organizer confirmed
+  # while the event was a draft: once published, cancelling it would be
+  # public, which they never agreed to.
+  test "POST /api/events/:event_id/cancel answers the 409 the API spec describes, saying the event is no longer a draft, to a cancel given only while a draft, recording nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
+    [organizer_id] = published["organizer_ids"]
+    request = Map.put(cancel_request(organizer_id), "only_while_draft", true)
+
+    expected_body = %{
+      "errors" => %{
+        "detail" =>
+          "The event is no longer a draft: it was published since, and the cancel was given only while it was a draft.",
+        "reason" => "no_longer_a_draft"
+      }
+    }
+
+    conn = post_json(conn, ~p"/api/events/#{published["event_id"]}/cancel", request)
+
+    assert {json_response(conn, 409), cancelled_count()} == {expected_body, 0}
+    assert_operation_response(conn, @cancel_operation_id)
+  end
+
   for {label, acting_person_id} <- [
         {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
         {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
