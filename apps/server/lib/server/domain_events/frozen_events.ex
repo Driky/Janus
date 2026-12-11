@@ -66,8 +66,9 @@ defmodule Server.DomainEvents.FrozenEvents do
   @doc """
   Holds back the stream message at `position` of `consumer`, about the
   Event `event_id`, when that Event is frozen for the consumer: parks it as
-  a held record of the frozen Event, in one transaction with the frozen
-  record locked, and answers `{:ok, :held}`. When the Event is not frozen
+  a held record of the frozen Event and saves the consumer's checkpoint at
+  `position`, in one transaction with the frozen record locked, and answers
+  `{:ok, :held}`. When the Event is not frozen
   for the consumer (it resumed since the consumer learnt it was), it
   changes nothing and answers `{:ok, :not_frozen}`: the consumer then
   handles the stream message as any other.
@@ -82,6 +83,7 @@ defmodule Server.DomainEvents.FrozenEvents do
 
           %FrozenEventRow{} = frozen ->
             {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
+            :ok = ConsumerPositions.save(consumer, position)
             {:ok, {:held, held, notices}}
         end
       end)
