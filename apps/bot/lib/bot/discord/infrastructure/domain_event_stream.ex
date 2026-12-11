@@ -344,6 +344,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :parser,
     :position,
     :handled,
+    frozen: MapSet.new(),
     failures: 0,
     unsaved?: false,
     connected?: false,
@@ -922,7 +923,30 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
       move_position(state, position)
     else
-      dispatch_event(event, position, state)
+      event_id = about_event(event)
+
+      if event_id != nil and MapSet.member?(state.frozen, event_id),
+        do: hold(event_id, position, state),
+        else: dispatch_event(event, position, state)
+    end
+  end
+
+  # The Event is frozen: the server holds the stream message back behind
+  # its head and saves the checkpoint at it. A failed call raises, inside
+  # the stream message's catch, as a failed freeze does.
+  defp hold(event_id, position, state) do
+    case state.frozen_events.hold_stream_message(
+           state.consumer,
+           position,
+           event_id,
+           connection(state)
+         ) do
+      {:ok, :held} ->
+        moved_by_server(state, position)
+
+      {:error, reason} ->
+        raise "the server did not hold back the stream message about Event #{event_id}: " <>
+                inspect(reason)
     end
   end
 
@@ -967,7 +991,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
            connection(state)
          ) do
       :ok ->
-        moved_by_server(state, position)
+        moved_by_server(%{state | frozen: MapSet.put(state.frozen, event_id)}, position)
 
       {:error, reason} ->
         raise "the server did not freeze Event #{event_id}: #{inspect(reason)}"
