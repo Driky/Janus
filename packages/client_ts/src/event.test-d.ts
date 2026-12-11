@@ -87,7 +87,7 @@ export const calledForInterest: Event = {
   forum_post: null,
   organizer_ids: [actingPersonId],
   organizers: [{ person_id: actingPersonId, display_name: "Ada", discord_user_id: null }],
-  participation_counts: { interested: 0 },
+  participation_counts: { going: 0, interested: 0 },
 };
 
 // A published event names its forum channel, and its post once recorded.
