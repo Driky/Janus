@@ -1745,6 +1745,29 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # JSON's \u0000 escape reaches the server as a NUL byte, which the spec
+  # lets through and Postgres text cannot store.
+  test "PUT /api/events/:event_id/place answers the 422 the API spec describes, naming /place, to a place holding U+0000, never repeating it",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
+    [organizer_id] = published["organizer_ids"]
+    place = "Hall\u0000B"
+
+    conn =
+      put_json(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/place",
+        set_place_request(organizer_id, place)
+      )
+
+    %{"errors" => %{"fields" => [field]}} = json_response(conn, 422)
+
+    assert {field["pointer"], field["message"] =~ "Hall", place_set_count()} ==
+             {"/place", false, 0}
+
+    assert_operation_response(conn, @set_place_operation_id)
+  end
+
   defp put_json(conn, path, request) do
     conn
     |> put_req_header("content-type", "application/json")
