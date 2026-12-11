@@ -85,6 +85,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.SetPlaceRequest
   alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ValidationErrorResponse
+  alias Janus.Client.WithdrawParticipationRequest
 
   @ping_call %{action: "Ping to the server", response: "PingResponse"}
 
@@ -819,6 +820,24 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp decline_conflict("not_published"), do: :not_published
   defp decline_conflict("no_longer_open"), do: :no_longer_open
   defp decline_conflict("withdrawn"), do: :withdrawn
+
+  @impl true
+  def withdraw_participation(event_id, person_id),
+    do: withdraw_participation(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Withdraws a participant like `withdraw_participation/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec withdraw_participation(String.t(), String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Server.withdraw_participation_failure()}
+  def withdraw_participation(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %WithdrawParticipationRequest{acting_person_id: person_id}
+
+    {:ok, _participation} = Operations.withdraw_participation(event_id, body, options)
+    :ok
+  end
 
   @impl true
   def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)

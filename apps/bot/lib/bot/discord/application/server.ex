@@ -383,6 +383,36 @@ defmodule Bot.Discord.Application.Server do
               :ok | {:error, decline_participation_failure()}
 
   @typedoc """
+  Why the server did not record the participant Withdrawn: no event the
+  Person may see (`:not_found`); the event is a draft its organizer sees
+  (`:not_published`); it took place, is settling up, done or cancelled
+  (`:no_longer_open`); the Person is not on its roster, with no
+  participation or having declined (`:not_on_roster`); the server could
+  not be reached, timed out, failed, gave up waiting for the request or
+  limited the bot's rate (`:unavailable`); or it refused the request
+  otherwise (`:rejected`).
+  """
+  @type withdraw_participation_failure ::
+          :not_found
+          | :not_published
+          | :no_longer_open
+          | :not_on_roster
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Withdraws the Person `person_id` from the event `event_id`, which makes
+  them, a participant on its roster, Withdrawn, off it. A participant
+  already Withdrawn is answered the same, the server recording nothing.
+  Returns `:ok`, or a coarse reason, the implementation having logged the
+  whole cause. Withdrawing is the participant's own, whatever their role
+  in the event's Discord server, so the Discord server the member acts in
+  does not go with it.
+  """
+  @callback withdraw_participation(event_id :: String.t(), person_id :: String.t()) ::
+              :ok | {:error, withdraw_participation_failure()}
+
+  @typedoc """
   Why the server did not record a forum post: another post is recorded
   already, or the event is still a draft (`:conflict`, which a read of the
   event tells apart); no such event (`:not_found`); or `:unavailable` and
