@@ -32,6 +32,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.CountParticipations
   alias Server.EventPlanning.Application.DeclareInterest
+  alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
@@ -122,6 +123,18 @@ defmodule Server.EventPlanning do
           {:ok, Participation.t()} | {:error, ConfirmAttendance.error()}
   def confirm_attendance(input),
     do: ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  Declines the acting Person's participation in a published event, Can't
+  make it, recording `ParticipationDeclined`, then `RosterChanged` when
+  they were on its roster, or answers a Person already Declined as they
+  are, recording nothing; see
+  `Server.EventPlanning.Application.DeclineParticipation`.
+  """
+  @spec decline_participation(DeclineParticipation.input()) ::
+          {:ok, Participation.t()} | {:error, DeclineParticipation.error()}
+  def decline_participation(input),
+    do: DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, input)
 
   @doc """
   Cancels an event before it took place, for one of its organizers, and
