@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
   use ExUnit.Case, async: true
 
   import Bot.Test.Mailbox
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Domain.Event
@@ -64,6 +65,31 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
   # a failed follow loses it for good, so a failure freezes the Event.
   test "is critical" do
     assert InterestDeclaredHandler.critical?()
+  end
+
+  # The failure goes back to the dispatcher, which freezes the Event since
+  # the handler is critical: its retry follows once Discord takes the
+  # edit. The log says which follow failed and why.
+  test "returns and logs why the follow failed" do
+    refusal = :missing_permissions
+    expected_failure = {:error, {:mention, refusal}}
+
+    expected_line =
+      "[error] Making Person #{@person_id} follow the forum post of event #{@event_id} failed: "
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+      {:error, refusal}
+    end)
+
+    {result, log} = with_log(fn -> InterestDeclaredHandler.handle_event(interest_declared()) end)
+
+    assert {result, log =~ expected_line} == {expected_failure, true}
   end
 
   defp interest_declared do
