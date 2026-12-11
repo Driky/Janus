@@ -18,6 +18,19 @@ defmodule Server.DomainEvents.OneTimeEffectsTest do
 
       assert claim == {:ok, :first}
     end
+
+    # Another run holds the claim, its lease not over: it may be doing
+    # the effect right now (a second bot of an overlapping deploy), so
+    # this one must not.
+    test "answers held while another claimant's lease is not over" do
+      consumer = unique_consumer()
+      key = key()
+      {:ok, :first} = OneTimeEffects.claim(consumer, key, Ecto.UUID.generate(), @lease_ms)
+
+      claim = OneTimeEffects.claim(consumer, key, Ecto.UUID.generate(), @lease_ms)
+
+      assert claim == {:ok, :held}
+    end
   end
 
   # The one-time effect of the EventScheduled of an Event, at its Event
