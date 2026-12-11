@@ -3,6 +3,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
   # environment, which the client reads.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Bot.Discord.Infrastructure.ServerClient
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -51,6 +53,29 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
                {:ok, unquote(claim)}
 
       assert_received {:claimed, ^expected_body}
+    end
+  end
+
+  # The run cannot tell whether it may ask: it fails, and the caller
+  # retries a failure that may pass. The log says why, naming the
+  # effect, never a member.
+  for {status, reason} <- [{503, :unavailable}, {422, :rejected}] do
+    test "logs a warning naming the effect and returns #{reason} when the server answers #{status}",
+         %{bypass: bypass} do
+      expected_start =
+        "[warning] Claiming the one-time effect confirm_request of Event #{@event_id} at " <>
+          "Event version #{@event_version} at "
+
+      Bypass.expect_once(bypass, "POST", @claims_path, fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(unquote(status), JSON.encode!(%{"errors" => %{"detail" => "Nope"}}))
+      end)
+
+      {result, log} =
+        with_log(fn -> ServerClient.claim_one_time_effect(effect(), @claimant, @lease_ms) end)
+
+      assert {result, log =~ expected_start} == {{:error, unquote(reason)}, true}
     end
   end
 
