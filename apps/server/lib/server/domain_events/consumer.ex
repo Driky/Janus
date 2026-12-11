@@ -7,7 +7,9 @@ defmodule Server.DomainEvents.Consumer do
 
   A crash of the handler on a domain event is reported
   (`Server.DomainEvents.StreamCrashes`), and the consumer stops there, its
-  checkpoint kept before it, to try it again.
+  checkpoint kept before it, to try it again. The third crash in a row
+  there parks it, saving the checkpoint at it, and the consumer moves past
+  it.
   """
 
   alias Server.DomainEvents.{ConsumerPositions, Feed, Position, StoredEvent, StreamCrashes}
@@ -44,6 +46,8 @@ defmodule Server.DomainEvents.Consumer do
       Enum.reduce_while(events, {:ok, position}, fn event, _handled ->
         case handle(consumer, handler, event) do
           :ok -> {:cont, {:ok, Position.of(event)}}
+          # Parked, it is behind the checkpoint the parking saved.
+          :parked -> {:cont, {:ok, Position.of(event)}}
           {:crashed, _position} = crashed -> {:halt, crashed}
         end
       end)
@@ -68,8 +72,11 @@ defmodule Server.DomainEvents.Consumer do
     catch
       kind, reason ->
         error = Exception.format(kind, reason, __STACKTRACE__)
-        {:ok, _report} = StreamCrashes.report(consumer, position, error)
-        {:crashed, position}
+
+        case StreamCrashes.report(consumer, position, error) do
+          {:ok, %{parked: true}} -> :parked
+          {:ok, %{parked: false}} -> {:crashed, position}
+        end
     else
       :ok -> ConsumerPositions.save(consumer, position)
     end
