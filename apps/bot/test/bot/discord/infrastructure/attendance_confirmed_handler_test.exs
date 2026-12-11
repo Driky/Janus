@@ -71,6 +71,13 @@ defmodule Bot.Discord.Infrastructure.AttendanceConfirmedHandlerTest do
     assert AttendanceConfirmedHandler.handle_event(roster_changed) == :ok
   end
 
+  # Following is a one-time effect no redraw of the post repeats, and the
+  # messages posted in it later rely on it: skipping a failed follow loses
+  # it for good, so a failure freezes the Event.
+  test "is critical" do
+    assert AttendanceConfirmedHandler.critical?()
+  end
+
   defp attendance_confirmed do
     %AttendanceConfirmed{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
