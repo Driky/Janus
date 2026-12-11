@@ -8,7 +8,7 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandler do
   does for a change to the roster: the status card edits batch the
   redraws of a card, which read the event as the server gives it when
   they run, so a place set and a roster changed within a window cost one
-  edit. A cancelled event's card is redrawn by drawing its whole post,
+  edit. A cancelled or done event's card is redrawn by drawing its whole post,
   which keeps it closed and locked (see
   `Bot.Discord.Application.UpdateStatusCard`).
 

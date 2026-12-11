@@ -25,33 +25,34 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
      change once the event is published and before it handles its
      `EventPublished`, and drawing the post then would race publishing's
      run to create it.
-  3. A cancelled event has its whole post drawn by `DrawEventPost` too,
-     which reopens the post when closed, redraws it, then closes and
-     locks it again: the card edit alone would leave a cancelled event's
-     post reopened, open to members, when the roster change is handled
-     after the cancel (its handler ran last, or the stream was replayed).
-     Drawing the whole post costs a few more requests, and sweeps, on an
-     event that takes no more interest, so is rare.
+  3. An event whose post ends closed for good
+     (`Bot.Discord.Domain.Event.post_closed_for_good?/1`: cancelled, or
+     done) has its whole post drawn by `DrawEventPost` too, which reopens
+     the post when closed, redraws it, then closes and locks it again: the
+     card edit alone would leave its post reopened, open to members, when
+     the change is handled after the cancel or the archiving (its handler
+     ran last, or the stream was replayed). Drawing the whole post costs a
+     few more requests, and sweeps, on an event that takes no more
+     interest, so is rare.
   4. With a post recorded, the card is edited. A post Discord closed for
      quiet is not read first to find it closed: Discord refuses the edit
      of a message in a closed post (`:post_closed`), and on that refusal
      the post is reopened, its lock left as a moderator set it, and the
      card edited once more, two more requests; a second refusal fails the
      update rather than reopen the post again. The update may have read
-     the event before it was cancelled: the post it reopened may be the
-     one the cancel's run closed and locked, and an edit of the open post
-     may land after the cancel's run edited the card and before that run
-     closes the post, leaving the old status under the Cancelled tag. So,
+     the event before it was cancelled or archived: the post it reopened
+     may be the one that run closed and locked, and an edit of the open
+     post may land after that run edited the card and before it closes
+     the post, leaving the old status under the Cancelled or Done tag. So,
      whatever the edit answered, reopened or not, it reads the event
-     again, and hands one cancelled since to `DrawEventPost`, which
-     redraws its whole post and closes and locks it, so a roster change
-     never leaves a cancelled event's post open or showing the old status.
-     The cancel is stored before its run edits the card, so an update
-     whose edit landed after that one reads it cancelled; a cancel's run
-     that comes after the update's edits draws the post itself. A read
-     that fails fails the update, which runs again when the failure may
-     pass. Done, which will close its post, will hand its event to
-     `DrawEventPost` as Cancelled does. A
+     again, and hands one cancelled or done since to `DrawEventPost`,
+     which redraws its whole post and closes and locks it, so a change to
+     the roster or the place never leaves such a post open or showing the
+     old status. The cancel and the archiving are stored before their run
+     edits the card, so an update whose edit landed after that one reads
+     the event as it now is; their run that comes after the update's edits
+     draws the post itself. A read that fails fails the update, which runs
+     again when the failure may pass. A
      post or status card a moderator deleted, found by the edit or by the
      reopen, is left as it is and reported: the reference is first writer
      wins, so no other post can be recorded (replacing a deleted event
@@ -126,9 +127,9 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
     case posts.edit_first_message(post_id, message) do
       # Discord closes a post that goes quiet, and refuses to edit a
       # message in it: reopened, its lock left as a moderator set it, then
-      # edited once more. A cancelled event's post, closed for good, never
-      # gets here when the update read it cancelled: its whole post is
-      # drawn instead.
+      # edited once more. A cancelled or done event's post, closed for
+      # good, never gets here when the update read it so: its whole post
+      # is drawn instead.
       {:error, :post_closed} ->
         case posts.reopen_closed_post(post_id) do
           :ok ->
@@ -147,15 +148,15 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
     end
   end
 
-  # The update may have read the event before it was cancelled, and the
-  # post it reopened be the one the cancel's run had closed and locked,
-  # or its edit of the open post have landed after the cancel's run edited
-  # the card and before that run closed the post: whatever the edit
-  # answered, the event is read again, and one cancelled since has its
-  # whole post drawn, which closes and locks it. The cancel is stored
-  # before its run edits the card, so an update whose edit landed after
-  # that one reads it cancelled. A cancel's run that comes after the
-  # update's edits draws the post itself. A read that fails fails the
+  # The update may have read the event before it was cancelled or
+  # archived, and the post it reopened be the one that run had closed and
+  # locked, or its edit of the open post have landed after that run edited
+  # the card and before it closed the post: whatever the edit answered,
+  # the event is read again, and one cancelled or done since has its whole
+  # post drawn, which closes and locks it. The cancel and the archiving
+  # are stored before their run edits the card, so an update whose edit
+  # landed after that one reads the event as it now is. Their run that
+  # comes after the update's edits draws the post itself. A read that fails fails the
   # update, which runs again when the failure may pass.
   defp read_again(%{server: server}, %Event{event_id: event_id}, edited) do
     case server.get_event(event_id, nil) do
