@@ -35,7 +35,11 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
     type: 1,
     contexts: [0],
     options: [
-      %{type: 1, name: "new", description: "Open the form to draft a new event"}
+      %{
+        type: 1,
+        name: "new",
+        description: "Draft a new event, with a fixed date or as a call for interest"
+      }
     ]
   }
 
