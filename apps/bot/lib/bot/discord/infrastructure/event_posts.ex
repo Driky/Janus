@@ -30,6 +30,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   sweep deletes it, or a moderator does.
   """
 
+  alias Bot.Discord.Application.AskToConfirm
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Application.FollowEventPost
   alias Bot.Discord.Application.UpdateStatusCard
@@ -88,6 +89,19 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def follow(event_id, person_id) do
     ports = Map.put(ports(), :drawn, &log_outcome(event_id, &1))
     FollowEventPost.run(ports, event_id, person_id)
+  end
+
+  @doc """
+  Asks everyone Interested in the event of `request` to confirm, its date
+  set (see `Bot.Discord.Application.AskToConfirm`), with the ports a
+  drawing of the post runs with, since it draws the post first, and logs
+  how each such drawing ended, as `draw/1` does.
+  """
+  @spec ask_to_confirm(AskToConfirm.request()) ::
+          {:ok, AskToConfirm.outcome()} | {:error, AskToConfirm.failure()}
+  def ask_to_confirm(request) do
+    ports = Map.put(ports(), :drawn, &log_outcome(request.event_id, &1))
+    AskToConfirm.run(ports, request)
   end
 
   defp logged({:ok, outcome}, event_id) do
