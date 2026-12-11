@@ -9,6 +9,13 @@ defmodule Server.Repo.Migrations.AddModeToEventPlanningEvents do
   # Before the mode, the schedule stated it: a row with none was a call for
   # interest, one with a schedule a fixed date, which is what the rows
   # already stored are given.
+  #
+  # EventDrafted names the mode from now on, and the stream sends an
+  # outbox row's payload as it was recorded, so each EventDrafted already
+  # recorded gets the mode of the event it names, which no command has
+  # changed since: every EventDrafted then matches the spec, which
+  # requires it. Only the payload changes; the row keeps its transaction
+  # ID and sequence, so its position on the stream.
   def up do
     for table <- [:events, :draft_requests] do
       alter table(table, prefix: "event_planning") do
@@ -32,9 +39,18 @@ defmodule Server.Repo.Migrations.AddModeToEventPlanningEvents do
                check: "mode <> 'fixed_date' OR starts_at IS NOT NULL"
              )
     end
+
+    execute """
+    UPDATE domain_events.outbox AS row
+    SET payload = row.payload || jsonb_build_object('mode', event.mode)
+    FROM event_planning.events AS event
+    WHERE row.type = 'EventDrafted' AND event.id::text = row.payload->>'event_id'
+    """
   end
 
   def down do
+    execute "UPDATE domain_events.outbox SET payload = payload - 'mode' WHERE type = 'EventDrafted'"
+
     for table <- [:draft_requests, :events] do
       alter table(table, prefix: "event_planning") do
         remove :mode
