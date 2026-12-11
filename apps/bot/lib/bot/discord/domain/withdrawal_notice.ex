@@ -69,10 +69,13 @@ defmodule Bot.Discord.Domain.WithdrawalNotice do
         description:
           "#{EventCard.person(participant.discord_user_id, participant.display_name)} " <>
             "withdrew from this event.",
-        footer: "Withdrawal #{envelope_id}"
+        footer: marker(envelope_id)
       }
     }
   end
+
+  # The notice marker: the embed's footer, naming the domain event.
+  defp marker(envelope_id), do: "Withdrawal #{envelope_id}"
 
   # Discord's clock and the server's may differ: a message that seems
   # posted up to this long, in milliseconds, before the domain event can
@@ -98,4 +101,20 @@ defmodule Bot.Discord.Domain.WithdrawalNotice do
     recorded_at = String.to_integer(high <> low, 16)
     Integer.to_string(Bitwise.bsl(max(recorded_at - @clock_skew - @discord_epoch, 0), 22))
   end
+
+  @typedoc """
+  What the bot reads of a message of the post to find a notice: its ID,
+  its author's Discord user ID, and the footer of its embed, nil for a
+  message with none.
+  """
+  @type posted_message :: %{id: String.t(), author_id: String.t(), footer: String.t() | nil}
+
+  @doc """
+  Whether `message` is the notice of the domain event `envelope_id`: the
+  bot, `bot_user_id`, posted it, and its embed carries the marker. Anyone
+  can type the marker's words in a message of their own.
+  """
+  @spec posted?(posted_message(), String.t(), String.t()) :: boolean()
+  def posted?(%{author_id: author_id, footer: footer}, bot_user_id, envelope_id),
+    do: author_id == bot_user_id and footer == marker(envelope_id)
 end
