@@ -350,12 +350,62 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "the outcome failed of a held record's replay, at the alert threshold" do
+    # With the defaults, about 15 minutes frozen: a failure that passes
+    # within minutes alerts nobody, one that lasts alerts the Janus admin.
+    test "logs an error naming the frozen Event, its head and the error, with the commands that list, replay and dismiss" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      token = Position.to_string(head)
+      replay_error = "The domain event handler Bot.Notify failed: it returned :error"
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      fail_retries(consumer, head, frozen, 4)
+      1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
+
+      log =
+        capture_log(fn ->
+          :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, replay_error})
+        end)
+
+      held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      expected_line =
+        "[error] Event #{gathering_id} is frozen for consumer #{consumer} since " <>
+          "#{DateTime.to_iso8601(frozen.frozen_at)}: 5 retries of its head failed. The head " <>
+          "is the stream message at position #{token} (RosterChanged, envelope ID " <>
+          "#{held.envelope_id}), last error: #{replay_error}."
+
+      expected_commands = [
+        ~s|bin/server eval 'Server.Release.frozen_events("#{consumer}")'|,
+        ~s|bin/server eval 'Server.Release.replay_parked_stream_message("#{consumer}", "#{token}", "<Janus admin>")'|,
+        ~s|bin/server eval 'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", "<Janus admin>", "<reason>")'|
+      ]
+
+      assert log =~ expected_line
+      assert Enum.reject(expected_commands, &(log =~ &1)) == []
+      assert Repo.get!(FrozenEventRow, frozen.id).alerted_at != nil
+    end
+  end
+
   # Records one RosterChanged about the Event `gathering_id` in the outbox
   # and returns its position.
   defp record!(gathering_id) do
     event = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
     {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     Position.of(published)
+  end
+
+  # Asks for `count` retries of the head at `head` of `frozen`, each due
+  # when asked, and reports each failed.
+  defp fail_retries(consumer, head, frozen, count) do
+    for replay <- 1..count do
+      due_at = Repo.get!(FrozenEventRow, frozen.id).next_retry_at
+      1 = FrozenEvents.retry_due(due_at)
+      :ok = ParkedStreamMessages.report_replay(consumer, head, replay, {:failed, @error})
+    end
+
+    :ok
   end
 
   # Each test freezes under a consumer name of its own, so async tests
