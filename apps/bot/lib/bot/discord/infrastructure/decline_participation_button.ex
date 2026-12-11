@@ -1,11 +1,13 @@
 defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
   @moduledoc """
-  The handler of the Can't make it button on an event's status card
-  (`decline_participation:<event_id>`, see `Bot.Discord.Domain.StatusCard`),
-  which the card offers wherever it offers Interested. A click asks the
-  server to decline the participation of the Person who clicked, which
+  The handler of the Can't make it button on an event's status card and on
+  its confirm request (`decline_participation:<event_id>`, see
+  `Bot.Discord.Domain.StatusCard` and
+  `Bot.Discord.Domain.ConfirmRequest`), which the card offers wherever it
+  offers Interested, and the request offers as the card does. A click asks
+  the server to decline the participation of the Person who clicked, which
   makes them Declined, off the event's roster, whether or not they had a
-  participation. The status card is public, so the click is acknowledged
+  participation. Both messages are public, so the click is acknowledged
   with a deferred private reply (type 5, flag 64), which is then edited to
   say how it went (see `Bot.Discord.Domain.DeclineReply`). The click never
   edits the status card: the server records `ParticipationDeclined`, then

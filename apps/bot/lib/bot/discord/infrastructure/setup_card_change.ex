@@ -10,12 +10,12 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   beside it says why, the interaction ending refused with the reason.
 
   The change, reading the form included, is a risky step: a crash still
-  gets the member an answer, and
-  is logged without the arguments its stack frames carry, which hold what
-  the member typed. Drawing the card is one too, apart from the change: a
-  crash drawing it once the server made the change says the change is
-  made and to refresh the card. An answer Discord refuses, or whose call
-  crashes, is logged. No line holds what the member typed.
+  gets the member an answer, and is logged without the arguments its stack
+  frames carry, which hold what the member typed. Drawing the card is one
+  too, apart from the change: a crash drawing it once the server made the
+  change says the change is made and to refresh the card. An answer
+  Discord refuses, or whose call crashes, is logged. No line holds what
+  the member typed.
   """
 
   alias Bot.Discord.Domain.SetupCard
