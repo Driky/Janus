@@ -458,6 +458,21 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
              {:error, {:fetch_post, refusal}}
   end
 
+  # The Person follows already, and an event no reader acting for no
+  # Person sees any more has no post left to close: the follow stands.
+  test "keeps the follow when the event is no longer shown once the Person follows" do
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, _text -> :ok end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
