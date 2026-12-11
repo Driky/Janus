@@ -759,6 +759,43 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "a Janus admin's dismissal racing a hold of the same stream message" do
+    # The dismissal reads which frozen Event the stream message is held
+    # for before it locks that frozen record. A lagging overlapping bot's
+    # hold can tie it to the Event's new frozen record in between, where it
+    # is the head: the dismissal reads it again once it holds the lock, and
+    # goes on with that frozen Event's resume.
+    test "reads the stream message again once it locked the frozen record, and goes on with the resume of the one it is held for now" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      raced = record!(gathering_id)
+      {:ok, _first} = FrozenEvents.freeze(consumer, raced, gathering_id, @error)
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, raced, @janus_admin, @reason)
+      next = record!(gathering_id)
+      {:ok, second} = FrozenEvents.freeze(consumer, next, gathering_id, @error)
+
+      held_again = fn ->
+        {1, _rows} =
+          Repo.update_all(
+            from(parked in ParkedStreamMessageRow,
+              where: parked.consumer == ^consumer and parked.sequence == ^raced.sequence
+            ),
+            set: [frozen_event_id: second.id, status: "open", closed_at: nil]
+          )
+      end
+
+      run_after_first_query(~s|SELECT p0."frozen_event_id"|, held_again)
+
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, raced, @janus_admin, @reason)
+
+      next_record =
+        Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: next.sequence)
+
+      assert {next_record.status, next_record.replay_requested_by} ==
+               {"replaying", FrozenEvents.resume()}
+    end
+  end
+
   describe "a Janus admin's dismissal of a frozen Event's head" do
     # Nothing is deleted, and the Event resumes as after a handled replay:
     # the next handlers redraw it from current state.
@@ -858,6 +895,29 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   # Each test freezes under a consumer name of its own, so async tests
   # never wait on each other's rows.
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
+
+  # Runs `change` once, in the test's process and so in its transaction,
+  # right after the first query of the test's process whose SQL starts with
+  # `prefix`: a change another transaction commits between two queries.
+  defp run_after_first_query(prefix, change) do
+    test_process = self()
+    handler_id = {:run_after_first_query, test_process}
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:server, :repo, :query],
+        fn _event, _measurements, metadata, _config ->
+          if self() == test_process and String.starts_with?(metadata.query, prefix) do
+            :telemetry.detach(handler_id)
+            change.()
+          end
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+  end
 
   # The SQL of every query `fun` runs in the test's process, in order.
   defp record_queries(fun) do
