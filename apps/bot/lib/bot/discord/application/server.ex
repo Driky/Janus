@@ -154,6 +154,17 @@ defmodule Bot.Discord.Application.Server do
               page :: event_list_page()
             ) :: {:ok, EventListPage.t()} | {:error, :unavailable | :rejected}
 
+  @doc """
+  Asks the server for the next retry of the Event `event_id` now, when it
+  is frozen for the bot's domain event stream: a draw of its forum post
+  from a setup card succeeded, so the stream messages the server holds
+  back for it need not wait for the retry's schedule. The server does
+  nothing when the Event is not frozen or a retry of it is in flight.
+  Returns `:ok`, or an error whose reason the implementation has already
+  logged.
+  """
+  @callback retry_frozen_event(event_id :: String.t()) :: :ok | {:error, reason :: term()}
+
   @typedoc """
   Who publishes: the acting Person. Only the event's organizers publish
   it, whatever their role in its Discord server, so the Discord server

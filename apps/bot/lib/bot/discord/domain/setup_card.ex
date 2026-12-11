@@ -26,6 +26,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.ForumLock
 
   @typedoc """
   A button under the card: its label and the ID it carries, and, for one
@@ -132,7 +133,9 @@ defmodule Bot.Discord.Domain.SetupCard do
     %{
       title: EventCard.title(event.title),
       description: description(event),
-      fields: schedule_fields(event.mode, event.schedule) ++ forum_post_fields(event.forum_post),
+      fields:
+        schedule_fields(event.mode, event.schedule) ++
+          forum_post_fields(event.forum_post, event.status),
       footer: footer(event.status),
       controls: controls(event, now)
     }
@@ -460,20 +463,26 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   # Where a published event is posted, as a channel mention, which Discord
   # shows as the post's title and links to. A draft has no post.
-  defp forum_post_fields(nil), do: []
+  defp forum_post_fields(nil, _status), do: []
 
   # The bot creates the post from the stream once the event is published;
   # until the server has its ID, the card says it is coming, in the forum
-  # fixed at publish.
-  defp forum_post_fields(%EventForumPost{post_id: nil, forum_channel_id: forum_channel_id}),
-    do: [
-      EventCard.field(
-        "Forum post",
-        "On its way to <##{forum_channel_id}>. Refresh this card to see it."
-      )
-    ]
+  # fixed at publish. An event that took place first never gets one: a
+  # locked forum requires a tag on every post, and Took place has none.
+  defp forum_post_fields(
+         %EventForumPost{post_id: nil, forum_channel_id: forum_channel_id},
+         status
+       ) do
+    value =
+      if ForumLock.never_tagged?(status),
+        do:
+          "None. The event took place before its post could be created, so it will not get one.",
+        else: "On its way to <##{forum_channel_id}>. Refresh this card to see it."
 
-  defp forum_post_fields(%EventForumPost{post_id: post_id}),
+    [EventCard.field("Forum post", value)]
+  end
+
+  defp forum_post_fields(%EventForumPost{post_id: post_id}, _status),
     do: [EventCard.field("Forum post", "<##{post_id}>")]
 
   # An event with no start yet, a call for interest with no date, has

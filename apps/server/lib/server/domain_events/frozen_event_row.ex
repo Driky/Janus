@@ -11,8 +11,10 @@ defmodule Server.DomainEvents.FrozenEventRow do
   dismissed (`resumed_at`); a resumed record stays for the audit trail. At
   most one record per consumer and Event is frozen. `retries` counts the
   automatic retries of the current head, `next_retry_at` is when the next
-  is due (nil while one is replaying), `alerted_at` when the Janus admin
-  was alerted, `last_error` the error of the last failed replay, and
+  is due (nil while one is replaying), `retry_asked_at` when a consumer
+  asked for that next retry now (nil once the retry job asked for its
+  replay, which is then no automatic retry), `alerted_at` when the Janus
+  admin was alerted, `last_error` the error of the last failed replay, and
   `resume_sent_at` when the consumer's stream sent the resume notice.
   """
 
@@ -27,6 +29,7 @@ defmodule Server.DomainEvents.FrozenEventRow do
     field :resumed_at, :utc_datetime_usec
     field :retries, :integer, default: 0
     field :next_retry_at, :utc_datetime_usec
+    field :retry_asked_at, :utc_datetime_usec
     field :alerted_at, :utc_datetime_usec
     field :last_error, :string
     field :resume_sent_at, :utc_datetime_usec

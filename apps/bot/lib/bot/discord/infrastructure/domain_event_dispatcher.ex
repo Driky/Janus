@@ -101,9 +101,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
     end
   end
 
-  # Asked of a failed handler only, in the stream's process: a handler
-  # that leaves the optional callback out is not critical.
-  defp critical?(handler) do
+  @doc """
+  Whether a failure of `handler` holds back its Event: true only when it
+  defines the optional `critical?/0` and that answers true. A handler
+  that leaves the callback out is not critical, nor is one whose
+  `critical?/0` answers false. The dispatch asks it of a failed handler
+  only, in the stream's process.
+  """
+  @spec critical?(module()) :: boolean()
+  def critical?(handler) do
     Code.ensure_loaded?(handler) and function_exported?(handler, :critical?, 0) and
       handler.critical?() == true
   end

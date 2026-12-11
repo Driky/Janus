@@ -108,6 +108,10 @@ defmodule ServerWeb.Router do
     post "/domain-events/consumers/:consumer/frozen-events", FrozenEventController, :freeze
     post "/domain-events/consumers/:consumer/held", FrozenEventController, :hold
 
+    post "/domain-events/consumers/:consumer/frozen-events/:event_id/retry",
+         FrozenEventController,
+         :retry
+
     put "/domain-events/consumers/:consumer/parked/:position/replay",
         ParkedStreamMessageController,
         :report_replay

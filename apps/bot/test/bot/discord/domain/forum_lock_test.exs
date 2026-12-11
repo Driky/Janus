@@ -368,4 +368,20 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       assert ForumLock.status_tag(unquote(status)) == unquote(expected)
     end
   end
+
+  # Only Took place is never tagged: its event never goes back to a
+  # status with a tag, so a post it lacks can never be created. A draft
+  # goes on to a status with a tag, and a status the bot does not know
+  # yet (one a newer server added) may have one in a later bot.
+  for {status, expected} <- [
+        {"took_place", true},
+        {"draft", false},
+        {"scheduled", false},
+        {"cancelled", false},
+        {"postponed", false}
+      ] do
+    test "says whether an event that is #{status} is never tagged" do
+      assert ForumLock.never_tagged?(unquote(status)) == unquote(expected)
+    end
+  end
 end

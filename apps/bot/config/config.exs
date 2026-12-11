@@ -177,11 +177,17 @@ config :bot, :status_card_edits,
 # costs at most one redraw. Every draw of an event's post draws it again
 # (Bot.Discord.Application.DrawEventPost), and every redraw of its card
 # edits it again (Bot.Discord.Application.UpdateStatusCard), so they
-# converge. None is critical (see Bot.Discord.Infrastructure.
-# DomainEventHandler): each converges, so a failure is logged and moved
-# past. A handler with a one-time effect that later handlers depend on, such
-# as a direct message, a mention or a confirm request, says it is critical
-# with critical?/0, and its failure then freezes the Event.
+# converge. A handler with a one-time effect that later handlers depend
+# on, such as a direct message, a mention or a confirm request, or one
+# whose effect no later domain event of the Event would repair, says it
+# is critical with critical?/0 (see Bot.Discord.Infrastructure.
+# DomainEventHandler), and its failure then freezes the Event. The
+# EventPublished and EventCancelled handlers are critical: skipping
+# either loses the post's drawing for good in practice, since a
+# RosterChanged needs a click on the post, and a cancelled Event gets
+# almost no later domain event. The RosterChanged handler is not: the next
+# change, a Refresh or a cancel redraws the counts, so its failure is
+# logged and moved past.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,

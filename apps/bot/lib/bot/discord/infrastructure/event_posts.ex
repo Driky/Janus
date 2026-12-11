@@ -110,6 +110,18 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
   defp log_outcome(_event_id, _outcome), do: :ok
 
+  @doc """
+  What the log says of the event `event_id`, with no post and the status
+  `status`, never tagged (`Bot.Discord.Domain.ForumLock.never_tagged?/1`):
+  no draw can create its post, so it will not get one. The handlers and
+  Refresh say it alike.
+  """
+  @spec no_post_ever(String.t(), String.t()) :: String.t()
+  def no_post_ever(event_id, status),
+    do:
+      "The event #{event_id} has no forum post, and its status, #{status}, has no tag to " <>
+        "create one with, so it will not get a post."
+
   @doc "Why a run failed, in words for the log, saying what fixes it where something does."
   @spec describe(DrawEventPost.failure()) :: String.t()
   def describe({:tag_missing, name}),

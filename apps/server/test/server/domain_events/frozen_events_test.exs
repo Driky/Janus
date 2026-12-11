@@ -26,6 +26,12 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     assert FrozenEvents.automatic_retry() == "automatic retry"
   end
 
+  # The marker of the replay of a retry asked for now, pinned once here;
+  # the tests use FrozenEvents.retry_asked_for/0.
+  test "names a retry asked for now as who asks for its replay" do
+    assert FrozenEvents.retry_asked_for() == "retry asked for"
+  end
+
   # The marker of the resume's replays, pinned once here.
   test "names the resume as who asks for the replays of the held stream messages after the head" do
     assert FrozenEvents.resume() == "resume"
@@ -541,6 +547,216 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                   "of Event #{gone_id} of consumer #{consumer}",
               DateTime.after?(Repo.get!(FrozenEventRow, gone_frozen.id).next_retry_at, due_at)} ==
                {true, true}
+    end
+  end
+
+  describe "retry_now/3" do
+    # The organizer's Refresh drew the post the head failed to draw: the
+    # retry job asks for the head's replay at its next tick, rather than
+    # wait up to an hour for the next scheduled retry, while the counts
+    # on the post stay paused.
+    test "makes the next retry of a frozen Event whose head is open due now" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+
+      assert Repo.get!(FrozenEventRow, frozen.id).next_retry_at == now
+    end
+
+    # The bot asks after reading the Event frozen, and it may have resumed
+    # since: nothing is left to retry.
+    test "answers not_frozen for an Event not frozen for the consumer" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+
+      assert FrozenEvents.retry_now(consumer, gathering_id) == {:ok, :not_frozen}
+    end
+
+    # One replay of a frozen Event is in flight at a time: its outcome
+    # sets the next retry, or goes on with the resume.
+    test "leaves the frozen Event as it is while a held stream message of it is replaying" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+
+      answer = FrozenEvents.retry_now(consumer, gathering_id)
+
+      assert {answer, Repo.get!(FrozenEventRow, frozen.id).next_retry_at} ==
+               {{:ok, :replay_in_flight}, nil}
+    end
+
+    # A retry asked for now is no automatic retry: the alert threshold
+    # counts the failed automatic retries of the head, and the delay
+    # doubles from them, so an organizer's repeated Refresh clicks never
+    # escalate either. The replay's marker tells it apart in the audit
+    # trail.
+    test "has the retry job ask for the head's replay as a retry asked for, keeping the retry count" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries(consumer, head, frozen, 2)
+      now = DateTime.utc_now()
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+
+      1 = FrozenEvents.retry_due(now)
+
+      replaying = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      assert {replaying.status, replaying.replay_requested_by,
+              Repo.get!(FrozenEventRow, frozen.id).retries} ==
+               {"replaying", FrozenEvents.retry_asked_for(), 2}
+    end
+
+    # Its failed replay does not grow the delay: the next retry is due
+    # after the delay the schedule gives the unchanged count, from now,
+    # so a Refresh clicked over and over never pushes the retries apart.
+    test "sets the next retry from the unchanged retry count once its replay failed" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      third_retry_delay = 120_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries(consumer, head, frozen, 2)
+      now = DateTime.utc_now()
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+      1 = FrozenEvents.retry_due(now)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 3, {:failed, @error})
+
+      failed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {failed.retries,
+              DateTime.diff(failed.next_retry_at, failed.updated_at, :millisecond)} ==
+               {2, third_retry_delay}
+    end
+
+    # Four automatic retries failed, one short of the threshold: the failed
+    # replay of a retry asked for now does not count toward it, so
+    # repeated Refresh clicks never alert the Janus admin.
+    test "does not alert at the threshold once its replay failed" do
+      alert_event = [:server, :domain_events, :frozen_event, :alert]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries(consumer, head, frozen, 4)
+      now = DateTime.utc_now()
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+      1 = FrozenEvents.retry_due(now)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, @error})
+
+      refute_received {^alert_event, ^telemetry_ref, _measurements, %{consumer: ^consumer}}
+      assert Repo.get!(FrozenEventRow, frozen.id).alerted_at == nil
+    end
+
+    # The retry asked for now spent, the schedule goes on: the next
+    # automatic retry counts, and its failure reaches the threshold.
+    test "counts the automatic retry after its failed replay, alerting at the threshold" do
+      alert_event = [:server, :domain_events, :frozen_event, :alert]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries(consumer, head, frozen, 4)
+      now = DateTime.utc_now()
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+      1 = FrozenEvents.retry_due(now)
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, @error})
+      1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 6, {:failed, @error})
+
+      replayed = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      assert {replayed.replay_requested_by, Repo.get!(FrozenEventRow, frozen.id).retries} ==
+               {FrozenEvents.automatic_retry(), 5}
+
+      assert_received {^alert_event, ^telemetry_ref, %{retries: 5}, %{consumer: ^consumer}}
+    end
+
+    # Its replay cannot be asked for (the head's outbox row deleted by
+    # hand): that fails as its replay would, so it counts no automatic
+    # retry either, and the schedule gives the unchanged count's delay.
+    test "counts no retry when the head's replay cannot be asked for" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      first_retry_delay = 30_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = delete_outbox_row!(head)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+
+      0 = FrozenEvents.retry_due(now)
+
+      failed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {failed.retries, DateTime.diff(failed.next_retry_at, now, :millisecond),
+              failed.retry_asked_at} == {0, first_retry_delay, nil}
+    end
+
+    # A Janus admin replayed the head before the retry job's tick, and
+    # that replay failed: its outcome set the next retry, so the ask is
+    # spent, and that next retry is an automatic one, counted.
+    test "is spent by a Janus admin's replay of the head that failed before the retry job asked for it" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+      {:ok, _replaying} = act(:replay, consumer, head)
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 1, {:failed, @error})
+
+      1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
+
+      replaying = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      assert {replaying.replay_requested_by, Repo.get!(FrozenEventRow, frozen.id).retries} ==
+               {FrozenEvents.automatic_retry(), 1}
+    end
+
+    # A Janus admin replayed the head before the retry job's tick, and it
+    # was handled: the resume goes on without the ask, which no retry is
+    # left to spend.
+    test "is spent by a Janus admin's replay of the head that was handled before the retry job asked for it" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+      {:ok, _replaying} = act(:replay, consumer, head)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 1, :handled)
+
+      resumed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {resumed.status, resumed.retry_asked_at} == {"resumed", nil}
+    end
+
+    # The retry job is the one path that asks for replays: it finds the
+    # retry due at its next tick.
+    test "has the retry job ask for the head's replay at its next tick" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+
+      _requested = FrozenEvents.retry_due(now)
+
+      assert Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).status == "replaying"
     end
   end
 

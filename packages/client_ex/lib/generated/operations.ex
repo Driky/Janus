@@ -754,6 +754,32 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Ask for the next retry of an Event frozen for the consumer now
+
+  The consumer repaired what the frozen Event's head failed on outside the stream (the bot drew an Event's forum post from its organizer's setup card), so the retry need not wait for its schedule, up to an hour. The server, in one transaction with the Event's frozen record locked, makes its next retry due now when its head is open and no held stream message of it is replaying, so the retry job asks for the head's replay at its next tick, through the same `event: replay` messages as any retry, marked as a retry asked for. That replay is no automatic retry: it does not count toward the retry count, and should it fail, the next retry is due after the delay the unchanged count gives and the alert threshold is not reached by it, so asking again and again costs at most one replay each time and never grows the delay or alerts the Janus admin. It answers 204 when that is done and when there is nothing to do: the Event is not frozen for the consumer, or a replay of it is already in flight, whose outcome sets the next retry.
+  """
+  @spec retry_frozen_event(consumer :: String.t(), event_id :: String.t(), opts :: keyword) ::
+          :ok | {:error, Janus.Client.Error.t()}
+  def retry_frozen_event(consumer, event_id, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, event_id: event_id],
+      call: {Janus.Client.Operations, :retry_frozen_event},
+      url: "/api/domain-events/consumers/#{consumer}/frozen-events/#{event_id}/retry",
+      method: :post,
+      response: [
+        {204, :null},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Save a consumer's checkpoint, replacing the one before
 
   ## Request Body

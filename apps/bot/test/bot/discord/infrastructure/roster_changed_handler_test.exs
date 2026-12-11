@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.RosterChangedHandler
   alias Bot.Discord.Infrastructure.StatusCardEdits
   alias Janus.Client.RosterChanged
@@ -66,6 +67,18 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
     assert_receive {:redrawn, %{embed: %{fields: fields}}}
     await_redraws(task_supervisor)
     assert expected_field in fields
+  end
+
+  # The redraw runs after the handler returned, so its failures are the
+  # status card edits' own and marking the handler critical could not
+  # catch them; the next roster change, a Refresh or a cancel redraws the
+  # counts. Marking never fails (a cast, or a warning when the edits are
+  # not running), so no failure of the handler can be driven through the
+  # dispatcher: the dispatcher's own rule is asked instead, which reads a
+  # handler that leaves critical?/0 out, or answers false, as not
+  # critical, so a failure would be moved past.
+  test "is not critical by the dispatcher's rule, so a failure would be moved past" do
+    refute DomainEventDispatcher.critical?(RosterChangedHandler)
   end
 
   # The stream hands every domain event to every handler. InterestDeclared

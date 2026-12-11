@@ -14,16 +14,18 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   calls take the stream's own base URL and API token.
 
   A failed call (a ping, resolving a member's Person, saving a Discord
-  server's forum channel, or loading, saving or clearing the stream's
-  checkpoint) is logged here once, with its cause, as a warning, and only
-  its reason goes back to the caller. A save of the checkpoint the server
-  refused (a `4xx` other than `408` and `429`, see
+  server's forum channel, asking for a frozen Event's retry now, or
+  loading, saving or clearing the stream's checkpoint) is logged here
+  once, with its cause, as a warning, and only its reason goes back to
+  the caller. A save of the checkpoint the server refused (a `4xx` other
+  than `408` and `429`, see
   `Bot.Discord.Infrastructure.StreamCheckpoints.refused?/1`) is an error
-  instead: the stream does not try that position again, so the checkpoint
-  stays behind until a later save, of a newer position, succeeds. Members
-  never see why a call failed. The line names the Discord user ID of a member whose Person could not be resolved, never their
-  display name. A body in the log line is cut short: its first 500
-  characters, or the first 50 entries of a decoded one.
+  instead: the stream does not try that position again, so the
+  checkpoint stays behind until a later save, of a newer position,
+  succeeds. Members never see why a call failed. The line names the
+  Discord user ID of a member whose Person could not be resolved, never
+  their display name. A body in the log line is cut short: its first
+  500 characters, or the first 50 entries of a decoded one.
   """
 
   @behaviour Bot.Discord.Application.Server
@@ -438,6 +440,40 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp read_failure({:error_response, 404}), do: :not_found
   defp read_failure(reason), do: if(may_pass?(reason), do: :unavailable, else: :rejected)
+
+  @impl true
+  def retry_frozen_event(event_id), do: retry_frozen_event(event_id, @timeout_ms)
+
+  @doc """
+  Asks for the next retry of a frozen Event now like
+  `retry_frozen_event/1`, giving up after `timeout_ms` milliseconds, with
+  `client_options` as for `ping/2`. The Event is frozen for the consumer
+  the domain event stream reads under, the bot's API client name.
+  """
+  @spec retry_frozen_event(String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Error.reason()}
+  def retry_frozen_event(event_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    # The generated spec types a 204 as :ok, while the transport returns
+    # {:ok, nil} for its empty body: anything but an error is the 204.
+    case Operations.retry_frozen_event(stream_consumer(), event_id, options) do
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Asking for the next retry of frozen Event #{event_id} now",
+          response: "empty answer"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, reason}
+
+      _no_content ->
+        :ok
+    end
+  end
+
+  defp stream_consumer,
+    do: Keyword.fetch!(Application.fetch_env!(:bot, :domain_event_stream), :consumer)
 
   @impl true
   def publish_event(event_id, request), do: publish_event(event_id, request, @timeout_ms)

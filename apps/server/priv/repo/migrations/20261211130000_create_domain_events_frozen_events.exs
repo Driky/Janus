@@ -33,6 +33,7 @@ defmodule Server.Repo.Migrations.CreateDomainEventsFrozenEvents do
       resumed_at timestamptz,
       retries integer NOT NULL DEFAULT 0,
       next_retry_at timestamptz,
+      retry_asked_at timestamptz,
       alerted_at timestamptz,
       last_error text,
       resume_sent_at timestamptz,
