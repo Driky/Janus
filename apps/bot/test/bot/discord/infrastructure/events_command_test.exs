@@ -87,6 +87,41 @@ defmodule Bot.Discord.Infrastructure.EventsCommandTest do
     end
   end
 
+  # The server client and ActingPerson log why the Person is not
+  # resolved; a crash of the resolution is the bot's own.
+  for {label, resolution, reason} <- [
+        {"the server cannot resolve the Person", {:error, :unavailable}, :unavailable},
+        {"resolving the Person crashes", :crash, :crashed}
+      ] do
+    test "/events answers privately that the events could not be shown, and ends refused, when #{label}" do
+      reason = unquote(reason)
+      resolution = unquote(resolution)
+      interaction = command_interaction("events")
+      expected_edit = %{content: EventList.not_shown(reason)}
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :resolve_person, fn _member -> resolved(resolution) end)
+      expect(Bot.ServerMock, :list_events, 0, fn _server_id, _person_id, _page -> :unused end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} =
+        with_interaction_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, reason}
+    end
+  end
+
+  defp resolved(:crash), do: raise("the resolution crashed")
+  defp resolved(failure), do: failure
+
   defp page(entries), do: %EventListPage{entries: entries, has_older: false, has_newer: false}
 
   defp entry do
