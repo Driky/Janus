@@ -9,6 +9,7 @@ defmodule Bot.Discord.Domain.DateForm do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DraftEventForm
+  alias Bot.Discord.Domain.EventSchedule
 
   # Never renamed: a form a member has open carries it, and Discord hands
   # it back with the submission (see the README's "Buttons"). A form's
@@ -36,5 +37,23 @@ defmodule Bot.Discord.Domain.DateForm do
   def form(event_id, prefill) do
     {:ok, form_id} = ButtonId.new(@action, event_id)
     %{form_id: form_id, title: "Set date", fields: DraftEventForm.fixed_date_fields(prefill)}
+  end
+
+  @doc """
+  What the form is prefilled with for an event whose schedule is
+  `schedule`, its tentative date: the start on the wall clock of its own
+  zone, as the member would type it, its duration and its zone.
+  `suggested_zone`, the zone the server suggests for the member, is what
+  the Call for interest form would prefill.
+  """
+  @spec prefill(EventSchedule.t(), String.t() | nil) :: prefill()
+  def prefill(%EventSchedule{} = schedule, _suggested_zone) do
+    {:ok, local} = DateTime.shift_zone(schedule.starts_at, schedule.time_zone)
+
+    %{
+      start: Calendar.strftime(local, "%Y-%m-%d %H:%M"),
+      duration_minutes: schedule.duration_minutes,
+      time_zone: schedule.time_zone
+    }
   end
 end
