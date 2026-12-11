@@ -7,15 +7,15 @@ defmodule Server.EventVersionGuardTest do
 
   alias Server.DomainEvents
   alias Server.DomainEvents.VersionedDomainEvent
+  alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.RosterChanged
   alias Server.EventPlanning.Domain.Title
-  alias Server.EventPlanning.Domain.Description
-  alias Server.EventPlanning.Domain.DraftRequest
-  alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventVersionGuard
 

@@ -19,6 +19,7 @@ defmodule Server.EventVersionGuard do
   # Test support, so its checks are off like the other case templates.
   use Boundary, top_level?: true, check: [in: false, out: false]
 
+  alias Ecto.Adapters.SQL.Sandbox
   alias Server.Repo
 
   @opt_out_tags [:writes_past_the_event_version, :takes_a_table_away]
@@ -75,7 +76,7 @@ defmodule Server.EventVersionGuard do
   # this check is allowed on it) has had its transaction rolled back with
   # everything it wrote: there is nothing left to check.
   defp check_on(owner) do
-    case Ecto.Adapters.SQL.Sandbox.allow(Repo, owner, self()) do
+    case Sandbox.allow(Repo, owner, self()) do
       :not_found -> :ok
       _allowed -> check!()
     end

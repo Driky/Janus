@@ -11,6 +11,7 @@ type RosterChanged = components["schemas"]["RosterChanged"];
 type EventCancelled = components["schemas"]["EventCancelled"];
 
 const eventId = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c";
+const eventVersion = 4;
 const domainEventId = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b";
 const occurredAt = "2026-12-05T10:00:00Z";
 
@@ -32,6 +33,7 @@ export const rosterChanged: DomainEvent = {
   type: "RosterChanged",
   id: domainEventId,
   event_id: eventId,
+  event_version: eventVersion,
   occurred_at: occurredAt,
   data: { event_id: eventId },
 };
@@ -41,6 +43,7 @@ export const unknownType: DomainEvent = {
   type: "GuestTeleported",
   id: domainEventId,
   event_id: eventId,
+  event_version: eventVersion,
   occurred_at: occurredAt,
   data: { event_id: eventId },
 };
@@ -49,6 +52,7 @@ export const unknownType: DomainEvent = {
 export const missingId: DomainEvent = {
   type: "RosterChanged",
   event_id: eventId,
+  event_version: eventVersion,
   occurred_at: occurredAt,
   data: { event_id: eventId },
 };
@@ -65,6 +69,7 @@ export const wrongPayload: DomainEvent = {
   type: "EventCancelled",
   id: domainEventId,
   event_id: eventId,
+  event_version: eventVersion,
   occurred_at: occurredAt,
   // @ts-expect-error The payload holds `event_id` and nothing else.
   data: { eventId },
