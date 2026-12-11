@@ -917,11 +917,14 @@ defmodule Server.DomainEvents.FrozenEvents do
   def after_outcome(%FrozenEventRow{} = frozen, settled, {:failed, error}, now) do
     alert? = frozen.alerted_at == nil and frozen.retries >= setting(:alert_after_retries)
 
+    # The next retry is set again, so a retry asked for now and overtaken
+    # by this replay (a Janus admin's) is spent: the next one is automatic.
     failed =
       frozen
       |> Ecto.Changeset.change(
         last_error: error,
         next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
+        retry_asked_at: nil,
         alerted_at: if(alert?, do: now, else: frozen.alerted_at),
         updated_at: now
       )
