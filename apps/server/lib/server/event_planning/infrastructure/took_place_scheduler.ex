@@ -23,8 +23,16 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
     batch_size = Keyword.fetch!(options, :batch_size)
     outcome = MarkEventsTookPlace.run(EctoEventRepository, now, batch_size)
     if outcome.marked > 0, do: report_marked(outcome.marked, now)
+    Enum.each(outcome.failed, &report_failed/1)
     :telemetry.execute(@marked_event, %{count: outcome.marked}, %{})
     outcome
+  end
+
+  defp report_failed(%{event_id: event_id} = failure) do
+    Logger.error(
+      "marking event #{event_id} as took place failed; the next run tries it again: " <>
+        Exception.format(failure.kind, failure.reason, failure.stacktrace)
+    )
   end
 
   defp report_marked(marked, now) do
