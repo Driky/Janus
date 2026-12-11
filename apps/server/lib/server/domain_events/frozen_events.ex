@@ -48,6 +48,15 @@ defmodule Server.DomainEvents.FrozenEvents do
     retries do. A frozen Event with no next retry and no replay in flight
     gets its next retry scheduled, with a warning, so none is left with
     nothing driving it.
+  - **Retry now** (`retry_now/3`, `retryFrozenEvent`): the consumer
+    repaired what the head failed on outside the stream (the bot drew
+    the Event's forum post from a setup card), so the frozen record's
+    next retry is made due now, with it locked, when no held stream
+    message of it is replaying (its head is then open), and the retry
+    job asks for the head's replay at its next tick: the job stays the
+    one path that asks for replays. It counts no failed retry and keeps
+    `retries`, which the alert threshold reads. An Event not frozen, or
+    one whose replay is in flight, is left as it is. Logged at info.
   - **Outcome** (`after_outcome/4`, from
     `Server.DomainEvents.ParkedStreamMessages.report_replay/5`): handled,
     the next held stream message is replayed at once, asked for by `resume/0`, its
@@ -65,9 +74,9 @@ defmodule Server.DomainEvents.FrozenEvents do
     record behind the head is refused (`require_head/2`).
 
   Every write that touches a frozen Event (freeze, hold, outcome, retry,
-  dismissal, replay, parking a crash) takes its locks in one order: the
-  frozen record first, then the consumer's checkpoint, then its crash
-  record, then the parked record. A freeze and a hold save the checkpoint
+  retry now, dismissal, replay, parking a crash) takes its locks in one
+  order: the frozen record first, then the consumer's checkpoint, then
+  its crash record, then the parked record. A freeze and a hold save the checkpoint
   before they park; a crash report
   (`Server.DomainEvents.StreamCrashes`) locks the frozen record of a held
   position and the checkpoint before it counts the crash. The checkpoint's
@@ -292,8 +301,13 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   @doc """
   Asks for the next retry of the Event `event_id`, frozen for `consumer`,
-  now: its frozen record's next retry is set to `now`, so the retry job
-  asks for its head's replay at its next tick.
+  now: in one transaction with its frozen record locked, the next retry
+  is set to `now` when no held stream message of it is replaying, so the
+  retry job asks for its head's replay at its next tick
+  (`{:ok, :retry_due}`, logged at info once committed). The retry count
+  is kept: this is no failed retry. An Event not frozen for the consumer
+  (`{:ok, :not_frozen}`) or one whose replay is in flight, whose outcome
+  sets the next retry (`{:ok, :replay_in_flight}`), is left as it is.
   """
   @spec retry_now(String.t(), Ecto.UUID.t(), DateTime.t()) ::
           {:ok, :retry_due | :not_frozen | :replay_in_flight}
