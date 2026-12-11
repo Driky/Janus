@@ -13,7 +13,12 @@ defmodule Server.EventPlanning.Application.SetPlace do
   @type input :: %{event_id: String.t(), acting_person_id: String.t(), place: String.t() | nil}
 
   @typedoc "Why a set was refused."
-  @type error :: :not_found | :not_an_organizer | :already_took_place | :already_cancelled
+  @type error ::
+          :not_found
+          | :not_an_organizer
+          | :already_took_place
+          | :already_cancelled
+          | {:invalid, field_path :: [atom(), ...], message :: String.t()}
 
   @doc """
   Runs the use case with `events`, an implementation of
@@ -22,9 +27,9 @@ defmodule Server.EventPlanning.Application.SetPlace do
   @spec run(module(), input()) :: {:ok, Event.t()} | {:error, error()}
   def run(events, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
-    {:ok, place} = place(input.place)
 
-    with {:ok, event_id} <- event_id(input.event_id),
+    with {:ok, place} <- place(input.place),
+         {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
          {:ok, with_place, recorded} <- Event.set_place(event, place, acting_person_id) do
@@ -49,5 +54,11 @@ defmodule Server.EventPlanning.Application.SetPlace do
 
   # The API's null is no place, as it answers one.
   defp place(nil), do: {:ok, nil}
-  defp place(place), do: Place.new(place)
+
+  defp place(place) do
+    case Place.new(place) do
+      {:ok, place} -> {:ok, place}
+      {:error, {:invalid, message}} -> {:error, {:invalid, [:place], message}}
+    end
+  end
 end
