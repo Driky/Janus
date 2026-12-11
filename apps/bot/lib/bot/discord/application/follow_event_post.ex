@@ -17,7 +17,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   """
   @spec run(DrawEventPost.ports(), String.t(), String.t()) ::
           {:ok, :followed | :not_published | :cancelled | :no_person | :no_discord_account}
-          | {:error, {:mention | :reopen_post, term()}}
+          | {:error, {:mention | :reopen_post, term()} | {:post_gone, String.t()}}
   def run(ports, event_id, person_id) do
     case follow(ports, event_id, person_id) do
       :draw_post -> draw_then_follow(ports, event_id, person_id)
@@ -70,15 +70,21 @@ defmodule Bot.Discord.Application.FollowEventPost do
       # edited once more.
       {:error, :post_closed} ->
         case posts.reopen_closed_post(post_id) do
-          :ok -> edited(posts.edit_first_message_text(post_id, mention))
+          :ok -> edited(post_id, posts.edit_first_message_text(post_id, mention))
           {:error, reason} -> {:error, {:reopen_post, reason}}
         end
 
       answer ->
-        edited(answer)
+        edited(post_id, answer)
     end
   end
 
-  defp edited(:ok), do: :ok
-  defp edited({:error, reason}), do: {:error, {:mention, reason}}
+  defp edited(_post_id, :ok), do: :ok
+
+  # A moderator deleted the post, or its status card, which can never be
+  # edited again, and no other post can be recorded: nobody can follow it.
+  defp edited(post_id, {:error, refusal}) when refusal in [:unknown_channel, :unknown_message],
+    do: {:error, {:post_gone, post_id}}
+
+  defp edited(_post_id, {:error, reason}), do: {:error, {:mention, reason}}
 end
