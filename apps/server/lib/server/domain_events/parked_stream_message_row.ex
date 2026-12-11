@@ -1,10 +1,16 @@
 defmodule Server.DomainEvents.ParkedStreamMessageRow do
   @moduledoc """
   A row of `domain_events.parked_stream_messages`: a stream message one
-  consumer's stream process crashed on too many times in a row, which the
-  consumer moved past, with what the outbox row said at park time and what
-  the Janus admin did with it since. Read and written through
-  `Server.DomainEvents.ParkedStreamMessages` only.
+  consumer moved past without handling it, with what the outbox row said
+  at park time and what the Janus admin did with it since. Read and
+  written through `Server.DomainEvents.ParkedStreamMessages` only.
+
+  `reason` says why: `"crash"`, the consumer's stream process crashed on
+  it too many times in a row, `crashes` of them, the last with `error`;
+  `"held"`, the consumer holds it back because the Event it is about is
+  frozen (`frozen_event_id`, see `Server.DomainEvents.FrozenEvents`). A
+  held record crashed nothing, so it has no `crashes`, and only the one a
+  critical handler failed on has an `error`.
 
   `status` is `"open"` once parked, `"replaying"` once a Janus admin asked
   for a replay, until the consumer reports its outcome, `"replayed"` once
@@ -22,6 +28,8 @@ defmodule Server.DomainEvents.ParkedStreamMessageRow do
     field :envelope_id, Ecto.UUID
     field :type, :string
     field :event_id, Ecto.UUID
+    field :reason, :string, default: "crash"
+    field :frozen_event_id, :integer
     field :error, :string
     field :crashes, :integer
     field :parked_at, :utc_datetime_usec

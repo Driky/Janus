@@ -138,6 +138,72 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   @doc """
+  Parks the stream message at `position` of `consumer` as a held record of
+  the frozen Event `frozen_event_id` (see `Server.DomainEvents.FrozenEvents`),
+  with `error`, the critical handler's failure for the one that froze the
+  Event, or nil for one held back behind it. It runs in the caller's
+  transaction, which has locked the frozen record, and logs nothing: it
+  returns the record and the notices to hand to `announce_notices/2` once
+  the transaction committed.
+
+  A position held for that frozen Event already stays as it is: two bots
+  of a deploy hold the same stream message. One parked otherwise (after
+  crashes, or held for an Event frozen before and resumed since) opens
+  again as held for this one, as `park/4` opens a record again.
+  """
+  @spec hold(String.t(), Position.t(), pos_integer(), String.t() | nil) ::
+          {ParkedStreamMessageRow.t(), [notice()]}
+  def hold(consumer, %Position{} = position, frozen_event_id, error) do
+    case lock_parked(consumer, position) do
+      %ParkedStreamMessageRow{reason: "held", frozen_event_id: ^frozen_event_id} = held ->
+        {held, []}
+
+      parked_before ->
+        now = DateTime.utc_now()
+        {copied, outbox_notices} = copy_outbox_row(position)
+
+        row = %ParkedStreamMessageRow{
+          consumer: consumer,
+          transaction_id: position.transaction_id,
+          sequence: position.sequence,
+          type: copied.type,
+          envelope_id: copied.envelope_id,
+          event_id: copied.event_id,
+          reason: "held",
+          frozen_event_id: frozen_event_id,
+          error: error,
+          crashes: nil,
+          parked_at: now,
+          status: "open",
+          updated_at: now
+        }
+
+        held =
+          Repo.insert!(row,
+            on_conflict: [
+              set:
+                [reason: "held", frozen_event_id: frozen_event_id] ++
+                  reopened(row, copied, parked_before)
+            ],
+            conflict_target: [:consumer, :transaction_id, :sequence],
+            returning: true
+          )
+
+        {held, outbox_notices ++ dropped_replay(parked_before)}
+    end
+  end
+
+  @doc """
+  Logs a warning for each of the `notices` `hold/4` returned about `held`.
+  Call it once the transaction that held it has committed.
+  """
+  @spec announce_notices(ParkedStreamMessageRow.t(), [notice()]) :: :ok
+  def announce_notices(%ParkedStreamMessageRow{} = held, notices) do
+    token = Position.to_string(Position.of(held))
+    Enum.each(notices, &warn_notice(&1, held, token))
+  end
+
+  @doc """
   Says that `parked` was parked: logs a warning for each of `park/4`'s
   `notices`, an error naming it, its last error and the functions with
   which a Janus admin lists, replays and dismisses it, and emits the
