@@ -78,12 +78,20 @@ defmodule Bot.Discord.Domain.StatusCard do
             EventCard.field("Organizers", organizers(event.organizers))
           ],
       footer: post_marker(event.event_id),
-      controls: [
-        control("Interested", @declare_interest, event.event_id),
-        control("Details", @open_event_view, event.event_id)
-      ]
+      controls: controls(event)
     }
   end
+
+  # A cancelled event takes no more interest; Details still shows what it
+  # was.
+  defp controls(%Event{status: "cancelled", event_id: event_id}),
+    do: [control("Details", @open_event_view, event_id)]
+
+  defp controls(%Event{event_id: event_id}),
+    do: [
+      control("Interested", @declare_interest, event_id),
+      control("Details", @open_event_view, event_id)
+    ]
 
   @doc """
   The name of the tag the event's post carries, the status's tag as the
