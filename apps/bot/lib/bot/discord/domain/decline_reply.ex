@@ -2,7 +2,8 @@ defmodule Bot.Discord.Domain.DeclineReply do
   @moduledoc """
   The private reply to a member who clicked Can't make it on a status card
   (see `Bot.Discord.Domain.StatusCard`): that they are marked as not
-  coming, or why their decline could not be recorded.
+  coming, or why their decline could not be recorded, a member who
+  withdrew included.
   """
 
   @doc """
@@ -35,6 +36,16 @@ defmodule Bot.Discord.Domain.DeclineReply do
   """
   @spec no_longer_open() :: String.t()
   def no_longer_open, do: "This event took place or was cancelled: it takes no more answers."
+
+  @doc """
+  What a member is told, privately, when they withdrew from the event:
+  the server keeps that they withdrew, so Can't make it is refused, and
+  they come back with Interested, on their own, while the event accepts
+  new attendees.
+  """
+  @spec withdrawn() :: String.t()
+  def withdrawn,
+    do: "You withdrew from this event. If you want to come back, click Interested."
 
   @doc """
   What a member is told, privately, when Janus could not record their
