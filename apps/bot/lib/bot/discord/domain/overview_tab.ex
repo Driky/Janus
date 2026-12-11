@@ -10,7 +10,8 @@ defmodule Bot.Discord.Domain.OverviewTab do
   where it takes place, who is on the roster, grouped by participation
   status as the server gives it (those Going, the attendees, then those
   Interested), and the viewer's own status: Going or Interested, that they
-  can't make it when they declined, or that they are not on the roster
+  can't make it when they declined, that they withdrew and that Interested
+  on the status card brings them back, or that they are not on the roster
   yet. Each group is named with how many it lists, counted from the
   roster, which leaves out a participant whose Person is gone; the status
   card shows the server's participation counts instead, which count every
@@ -20,8 +21,12 @@ defmodule Bot.Discord.Domain.OverviewTab do
   The tab is a private card, a snapshot, so it offers Refresh
   (`refresh_event_view:<event_id>`) on every status, a cancelled event's
   included, since its view is still readable: a click reads the view
-  again and redraws the tab in place. Its other controls (Change RSVP,
-  plus-ones) come with their stories.
+  again and redraws the tab in place. Before it, a viewer Interested or
+  Going is offered Withdraw (`withdraw:<event_id>`), in the danger style,
+  while the event is gauging interest, picking a date or scheduled: a
+  click withdraws them, which tells the organizers, and redraws the tab in
+  place. Its other controls (Change RSVP, plus-ones) come with their
+  stories.
   """
 
   alias Bot.Discord.Domain.ButtonId
@@ -84,7 +89,8 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # 256 (cut), When about 150 (a span over two days in a long zone name,
   # then the viewer's timestamps), Duration about 40, Place 1024 (cut),
   # the Going and Interested groups 1024 each (cut on a whole entry), Your
-  # status 30, the field names about 70 and the footer 8: about 3,650 in
+  # status 72 (a Withdrawn viewer's), the field names about 70 and the
+  # footer 8: about 3,700 in
   # all. Every field value at its 1024 would pass 6000 (7 fields), but
   # When, Duration and Your status are short by construction; a story that
   # adds a group or a long field must check this budget again.
@@ -188,10 +194,18 @@ defmodule Bot.Discord.Domain.OverviewTab do
   end
 
   # Interested, Going and Can't make it are on the status card, so the tab
-  # offers no button for them. A Declined viewer is off the roster, which
-  # the groups list, so their status is said in words of its own.
+  # offers no button for them. A Declined or Withdrawn viewer is off the
+  # roster, which the groups list, so their status is said in words of its
+  # own.
   defp your_status(nil), do: "You are not on the roster yet."
   defp your_status("declined"), do: "You can't make it."
+
+  # A Withdrawn viewer comes back the way anyone joins, with Interested on
+  # the status card, which the tab does not offer; the server takes them
+  # back while the event accepts new attendees.
+  defp your_status("withdrawn"),
+    do: "You withdrew. Click Interested on the event's status card to come back."
+
   defp your_status(status), do: in_words(status)
 
   # Withdraw is for a viewer on the roster, of an event that still takes a
