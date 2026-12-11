@@ -1,15 +1,82 @@
 defmodule Server.DomainEvents.Consumer do
   @moduledoc """
-  A durable consumer of the outbox that runs in the server: it hands every
-  domain event past its checkpoint to its handler
-  (`Server.DomainEvents.ConsumerHandler`), in reading order, and saves its
-  checkpoint after each.
+  A durable consumer of the outbox that runs in the server, beside the
+  domain event stream that serves the bot: it hands every domain event
+  past its checkpoint to its handler (`Server.DomainEvents.ConsumerHandler`),
+  in reading order, and saves its checkpoint
+  (`Server.DomainEvents.ConsumerPositions`) after each one the handler
+  dealt with, so a restart resumes after it and a crash never skips one.
+  With no checkpoint yet, it reads from the start of the outbox, so the
+  domain events recorded before it was deployed, within the outbox's
+  retention, are handled too. An effect that must survive a crash between
+  a command's commit and its dispatch is one of these, not a
+  `Server.DomainEvents.Bus` handler, which that crash loses.
 
-  A crash of the handler on a domain event is reported
-  (`Server.DomainEvents.StreamCrashes`), and the consumer stops there, its
-  checkpoint kept before it, to try it again. The third crash in a row
-  there parks it, saving the checkpoint at it, and the consumer moves past
-  it.
+  ## Reading
+
+  `catch_up/3` reads the outbox through `Server.DomainEvents.Feed`, a
+  batch at a time until a batch comes back short. The process
+  (`start_link/1`) catches up once it starts, whenever a command commits
+  new domain events (`Feed.subscribe/1`), and every `:poll_interval` with
+  no wake-up, since the wake-up is best effort. While a read says
+  committed rows wait behind the visibility horizon, it reads again after
+  `:held_back_retry`, twice as late each time it is still held back, up to
+  the poll interval.
+
+  ## Failures
+
+  - **A crash of the handler** on a domain event (it raises, throws or
+    exits, or returns anything but `:ok`) is reported
+    (`Server.DomainEvents.StreamCrashes.report/3`), logged as an error
+    naming the consumer, the position, the domain event type, its
+    envelope ID and the crashes in a row, and emits
+    `[:server, :domain_events, :consumer, :crash]`. The catch-up stops
+    there, its checkpoint kept before it, to try it again; the third crash
+    in a row there parks it
+    (`Server.DomainEvents.ParkedStreamMessages`), saving the checkpoint at
+    it, and the consumer moves past it, so one poison row never stops it
+    for ever. The error recorded keeps a stack frame's arity, never its
+    arguments, which can hold what the domain event carried.
+  - **The database away** for a moment (`Feed.retryable?/1`, or an exit
+    from DBConnection's checkout) is no crash: it is logged as a warning,
+    and the catch-up stops, to try again.
+  - **Anything else that fails outside the handler** (a read of the
+    outbox or of the checkpoint, a save of it, a crash report) stops the
+    catch-up too, logged as an error, rather than crash the process,
+    which would only restart it to fail the same way.
+
+  A catch-up that stopped tries again after `:failure_backoff`, twice as
+  late each time it stops again, up to `:max_failure_backoff`.
+
+  ## Replays
+
+  A Janus admin replays or dismisses a parked stream message of a
+  consumer that runs in the server as one of the bot's
+  (`Server.Release.replay_parked_stream_message/3`,
+  `Server.Release.dismiss_parked_stream_message/4`): before each batch the
+  consumer claims the replays asked for it
+  (`ParkedStreamMessages.claim_replays/2`), hands each to its handler
+  again, out of the outbox's order and moving no checkpoint, and reports
+  the outcome, handled or failed with the error
+  (`ParkedStreamMessages.report_replay/4`). A replay the database being
+  away kept it from handling is given back unsent
+  (`ParkedStreamMessages.give_back_replays/3`), for the next catch-up.
+
+  ## Options
+
+    * `:consumer` (required): the consumer's name, under which its
+      checkpoint, crash record and parked stream messages are kept; never
+      an API client's name.
+    * `:handler` (required): its `Server.DomainEvents.ConsumerHandler`.
+    * `:batch_size`: the most domain events read at once, 100 by default.
+    * `:poll_interval`: in milliseconds, 5000 by default.
+    * `:held_back_retry`: in milliseconds, 50 by default.
+    * `:failure_backoff`: in milliseconds, 1000 by default.
+    * `:max_failure_backoff`: in milliseconds, 60000 by default.
+    * `:pubsub`: the `Phoenix.PubSub` to be woken on, as in
+      `Feed.subscribe/1`.
+    * `:feed`: the read side of the outbox, `Server.DomainEvents.Feed`
+      unless given.
   """
 
   use GenServer
@@ -44,6 +111,7 @@ defmodule Server.DomainEvents.Consumer do
   @type outcome ::
           {:caught_up, Feed.horizon()} | {:crashed, Position.t()} | :database_away | :failed
 
+  @doc "Starts the consumer's process, which catches up at once; see the moduledoc's options."
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(options), do: GenServer.start_link(__MODULE__, options)
 
@@ -137,7 +205,8 @@ defmodule Server.DomainEvents.Consumer do
 
   @doc """
   Hands every domain event past the checkpoint of `consumer` to `handler`,
-  once.
+  and the replays a Janus admin asked for it, once, and says how it ended
+  (see the moduledoc). Takes `:batch_size` and `:feed`.
   """
   @spec catch_up(String.t(), module(), keyword()) :: outcome()
   def catch_up(consumer, handler, options \\ []) do

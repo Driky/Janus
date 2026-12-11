@@ -15,7 +15,9 @@ defmodule Server.EventPlanning.Domain.Event do
 
   Once scheduled, it is marked as took place (`mark_took_place/2`) when
   its end has passed, by the scheduler; cancelling it is refused from
-  then on.
+  then on. Once it took place with no expenses, it is archived
+  (`archive/1`), Done, by the server's policy, and its post is closed and
+  locked.
 
   Its place, where it takes place as its organizers write it
   (`Server.EventPlanning.Domain.Place`), is nil while none is set; its
