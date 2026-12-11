@@ -157,6 +157,33 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       warnings = Regex.scan(~r/\[warning\] marking .* could not run, the database is away/, log)
       assert {length(warnings), stored_status(left_scheduled)} == {expected_warnings, :scheduled}
     end
+
+    # A read that throws or exits, as a library under the repository
+    # could, must not escape the run and crash the process, which would
+    # restart it and its first run, to fail the same way: it is logged as
+    # an error, like a read that raises, and the next run tries again.
+    for {kind, failure} <- [
+          {"throws", quote(do: fn -> throw(:the_read_threw) end)},
+          {"exits", quote(do: fn -> exit(:the_read_exited) end)}
+        ] do
+      test "logs an error when a run's read #{kind}, rather than letting it escape" do
+        reads_before = 0
+        :ok = FailingEventRepository.fail_reading(reads_before, unquote(failure))
+
+        expected_line = "[error] marking events as took place failed; the next run tries again:"
+
+        log =
+          capture_log(fn ->
+            TookPlaceScheduler.mark(
+              now: @after_their_end,
+              batch_size: @batch_size,
+              events: FailingEventRepository
+            )
+          end)
+
+        assert log =~ expected_line
+      end
+    end
   end
 
   describe "the scheduler's process" do
