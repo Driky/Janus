@@ -150,6 +150,30 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:error, :not_on_roster}
   end
 
+  # A repeat click, or the bot and the web app both: however often a
+  # participant confirms, they are Going once, and the consumers hear of it
+  # once. What the first confirmation records is pinned above.
+  property "records what the first confirmation records once, however many times a participant confirms Going" do
+    event = event(:scheduled)
+    interested = participation(:interested)
+
+    {:ok, expected_participation, expected_recorded} =
+      Participation.confirm_attendance(event, @person, interested)
+
+    check all confirmations <- integer(1..20) do
+      {participation, recorded} =
+        Enum.reduce(1..confirmations, {interested, []}, fn _confirmation,
+                                                           {participation, recorded} ->
+          {:ok, participation, new} =
+            Participation.confirm_attendance(event, @person, participation)
+
+          {participation, recorded ++ new}
+        end)
+
+      assert {participation, recorded} == {expected_participation, expected_recorded}
+    end
+  end
+
   # An event as Event Planning would hold it in each status: a draft has no
   # forum channel, every later status has one.
   defp event(status) do
