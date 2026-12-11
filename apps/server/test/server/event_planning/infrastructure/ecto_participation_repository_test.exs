@@ -126,6 +126,53 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
              {{:error, :no_longer_open}, {:ok, interested}, expected_outbox_types}
   end
 
+  # A Going participant clicking Interested is read before the change is
+  # stored: a cancel committed in between must not let Interested and its
+  # domain events land on an event that is off.
+  test "refuses to update a participation from Going back to Interested in an event cancelled since it was read, storing and recording nothing" do
+    event = publish!()
+    interested = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+    going = %{interested | status: :going}
+
+    :ok =
+      EctoParticipationRepository.add(interested, [
+        %InterestDeclared{event_id: event.id, person_id: @person_id},
+        %RosterChanged{event_id: event.id}
+      ])
+
+    :ok =
+      EctoParticipationRepository.update(going, :interested, [
+        %AttendanceConfirmed{event_id: event.id, person_id: @person_id},
+        %RosterChanged{event_id: event.id}
+      ])
+
+    {:ok, _cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id
+      })
+
+    recorded = [
+      %InterestDeclared{event_id: event.id, person_id: @person_id},
+      %RosterChanged{event_id: event.id}
+    ]
+
+    expected_outbox_types = [
+      "EventDrafted",
+      "EventPublished",
+      "InterestDeclared",
+      "RosterChanged",
+      "AttendanceConfirmed",
+      "RosterChanged",
+      "EventCancelled"
+    ]
+
+    result = EctoParticipationRepository.update(interested, :going, recorded)
+
+    assert {result, EctoParticipationRepository.fetch(event.id, @person_id), outbox_types()} ==
+             {{:error, :no_longer_open}, {:ok, going}, expected_outbox_types}
+  end
+
   # Two changes of one participation race: each reads it in the same
   # status, and only the first to store may change it from there, so the
   # second records no domain event for a change that did not happen.
