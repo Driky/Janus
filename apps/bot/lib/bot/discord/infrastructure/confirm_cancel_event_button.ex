@@ -18,6 +18,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
 
   require Logger
 
@@ -78,8 +79,18 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
       )
 
   defp edit_reply(interaction, edit, answer) do
-    {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-    answer
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
+      {:ok, _message} ->
+        answer
+
+      {:error, why} ->
+        Logger.error(
+          "Could not edit the confirmation of the button interaction #{interaction.id} " <>
+            "after cancelling: #{inspect(why)}"
+        )
+
+        {:answer_failed, answer}
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
