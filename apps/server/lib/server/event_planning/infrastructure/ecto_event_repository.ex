@@ -391,7 +391,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       mode: record.mode,
       starts_at: record.starts_at,
       time_zone: record.time_zone,
-      duration_minutes: record.duration_minutes
+      duration_minutes: record.duration_minutes,
+      drafted_again_from: record.drafted_again_from
     }
   end
 
@@ -455,6 +456,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       starts_at: request.starts_at,
       time_zone: request.time_zone,
       duration_minutes: request.duration_minutes,
+      drafted_again_from: request.drafted_again_from,
       inserted_at: DateTime.utc_now()
     }
   end

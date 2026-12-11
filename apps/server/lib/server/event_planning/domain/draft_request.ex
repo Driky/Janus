@@ -5,9 +5,10 @@ defmodule Server.EventPlanning.Domain.DraftRequest do
   gets the event the first one drafted.
 
   It keeps what was asked, as asked: the Discord server, the title,
-  description and mode as sent, and the schedule as the start's UTC
+  description and mode as sent, the schedule as the start's UTC
   instant, the zone's name and the duration, so the same local start in
-  the same zone compares equal however the event changes later. A call
+  the same zone compares equal however the event changes later, and the
+  EventId of the draft it drafted again from, nil for a new event. A call
   for interest with no date yet states no schedule, and keeps all three
   nil. Keys are kept for good, one per draft.
   """
@@ -26,7 +27,8 @@ defmodule Server.EventPlanning.Domain.DraftRequest do
     :mode,
     :starts_at,
     :time_zone,
-    :duration_minutes
+    :duration_minutes,
+    :drafted_again_from
   ]
   defstruct @enforce_keys
 
@@ -40,7 +42,8 @@ defmodule Server.EventPlanning.Domain.DraftRequest do
           mode: String.t(),
           starts_at: DateTime.t() | nil,
           time_zone: String.t() | nil,
-          duration_minutes: integer() | nil
+          duration_minutes: integer() | nil,
+          drafted_again_from: String.t() | nil
         }
 
   @doc """

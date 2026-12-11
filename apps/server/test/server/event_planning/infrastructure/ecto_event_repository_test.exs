@@ -528,7 +528,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       mode: Atom.to_string(event.mode),
       starts_at: event.schedule.starts_at,
       time_zone: event.schedule.time_zone.name,
-      duration_minutes: event.schedule.duration.minutes
+      duration_minutes: event.schedule.duration.minutes,
+      drafted_again_from: nil
     }
   end
 

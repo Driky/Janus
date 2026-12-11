@@ -16,7 +16,8 @@ defmodule Server.EventPlanning.Domain.DraftRequestTest do
     mode: "fixed_date",
     starts_at: ~U[2027-06-12 16:00:00Z],
     time_zone: "Europe/Paris",
-    duration_minutes: 180
+    duration_minutes: 180,
+    drafted_again_from: nil
   }
 
   # A retry carries the same request; only the event a new draft would

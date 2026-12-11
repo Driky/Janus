@@ -145,7 +145,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   # one that drafted: its start as the instant the zone's rules give it,
   # or nil when they give none, which no stored request with a zone has.
   # The mode is compared as asked, so the same date as a fixed date and as
-  # a call for interest are two drafts. A call for interest with no date
+  # a call for interest are two drafts, and so are one drafted again from
+  # a draft and one from another draft, or a new event. A call for interest with no date
   # states no schedule, a value like any other: only another such call for
   # interest compares equal to it.
   defp asked(%DraftRequest{} = drafted, input) do
@@ -155,7 +156,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
         | discord_server_id: input.discord_server_id,
           title: input.title,
           description: input.description,
-          mode: input.mode
+          mode: input.mode,
+          drafted_again_from: Map.get(input, :drafted_again_from)
       },
       asked_schedule(input.schedule)
     )
@@ -312,6 +314,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           title: input.title,
           description: input.description,
           mode: input.mode,
+          drafted_again_from: Map.get(input, :drafted_again_from),
           starts_at: nil,
           time_zone: nil,
           duration_minutes: nil
