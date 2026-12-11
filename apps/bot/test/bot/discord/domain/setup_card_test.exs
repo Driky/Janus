@@ -153,6 +153,17 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert card.fields == expected_fields
   end
 
+  # Once one of its organizers set the date, a call for interest's date is
+  # fixed for good, and the card draws it as a fixed date's.
+  test "draws the date of a call for interest whose date was set as a fixed date's, unmarked" do
+    fixed = SetupCard.card(event(%{status: "scheduled"}), @drawn_at)
+    date_set = event(%{status: "scheduled", mode: :call_for_interest})
+
+    card = SetupCard.card(date_set, @drawn_at)
+
+    assert Enum.take(card.fields, 2) == Enum.take(fixed.fields, 2)
+  end
+
   # A call for interest has no date yet, so nothing to write in either
   # zone, nor a duration: the card says what it is instead.
   test "says an event with no schedule is a call for interest, with no date yet" do

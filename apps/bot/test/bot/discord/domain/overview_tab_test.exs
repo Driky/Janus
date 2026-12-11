@@ -89,6 +89,17 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert Enum.take(card.fields, 2) == expected_fields
   end
 
+  # Once one of its organizers set the date, a call for interest's date is
+  # fixed for good, and the tab draws it as a fixed date's.
+  test "draws the date of a call for interest whose date was set as a fixed date's, unmarked" do
+    fixed = OverviewTab.card(view(%{}))
+    date_set = %{event() | status: "scheduled", mode: :call_for_interest}
+
+    card = OverviewTab.card(view(%{event: date_set}))
+
+    assert Enum.take(card.fields, 2) == Enum.take(fixed.fields, 2)
+  end
+
   # A call for interest has no start yet, so nothing to show in either
   # zone, nor a duration.
   test "says an event with no schedule has no date yet" do
