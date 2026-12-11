@@ -16,7 +16,11 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   both. `follow/2` runs `Bot.Discord.Application.FollowEventPost`, which
   makes a Person who declared interest follow the post, drawing it first
   when none is recorded, for the `InterestDeclared` handler, which logs
-  how it went.
+  how it went. `notify_withdrawal/3` runs
+  `Bot.Discord.Application.NotifyWithdrawal`, which tells the organizers
+  in the post that a participant withdrew, drawing it first when none is
+  recorded, for the `ParticipantWithdrew` handler, which logs how it
+  went.
 
   It logs, once for every caller, what only the log can say: a post
   recorded that a moderator deleted, which the bot leaves be;

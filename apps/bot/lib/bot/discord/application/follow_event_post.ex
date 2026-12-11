@@ -108,7 +108,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
 
   # The participation statuses of the roster, as `PersonalEventView`'s
   # `participation_status` names them: Interested and Going. `declined`,
-  # a Person who answered Can't make it, is off the roster, as is nil.
+  # a Person who answered Can't make it, and `withdrawn`, a participant
+  # who withdrew, are off the roster, as is nil.
   @on_roster ["interested", "going"]
 
   @typedoc """
