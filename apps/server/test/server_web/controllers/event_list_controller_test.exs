@@ -69,6 +69,18 @@ defmodule ServerWeb.EventListControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  test "GET /api/discord-servers/:discord_server_id/events answers the 422 the API spec describes to an acting Person who does not exist",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    no_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f"
+    expected_pointers = ["/acting_person_id"]
+
+    conn = get(conn, events_path(discord_server_id, acting_person_id: no_person_id))
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @operation_id)
+  end
+
   defp events_path(discord_server_id, query),
     do: ~p"/api/discord-servers/#{discord_server_id}/events?#{query}"
 
