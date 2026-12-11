@@ -1051,6 +1051,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
            connection(state)
          ) do
       {:ok, :held} ->
+        Logger.info(
+          "Held back the stream message at position #{position} (#{event.type}, envelope ID " <>
+            "#{event.id}) of frozen Event #{event_id}: the server hands it on once the Event's " <>
+            "earlier stream messages are handled."
+        )
+
         moved_by_server(state, position)
 
       # It resumed since the stream learnt it was frozen.
