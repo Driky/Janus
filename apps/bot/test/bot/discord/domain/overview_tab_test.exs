@@ -39,7 +39,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
     card = OverviewTab.card(view(%{roster: roster}))
 
-    assert card == expected_card
+    assert Map.delete(card, :controls) == expected_card
   end
 
   # A call for interest's date is tentative, marked as the setup card and

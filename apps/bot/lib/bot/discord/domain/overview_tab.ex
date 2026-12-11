@@ -11,10 +11,16 @@ defmodule Bot.Discord.Domain.OverviewTab do
   is named with how many it lists, counted from the roster, which leaves
   out a participant whose Person is gone; the status card shows the
   server's participation counts instead, which count every participant
-  and are read apart from the roster, so the two can briefly disagree. Its
-  controls (Change RSVP, plus-ones, Refresh) come with their stories.
+  and are read apart from the roster, so the two can briefly disagree.
+
+  The tab is a private card, a snapshot, so it offers Refresh
+  (`refresh_event_view:<event_id>`) on every status, a cancelled event's
+  included, since its view is still readable: a click reads the view
+  again and redraws the tab in place. Its other controls (Change RSVP,
+  plus-ones) come with their stories.
   """
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.PersonalEventView
@@ -24,8 +30,27 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # this order. Going joins them with the story that adds it.
   @roster_statuses ["interested"]
 
-  @typedoc "The tab as an embed's parts: title, fields and footer."
-  @type t :: %{title: String.t(), fields: [EventCard.field()], footer: String.t()}
+  # Never renamed: the tabs already shown carry it (see the README's
+  # "Buttons").
+  @refresh "refresh_event_view"
+
+  @typedoc "A button under the tab: its label and the ID it carries."
+  @type control :: %{label: String.t(), button_id: ButtonId.t()}
+
+  @typedoc "The tab as an embed's parts (title, fields and footer) and the buttons under it, in order."
+  @type t :: %{
+          title: String.t(),
+          fields: [EventCard.field()],
+          footer: String.t(),
+          controls: [control(), ...]
+        }
+
+  @doc """
+  The action of the tab's Refresh button, tied to the event, which reads
+  the view again and redraws the tab in place. Never renamed.
+  """
+  @spec refresh_action() :: String.t()
+  def refresh_action, do: @refresh
 
   # Discord refuses an embed whose title, field names, field values and
   # footer add up to more than 6000 characters, and nothing here checks
@@ -47,7 +72,8 @@ defmodule Bot.Discord.Domain.OverviewTab do
           [EventCard.field("Place", place(event.place))] ++
           roster_fields(view.roster) ++
           [EventCard.field("Your status", your_status(view.participation_status))],
-      footer: "Overview"
+      footer: "Overview",
+      controls: [control("Refresh", @refresh, event.event_id)]
     }
   end
 
@@ -122,6 +148,13 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # Interested is on the status card, so the tab offers no button for it.
   defp your_status(nil), do: "You are not on the roster yet."
   defp your_status(status), do: in_words(status)
+
+  # Each button is tied to the event, so the click says which event it is
+  # about.
+  defp control(label, action, event_id) do
+    {:ok, button_id} = ButtonId.new(action, event_id)
+    %{label: label, button_id: button_id}
+  end
 
   # A status as the server names it, in words: `interested` is
   # "Interested".
