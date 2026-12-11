@@ -483,6 +483,43 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     end
   end
 
+  # An earlier run may have reopened the post to post its notice, and
+  # failed before it could read the event again, cancelled meanwhile: the
+  # post found open has its whole post drawn, which closes and locks it.
+  test "closes and locks the post of a cancelled event when it finds it open, posting nothing" do
+    test_pid = self()
+
+    reopened = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: "Picnic by the lake",
+      applied_tag_ids: [@cancelled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: true
+    }
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, reopened} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    expect(Bot.PostMessagesMock, :create_message, 0, fn _post_id, _notice -> :ok end)
+
+    assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+             {:ok, :cancelled}
+
+    assert_received :closed_and_locked
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
