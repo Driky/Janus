@@ -64,6 +64,30 @@ defmodule Bot.Discord.Infrastructure.SetDateButtonTest do
               }, :done}
   end
 
+  # Each read gives up at its own short timeout in the server client, but
+  # one can hang past it (a connect, a pool checkout): the two reads then
+  # share one wait, which the test shortens, so the form goes out once it
+  # is over, within Discord's 3 seconds, not after one wait for each read.
+  # A wait for each would take twice the wait at least.
+  test "opens the form once one wait shared by both reads is over when both hang" do
+    interaction = button_interaction("set_date:#{@event_id}")
+    read_wait = 1_000
+    previous = Application.get_env(:bot, :set_date_form)
+    Application.put_env(:bot, :set_date_form, read_wait: read_wait)
+    on_exit(fn -> restore_env(:set_date_form, previous) end)
+    stub(Bot.ServerMock, :get_event_briefly, fn @event_id -> hang() end)
+    stub(Bot.ServerMock, :new_event_defaults, fn @user_id, @guild_id -> hang() end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    started = System.monotonic_time(:millisecond)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    waited = System.monotonic_time(:millisecond) - started
+    assert {ended, waited < 2 * read_wait} == {:done, true}
+  end
+
   # An event with no date opens the form as the Call for interest form
   # would, with the zone the server suggests. Neither read is a reason to
   # keep the member from the form: one that fails or crashes leaves what
@@ -101,6 +125,16 @@ defmodule Bot.Discord.Infrastructure.SetDateButtonTest do
       assert {input_values(form), ended} == {unquote(Macro.escape(expected_values)), :done}
     end
   end
+
+  # A read that never answers, until the button gives it up.
+  defp hang do
+    receive do
+      :never -> nil
+    end
+  end
+
+  defp restore_env(key, nil), do: Application.delete_env(:bot, key)
+  defp restore_env(key, value), do: Application.put_env(:bot, key, value)
 
   defp read_event(:no_date), do: {:ok, event(nil)}
   defp read_event(:fails), do: {:error, :unavailable}
