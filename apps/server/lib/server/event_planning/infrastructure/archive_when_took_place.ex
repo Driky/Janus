@@ -24,6 +24,20 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace do
   `[:server, :event_planning, :archiving, :archived]`. Anything that
   raises goes to the consumer, which tells the database away from a crash
   (`Server.DomainEvents.Consumer`).
+
+  The consumer hands it the outbox in position order, which is not always
+  the order of an Event's versions: an `EventTookPlace` may come before a
+  domain event of its Event with a lower Event version (an early row).
+  The policy needs no other order, so it reads no Event version. It acts
+  on `EventTookPlace` alone and remembers nothing of the domain events
+  before it, and what it does follows the event as stored, not the
+  domain events: the use case reads the event and the repository archives
+  it only while the stored event still took place, in a statement that
+  takes the row's lock and advances its version. Every lower version of
+  the Event committed before its `EventTookPlace` could be read, and none
+  can change what archiving does, so handing the `EventTookPlace` on
+  before them or after them archives the same event the same way, and
+  its `EventArchived` takes the Event's next version either way.
   """
 
   @behaviour Server.DomainEvents.ConsumerHandler
