@@ -306,64 +306,55 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     |> Enum.map(&to_domain/1)
   end
 
+  # Each page reads one event more than the limit, which says whether
+  # events lie beyond it on the side it reads towards; nothing the reader
+  # may see lies between a cursor and the page read from it, so what lies
+  # beyond on the cursor's side is whatever the reader may see from the
+  # cursor on. The index of the events by Discord server and ID serves
+  # both reads, in either direction.
   @impl true
   @spec list_page(DiscordServerId.t(), PersonId.t(), EventRepository.page(), pos_integer()) ::
           EventRepository.event_page()
   def list_page(discord_server_id, reader, :first, limit) do
-    # One more than the limit says whether older events lie beyond it.
-    {events, beyond} =
-      discord_server_id
-      |> visible_in(reader, dynamic(true))
-      |> order_by([event], desc: event.id)
-      |> limit(^(limit + 1))
-      |> Repo.all()
-      |> Enum.map(&to_domain/1)
-      |> Enum.split(limit)
-
-    %{events: events, has_older: beyond != [], has_newer: false}
+    {events, has_older} = read_page(discord_server_id, reader, dynamic(true), :desc, limit)
+    %{events: events, has_older: has_older, has_newer: false}
   end
 
-  # Nothing the reader may see lies between the cursor and the page, so
-  # the events newer than the page are those from the cursor on.
   def list_page(discord_server_id, reader, {:older_than, %EventId{value: cursor}}, limit) do
-    {events, beyond} =
-      discord_server_id
-      |> visible_in(reader, dynamic([event], event.id < ^cursor))
-      |> order_by([event], desc: event.id)
-      |> limit(^(limit + 1))
-      |> Repo.all()
-      |> Enum.map(&to_domain/1)
-      |> Enum.split(limit)
+    {events, has_older} =
+      read_page(discord_server_id, reader, dynamic([event], event.id < ^cursor), :desc, limit)
 
-    has_newer =
-      discord_server_id
-      |> visible_in(reader, dynamic([event], event.id >= ^cursor))
-      |> Repo.exists?()
-
-    %{events: events, has_older: beyond != [], has_newer: has_newer}
+    has_newer = any_visible?(discord_server_id, reader, dynamic([event], event.id >= ^cursor))
+    %{events: events, has_older: has_older, has_newer: has_newer}
   end
 
   # Read oldest first from the cursor, so the page is the events right
-  # before it, then turned newest first; nothing the reader may see lies
-  # between the page and the cursor, so the events older than the page
-  # are those up to the cursor.
+  # before it, then turned newest first.
   def list_page(discord_server_id, reader, {:newer_than, %EventId{value: cursor}}, limit) do
+    {events, has_newer} =
+      read_page(discord_server_id, reader, dynamic([event], event.id > ^cursor), :asc, limit)
+
+    has_older = any_visible?(discord_server_id, reader, dynamic([event], event.id <= ^cursor))
+    %{events: Enum.reverse(events), has_older: has_older, has_newer: has_newer}
+  end
+
+  # At most `limit` events in the ID's `direction`, and whether more lie
+  # beyond them.
+  defp read_page(discord_server_id, reader, condition, direction, limit) do
     {events, beyond} =
       discord_server_id
-      |> visible_in(reader, dynamic([event], event.id > ^cursor))
-      |> order_by([event], asc: event.id)
+      |> visible_in(reader, condition)
+      |> order_by([event], [{^direction, event.id}])
       |> limit(^(limit + 1))
       |> Repo.all()
       |> Enum.map(&to_domain/1)
       |> Enum.split(limit)
 
-    has_older =
-      discord_server_id
-      |> visible_in(reader, dynamic([event], event.id <= ^cursor))
-      |> Repo.exists?()
-
-    %{events: Enum.reverse(events), has_older: has_older, has_newer: beyond != []}
+    {events, beyond != []}
   end
+
+  defp any_visible?(discord_server_id, reader, condition),
+    do: discord_server_id |> visible_in(reader, condition) |> Repo.exists?()
 
   # The events of the Discord server the reader may see that meet
   # `condition`, which every read of a Discord server's events starts
