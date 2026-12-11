@@ -22,7 +22,10 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
 
   @behaviour Bot.Discord.Infrastructure.CommandHandler
 
+  alias Bot.Discord.Application.ReadPersonalEventView
+  alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.EventViewReply
   alias Bot.Discord.Infrastructure.NewEventForm
 
   # Anyone may draft an event, so every member sees it, but only in a
@@ -31,7 +34,7 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
   # one. Each subcommand is an option of type 1.
   @definition %{
     name: "event",
-    description: "Draft an event",
+    description: "Draft an event, or open your view of one",
     type: 1,
     contexts: [0],
     options: [
@@ -39,6 +42,19 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
         type: 1,
         name: "new",
         description: "Draft a new event, with a fixed date or as a call for interest"
+      },
+      %{
+        type: 1,
+        name: "view",
+        description: "Open your private view of an event, found by its name",
+        options: [
+          %{
+            type: 3,
+            name: "name",
+            description: "The event's name: pick one of the suggestions",
+            required: true
+          }
+        ]
       }
     ]
   }
@@ -49,4 +65,22 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
   @impl CommandHandler
   def acknowledgement(%{data: %{options: [%{name: "new"}]}} = interaction),
     do: NewEventForm.mode_choice(interaction)
+
+  def acknowledgement(%{data: %{options: [%{name: "view"}]}}),
+    do: {:answer_later, CommandHandler.deferred_private_response()}
+
+  @impl CommandHandler
+  def handle(%{data: %{options: [%{name: "view", options: options}]}} = interaction, resolution) do
+    [%{name: "name", value: event_id}] = options
+
+    EventViewReply.show(
+      interaction,
+      "/event view interaction #{interaction.id}",
+      resolution,
+      &ReadPersonalEventView.run(server(), event_id, &1),
+      {OverviewTab.no_longer_available(), :not_found}
+    )
+  end
+
+  defp server, do: Application.fetch_env!(:bot, :server)
 end

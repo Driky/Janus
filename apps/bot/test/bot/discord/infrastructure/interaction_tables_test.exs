@@ -42,6 +42,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
   # Discord's option type for a channel, and its channel type for a forum.
   @channel_option 7
+  @string_option 3
   @forum_channel 15
 
   # Whatever a handler does after the resolution, its Discord and server
@@ -187,16 +188,27 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
         %{command_interaction(unquote(name), unquote(subcommand)) | id: @interaction_id}
         |> with_required_options()
 
-      expected_calls =
-        [
-          {Bot.DiscordApiMock, :create_interaction_response},
-          {Bot.ServerMock, :resolve_person}
-        ] ++ work(handler)
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+        send(test_pid, {:acknowledged, response})
+        {:ok}
+      end)
 
       calls =
         traced_calls(handler, fn ->
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
+
+      # One handler answers every subcommand of its command, some with a
+      # deferred response its work edits, others with their whole answer.
+      assert_received {:acknowledged, acknowledgement}
+
+      expected_calls =
+        [
+          {Bot.DiscordApiMock, :create_interaction_response},
+          {Bot.ServerMock, :resolve_person}
+        ] ++ command_work(handler, acknowledgement)
 
       assert calls == expected_calls
     end
@@ -221,6 +233,21 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
     resolved = %ApplicationCommandInteractionDataResolved{channels: %{forum.id => forum}}
     %{interaction | data: %{data | options: options, resolved: resolved}}
+  end
+
+  # /event view requires the event's name, whose value is the event's ID
+  # once the member picked a suggestion.
+  defp with_required_options(
+         %Interaction{data: %{name: "event", options: [%{name: "view"} = view]} = data} =
+           interaction
+       ) do
+    name = %ApplicationCommandInteractionDataOption{
+      name: "name",
+      type: @string_option,
+      value: "0193f1a2-7b3c-7def-8123-456789abcdef"
+    }
+
+    %{interaction | data: %{data | options: [%{view | options: [name]}]}}
   end
 
   defp with_required_options(interaction), do: interaction
@@ -254,6 +281,12 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   end
 
   defp submitted_fields(_action), do: %{}
+
+  # A command acknowledged with a deferred response (type 5) is answered
+  # by its work; one whose acknowledgement is its whole answer, a message
+  # or a form, has none.
+  defp command_work(handler, %{type: 5}), do: [{handler, :handle}]
+  defp command_work(_handler, _whole_answer), do: []
 
   # A handler whose acknowledgement is the whole answer, as a form that
   # opens, has no work, so the click ends once the Person is resolved.

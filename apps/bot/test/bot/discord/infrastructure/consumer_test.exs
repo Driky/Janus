@@ -83,12 +83,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     ]
   }
 
-  # Every member sees /event, which opens what an organizer needs, but only
+  # Every member sees /event, which drafts an event or opens one, but only
   # in a server (context 0), where events belong. Each subcommand is an
-  # option of type 1.
+  # option of type 1; /event view takes the event's name, a string option
+  # (type 3).
   @event_command %{
     name: "event",
-    description: "Draft an event",
+    description: "Draft an event, or open your view of one",
     type: 1,
     contexts: [0],
     options: [
@@ -96,6 +97,19 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         type: 1,
         name: "new",
         description: "Draft a new event, with a fixed date or as a call for interest"
+      },
+      %{
+        type: 1,
+        name: "view",
+        description: "Open your private view of an event, found by its name",
+        options: [
+          %{
+            type: 3,
+            name: "name",
+            description: "The event's name: pick one of the suggestions",
+            required: true
+          }
+        ]
       }
     ]
   }
