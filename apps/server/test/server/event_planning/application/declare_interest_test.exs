@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
+  alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Domain.EventId
@@ -83,6 +84,37 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
             EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
             recorded() |> Enum.take(-2)} ==
              {{:ok, interested}, {:ok, interested}, expected_recorded}
+  end
+
+  # A participant who declined comes back the way anyone joins: Interested
+  # puts them back on the roster, from Declined, the status they were read
+  # in.
+  test "stores a Declined participant Interested again and records InterestDeclared, then RosterChanged" do
+    event_id = publish!()
+
+    {:ok, _declined} =
+      DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
+        event_id: event_id,
+        acting_person_id: @person_id
+      })
+
+    expected_participation = %Participation{
+      event_id: EventId.new!(event_id),
+      person_id: PersonId.new!(@person_id),
+      status: :interested
+    }
+
+    expected_recorded = [
+      {"InterestDeclared", %{"event_id" => event_id, "person_id" => @person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
+    ]
+
+    result = declare(event_id, @person_id)
+
+    assert {result,
+            EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
+            recorded()} ==
+             {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
   end
 
   # A draft is private to its organizers, as for publishing: anyone else
