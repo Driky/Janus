@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ForumThreads
   alias Nostrum.Error.ApiError
@@ -672,5 +673,48 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     end)
 
     assert ForumThreads.post_message(@post_id, message) == :ok
+  end
+
+  # A confirm request is looked for in the messages posted after a given
+  # one, a page of at most 100 at a time: the bot's own, told apart by
+  # their author, with their text and the footer of their embed.
+  test "list_messages_after reads a page of the post's messages after the one given, telling the bot's own apart" do
+    after_id = "1578694137836760000"
+    request_footer = "Confirm request, Event version 7"
+
+    expect(Bot.DiscordApiMock, :bot_user_id, fn -> 1_578_564_390_074_974_320 end)
+
+    expect(Bot.DiscordApiMock, :list_messages_after, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_760_000, 100 ->
+        {:ok,
+         [
+           %Nostrum.Struct.Message{
+             id: 1_578_694_137_836_760_002,
+             author: %Nostrum.Struct.User{id: 80_351_110_224_678_913},
+             content: "See you there",
+             embeds: []
+           },
+           %Nostrum.Struct.Message{
+             id: 1_578_694_137_836_760_001,
+             author: %Nostrum.Struct.User{id: 1_578_564_390_074_974_320},
+             content: "<@80351110224678913>",
+             embeds: [
+               %Nostrum.Struct.Embed{footer: %Nostrum.Struct.Embed.Footer{text: request_footer}}
+             ]
+           }
+         ]}
+    end)
+
+    expected = [
+      %PostMessage{id: "1578694137836760002", own?: false, content: "See you there", footer: nil},
+      %PostMessage{
+        id: "1578694137836760001",
+        own?: true,
+        content: "<@80351110224678913>",
+        footer: request_footer
+      }
+    ]
+
+    assert ForumThreads.list_messages_after(@post_id, after_id) == {:ok, expected}
   end
 end
