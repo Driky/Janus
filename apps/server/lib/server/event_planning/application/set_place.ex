@@ -33,10 +33,12 @@ defmodule Server.EventPlanning.Application.SetPlace do
   that changes it. A set racing a publish of the same draft, whether it
   stores or not, is answered with the event as stored: when the publish
   commits in between, a published event with the forum channel the
-  publish fixed, never the draft as it read it. For the same reason, a
-  set of the place the event already has that a cancel or the marking as
-  took place overtook is answered with the event as stored, cancelled or
-  took place: nothing it would have written was lost.
+  publish fixed, never the draft as it read it. A set of the place the
+  event already has that a cancel or the marking as took place overtook
+  is refused as one made after it would be (`:already_cancelled`,
+  `:already_took_place`), though it would have written nothing: it is
+  never answered as if it had succeeded on an event that no longer takes
+  a place.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -75,8 +77,18 @@ defmodule Server.EventPlanning.Application.SetPlace do
   # The place it already has records nothing, and nothing changes. A
   # write may have committed since the read above, such as a publish
   # fixing its forum channel: read again, so the answer is never older
-  # than the store. Events are never deleted, so it is found.
-  defp store(events, as_it_is, [], _acting_person_id), do: events.fetch(as_it_is.id)
+  # than the store, and ask the domain again, so a set that a cancel or
+  # the marking as took place overtook is refused as one made after it
+  # would be. A set of another place that committed in between leaves
+  # this one ordered before it, answered with the event as stored. Events
+  # are never deleted, so it is found.
+  defp store(events, as_it_is, [], acting_person_id) do
+    with {:ok, event} <- events.fetch(as_it_is.id),
+         {:ok, _with_place, _recorded} <-
+           Event.set_place(event, as_it_is.place, acting_person_id) do
+      {:ok, event}
+    end
+  end
 
   defp store(events, with_place, recorded, acting_person_id) do
     case events.set_place(with_place, recorded) do
