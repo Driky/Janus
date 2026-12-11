@@ -111,6 +111,35 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
     end
   end
 
+  # The event's own refusals, in the order the domain checks them: a draft
+  # its organizer sees (only the API lets them ask, a draft has no post),
+  # and an event cancelled after the Person joined it.
+  for {label, arrangement, expected_reason} <- [
+        {"a draft its organizer sees", :own_draft, :not_published},
+        {"an event cancelled after the Person declared interest", :cancelled, :no_longer_open}
+      ] do
+    test "refuses a decline in #{label} as #{expected_reason}, recording no ParticipationDeclined" do
+      {event_id, person_id} = arrange(unquote(arrangement))
+      expected_reason = unquote(expected_reason)
+
+      result = decline(event_id, person_id)
+
+      assert {result, declined()} == {{:error, expected_reason}, []}
+    end
+  end
+
+  defp arrange(:own_draft), do: {draft!(:fixed_date).id.value, @organizer_id}
+
+  defp arrange(:cancelled) do
+    event_id = publish!()
+    answer!([DeclareInterest], event_id, @person_id)
+
+    {:ok, _cancelled} =
+      CancelEvent.run(EctoEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
+
+    {event_id, @person_id}
+  end
+
   defp event_id(:draft), do: draft!(:fixed_date).id.value
   defp event_id(:no_event), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   defp event_id(:other_version), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
@@ -147,6 +176,13 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
           ],
         order_by: [row.transaction_id, row.sequence],
         select: {row.type, row.payload}
+    )
+  end
+
+  # The ParticipationDeclined rows of the outbox.
+  defp declined do
+    Repo.all(
+      from row in OutboxRow, where: row.type == "ParticipationDeclined", select: row.payload
     )
   end
 
