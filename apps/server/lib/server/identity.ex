@@ -80,10 +80,10 @@ defmodule Server.Identity do
 
   @doc """
   The Discord user ID of the Discord account linked to the Person with the
-  PersonId `person_id`; see
+  PersonId `person_id`, or `:not_found` when no Person has it; see
   `Server.Identity.Application.DiscordAccountOfPerson`.
   """
-  @spec discord_account_of_person(String.t()) :: {:ok, String.t()}
+  @spec discord_account_of_person(String.t()) :: {:ok, String.t()} | {:error, :not_found}
   def discord_account_of_person(person_id),
     do: DiscordAccountOfPerson.run(EctoPersonRepository, person_id)
 
