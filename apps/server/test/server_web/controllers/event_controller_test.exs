@@ -526,6 +526,17 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  test "GET /api/events/:event_id gives the mode the event was drafted in, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    expected_mode = "fixed_date"
+    published = publish!(conn, discord_server_id)
+
+    conn = get(conn, ~p"/api/events/#{published["event_id"]}")
+
+    assert json_response(conn, 200)["mode"] == expected_mode
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   # Nothing sets a place yet, so the test writes it past the API, as the
   # story that lets organizers set one will through it.
   test "GET /api/events/:event_id gives the event's place, as the API spec describes",
