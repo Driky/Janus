@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
   import Mox
 
   alias Bot.Discord.Domain.DraftEventReply
+  alias Bot.Discord.Domain.ModeChoice
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ButtonRouter
 
@@ -72,15 +73,15 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
     assert ended == :done
   end
 
-  # A prefill is no reason to keep the member waiting or to fail the click:
-  # the field is left empty, showing its example, and the member types a
-  # zone. The server client logs a failed call; a crash is logged here.
+  # The read is no reason to keep the member waiting or to fail the click:
+  # the choice is answered as if the Discord server had a forum channel,
+  # and the server still refuses a submission where it has none. The
+  # server client logs a failed call; a crash is logged here.
   for {label, server_behavior} <- [
-        {"suggests none", :suggests_none},
         {"cannot be asked", :times_out},
         {"crashes", :crashes}
       ] do
-    test "opens the form with its zone empty when the server #{label}" do
+    test "answers with the choice of mode when the server #{label}" do
       interaction = button_interaction(StartHere.new_event_action())
       test_pid = self()
 
@@ -93,21 +94,22 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
         {:ok}
       end)
 
-      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
-      assert_received {:answered, %{type: 9, data: form}}
-      refute Map.has_key?(time_zone_input(form), :value)
+      assert_received {:answered, %{type: 4, data: %{content: content}}}
+      assert content == ModeChoice.content()
+      assert ended == :done
     end
   end
 
-  # A crash leaves both the zone and the forum channel check unread: the
-  # server still refuses a submission where there is no forum channel, and
-  # the warning says the check was skipped, so such a refusal can be traced.
-  test "logs that the form opened with no time zone and without checking for a forum channel when reading the defaults crashes" do
+  # A crash leaves the forum channel check unread: the server still
+  # refuses a submission where there is no forum channel, and the warning
+  # says the check was skipped, so such a refusal can be traced.
+  test "logs that the choice was answered without checking for a forum channel when reading the defaults crashes" do
     interaction = button_interaction(StartHere.new_event_action())
 
     expected_line =
-      "[warning] Opened the form of interaction #{interaction.id} with no time zone and " <>
+      "[warning] Answered interaction #{interaction.id} with the choice of mode and " <>
         "without checking that the Discord server has a forum channel: reading the " <>
         "defaults crashed: "
 
@@ -122,7 +124,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
 
   # The Start here post is posted once a forum is set up, but the server is
   # the authority: should it say the Discord server has no forum channel,
-  # the click answers as /event new does, rather than open a form the
+  # the click answers as /event new does, rather than offer a form the
   # server would refuse.
   test "answers privately that a Discord server admin must run /setup first when the server says the Discord server has no forum channel" do
     interaction = button_interaction(StartHere.new_event_action())
@@ -144,13 +146,6 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
     assert ended == {:refused, :no_forum_channel}
   end
 
-  defp defaults(:suggests_none), do: {:ok, %{time_zone: nil, forum_channel?: true}}
   defp defaults(:times_out), do: {:error, :timeout}
   defp defaults(:crashes), do: raise(ArgumentError, "bad port")
-
-  defp time_zone_input(form) do
-    form.components
-    |> Enum.flat_map(& &1.components)
-    |> Enum.find(&(&1.custom_id == "time_zone"))
-  end
 end

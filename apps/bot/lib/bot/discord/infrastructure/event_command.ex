@@ -1,23 +1,23 @@
 defmodule Bot.Discord.Infrastructure.EventCommand do
   @moduledoc """
   The handler of `/event`, whose subcommands open what an organizer needs
-  for an event, privately. So far it has one, `/event new`, which opens
-  the New event form (`Bot.Discord.Infrastructure.NewEventForm`), the
-  same form as the Start here post's New event button, so an organizer
-  can draft an event from any channel of the Discord server. The form's
-  submission is drafted as the button's is
-  (`Bot.Discord.Infrastructure.DraftEventSubmission`), and answered with
+  for an event, privately. So far it has one, `/event new`, which answers
+  with the choice of the new event's mode
+  (`Bot.Discord.Infrastructure.NewEventForm.mode_choice/1`), the same
+  answer as the Start here post's New event button, so an organizer can
+  draft an event from any channel of the Discord server. Each button of
+  the choice opens the form of its mode
+  (`Bot.Discord.Infrastructure.ModeButton`), whose submission is drafted
+  (`Bot.Discord.Infrastructure.DraftEventSubmission`) and answered with
   the event's setup card.
 
-  Discord opens a form only as an interaction's first answer, within its
-  3 seconds, so the acknowledgement is the form, prefilled with the time
-  zone the server suggests for the member when it suggests one in time,
-  and the command ends `:done`. In a Discord server the server says has
-  no forum channel yet, where it drafts nothing, the acknowledgement is
-  instead a private message saying a Discord server admin must run
-  `/setup` first, and the command ends refused (`:no_forum_channel`). The
-  interaction handling still resolves the acting Person after it, leaving
-  this handler nothing to do: the acknowledgement is the whole answer.
+  The acknowledgement is the choice, privately, and the command ends
+  `:done`. In a Discord server the server says has no forum channel yet,
+  where it drafts nothing, the acknowledgement is instead a private
+  message saying a Discord server admin must run `/setup` first, and the
+  command ends refused (`:no_forum_channel`). The interaction handling
+  still resolves the acting Person after it, leaving this handler nothing
+  to do: the acknowledgement is the whole answer.
   """
 
   @behaviour Bot.Discord.Infrastructure.CommandHandler
@@ -44,5 +44,5 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
 
   @impl CommandHandler
   def acknowledgement(%{data: %{options: [%{name: "new"}]}} = interaction),
-    do: NewEventForm.acknowledgement(interaction, :fixed_date)
+    do: NewEventForm.mode_choice(interaction)
 end

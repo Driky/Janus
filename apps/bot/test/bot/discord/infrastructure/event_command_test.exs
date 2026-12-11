@@ -26,16 +26,16 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
   end
 
   # /event new lets an organizer draft an event from any channel, with the
-  # form the Start here post's New event button opens: the same fields,
-  # the same custom ID, so its submission is drafted alike, and the same
-  # time zone prefill, whatever the server answers when asked for it.
+  # answer of the Start here post's New event button: the same choice of
+  # mode, whose buttons open the same forms, so a submission is drafted
+  # alike, whatever the server answers when asked for its defaults.
   for {label, server_behavior} <- [
         {"suggests a zone", :suggests_a_zone},
         {"suggests none", :suggests_none},
         {"cannot be asked", :times_out},
         {"crashes", :crashes}
       ] do
-    test "/event new opens the same form as the New event button when the server #{label}, and ends done" do
+    test "/event new answers with the same choice of mode as the New event button when the server #{label}, and ends done" do
       command = subcommand_interaction("event", "new")
       click = button_interaction(StartHere.new_event_action())
       test_pid = self()
@@ -58,15 +58,15 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
 
       command_id = command.id
       click_id = click.id
-      assert_received {:answered, ^click_id, button_form}
-      assert_received {:answered, ^command_id, command_form}
-      assert command_form == button_form
+      assert_received {:answered, ^click_id, button_answer}
+      assert_received {:answered, ^command_id, command_answer}
+      assert command_answer == button_answer
       assert ended == :done
     end
   end
 
   # The server drafts nothing in a Discord server with no forum channel,
-  # so the member is told who must run /setup there rather than handed a
+  # so the member is told who must run /setup there rather than offered a
   # form they would fill in for nothing.
   test "/event new answers privately that a Discord server admin must run /setup first when the Discord server has no forum channel, and ends refused" do
     command = subcommand_interaction("event", "new")
