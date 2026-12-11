@@ -168,6 +168,40 @@ defmodule Bot.Discord.Infrastructure.EventListButtonTest do
     assert ended == {:refused, :crashed}
   end
 
+  # Discord refuses the edit of a message gone since; a call that exits
+  # may still have landed.
+  for {label, edited, expected_line, expected_ending} <- [
+        {"Discord refuses", {:error, :unknown_message},
+         "[error] Could not redraw the event list of the button interaction " <>
+           "1300000000000000002: ", {:answer_failed, :done}},
+        {"crashes", :exit,
+         "[error] The call to Discord that redraws the event list of the button interaction " <>
+           "1300000000000000002 crashed, so whether Discord got it is unknown: ** (exit) time out",
+         {:answer_unknown, :done}}
+      ] do
+    test "logs a redraw whose call #{label}, and ends with its answer failed or unknown" do
+      interaction = button_interaction(EventList.refresh_action())
+      edited = unquote(Macro.escape(edited))
+      expected_line = unquote(expected_line)
+      expected_ending = unquote(expected_ending)
+
+      stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, :first ->
+        {:ok, page([entry()])}
+      end)
+
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+        discord_answer(edited)
+      end)
+
+      {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert {log =~ expected_line, ended} == {true, expected_ending}
+    end
+  end
+
+  defp discord_answer(:exit), do: exit(:timeout)
+  defp discord_answer(answer), do: answer
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, _page ->
