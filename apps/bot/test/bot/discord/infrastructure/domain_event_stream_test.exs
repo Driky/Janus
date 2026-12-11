@@ -622,6 +622,31 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert :sys.get_state(stream).position == nil
       finish(context)
     end
+
+    # The retry of a frozen Event's head is a replay: its one-time effect
+    # is still missing while a critical handler fails, so the server keeps
+    # the Event frozen and retries it later.
+    test "reports it failed, naming the critical handler, when a critical handler failed on it",
+         context do
+      parked = roster_changed("0193f1a2-0000-7000-8000-000000003511")
+      parked_position = "7421-2"
+      test_process = self()
+      stub(Bot.CriticalDomainEventHandlerMock, :critical?, fn -> true end)
+      stub(Bot.CriticalDomainEventHandlerMock, :handle_event, fn _event -> {:error, :refused} end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, 1, outcome, _conn ->
+        send(test_process, {:replay_reported, position, outcome})
+        :ok
+      end)
+
+      serve_script(context, [{:last, [replay(parked_position, roster_changed_json(parked.id))]}])
+
+      _stream = start_stream(context, handlers: [Bot.CriticalDomainEventHandlerMock])
+
+      assert_receive {:replay_reported, ^parked_position, {:failed, error}}, @network_wait
+      finish(context)
+      assert error =~ "The domain event handler Bot.CriticalDomainEventHandlerMock failed"
+    end
   end
 
   describe "a critical failure on a domain event about an Event" do
