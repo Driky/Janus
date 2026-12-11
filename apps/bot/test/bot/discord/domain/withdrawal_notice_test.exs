@@ -96,6 +96,18 @@ defmodule Bot.Discord.Domain.WithdrawalNoticeTest do
     assert notice.embed.description == expected_description
   end
 
+  # The envelope ID is a UUIDv7, whose first 48 bits are when the domain
+  # event was recorded (here 1734925777724, in Unix milliseconds), and a
+  # Discord snowflake carries its creation time: a notice posted for it was
+  # posted after it, by Discord's clock, which may be up to a minute behind
+  # the server's, as a post's lookup allows. The snowflake of that instant
+  # is (ms - 60000 - Discord's epoch, 1420070400000) shifted left by 22.
+  test "looks for the notice among the messages posted since a minute before the domain event" do
+    expected_snowflake = "1320598918551044096"
+
+    assert WithdrawalNotice.search_from(@envelope_id) == expected_snowflake
+  end
+
   defp organizer(person_id, discord_user_id),
     do: %EventOrganizer{
       person_id: person_id,
