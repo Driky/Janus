@@ -562,6 +562,28 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     tied_to(position, decoded, state, fn -> deal_with(decoded, position, state) end)
   end
 
+  # A stream message about an Event frozen for the bot, which the server
+  # marks so that a bot that does not know the Event is frozen (it
+  # restarted, or it overlaps the one that froze it) holds it back: the
+  # Event is frozen from now on, and the stream message is handled as one
+  # about an Event the stream froze itself.
+  defp handle_item({:message, "held", position, data}, state)
+       when is_binary(position) and is_binary(data) do
+    decoded = tied_to(position, :undecoded, state, fn -> decode(data) end)
+
+    tied_to(position, decoded, state, fn -> deal_with(decoded, position, held(decoded, state)) end)
+  end
+
+  # The server always sends a held message's position and envelope.
+  defp handle_item({:message, "held", _position, _data}, state) do
+    Logger.warning(
+      "Skipped a held message of the domain event stream: the server sent it without its " <>
+        "position or its data."
+    )
+
+    state
+  end
+
   # A replay of a parked stream message, which a Janus admin asked for:
   # out of the stream's order, so it moves no position and saves no
   # checkpoint, and it never crashes the process.
@@ -1001,6 +1023,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
         raise "the server did not freeze Event #{event_id}: #{inspect(reason)}"
     end
   end
+
+  defp held({:ok, event}, state) do
+    case about_event(event) do
+      nil -> state
+      event_id -> %{state | frozen: MapSet.put(state.frozen, event_id)}
+    end
+  end
+
+  defp held(_undecoded, state), do: state
 
   # The Event a domain event is about, named at envelope level.
   defp about_event(event), do: Map.get(event, :event_id)
