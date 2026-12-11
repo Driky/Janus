@@ -1,14 +1,21 @@
 defmodule Bot.Discord.Domain.DraftEventForm do
   @moduledoc """
-  The form a member drafts an event with, which the New event button and
-  `/event new` open under the custom ID `draft_event`, and the
-  Draft again button too, prefilled from the draft, under the custom ID
-  `draft_again:<event_id>`, tied to that draft: its fields, and how the
-  bot reads what was typed in them. Discord hands a form's fields back as
-  strings. The start chooses the mode: left empty with the duration, a
-  call for interest; filled, a fixed date. The Draft again form prefills
-  the duration, so a member drafting a call for interest from it empties
-  that too.
+  The forms a member drafts an event with, one for each mode: the New
+  event form, a fixed date's, which the Fixed date button opens under the
+  custom ID `draft_event`, and the Call for interest form, which the Call
+  for interest button opens under `draft_call_for_interest` (see
+  `Bot.Discord.Domain.ModeChoice`). The Draft again button opens the form
+  of the draft's mode, prefilled from the draft, under the custom ID
+  `draft_again:<event_id>` or `draft_again_call_for_interest:<event_id>`,
+  tied to that draft. This module holds their fields, and how the bot
+  reads what was typed in them, in the form's mode. Discord hands a
+  form's fields back as strings.
+
+  The fixed date form requires its start, duration and time zone. The
+  call for interest form takes them as a tentative date, optional: its
+  start and duration both left empty mean no date yet. Drafting again
+  prefills the duration, so a member drafting a call for interest with no
+  date from it empties that too.
   """
 
   alias Bot.Discord.Domain.ButtonId
