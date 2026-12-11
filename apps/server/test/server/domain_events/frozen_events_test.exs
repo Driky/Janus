@@ -410,6 +410,29 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "retry_due/2, for the first replay of the head of an Event frozen for order" do
+    # Nothing failed yet: its first replay hands it on, as a resume does,
+    # so a failure of it starts the schedule of a critical failure from no
+    # retry.
+    test "asks for it as a resume, counting no retry" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
+      [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
+      expected = {FrozenEvents.resume(), 0}
+
+      1 = FrozenEvents.retry_due(frozen.frozen_at)
+
+      replaying = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, status: "replaying")
+      retried = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {replaying.replay_requested_by, retried.retries} == expected
+    end
+  end
+
   describe "the outcome handled of a held stream message's replay, for a next head a lower Event version follows" do
     # The next head waits until the consumer reached the version between,
     # which the retry job then replays first.
