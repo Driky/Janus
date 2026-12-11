@@ -50,6 +50,17 @@ defmodule Server.EventPlanning.Application.SetDateTest do
              {:scheduled, @starts_at, {:scheduled, @starts_at, true}, expected_recorded}
   end
 
+  # A draft is private to its organizers: telling it apart from a missing
+  # event would reveal it, as for setting the place.
+  test "finds no event for a Person who does not organize the draft, and sets no date" do
+    draft = draft!("call_for_interest")
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    result = set_date(draft.id.value, other_person_id, @stated_schedule)
+
+    assert {result, recorded("EventScheduled")} == {{:error, :not_found}, []}
+  end
+
   defp set_date(event_id, acting_person_id, schedule),
     do:
       SetDate.run(
