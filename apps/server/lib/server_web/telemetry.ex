@@ -109,6 +109,10 @@ defmodule ServerWeb.Telemetry do
       sum("server.domain_events.retention.deleted.count",
         description: "Outbox rows the retention deleted, past the window and every checkpoint"
       ),
+      sum("server.event_planning.took_place.marked.count",
+        description:
+          "Scheduled events the scheduler marked as took place, their end having passed"
+      ),
 
       # VM Metrics
       summary("vm.memory.total", unit: {:byte, :kilobyte}),
