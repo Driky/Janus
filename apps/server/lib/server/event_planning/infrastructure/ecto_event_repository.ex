@@ -28,6 +28,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.Title
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EventRecord
+  alias Server.EventPlanning.Infrastructure.EventVersions
   alias Server.Repo
 
   # An event's end in UTC, with no time zone: the expression of the index
@@ -61,20 +62,23 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # returns an error, which rolls its transaction back, so the losing event
   # and its EventDrafted are never stored. ON CONFLICT DO NOTHING rather
   # than catching the unique violation keeps the transaction usable until
-  # the rollback.
+  # the rollback. The event is inserted with the version its domain events
+  # produce.
   @impl true
   @spec add_draft(Event.t(), DraftRequest.t(), [struct()]) ::
           :ok | {:error, :idempotency_key_taken}
   def add_draft(%Event{} = event, %DraftRequest{} = request, events) do
+    event_version = EventVersions.advance_by(events)
+
     result =
       DomainEvents.transact(fn ->
-        Repo.insert!(event_record(event))
+        Repo.insert!(%{event_record(event) | version: event_version})
 
         case Repo.insert_all(DraftRequestRecord, [request_row(request)],
                on_conflict: :nothing,
                conflict_target: [:acting_person_id, :idempotency_key]
              ) do
-          {1, nil} -> {:ok, :stored, events}
+          {1, nil} -> {:ok, :stored, EventVersions.pair(events, event_version)}
           {0, nil} -> {:error, :idempotency_key_taken}
         end
       end)

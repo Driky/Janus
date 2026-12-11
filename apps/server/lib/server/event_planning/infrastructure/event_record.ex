@@ -2,7 +2,8 @@ defmodule Server.EventPlanning.Infrastructure.EventRecord do
   @moduledoc """
   An event as stored in `event_planning.events`. Not the domain's Event:
   `Server.EventPlanning.Infrastructure.EctoEventRepository` maps between
-  them.
+  them. `version` is the Event version, which the domain's Event does not
+  hold (see `Server.EventPlanning.Infrastructure.EventVersions`).
   """
 
   use Ecto.Schema
@@ -26,6 +27,7 @@ defmodule Server.EventPlanning.Infrastructure.EventRecord do
     field :organizer_ids, {:array, :binary_id}
     field :forum_channel_id, :string
     field :forum_post_id, :string
+    field :version, :integer, default: 0
 
     timestamps()
   end
