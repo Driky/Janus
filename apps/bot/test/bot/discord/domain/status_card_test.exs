@@ -285,7 +285,11 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   end
 
   # The tag by its name, as the forum lock spells it; Took place has none.
-  for {status, expected} <- [{"scheduled", {:ok, "Scheduled"}}, {"took_place", :none}] do
+  for {status, expected} <- [
+        {"scheduled", {:ok, "Scheduled"}},
+        {"cancelled", {:ok, "Cancelled"}},
+        {"took_place", :none}
+      ] do
     test "tags the post of an event that is #{status} with its status's tag" do
       assert StatusCard.tag(event(%{status: unquote(status)})) == unquote(expected)
     end
