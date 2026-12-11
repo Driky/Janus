@@ -14,6 +14,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
+  alias Server.EventPlanning.Domain.PlaceSet
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
@@ -340,6 +342,21 @@ defmodule Server.EventPlanning.Domain.EventTest do
     cancelled = %{event | status: :cancelled}
 
     assert Event.cancel(cancelled, @drafter) == {:ok, cancelled, []}
+  end
+
+  # The place can be set, or changed, while the event has not taken place
+  # and is not off: a draft included, which has no post yet.
+  for status <- [:draft, :gauging_interest, :picking_a_date, :scheduled] do
+    test "sets the place of an event that is #{status}, for one of its organizers, recording PlaceSet" do
+      place = Place.new!("The lakeside pavilion")
+      {event, _event_drafted} = draft()
+      before_it_took_place = %{event | status: unquote(status)}
+      expected_recorded = [%PlaceSet{event_id: @event_id, person_id: @drafter, place: place}]
+
+      {:ok, with_place, recorded} = Event.set_place(before_it_took_place, place, @drafter)
+
+      assert {with_place.place, recorded} == {place, expected_recorded}
+    end
   end
 
   # The follow-ups it unlocks, remaining expenses, make sense once it is
