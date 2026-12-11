@@ -260,12 +260,14 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
   defp insert_restored_row!(notebook, about \\ %{}) do
     restored_transaction_id = 1_000_000_000_000
     payload = Map.merge(%{notebook: notebook, note_id: 0, body: "Restored"}, about)
+    # A row about an Event carries its Event version, the first here.
+    event_version = if Map.has_key?(about, :event_id), do: 1
 
     %{rows: [[sequence]]} =
       Repo.query!(
-        "INSERT INTO domain_events.outbox (transaction_id, type, payload) " <>
-          "VALUES ($1::xid8, 'NoteWritten', $2) RETURNING sequence",
-        [restored_transaction_id, payload]
+        "INSERT INTO domain_events.outbox (transaction_id, type, payload, event_version) " <>
+          "VALUES ($1::xid8, 'NoteWritten', $2, $3) RETURNING sequence",
+        [restored_transaction_id, payload, event_version]
       )
 
     sequence

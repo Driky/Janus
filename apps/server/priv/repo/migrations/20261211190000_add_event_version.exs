@@ -36,6 +36,15 @@ defmodule Server.Repo.Migrations.AddEventVersion do
     ) AS highest
     WHERE events.id::text = highest.event_id
     """
+
+    # A row has an Event version exactly when its payload names an Event,
+    # and one from 1: no row about an Event goes without its version,
+    # whatever writes it.
+    execute """
+    ALTER TABLE domain_events.outbox ADD CONSTRAINT outbox_event_version_check
+      CHECK ((event_version IS NOT NULL) = (payload->>'event_id' IS NOT NULL)
+        AND (event_version IS NULL OR event_version >= 1))
+    """
   end
 
   def down do

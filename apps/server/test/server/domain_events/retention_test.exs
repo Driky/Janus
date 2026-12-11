@@ -534,7 +534,8 @@ defmodule Server.DomainEvents.RetentionTest do
   defp about_event!(published, gathering_id) do
     %{num_rows: 1} =
       Repo.query!(
-        "UPDATE domain_events.outbox SET payload = payload || jsonb_build_object('event_id', $3::text) " <>
+        "UPDATE domain_events.outbox " <>
+          "SET payload = payload || jsonb_build_object('event_id', $3::text), event_version = 1 " <>
           "WHERE transaction_id = $1::xid8 AND sequence = $2",
         [published.transaction_id, published.sequence, gathering_id]
       )

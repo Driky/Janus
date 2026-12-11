@@ -149,7 +149,8 @@ defmodule Server.Repo.AddModeMigrationTest do
         )
 
         repo.query!(
-          "INSERT INTO domain_events.outbox (type, payload) VALUES ($1, $2), ($3, $4)",
+          "INSERT INTO domain_events.outbox (type, payload, event_version) " <>
+            "VALUES ($1, $2, 1), ($3, $4, 2)",
           [
             "EventDrafted",
             %{"event_id" => event_id, "mode" => "fixed_date"},

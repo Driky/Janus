@@ -293,8 +293,8 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
   defp insert_legacy_row! do
     %{rows: [[sequence]]} =
       Repo.query!(
-        "INSERT INTO domain_events.outbox (transaction_id, type, payload) " <>
-          "VALUES ('0', 'RosterChanged', $1) RETURNING sequence",
+        "INSERT INTO domain_events.outbox (transaction_id, type, payload, event_version) " <>
+          "VALUES ('0', 'RosterChanged', $1, 1) RETURNING sequence",
         [%{event_id: Ecto.UUID.generate()}]
       )
 
