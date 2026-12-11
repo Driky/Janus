@@ -26,4 +26,6 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace do
     {:ok, :archived} = ArchiveEvent.run(EctoEventRepository, %{event_id: event_id})
     :ok
   end
+
+  def handle(%StoredEvent{}), do: :ok
 end
