@@ -44,6 +44,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.PublishEventButton
   alias Bot.Discord.Infrastructure.RefreshEventViewButton
   alias Bot.Discord.Infrastructure.RefreshSetupCardButton
+  alias Bot.Discord.Infrastructure.SetDateButton
   alias Bot.Discord.Infrastructure.SetPlaceButton
   alias Bot.Discord.Infrastructure.StartHereButtons
   alias Nostrum.Struct.Interaction
@@ -75,6 +76,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.publish_action() => {PublishEventButton, :event},
     SetupCard.draft_again_action() => {DraftAgainButton, :event},
     SetupCard.set_place_action() => {SetPlaceButton, :event},
+    SetupCard.set_date_action() => {SetDateButton, :event},
     SetupCard.cancel_action() => {CancelEventButton, :event},
     SetupCard.confirm_cancel_action() => {ConfirmCancelEventButton, :event},
     SetupCard.confirm_cancel_draft_action() => {ConfirmCancelEventButton, :event},

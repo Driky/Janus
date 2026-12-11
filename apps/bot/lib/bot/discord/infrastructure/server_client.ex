@@ -330,6 +330,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   @impl true
+  def get_event_briefly(event_id), do: get_event(event_id, nil, @defaults_timeout_ms)
+
+  @impl true
   def get_personal_event_view(event_id, person_id),
     do: get_personal_event_view(event_id, person_id, @timeout_ms)
 

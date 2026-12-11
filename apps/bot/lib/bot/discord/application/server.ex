@@ -113,6 +113,15 @@ defmodule Bot.Discord.Application.Server do
               {:ok, Event.t()} | {:error, read_failure()}
 
   @doc """
+  Reads the event `event_id` as `c:get_event/2` does for a reader acting
+  for no Person, waiting briefly, as an acknowledgement does that must
+  reach Discord within its 3 seconds, such as the Set date button's form,
+  prefilled with the event's tentative date. It has no side effect.
+  """
+  @callback get_event_briefly(event_id :: String.t()) ::
+              {:ok, Event.t()} | {:error, read_failure()}
+
+  @doc """
   Reads the personal event view of the Person `person_id` for the event
   `event_id`: the event as they may see it, their participation status
   and the event's roster. Returns the view, or a coarse reason, as for
