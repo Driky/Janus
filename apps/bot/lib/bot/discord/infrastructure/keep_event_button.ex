@@ -6,7 +6,17 @@ defmodule Bot.Discord.Infrastructure.KeepEventButton do
   stale, so the click is acknowledged with a deferred update (type 6) of
   it, reads the event for the Person who clicked, as Cancel event's click
   does, and turns the confirmation into a line saying nothing changed,
-  from the event as it is now, with no button left to click.
+  from the event as it is now, with no button left to click
+  (`Bot.Discord.Domain.SetupCard.kept/1`): not cancelled, cancelled
+  already by another click or organizer, or past Took place. The server
+  is asked to change nothing.
+
+  No event the Person may see says it is no longer available. A read that
+  fails (the server could not be reached, failed or refused, the Person
+  could not be resolved, or the bot crashed, logged without its
+  arguments) still says nothing changed, which stays true, without
+  claiming a status (`Bot.Discord.Domain.SetupCard.kept_unchecked/1`).
+  An edit Discord refuses, or whose call crashes, is logged.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
@@ -15,6 +25,7 @@ defmodule Bot.Discord.Infrastructure.KeepEventButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
 
   require Logger
 
@@ -66,10 +77,29 @@ defmodule Bot.Discord.Infrastructure.KeepEventButton do
 
   # The confirmation becomes one line, with no button left to click.
   defp edit_reply(interaction, content, answer) do
-    {:ok, _message} =
-      discord_api().edit_interaction_response(interaction, %{content: content, components: []})
+    edit = %{content: content, components: []}
 
-    answer
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
+      {:ok, _message} ->
+        answer
+
+      {:error, why} ->
+        Logger.error(
+          "Could not edit the confirmation of the button interaction #{interaction.id} " <>
+            "after keeping the event: #{inspect(why)}"
+        )
+
+        {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that edits the confirmation of the button interaction " <>
+            "#{interaction.id} after keeping the event crashed, so whether Discord got it is " <>
+            "unknown: " <> crash
+        )
+
+        {:answer_unknown, answer}
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
