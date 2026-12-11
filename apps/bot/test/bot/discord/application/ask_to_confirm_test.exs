@@ -87,6 +87,23 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, :nobody_to_ask}
   end
 
+  # The domain event may be handled long after the date was set (a
+  # replay, the retry of a frozen Event): an event cancelled since asks
+  # nobody to confirm. Its post is drawn all the same, which closes and
+  # locks it, as every handler of an event converges on its state.
+  test "asks nobody, reading no roster, once the event is no longer scheduled" do
+    test_pid = self()
+    stub_draw(event(%{status: "cancelled"}))
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:not_scheduled, "cancelled"}}
+    assert_received :closed_and_locked
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
@@ -117,6 +134,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
     stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post()} end)
     stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
     stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, [post()]} end)
     stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
   end
