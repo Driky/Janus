@@ -51,6 +51,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   # Never renamed: the posts already drawn carry it (see the README's
   # "Buttons").
   @declare_interest "declare_interest"
+  @confirm_attendance "confirm_attendance"
   @open_event_view "open_event_view"
 
   # Discord takes a post's name of at most 100 characters, counted as
@@ -60,6 +61,13 @@ defmodule Bot.Discord.Domain.StatusCard do
   @doc "The action of the Interested button, tied to the event. Never renamed."
   @spec declare_interest_action() :: String.t()
   def declare_interest_action, do: @declare_interest
+
+  @doc """
+  The action of the Going button, tied to the event, which confirms the
+  clicker's attendance. Never renamed.
+  """
+  @spec confirm_attendance_action() :: String.t()
+  def confirm_attendance_action, do: @confirm_attendance
 
   @doc """
   The action of the Details button, tied to the event, which opens the
@@ -90,6 +98,15 @@ defmodule Bot.Discord.Domain.StatusCard do
   # was.
   defp controls(%Event{status: "cancelled", event_id: event_id}),
     do: [control("Details", @open_event_view, event_id)]
+
+  # Going is offered once the date is fixed for good, while the event is
+  # scheduled.
+  defp controls(%Event{status: "scheduled", event_id: event_id}),
+    do: [
+      control("Interested", @declare_interest, event_id),
+      control("Going", @confirm_attendance, event_id),
+      control("Details", @open_event_view, event_id)
+    ]
 
   defp controls(%Event{event_id: event_id}),
     do: [
