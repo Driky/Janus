@@ -27,7 +27,7 @@ defmodule Bot.Discord.Domain.EventList do
   defp field(%EventListEntry{} = entry) do
     EventCard.field(
       entry.title,
-      starts(entry.schedule) <>
+      starts(entry.mode, entry.schedule) <>
         "\n" <>
         in_words(entry.status) <> " · Your status: " <> in_words(entry.participation_status)
     )
@@ -35,8 +35,11 @@ defmodule Bot.Discord.Domain.EventList do
 
   # A call for interest with no date yet, or a date poll still open, has
   # no start.
-  defp starts(nil = _schedule), do: "No date yet"
-  defp starts(schedule), do: EventTime.start_for_viewer(schedule)
+  defp starts(_mode, nil = _schedule), do: "No date yet"
+
+  # A call for interest's date is tentative, marked as every card marks
+  # it (`EventCard.marking/1`).
+  defp starts(mode, schedule), do: EventTime.start_for_viewer(schedule) <> EventCard.marking(mode)
 
   # A status as the server names it, in words: `took_place` is "Took
   # place".
