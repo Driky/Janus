@@ -119,6 +119,39 @@ defmodule Bot.Discord.Infrastructure.EventsCommandTest do
     end
   end
 
+  # A bug in the bot is logged without the arguments its stack frames
+  # carry, and the member still gets an answer.
+  test "/events answers privately that the events could not be shown, logs the crash and ends refused as crashed, when reading crashes" do
+    interaction = command_interaction("events")
+    expected_edit = %{content: EventList.not_shown(:crashed)}
+
+    expected_line =
+      "[error] Showing the event list of the /events interaction 1300000000000000004 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+    stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, _page ->
+      raise ArgumentError, "bad port"
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+    assert_received {:edited, ^expected_edit}
+    assert log =~ expected_line
+    refute log =~ "bad port"
+    assert ended == {:refused, :crashed}
+  end
+
   defp resolved(:crash), do: raise("the resolution crashed")
   defp resolved(failure), do: failure
 
