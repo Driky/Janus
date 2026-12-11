@@ -1,0 +1,22 @@
+defmodule Bot.Discord.Application.PostMessages do
+  @moduledoc """
+  The port through which the use cases read and post the messages of an
+  event's forum post beyond its status card, such as the notice that a
+  participant withdrew (`Bot.Discord.Domain.WithdrawalNotice`). The
+  infrastructure layer implements it over Discord's REST API. Each call
+  returns, on failure, why Discord refused it (see
+  `Bot.Discord.Domain.ForumSetup.refusal/0`).
+  """
+
+  alias Bot.Discord.Domain.ForumSetup
+  alias Bot.Discord.Domain.WithdrawalNotice
+
+  @doc """
+  One page of the post's messages posted after the message `after_id`, a
+  snowflake (any snowflake will do: Discord compares the IDs), at most
+  100, oldest first, with each one's author and the footer of its embed.
+  A page shorter than 100 is the last.
+  """
+  @callback list_messages_after(post_id :: String.t(), after_id :: String.t()) ::
+              {:ok, [WithdrawalNotice.posted_message()]} | {:error, ForumSetup.refusal()}
+end

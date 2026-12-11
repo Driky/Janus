@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   """
 
   @behaviour Bot.Discord.Application.ForumPosts
+  @behaviour Bot.Discord.Application.PostMessages
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
@@ -110,6 +111,29 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
         {:error, DiscordRefusal.from_error(error)}
     end
   end
+
+  # Discord gives a page newest first; the caller pages on from the last
+  # message, so it is given oldest first.
+  @impl Bot.Discord.Application.PostMessages
+  def list_messages_after(post_id, after_id) do
+    case discord_api().list_channel_messages(
+           String.to_integer(post_id),
+           String.to_integer(after_id)
+         ) do
+      {:ok, messages} ->
+        {:ok, messages |> Enum.sort_by(& &1.id) |> Enum.map(&posted_message/1)}
+
+      {:error, error} ->
+        {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  defp posted_message(%Message{id: id, author: author} = message) do
+    %{id: Integer.to_string(id), author_id: Integer.to_string(author.id), footer: footer(message)}
+  end
+
+  defp footer(%Message{embeds: [%Embed{footer: %Embed.Footer{text: text}} | _more]}), do: text
+  defp footer(%Message{}), do: nil
 
   # The thread goes to Discord as it takes it, not through Nostrum's
   # message options, so its first message resolves no mention with
