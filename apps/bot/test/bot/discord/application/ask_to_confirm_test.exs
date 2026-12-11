@@ -226,6 +226,30 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, {:post_gone, @post_id}}
   end
 
+  # Discord closes a post that goes quiet, and refuses a message in it:
+  # the post is reopened, its lock left as a moderator set it, and the
+  # request posted once more.
+  test "reopens a post Discord closed for quiet, then posts the request in it" do
+    test_pid = self()
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :post_message, 2, fn @post_id, _message ->
+      send(test_pid, :post_tried)
+      if Process.get(:reopened), do: :ok, else: {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id ->
+      Process.put(:reopened, true)
+      send(test_pid, :reopened)
+      :ok
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
+    assert received_in_order(3) == [:post_tried, :reopened, :post_tried]
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
