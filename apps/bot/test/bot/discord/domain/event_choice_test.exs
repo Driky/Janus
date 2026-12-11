@@ -50,6 +50,15 @@ defmodule Bot.Discord.Domain.EventChoiceTest do
     end
   end
 
+  for status <- ["gauging_interest", "picking_a_date"] do
+    test "names an event whose status is #{status}, open to those who act on it, with no status" do
+      entry = entry(%{title: "Board games", status: unquote(status)})
+      expected_name = "Board games · no date"
+
+      assert EventChoice.choice(entry).name == expected_name
+    end
+  end
+
   defp entry(fields) do
     struct!(
       %EventListEntry{
