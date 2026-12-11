@@ -17,12 +17,13 @@ defmodule Server.EventPlanning.Application.FindEventsByName do
 
   @typedoc """
   The Discord server whose events to find, the reader, a Person or nil
-  for one with no Person yet, and the name their titles must contain.
+  for one with no Person yet, and the name their titles must contain, nil
+  when none is given, which, as an empty one, every title contains.
   """
   @type input :: %{
           discord_server_id: String.t(),
           acting_person_id: String.t() | nil,
-          name: String.t()
+          name: String.t() | nil
         }
 
   @typedoc "An event found, and the reader's participation in it, nil while they have none."
@@ -36,13 +37,8 @@ defmodule Server.EventPlanning.Application.FindEventsByName do
   @spec run(module(), module(), input()) :: {:ok, [entry()]}
   def run(events, _participations, %{discord_server_id: discord_server_id} = input) do
     reader = if input.acting_person_id, do: PersonId.new!(input.acting_person_id)
-
-    found =
-      events.find_by_title(
-        DiscordServerId.new!(discord_server_id),
-        reader,
-        String.trim(input.name)
-      )
+    name = String.trim(input.name || "")
+    found = events.find_by_title(DiscordServerId.new!(discord_server_id), reader, name)
 
     {:ok, Enum.map(found, &%{event: &1, participation: nil})}
   end
