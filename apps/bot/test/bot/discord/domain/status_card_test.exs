@@ -71,6 +71,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
               "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
         },
         %{name: "Duration", value: "3 hours"},
+        %{name: "Where", value: "No place set yet."},
         %{name: "Interested", value: "0"},
         %{name: "Organizers", value: "<@80351110224678912>"}
       ],
@@ -82,11 +83,12 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert Map.delete(card, :controls) == expected_card
   end
 
-  # The count the server gives, between when the event takes place and who
-  # organizes it.
-  test "shows how many participants are Interested after the schedule and before the organizers" do
+  # The count the server gives, between where the event takes place and
+  # who organizes it.
+  test "shows how many participants are Interested after the place and before the organizers" do
     expected_fields = [
       %{name: "When", value: "No date yet."},
+      %{name: "Where", value: "No place set yet."},
       %{name: "Interested", value: "2"},
       %{name: "Organizers", value: "<@80351110224678912>"}
     ]
@@ -215,6 +217,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   test "says an event with no schedule has no date yet" do
     expected_fields = [
       %{name: "When", value: "No date yet."},
+      %{name: "Where", value: "No place set yet."},
       %{name: "Interested", value: "0"},
       %{name: "Organizers", value: "<@80351110224678912>"}
     ]
