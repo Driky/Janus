@@ -87,6 +87,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :cancel_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :set_place, fn _event_id, _request -> {:ok, event()} end)
+    stub(Bot.ServerMock, :set_date, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :declare_interest, fn _event_id, _person_id -> :ok end)
     stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id -> :ok end)
     stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id -> :ok end)
@@ -376,6 +377,9 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       "time_zone" => "Europe/Paris"
     }
   end
+
+  defp submitted_fields("set_date"),
+    do: %{"start" => "2099-06-12 18:00", "duration" => "3h", "time_zone" => "Europe/Paris"}
 
   defp submitted_fields(_action), do: %{}
 
