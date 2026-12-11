@@ -22,6 +22,7 @@ defmodule Server.EventPlanning.Domain.Event do
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.EventCancelled
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
@@ -163,8 +164,11 @@ defmodule Server.EventPlanning.Domain.Event do
   @doc """
   Cancels `event` for `acting_person_id`, one of its organizers.
   """
-  @spec cancel(t(), PersonId.t()) :: {:ok, t(), [struct()]}
-  def cancel(%__MODULE__{} = event, %PersonId{}), do: {:ok, %{event | status: :cancelled}, []}
+  @spec cancel(t(), PersonId.t()) :: {:ok, t(), [EventCancelled.t()]}
+  def cancel(%__MODULE__{} = event, %PersonId{} = acting_person_id),
+    do:
+      {:ok, %{event | status: :cancelled},
+       [%EventCancelled{event_id: event.id, person_id: acting_person_id}]}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published
