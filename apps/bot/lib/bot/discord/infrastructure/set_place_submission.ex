@@ -57,10 +57,39 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
       {:error, :crashed}
   end
 
+  # The card stays as it was, still true as of its last draw: a private
+  # message beside it says why the place was not set. Editing the card
+  # instead would drop the event it shows for an error.
   defp say_not_set(interaction, reason) do
     message = %{content: PlaceForm.failure(reason), flags: 64}
-    {:ok, _message} = discord_api().create_followup_message(interaction, message)
-    {:refused, reason}
+
+    # Nostrum answers {:ok} when it does not wait for the created message.
+    case DiscordCall.guarded(fn ->
+           discord_api().create_followup_message(interaction, message)
+         end) do
+      {:ok} ->
+        {:refused, reason}
+
+      {:ok, _message} ->
+        {:refused, reason}
+
+      {:error, why} ->
+        Logger.error(
+          "Could not say that the place of the form submission #{interaction.id} " <>
+            "was not set: #{inspect(why)}"
+        )
+
+        {:answer_failed, {:refused, reason}}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that says the place of the form submission " <>
+            "#{interaction.id} was not set crashed, so whether Discord got it is unknown: " <>
+            crash
+        )
+
+        {:answer_unknown, {:refused, reason}}
+    end
   end
 
   # The submission is a new interaction, so Discord lets the bot edit the
