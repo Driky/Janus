@@ -15,6 +15,8 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   asked, in one place, so the format is never parsed anywhere else.
   """
 
+  import Bitwise
+
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventSchedule
@@ -25,6 +27,12 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
 
   # A mention as `mention/1` writes it, read back by `asked/2`.
   @mention ~r/<@(\d+)>/
+
+  # Discord's epoch, the first instant of 2015 in Unix milliseconds, and
+  # how much earlier than its domain event a request may seem posted, as
+  # Discord's clock and the server's may differ.
+  @discord_epoch 1_420_070_400_000
+  @clock_margin_ms 60_000
 
   # Discord's limit on a message's text.
   @max_content 2000
@@ -109,6 +117,21 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
         [user_id] <- Regex.scan(@mention, content, capture: :all_but_first),
         into: MapSet.new(),
         do: user_id
+  end
+
+  @doc """
+  The message ID after which the confirm request of a domain event that
+  occurred at `occurred_at` is looked for in the event post: a snowflake,
+  as a decimal string, whose time is a minute before it. A snowflake
+  counts its creation time from Discord's epoch, so the request, posted
+  after its domain event occurred, has a greater ID; the minute allows
+  for Discord's clock and the server's to differ, as the post's lookup
+  does.
+  """
+  @spec lookup_after(DateTime.t()) :: String.t()
+  def lookup_after(%DateTime{} = occurred_at) do
+    milliseconds = DateTime.to_unix(occurred_at, :millisecond) - @clock_margin_ms
+    Integer.to_string((milliseconds - @discord_epoch) <<< 22)
   end
 
   defp button(label, action, event_id) do
