@@ -35,7 +35,13 @@ defmodule Server.EventPlanning.Domain.EventTest do
   @seconds_in_a_day 86_400
   @seconds_in_two_minutes 120
   # What the property's model knows of a fresh draft.
-  @drafted_model %{published?: false, cancelled?: false, took_place?: false, first_post: nil}
+  @drafted_model %{
+    published?: false,
+    cancelled?: false,
+    took_place?: false,
+    done?: false,
+    first_post: nil
+  }
 
   test "drafts an event as a draft whose one organizer is the Person who drafted it" do
     expected_event = %Event{
@@ -531,7 +537,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
   # place (`:already_took_place`); and only a scheduled event is marked as
   # took place (`:not_scheduled` first), once its end has passed
   # (`:not_ended`), at a chance instant around its end, as publishing's is
-  # around its start.
+  # around its start; and only an event that took place is archived, as
+  # done, once (`:not_took_place` otherwise).
   property "keeps its forum post reference exactly once published, and its first post, whatever is asked at whatever instant" do
     channel_ids =
       map(integer(1..20), &ChannelId.new!(Integer.to_string(1_578_694_137_836_732_400 + &1)))
@@ -557,7 +564,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
         tuple({constant(:publish), channel_ids, publish_instants}),
         tuple({constant(:record), channel_ids}),
         constant({:cancel}),
-        tuple({constant(:mark_took_place), mark_instants})
+        tuple({constant(:mark_took_place), mark_instants}),
+        constant({:archive})
       ])
 
     check all commands <- list_of(command, max_length: 8) do
@@ -578,7 +586,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
       assert is_nil(final.forum_post) == not model.published?
       assert final.status == :cancelled == model.cancelled?
-      assert final.status == :took_place == model.took_place?
+      assert final.status == :took_place == (model.took_place? and not model.done?)
+      assert final.status == :done == model.done?
       assert model.first_post == (final.forum_post && final.forum_post.post_id)
     end
   end
@@ -595,6 +604,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
   defp apply_command(event, {:cancel}), do: Event.cancel(event, @drafter)
 
   defp apply_command(event, {:mark_took_place, now}), do: Event.mark_took_place(event, now)
+
+  defp apply_command(event, {:archive}), do: Event.archive(event)
 
   defp outcome({:ok, _changed, recorded}), do: {:ok, Enum.map(recorded, & &1.__struct__)}
   defp outcome({:error, reason}), do: {:error, reason}
@@ -635,6 +646,13 @@ defmodule Server.EventPlanning.Domain.EventTest do
       _not_passed -> {{:error, :not_ended}, model}
     end
   end
+
+  defp model_command(%{done?: true} = model, {:archive}), do: {{:ok, []}, model}
+
+  defp model_command(%{took_place?: true} = model, {:archive}),
+    do: {{:ok, [EventArchived]}, %{model | done?: true}}
+
+  defp model_command(model, {:archive}), do: {{:error, :not_took_place}, model}
 
   defp model_command(%{published?: false} = model, {:record, _post_id}),
     do: {{:error, :not_published}, model}
