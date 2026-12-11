@@ -433,6 +433,22 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     end
   end
 
+  # What the error line of a failed withdrawal notice says when time ran
+  # out: the search says it ran out of time and how many pages it read,
+  # so a post too busy to search within a run shows as the cause; the
+  # drawing of the post the notice handed over is repaired by the retry
+  # of the frozen event.
+  for {failure, expected} <- [
+        {{:search_out_of_time, 42},
+         "the search for the notice in the post ran out of time after reading 42 pages of its messages since the withdrawal; the retry of the frozen event searches again, but a post with more messages since the withdrawal than a run can read in time keeps the event frozen until a Janus admin dismisses the held domain event"},
+        {:out_of_time,
+         "too little time was left before the handler timeout to draw the post; the retry of the frozen event draws it and tells the organizers"}
+      ] do
+    test "says why a withdrawal notice ran out of time: #{inspect(failure)}" do
+      assert EventPosts.describe_notify(unquote(Macro.escape(failure))) == unquote(expected)
+    end
+  end
+
   # What the log line of a stopped sweep says: the post is drawn, so time
   # running out only cut the sweep short.
   for {failure, expected} <- [
