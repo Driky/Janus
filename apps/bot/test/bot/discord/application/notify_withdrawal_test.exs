@@ -130,6 +130,32 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
              {:ok, {:already_posted, []}}
   end
 
+  # A page shorter than 100 is the last, even when it holds messages: the
+  # search ends there, the notice not found, and posts it.
+  test "posts the notice once when a full page and then a shorter one hold no notice" do
+    full_page =
+      for n <- 1..100 do
+        %{id: Integer.to_string(1_320_598_918_551_044_100 + n), author_id: "901", footer: nil}
+      end
+
+    newest_of_full_page = "1320598918551044200"
+
+    short_page =
+      for n <- 1..3 do
+        %{id: Integer.to_string(1_320_598_918_551_044_200 + n), author_id: "901", footer: nil}
+      end
+
+    stub(Bot.PostMessagesMock, :list_messages_after, fn
+      @post_id, @search_from -> {:ok, full_page}
+      @post_id, ^newest_of_full_page -> {:ok, short_page}
+    end)
+
+    expect(Bot.PostMessagesMock, :create_message, 1, fn @post_id, _notice -> :ok end)
+
+    assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+  end
+
   # The domain event may be handled long after the click, by a replay or
   # by the server's retry of a frozen Event, hours later: the notice is
   # posted only while it still makes sense. A draft or a gone event has
