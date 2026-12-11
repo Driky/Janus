@@ -62,6 +62,15 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert field.value == expected_value
   end
 
+  test "says the viewer is not on the roster of an event they have no participation in" do
+    expected_value =
+      "<t:1797098400:F> (<t:1797098400:R>)\nScheduled · Your status: Not on the roster"
+
+    [field] = EventList.card(page([entry(%{participation_status: nil})]), :first).fields
+
+    assert field.value == expected_value
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
