@@ -161,8 +161,11 @@ defmodule Server.EventPlanning.Domain.Participation do
   """
   @spec decline_participation(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [ParticipationDeclined.t() | RosterChanged.t()]}
-  def decline_participation(%Event{} = event, %PersonId{} = person_id, participation),
-    do: declined(event.id, person_id, participation)
+          | {:error, :not_published}
+  def decline_participation(%Event{} = event, %PersonId{} = person_id, participation) do
+    with :ok <- Event.takes_decline(event),
+         do: declined(event.id, person_id, participation)
+  end
 
   # A Person who never was on the roster leaves the roster as it was.
   defp declined(event_id, person_id, nil) do

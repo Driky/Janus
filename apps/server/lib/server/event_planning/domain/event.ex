@@ -191,6 +191,15 @@ defmodule Server.EventPlanning.Domain.Event do
   end
 
   @doc """
+  Whether `event` takes a decline, Can't make it, as far as the event
+  itself says: a draft does not, since it is not published
+  (`:not_published`).
+  """
+  @spec takes_decline(t()) :: :ok | {:error, :not_published}
+  def takes_decline(%__MODULE__{status: :draft}), do: {:error, :not_published}
+  def takes_decline(%__MODULE__{}), do: :ok
+
+  @doc """
   Cancels `event` for `acting_person_id`, and the `EventCancelled` it
   records. Cancelled is reachable from any status before Took place: a
   draft, an event gauging interest, picking a date or scheduled. Refused,
