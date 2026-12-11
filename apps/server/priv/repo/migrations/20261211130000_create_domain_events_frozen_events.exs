@@ -11,11 +11,11 @@ defmodule Server.Repo.Migrations.CreateDomainEventsFrozenEvents do
   # The stream messages held back for a frozen Event are parked stream
   # messages of their own reason, "held", tied to it by frozen_event_id, so
   # that retention, the fold, the listing, replay and dismissal keep working
-  # for them. A held record did not crash the consumer's stream: it has no
+  # for them. A held stream message did not crash the consumer's stream: it has no
   # crash count, and only the one a critical handler failed on has an
   # error. Existing records were all parked after crashes.
   #
-  # Reverting drops every held record with the table it points at: a server
+  # Reverting drops every held stream message with the table it points at: a server
   # older than the frozen Events knows none.
   def up do
     execute """

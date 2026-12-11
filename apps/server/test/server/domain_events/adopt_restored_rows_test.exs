@@ -75,11 +75,11 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
                [%Position{transaction_id: 0, sequence: restored_sequence}]
     end
 
-    # A held record is a parked stream message: it moves with its row and
+    # A held stream message is a parked stream message: it moves with its row and
     # stays tied to its frozen Event, which is keyed by Event, not by
     # position, so the fold leaves it as it is.
     @tag :capture_log
-    test "moves the positions of held records into transaction 0 with their rows, tied to their frozen Event" do
+    test "moves the positions of held stream messages into transaction 0 with their rows, tied to their frozen Event" do
       notebook = Fixture.create_notebook!()
       consumer = "consumer_#{System.unique_integer([:positive])}"
       gathering_id = Ecto.UUID.generate()

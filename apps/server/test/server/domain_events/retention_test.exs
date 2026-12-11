@@ -80,7 +80,7 @@ defmodule Server.DomainEvents.RetentionTest do
     # A stream message held back for a frozen Event is an open parked
     # stream message: its replay, as the Event resumes, needs its row.
     @tag :capture_log
-    test "keeps the rows at and past the lowest held record of a frozen Event, however old" do
+    test "keeps the rows at and past the lowest held stream message of a frozen Event, however old" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       error = "The domain event handler Bot.Notify failed: it returned :error"

@@ -27,7 +27,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   end
 
   # The marker of the resume's replays, pinned once here.
-  test "names the resume as who asks for the replays of the held records after the head" do
+  test "names the resume as who asks for the replays of the held stream messages after the head" do
     assert FrozenEvents.resume() == "resume"
   end
 
@@ -40,7 +40,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     # back for its Event: a parked stream message of its own reason, tied to
     # the frozen Event, so that retention, the listing, replay and
     # dismissal keep working for it.
-    test "parks the stream message as an open held record of the frozen Event, with the error" do
+    test "parks the stream message as an open held stream message of the frozen Event, with the error" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       position = record!(gathering_id)
@@ -187,7 +187,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   describe "hold/3" do
     # A later stream message of a frozen Event waits behind its head, in
     # position order, never handled before it.
-    test "holds back the stream message of an Event frozen for the consumer as an open held record of it" do
+    test "holds back the stream message of an Event frozen for the consumer as an open held stream message of it" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
@@ -246,7 +246,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
 
     # Two bots of a deploy hold the same stream message, and the replay of
-    # a held record must not be dropped by the second hold.
+    # a held stream message must not be dropped by the second hold.
     test "leaves a stream message held for the frozen Event already as it is" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
@@ -385,7 +385,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert log =~ expected_line
     end
 
-    # Retention keeps a held record's row, but a Janus admin can delete it
+    # Retention keeps a held stream message's row, but a Janus admin can delete it
     # by hand: the head cannot be replayed, and must not stop the retries
     # of the other frozen Events.
     test "warns of a head whose outbox row is gone, schedules its next retry and retries the others" do
@@ -458,10 +458,10 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
-  describe "the outcome handled of a held record's replay" do
+  describe "the outcome handled of a held stream message's replay" do
     # The Event resumes in order: the next held stream message is handed
     # on at once, with no delay, and its retries start over.
-    test "asks at once for the replay of the next held record, as the resume, its retries starting over" do
+    test "asks at once for the replay of the next held stream message, as the resume, its retries starting over" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
@@ -484,7 +484,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
     # Nothing is held back any more: the consumer handles the Event's next
     # stream messages as any other.
-    test "resumes the frozen Event once its last held record was handled" do
+    test "resumes the frozen Event once its last held stream message was handled" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
@@ -519,10 +519,10 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert duration >= 0
     end
 
-    # Retention keeps a held record's row, but a Janus admin can delete it
+    # Retention keeps a held stream message's row, but a Janus admin can delete it
     # by hand: the outcome still settles the head, and the next record
     # waits for its retry, which warns of it, rather than fail the report.
-    test "leaves the next held record open with its first retry due when its outbox row is gone" do
+    test "leaves the next held stream message open with its first retry due when its outbox row is gone" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
@@ -550,7 +550,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
-  describe "the outcome failed of a held record's replay" do
+  describe "the outcome failed of a held stream message's replay" do
     # 30 seconds after the freeze, then each delay doubles: the first
     # retry failed, so the second comes a minute later.
     test "keeps the frozen Event frozen with the error, and sets its next retry twice as far as the last" do
@@ -597,7 +597,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
-  describe "the outcome failed of a held record's replay, at the alert threshold" do
+  describe "the outcome failed of a held stream message's replay, at the alert threshold" do
     # With the defaults, about 15 minutes frozen: a failure that passes
     # within minutes alerts nobody, one that lasts alerts the Janus admin.
     test "logs an error naming the frozen Event, its head and the error, with the commands that list, replay and dismiss" do
@@ -699,7 +699,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
-  describe "a Janus admin's replay or dismissal of a held record behind the head" do
+  describe "a Janus admin's replay or dismissal of a held stream message behind the head" do
     # Only the head is ever replayed or dismissed: the others wait in
     # position order, so the Event's domain events are handled in order.
     for action <- [:replay, :dismiss] do
@@ -837,7 +837,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   describe "a Janus admin's dismissal of a frozen Event's head" do
     # Nothing is deleted, and the Event resumes as after a handled replay:
     # the next handlers redraw it from current state.
-    test "asks at once for the replay of the next held record, as the resume" do
+    test "asks at once for the replay of the next held stream message, as the resume" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
@@ -876,7 +876,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {:ok, "replaying", 1, FrozenEvents.automatic_retry(), "frozen"}
     end
 
-    test "resumes the frozen Event when its head was the last held record" do
+    test "resumes the frozen Event when its head was the last held stream message" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)

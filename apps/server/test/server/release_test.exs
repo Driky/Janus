@@ -397,10 +397,10 @@ defmodule Server.ReleaseTest do
     assert output == expected_output
   end
 
-  # A held record crashed nothing: the listing says why it is parked, and
+  # A held stream message crashed nothing: the listing says why it is parked, and
   # behind which frozen Event.
   @tag :capture_log
-  test "parked_stream_messages prints a held record as held back while its Event is frozen" do
+  test "parked_stream_messages prints a held stream message as held back while its Event is frozen" do
     owner = Sandbox.start_owner!(Server.Repo, shared: true)
     on_exit(fn -> Sandbox.stop_owner(owner) end)
     Application.put_env(@app, :ecto_repos, [Server.Repo])

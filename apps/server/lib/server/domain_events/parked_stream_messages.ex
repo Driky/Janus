@@ -78,7 +78,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   a replay of a stream message whose outbox row is gone;
   `:not_a_domain_event`, a replay of a stream message whose outbox row is
   no domain event the stream sends (an internal row, at the position of a
-  message with an `id` and no data); `{:not_head, head}`, a held record
+  message with an `id` and no data); `{:not_head, head}`, a held stream message
   waiting behind the head of its frozen Event, at the position `head`:
   only the head is replayed or dismissed; `:changed`, a consumer held the
   stream message back for a frozen Event each time the action read it.
@@ -166,7 +166,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   @doc """
-  Parks the stream message at `position` of `consumer` as a held record of
+  Parks the stream message at `position` of `consumer` as a held stream message of
   the frozen Event `frozen_event_id` (see `Server.DomainEvents.FrozenEvents`),
   with `error`, the critical handler's failure for the one that froze the
   Event, or nil for one held back behind it. It runs in the caller's
@@ -458,7 +458,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   @doc """
-  Asks for a replay of the held record `parked`, open or replaying, for
+  Asks for a replay of the held stream message `parked`, open or replaying, for
   `requested_by`, a marker such as
   `Server.DomainEvents.FrozenEvents.automatic_retry/0`, in the caller's
   transaction, which has locked its frozen record: marks it `"replaying"`,
@@ -701,7 +701,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   record as `"replayed"` (a failure of a handler that is not critical
   inside the consumer's dispatcher is still a handled replay, as for the
   stream); `{:failed, error}` puts it back `"open"`, with the error, for a
-  Janus admin to replay again or dismiss. The outcome of a held record
+  Janus admin to replay again or dismiss. The outcome of a held stream message
   goes on, in the same transaction, to its frozen Event
   (`Server.DomainEvents.FrozenEvents.after_outcome/4`): the next held
   record's replay, the resume, or the next retry.
@@ -733,7 +733,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     end
   end
 
-  # A held record's frozen Event is locked first, as every write that
+  # A held stream message's frozen Event is locked first, as every write that
   # touches a frozen Event locks it, then the record takes the outcome, and
   # the frozen Event follows it in the same transaction.
   defp settle_replay(consumer, position, replay, outcome, now) do
@@ -813,7 +813,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   Dismissing the head of a frozen Event goes on with its resume in the
   same transaction, as a handled replay of it would (see
-  `Server.DomainEvents.FrozenEvents`); a held record behind the head is
+  `Server.DomainEvents.FrozenEvents`); a held stream message behind the head is
   refused (`{:not_head, head}`). Options: `:pubsub` and `:wake`, as
   `replay/4` takes them, for the replay the resume asks for.
   """
