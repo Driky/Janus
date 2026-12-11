@@ -59,7 +59,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   end
 
   # Paris is on UTC+1 in December. The footer is the post marker.
-  test "shows the event's title, description, when, duration, Interested count and organizers, with the post marker as its footer" do
+  test "shows the event's title, description, when, duration, place (Where), Interested count and organizers, with the post marker as its footer" do
     expected_card = %{
       title: "Picnic by the lake",
       description: "Bring something to share.",

@@ -265,7 +265,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
   # Once published, there is nothing to publish; before it took place, it
   # can still be cancelled.
-  test "has Refresh and Cancel event once the event is published" do
+  test "has Refresh, Set place and Cancel event once the event is published" do
     expected_controls = [
       {"Refresh", "refresh_setup_card:#{@event_id}"},
       {"Set place", "set_place:#{@event_id}"},
