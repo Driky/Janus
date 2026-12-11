@@ -1,0 +1,81 @@
+defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
+  use Server.DataCase, async: true
+
+  import Server.SnowflakeFixture
+
+  alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.InterestDeclared
+  alias Server.EventPlanning.Domain.Participation
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.RosterChanged
+  alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+
+  @now ~U[2026-12-06 12:00:00Z]
+  @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @person_id PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+
+  # A declaration of interest reads the event before it stores the
+  # participation: a cancel committed in between must not let the
+  # participation and its domain events land on an event that is off.
+  test "refuses to add a participation to an event cancelled since it was read, storing and recording nothing" do
+    event = publish!()
+
+    {:ok, _cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id
+      })
+
+    participation = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+
+    recorded = [
+      %InterestDeclared{event_id: event.id, person_id: @person_id},
+      %RosterChanged{event_id: event.id}
+    ]
+
+    expected_outbox_types = ["EventDrafted", "EventPublished", "EventCancelled"]
+
+    result = EctoParticipationRepository.add(participation, recorded)
+
+    assert {result, EctoParticipationRepository.fetch(event.id, @person_id),
+            Repo.all(from row in OutboxRow, order_by: row.sequence, select: row.type)} ==
+             {{:error, :no_longer_open}, {:error, :not_found}, expected_outbox_types}
+  end
+
+  defp publish! do
+    {:ok, draft, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          acting_person_id: @organizer_id,
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
+          discord_server_id: "1100000000000000001",
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          mode: "fixed_date",
+          schedule: %{
+            starts_at_local: "2027-06-12T18:00",
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          }
+        },
+        @now
+      )
+
+    {:ok, published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: draft.id.value, acting_person_id: @organizer_id},
+        @now
+      )
+
+    published
+  end
+end
