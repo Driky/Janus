@@ -25,10 +25,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   @now ~U[2026-12-06 12:00:00Z]
 
   # The outbox row is the durable record the bot's domain event stream reads.
-  test "records the EventDrafted of an added draft in the outbox, naming the event" do
+  test "records the EventDrafted of an added draft in the outbox, naming the event and its mode" do
     event_id = Uniq.UUID.uuid7()
     {event, event_drafted} = draft(event_id)
-    expected_rows = [{"EventDrafted", %{"event_id" => event_id}}]
+    expected_rows = [{"EventDrafted", %{"event_id" => event_id, "mode" => "fixed_date"}}]
 
     :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
 
