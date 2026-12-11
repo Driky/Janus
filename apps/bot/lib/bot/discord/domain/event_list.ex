@@ -13,6 +13,10 @@ defmodule Bot.Discord.Domain.EventList do
   alias Bot.Discord.Domain.EventListPage
   alias Bot.Discord.Domain.EventTime
 
+  # The most characters of a title, escaped, naming an event's field,
+  # fewer than the 256 Discord takes, to keep the card within its 6000.
+  @max_name 100
+
   @typedoc "The card as an embed's parts (title and fields)."
   @type t :: %{title: String.t(), fields: [EventCard.field()]}
 
@@ -27,7 +31,7 @@ defmodule Bot.Discord.Domain.EventList do
 
   defp field(%EventListEntry{} = entry) do
     EventCard.field(
-      DiscordText.escape_markdown(entry.title),
+      DiscordText.escape_markdown_within(entry.title, @max_name),
       starts(entry.mode, entry.schedule) <>
         "\n" <>
         in_words(entry.status) <> " · Your status: " <> your_status(entry.participation_status)
