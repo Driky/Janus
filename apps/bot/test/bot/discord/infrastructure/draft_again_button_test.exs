@@ -69,21 +69,21 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
     assert ended == :done
   end
 
-  # A call for interest's setup card never offers Draft again, but a
-  # stale or forged click can still name one: the server prefills its
-  # title and description, with no duration or zone, and the form opens
-  # with those left empty too, so it drafts a call for interest again
-  # unless the member types a start.
-  test "opens the form for a draft with no start, leaving its start, duration and zone empty" do
+  # Drafting again keeps the draft's mode: a call for interest's tentative
+  # start that has passed is offered Draft again too, and the form is the
+  # Call for interest form, prefilled from the draft, its start left
+  # empty, under its own custom ID tied to the draft.
+  test "opens the Call for interest form for a call for interest, prefilled from it, its start left empty, under its own Draft again custom ID" do
     interaction = button_interaction(@custom_id)
+    expected_form_id = "draft_again_call_for_interest:#{@event_id}"
     test_pid = self()
 
     expected_values = %{
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
       "start" => nil,
-      "duration" => nil,
-      "time_zone" => nil
+      "duration" => "2h30",
+      "time_zone" => "Europe/Paris"
     }
 
     expect(Bot.ServerMock, :draft_again_defaults, fn @user_id, @event_id ->
@@ -91,8 +91,9 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
        %{
          title: "Picnic by the lake",
          description: "Bring something to share.",
-         duration_minutes: nil,
-         time_zone: nil
+         mode: :call_for_interest,
+         duration_minutes: 150,
+         time_zone: "Europe/Paris"
        }}
     end)
 
@@ -103,7 +104,12 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
 
     {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
-    assert_received {:answered, %{type: 9, data: form}}
+    assert_received {:answered,
+                     %{
+                       type: 9,
+                       data: %{custom_id: ^expected_form_id, title: "Call for interest"} = form
+                     }}
+
     assert {input_values(form), ended} == {expected_values, :done}
   end
 
