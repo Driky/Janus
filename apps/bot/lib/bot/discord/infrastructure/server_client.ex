@@ -355,6 +355,31 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp read_failure(reason), do: if(may_pass?(reason), do: :unavailable, else: :rejected)
 
   @impl true
+  def retry_frozen_event(event_id), do: retry_frozen_event(event_id, @timeout_ms)
+
+  @doc """
+  Asks for the next retry of a frozen Event now like
+  `retry_frozen_event/1`, giving up after `timeout_ms` milliseconds, with
+  `client_options` as for `ping/2`. The Event is frozen for the consumer
+  the domain event stream reads under, the bot's API client name.
+  """
+  @spec retry_frozen_event(String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Error.reason()}
+  def retry_frozen_event(event_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    # The generated spec types a 204 as :ok, while the transport returns
+    # {:ok, nil} for its empty body: anything but an error is the 204.
+    case Operations.retry_frozen_event(stream_consumer(), event_id, options) do
+      {:error, %Error{reason: reason}} -> {:error, reason}
+      _no_content -> :ok
+    end
+  end
+
+  defp stream_consumer,
+    do: Keyword.fetch!(Application.fetch_env!(:bot, :domain_event_stream), :consumer)
+
+  @impl true
   def publish_event(event_id, request), do: publish_event(event_id, request, @timeout_ms)
 
   @doc """
