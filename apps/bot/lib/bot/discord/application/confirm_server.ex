@@ -25,4 +25,15 @@ defmodule Bot.Discord.Application.ConfirmServer do
   @doc "As `c:Bot.Discord.Application.Server.get_event_roster/1`."
   @callback get_event_roster(event_id :: String.t()) ::
               {:ok, [RosterParticipant.t()]} | {:error, Server.read_failure()}
+
+  @doc "As `c:Bot.Discord.Application.Server.claim_one_time_effect/3`."
+  @callback claim_one_time_effect(
+              effect :: Server.one_time_effect(),
+              claimant :: String.t(),
+              lease_ms :: pos_integer()
+            ) :: {:ok, Server.claim()} | {:error, :unavailable | :rejected}
+
+  @doc "As `c:Bot.Discord.Application.Server.complete_one_time_effect/1`."
+  @callback complete_one_time_effect(effect :: Server.one_time_effect()) ::
+              :ok | {:error, :unavailable | :rejected}
 end

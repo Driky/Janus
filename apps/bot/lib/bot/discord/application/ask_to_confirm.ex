@@ -66,6 +66,10 @@ defmodule Bot.Discord.Application.AskToConfirm do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
 
+  # The name the server records the confirm request of a domain event
+  # under, as one of the bot's one-time effects.
+  @effect "confirm_request"
+
   # The most messages Discord gives in a page.
   @page 100
 
@@ -89,6 +93,8 @@ defmodule Bot.Discord.Application.AskToConfirm do
           retry_delay: non_neg_integer(),
           deadline: integer(),
           attempt_time: non_neg_integer(),
+          claimant: String.t(),
+          claim_lease: pos_integer(),
           drawn: (DrawEventPost.outcome() -> term())
         }
 
@@ -194,6 +200,16 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp ask(_ports, _event, _request, []), do: {:ok, :nobody_to_ask}
 
   defp ask(ports, event, request, user_ids) do
+    effect = %{effect: @effect, event_id: request.event_id, event_version: request.event_version}
+
+    case ports.server.claim_one_time_effect(effect, ports.claimant, ports.claim_lease) do
+      # No run claimed it before: none can have posted any of it.
+      {:ok, :first} -> post(ports, event, request, user_ids)
+      {:ok, _claim} -> ask_missing(ports, event, request, user_ids)
+    end
+  end
+
+  defp ask_missing(ports, event, request, user_ids) do
     post_id = event.forum_post.post_id
     after_id = ConfirmRequest.lookup_after(request.occurred_at)
 

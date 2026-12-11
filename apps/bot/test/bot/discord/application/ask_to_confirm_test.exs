@@ -151,6 +151,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # is asked already.
   test "asks nobody again on a replay that finds its request posted" do
     stub_draw(event(%{}))
+    stub_claim(:resumed)
     stub_roster([@interested_user_id])
 
     stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after ->
@@ -166,6 +167,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # (its Event frozen meanwhile) is found that way.
   test "reads the post on, a page at a time, past a full page, to find its request" do
     stub_draw(event(%{}))
+    stub_claim(:resumed)
     stub_roster([@interested_user_id])
     full_page = chat_page(1..100)
     last_of_page = "1578694137836760100"
@@ -192,6 +194,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   test "asks nobody when 5 full pages of the post did not end its lookup" do
     test_pid = self()
     stub_draw(event(%{}))
+    stub_claim(:resumed)
     stub_roster([@interested_user_id])
 
     first_page_after = "1578694137836760000"
@@ -223,6 +226,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
       ] do
     test "fails with #{step} when that step is refused" do
       stub_draw(event(%{}))
+      stub_claim(:resumed)
       stub_roster([@interested_user_id])
       stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
       stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
@@ -379,6 +383,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     user_ids = for n <- 1..100, do: Integer.to_string(80_351_110_224_600_000 + n)
     [first | _more] = ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids)
     stub_draw(event(%{}))
+    stub_claim(:resumed)
     stub_roster(user_ids)
 
     stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after ->
@@ -410,6 +415,13 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
         duration_minutes: @schedule.duration_minutes
       }
     }
+  end
+
+  # The server answers `claim` to the run's claim of the request.
+  defp stub_claim(claim) do
+    stub(Bot.ServerMock, :claim_one_time_effect, fn @effect, @claimant, @claim_lease ->
+      {:ok, claim}
+    end)
   end
 
   # The roster: the Discord users `user_ids`, all Interested.
@@ -478,6 +490,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # post, open and already titled and tagged, goes through.
   defp stub_draw(event) do
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event} end)
+    stub_claim(:first)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
     stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post()} end)

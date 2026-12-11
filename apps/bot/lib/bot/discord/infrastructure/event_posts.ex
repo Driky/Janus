@@ -100,9 +100,21 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   @spec ask_to_confirm(AskToConfirm.request()) ::
           {:ok, AskToConfirm.outcome()} | {:error, AskToConfirm.failure()}
   def ask_to_confirm(request) do
-    ports = Map.put(ports(), :drawn, &log_outcome(request.event_id, &1))
+    lease = Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :confirm_request_lease)
+
+    ports =
+      Map.merge(ports(), %{
+        drawn: &log_outcome(request.event_id, &1),
+        claimant: claimant(),
+        claim_lease: lease
+      })
+
     AskToConfirm.run(ports, request)
   end
+
+  # The name a run gives itself in its claims: random, so two runs, of one
+  # bot or of two, never share one.
+  defp claimant, do: 16 |> :crypto.strong_rand_bytes() |> Base.encode16(case: :lower)
 
   defp logged({:ok, outcome}, event_id) do
     log_outcome(event_id, outcome)

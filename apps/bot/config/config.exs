@@ -127,6 +127,16 @@ else
     attempt_time: :timer.seconds(5)
 end
 
+# How long the claim of a confirm request holds it, once the server
+# answered first or resumed (see Bot.Discord.Application.AskToConfirm):
+# another run, such as the one of a second bot of an overlapping deploy,
+# is answered held until then. It outlasts the run, which handler_timeout
+# ends, by 10 seconds, for its last Discord requests to land (Nostrum
+# holds a request for up to 5 seconds on a 429), and stays under the 30
+# seconds after which the server first retries a frozen Event, so the
+# retry of a run that failed finds the lease over and resumes the request.
+config :bot, :event_post, confirm_request_lease: :timer.seconds(25)
+
 # How often the bot edits a status card (Bot.Discord.Infrastructure.
 # StatusCardEdits), as the rate-limit spike found safe
 # (docs/spikes/status-card-edit-rate.md): Discord lets each forum post

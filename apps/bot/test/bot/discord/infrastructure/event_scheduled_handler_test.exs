@@ -31,6 +31,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
   @interested_user_id "80351110224678913"
+  @effect %{effect: "confirm_request", event_id: @event_id, event_version: 7}
   @schedule %EventSchedule{
     starts_at: ~U[2026-12-12 18:00:00Z],
     ends_at: ~U[2026-12-12 21:00:00Z],
@@ -100,6 +101,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   # so it warns, naming the event and the Event version.
   test "succeeds, warning that it asked nobody, when the lookup for its request was cut" do
     stub_draw()
+    stub_claim(:resumed)
 
     stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, after_id ->
       next = String.to_integer(after_id)
@@ -173,6 +175,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
 
   defp arrange(:asked) do
     stub_draw()
+    stub_claim(:resumed)
 
     [message] =
       ConfirmRequest.messages(@event_id, @schedule, 7, [@interested_user_id])
@@ -201,6 +204,14 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
   end
 
+  # The server answers `claim` to the run's claim of the request, which
+  # names the domain event and holds it for the configured lease.
+  defp stub_claim(claim) do
+    stub(Bot.ServerMock, :claim_one_time_effect, fn @effect, _claimant, 25_000 ->
+      {:ok, claim}
+    end)
+  end
+
   defp event_scheduled do
     %EventScheduled{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
@@ -224,6 +235,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   # titled and tagged as it is, and one participant Interested.
   defp stub_draw do
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    stub_claim(:first)
 
     stub(Bot.ServerMock, :get_event_roster, fn @event_id ->
       {:ok,
