@@ -19,9 +19,9 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     error and crash count that parked it. A position parked before opens
     again. A held stream message of a frozen Event stays held, in its
     frozen Event's queue, with the crashes and their error; when it is the
-    head and its frozen Event has no next retry (its replay, which the
-    parking drops, was in flight), the next retry is set, as after a
-    failed one. One held for an Event that resumed since turns
+    head and its frozen Event has no next retry and no other held stream
+    message replaying (its own replay, which the parking drops, was in
+    flight), the next retry is set, as after a failed one. One held for an Event that resumed since turns
     a crash record, held for nothing. It returns the record and what is
     worth a warning about the parking (`t:notice/0`): `announce_parked/2`, once the transaction has
     committed, logs those warnings and an error, and emits

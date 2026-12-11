@@ -675,9 +675,12 @@ defmodule Server.DomainEvents.FrozenEvents do
   @doc """
   Follows a crash parked at the held stream message `parked` of `frozen`,
   locked, in the caller's transaction, at `now`: parking it opened it
-  again and dropped a replay in flight, so when it is the head and the
-  frozen Event has no next retry, the next retry is set, as after a failed
-  one; or nothing would drive the frozen Event again. A crash parked at no
+  again and dropped its replay, if one was in flight, so when it is the
+  head and the frozen Event has no next retry and no other held stream
+  message replaying, the next retry is set, as after a failed one; or
+  nothing would drive the frozen Event again. While another is replaying,
+  its outcome sets the next retry or goes on with the resume, so one
+  replay of a frozen Event is ever in flight. A crash parked at no
   held stream message of a frozen Event (`frozen` nil) follows nothing.
   """
   @spec after_crash_parked(FrozenEventRow.t() | nil, ParkedStreamMessageRow.t(), DateTime.t()) ::
@@ -685,7 +688,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   def after_crash_parked(nil, _parked, _now), do: :ok
 
   def after_crash_parked(%FrozenEventRow{next_retry_at: nil} = frozen, parked, now) do
-    if head(frozen.id).id == parked.id do
+    if head(frozen.id).id == parked.id and not replay_in_flight?(frozen.id) do
       frozen
       |> Ecto.Changeset.change(
         next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
@@ -698,6 +701,16 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   def after_crash_parked(%FrozenEventRow{}, _parked, _now), do: :ok
+
+  # Whether a held stream message of the frozen Event is replaying: one
+  # replay of a frozen Event is in flight at a time, and its outcome sets
+  # the next retry, or goes on with the resume.
+  defp replay_in_flight?(frozen_id) do
+    Repo.exists?(
+      from parked in ParkedStreamMessageRow,
+        where: parked.frozen_event_id == ^frozen_id and parked.status == "replaying"
+    )
+  end
 
   @doc """
   Locks the frozen record of the held stream message of `consumer` at `position`,
