@@ -232,6 +232,67 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButtonTest do
     end
   end
 
+  # Discord can refuse the edit or the message, as when the tab vanished;
+  # nothing can answer then, so the bot logs it.
+  for {label, arrangement, expected_line, expected_outcome} <- [
+        {"the redrawn tab", :withdrawn,
+         "[error] Could not redraw the overview tab after a withdrawal from the button interaction 1300000000000000002: ",
+         {:answer_failed, :done}},
+        {"the private message", :server_unavailable,
+         "[error] Could not answer the withdrawal from the button interaction 1300000000000000002 privately: ",
+         {:answer_failed, {:refused, :unavailable}}}
+      ] do
+    test "logs that Discord refused #{label} and ends the click with its answer failed" do
+      interaction = button_interaction(@custom_id)
+      refusal = {:error, %Nostrum.Error.ApiError{status_code: 404, response: %{code: 10_015}}}
+
+      arrange(unquote(arrangement))
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> refusal end)
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> refusal end)
+
+      {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert log =~ unquote(expected_line)
+      assert ended == unquote(Macro.escape(expected_outcome))
+    end
+  end
+
+  # An exit is not Discord refusing: the edit or the message may have
+  # reached it, so whether the member saw the answer is not known.
+  for {label, arrangement, expected_line, expected_outcome} <- [
+        {"the redrawn tab", :withdrawn,
+         "[error] The call to Discord that redraws the overview tab after a withdrawal from the button interaction 1300000000000000002 crashed, so whether Discord got it is unknown: ** (exit) time out",
+         {:answer_unknown, :done}},
+        {"the private message", :server_unavailable,
+         "[error] The call to Discord that answers the withdrawal from the button interaction 1300000000000000002 privately crashed, so whether Discord got it is unknown: ** (exit) time out",
+         {:answer_unknown, {:refused, :unavailable}}}
+      ] do
+    test "logs that the call for #{label} crashed and ends the click with whether its answer arrived unknown" do
+      interaction = button_interaction(@custom_id)
+
+      arrange(unquote(arrangement))
+
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+        exit(:timeout)
+      end)
+
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message ->
+        exit(:timeout)
+      end)
+
+      {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert log =~ unquote(expected_line)
+      refute log =~ "The handler of"
+      assert ended == unquote(Macro.escape(expected_outcome))
+    end
+  end
+
+  defp arrange(:withdrawn) do
+    stub(Bot.ServerMock, :withdraw_participation, fn _event_id, _person_id -> :ok end)
+    read_view_answers({:ok, %{view() | participation_status: "withdrawn", roster: []}})
+  end
+
   defp arrange(:read_unavailable), do: read_view_answers({:error, :unavailable})
   defp arrange(:read_rejected), do: read_view_answers({:error, :rejected})
   defp arrange(:read_not_found), do: read_view_answers({:error, :not_found})
