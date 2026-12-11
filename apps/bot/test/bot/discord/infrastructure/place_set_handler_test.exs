@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandlerTest do
   # Not async: the status card edits run under a fixed name.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Domain.Event
@@ -47,6 +48,36 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandlerTest do
     assert_receive {:redrawn, %{embed: %{fields: fields}}}
     await_redraws(task_supervisor)
     assert expected_field in fields
+  end
+
+  # An organizer sets the place of a draft from its setup card, and a
+  # draft has no post: the redraw reads the event as a reader acting for
+  # no Person, which sees no draft, and draws nothing. The mocks have no
+  # Discord expectation, so any Discord call would fail it.
+  test "marks a draft's card harmlessly: its redraw draws nothing and logs no failure" do
+    test_pid = self()
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    log =
+      capture_log(fn ->
+        edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor)})
+
+        for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
+            do: allow(mock, test_pid, edits)
+
+        expect(Bot.ServerMock, :get_event, fn @event_id, nil ->
+          send(test_pid, :read)
+          {:error, :not_found}
+        end)
+
+        assert PlaceSetHandler.handle_event(place_set()) == :ok
+        assert_receive :read
+        await_redraws(task_supervisor)
+        _state = :sys.get_state(edits)
+      end)
+
+    refute log =~ "[error]"
+    refute log =~ "[warning]"
   end
 
   # The stream hands every domain event to every handler.
