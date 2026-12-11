@@ -726,6 +726,25 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {FrozenEvents.automatic_retry(), 1}
     end
 
+    # A Janus admin replayed the head before the retry job's tick, and it
+    # was handled: the resume goes on without the ask, which no retry is
+    # left to spend.
+    test "is spent by a Janus admin's replay of the head that was handled before the retry job asked for it" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+      {:ok, _replaying} = act(:replay, consumer, head)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 1, :handled)
+
+      resumed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {resumed.status, resumed.retry_asked_at} == {"resumed", nil}
+    end
+
     # The retry job is the one path that asks for replays: it finds the
     # retry due at its next tick.
     test "has the retry job ask for the head's replay at its next tick" do
