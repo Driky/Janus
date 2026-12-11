@@ -71,6 +71,19 @@ defmodule Bot.Discord.Domain.WithdrawalNoticeTest do
     assert {notice.content, notice.mentions, unmentionable} == expected
   end
 
+  # A notice that mentions nobody would notify nobody, and only add a line
+  # to the post: there is none to post when the only organizer withdrew,
+  # or none left can be mentioned.
+  test "gives no notice when no organizer is left to mention, giving back those with no Discord account" do
+    web_only_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e12"
+    organizers = [organizer(@participant_id, "80351110224678912"), organizer(web_only_id, nil)]
+    participant = %{discord_user_id: "80351110224678912", display_name: "Ada"}
+
+    result = WithdrawalNotice.notice(organizers, @participant_id, participant, @envelope_id)
+
+    assert result == {:nobody_to_mention, [web_only_id]}
+  end
+
   defp organizer(person_id, discord_user_id),
     do: %EventOrganizer{
       person_id: person_id,
