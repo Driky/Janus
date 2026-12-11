@@ -38,11 +38,11 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # no post recorded has its whole post drawn, which finds it or creates
   # it and records it, before the Person follows it.
   defp draw_then_follow(ports, event_id, person_id) do
-    {:ok, _drawn} = DrawEventPost.run(ports, event_id)
-
-    ports
-    |> follow_with_retry(event_id, person_id)
-    |> cancelled_since(ports, event_id)
+    with {:ok, _drawn} <- DrawEventPost.run(ports, event_id) do
+      ports
+      |> follow_with_retry(event_id, person_id)
+      |> cancelled_since(ports, event_id)
+    end
   end
 
   # The event read again once the edits were done says it was cancelled
