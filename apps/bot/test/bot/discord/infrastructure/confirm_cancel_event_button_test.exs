@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
   import Mox
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRouter
 
   setup :set_mox_private
@@ -87,6 +88,52 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
     assert_received {:edited, ^expected_edit}
     assert ended == {:refused, :not_found}
   end
+
+  # The confirmation says why nothing was cancelled, with no button left:
+  # the Cancel event button on the setup card asks again.
+  for {label, arrangement, reason} <- [
+        {"the Person is not one of its organizers", :not_an_organizer, :not_an_organizer},
+        {"the event already took place", :already_took_place, :already_took_place},
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the server refuses", :server_rejects, :rejected},
+        {"the Person could not be resolved", :person_unresolved, :unavailable},
+        {"resolving the Person crashed", :resolution_crashed, :crashed}
+      ] do
+    test "says in place of the confirmation why the event was not cancelled, and ends refused, when #{label}" do
+      interaction = button_interaction(@custom_id)
+      reason = unquote(reason)
+      expected_edit = %{content: SetupCard.cancel_failure(reason), components: []}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, reason}
+    end
+  end
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
+  defp arrange(arrangement), do: stub(Bot.ServerMock, :cancel_event, refusal(arrangement))
+
+  defp refusal(:not_an_organizer), do: fn _event_id, _request -> {:error, :not_an_organizer} end
+
+  defp refusal(:already_took_place),
+    do: fn _event_id, _request -> {:error, :already_took_place} end
+
+  defp refusal(:server_unavailable), do: fn _event_id, _request -> {:error, :unavailable} end
+  defp refusal(:server_rejects), do: fn _event_id, _request -> {:error, :rejected} end
 
   defp cancelled do
     %Event{
