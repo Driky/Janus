@@ -61,6 +61,32 @@ defmodule Bot.Discord.Infrastructure.EventsCommandTest do
     assert ended == :done
   end
 
+  for reason <- [:unavailable, :rejected] do
+    test "/events answers privately that the events could not be shown, and ends refused, when the server's read fails as #{reason}" do
+      reason = unquote(reason)
+      interaction = command_interaction("events")
+      expected_edit = %{content: EventList.not_shown(reason)}
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+      stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, :first -> {:error, reason} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} =
+        with_interaction_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, reason}
+    end
+  end
+
   defp page(entries), do: %EventListPage{entries: entries, has_older: false, has_newer: false}
 
   defp entry do
