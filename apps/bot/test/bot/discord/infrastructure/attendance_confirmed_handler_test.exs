@@ -11,6 +11,8 @@ defmodule Bot.Discord.Infrastructure.AttendanceConfirmedHandlerTest do
   alias Bot.Discord.Infrastructure.AttendanceConfirmedHandler
   alias Janus.Client.AttendanceConfirmed
   alias Janus.Client.AttendanceConfirmedData
+  alias Janus.Client.RosterChanged
+  alias Janus.Client.RosterChangedData
 
   setup :set_mox_private
   setup :verify_on_exit!
@@ -51,6 +53,22 @@ defmodule Bot.Discord.Infrastructure.AttendanceConfirmedHandlerTest do
 
     assert AttendanceConfirmedHandler.handle_event(attendance_confirmed()) == :ok
     assert received_in_order(2) == [{:text_edited, mention}, {:text_edited, cleared}]
+  end
+
+  # The stream hands every domain event to every handler; the
+  # RosterChanged recorded after AttendanceConfirmed has the card redrawn
+  # by its own handler. Any server or Discord call fails the test, since
+  # the mocks have no expectation.
+  test "leaves every other domain event alone, following nothing" do
+    roster_changed = %RosterChanged{
+      id: "0193f1a2-7b3c-7def-8123-000000000002",
+      event_id: @event_id,
+      type: "RosterChanged",
+      occurred_at: ~U[2026-12-01 18:30:00Z],
+      data: %RosterChangedData{event_id: @event_id}
+    }
+
+    assert AttendanceConfirmedHandler.handle_event(roster_changed) == :ok
   end
 
   defp attendance_confirmed do
