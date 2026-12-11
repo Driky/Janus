@@ -189,6 +189,88 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
     assert ended == {:refused, :no_such_event}
   end
 
+  # The event was deleted, or is a draft the member may not see, which the
+  # server does not tell apart.
+  test "/event view answers privately that no event matches the name here, and ends refused, when the server finds no event the member may see" do
+    interaction = subcommand_interaction("event", "view", [{"name", @event_id}])
+    expected_edit = %{content: EventChoice.no_such_event()}
+    test_pid = self()
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:error, :not_found}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :no_such_event}
+  end
+
+  # The view only reads, so the member may run the command again: the
+  # reply says what may fix it, as Details does.
+  for {label, arrangement, reason} <- [
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the server refuses", :server_rejects, :rejected},
+        {"the Person could not be resolved", :person_unresolved, :unavailable},
+        {"resolving the Person crashed", :resolution_crashed, :crashed},
+        {"reading the view crashed", :reading_crashed, :crashed}
+      ] do
+    test "/event view answers privately that it could not show the event, and ends refused, when #{label}" do
+      interaction = subcommand_interaction("event", "view", [{"name", @event_id}])
+      reason = unquote(reason)
+      expected_edit = %{content: OverviewTab.not_shown(reason)}
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response ->
+        {:ok}
+      end)
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} =
+        with_interaction_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, reason}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do:
+      stub(Bot.ServerMock, :get_personal_event_view, fn _id, _person -> {:error, :unavailable} end)
+
+  defp arrange(:server_rejects),
+    do: stub(Bot.ServerMock, :get_personal_event_view, fn _id, _person -> {:error, :rejected} end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :unavailable} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
+  defp arrange(:reading_crashed),
+    do:
+      stub(Bot.ServerMock, :get_personal_event_view, fn _id, _person ->
+        raise ArgumentError, "bad port"
+      end)
+
   # A view of an event of the Discord server `discord_server_id`, as the
   # server gives it to the member, who has no participation in it.
   defp view(event_id, discord_server_id) do
