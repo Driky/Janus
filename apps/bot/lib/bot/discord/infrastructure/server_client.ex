@@ -420,12 +420,41 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     }
 
     case Operations.claim_one_time_effect(stream_consumer(), request, options) do
-      {:ok, %ClaimOneTimeEffectResponse{claim: "first"}} -> {:ok, :first}
-      {:ok, %ClaimOneTimeEffectResponse{claim: "resumed"}} -> {:ok, :resumed}
-      {:ok, %ClaimOneTimeEffectResponse{claim: "held"}} -> {:ok, :held}
-      {:ok, %ClaimOneTimeEffectResponse{claim: "completed"}} -> {:ok, :completed}
+      {:ok, %ClaimOneTimeEffectResponse{claim: "first"}} ->
+        {:ok, :first}
+
+      {:ok, %ClaimOneTimeEffectResponse{claim: "resumed"}} ->
+        {:ok, :resumed}
+
+      {:ok, %ClaimOneTimeEffectResponse{claim: "held"}} ->
+        {:ok, :held}
+
+      {:ok, %ClaimOneTimeEffectResponse{claim: "completed"}} ->
+        {:ok, :completed}
+
+      {:error, %Error{} = error} ->
+        call = %{
+          action: effect_action("Claiming", effect),
+          response: "ClaimOneTimeEffectResponse"
+        }
+
+        failed_effect_call(call, error, options, timeout_ms)
     end
   end
+
+  # A claim or a completion the server did not answer: the line names the
+  # effect and its domain event, and the run gets whether a retry may
+  # meet it (an older server without the operation, answering 404, is
+  # refused for good, as any other refusal).
+  defp failed_effect_call(call, error, options, timeout_ms) do
+    Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+    if may_pass?(error.reason), do: {:error, :unavailable}, else: {:error, :rejected}
+  end
+
+  defp effect_action(doing, effect),
+    do:
+      "#{doing} the one-time effect #{effect.effect} of Event #{effect.event_id} at " <>
+        "Event version #{effect.event_version}"
 
   @impl true
   def find_events_by_name(user_id, server_id, name),
