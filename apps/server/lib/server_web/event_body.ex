@@ -24,7 +24,7 @@ defmodule ServerWeb.EventBody do
       description: event.description.value,
       mode: Atom.to_string(event.mode),
       schedule: schedule_body(event.schedule),
-      place: event.place,
+      place: event.place && event.place.value,
       forum_post: forum_post_body(event.forum_post),
       organizer_ids: Enum.map(event.organizer_ids, & &1.value),
       organizers: organizers(event.id.value, event.organizer_ids),

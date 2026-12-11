@@ -71,6 +71,9 @@ defmodule Server.EventPlanning.LateEventRepository do
   end
 
   @impl true
+  def set_place(event, events), do: EctoEventRepository.set_place(event, events)
+
+  @impl true
   def record_forum_post(event_id, post_id),
     do: EctoEventRepository.record_forum_post(event_id, post_id)
 

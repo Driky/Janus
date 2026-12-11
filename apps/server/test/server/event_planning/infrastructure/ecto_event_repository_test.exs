@@ -13,6 +13,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
@@ -77,24 +78,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert {record.starts_at, record.time_zone, record.duration_minutes} == expected_columns
   end
 
-  # Nothing sets a place yet, so the test writes it past the repository,
-  # as the story that lets organizers set one will through it.
-  test "fetches the place stored for an event" do
-    place = "The boathouse, north shore"
+  # The place round trips through the repository, trimmed as the domain
+  # keeps it.
+  test "stores the place of an event, which a fetch reads back" do
+    place = Place.new!("The boathouse, north shore")
     {drafted, event_drafted} = draft(Uniq.UUID.uuid7())
     :ok = EctoEventRepository.add_draft(drafted, request(drafted), [event_drafted])
-    expected_event = %{drafted | place: place}
+    with_place = %{drafted | place: place}
 
-    {1, nil} =
-      Repo.update_all(
-        from(event in "events",
-          prefix: "event_planning",
-          where: event.id == type(^drafted.id.value, :binary_id)
-        ),
-        set: [place: place]
-      )
+    :ok = EctoEventRepository.set_place(with_place, [])
 
-    assert EctoEventRepository.fetch(drafted.id) == {:ok, expected_event}
+    assert EctoEventRepository.fetch(drafted.id) == {:ok, with_place}
   end
 
   test "finds no event under an ID no event has" do

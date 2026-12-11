@@ -16,6 +16,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.PlaceSet
 
   @doc "A new, unused EventId, so an event has its ID before it is stored."
   @callback next_id() :: EventId.t()
@@ -48,6 +49,12 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   """
   @callback cancel(Event.t(), [EventCancelled.t()]) ::
               {:ok, Event.t()} | {:error, :not_cancellable}
+
+  @doc """
+  Stores the place of an event and the domain events setting it
+  recorded, all or nothing.
+  """
+  @callback set_place(Event.t(), [PlaceSet.t()]) :: :ok
 
   @typedoc """
   Where a read of the ended scheduled events stopped: the end and the ID

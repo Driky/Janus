@@ -23,6 +23,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
@@ -145,6 +146,24 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       {:ok, cancelled, _published} -> {:ok, cancelled}
       {:error, :not_cancellable} -> {:error, :not_cancellable}
     end
+  end
+
+  @impl true
+  @spec set_place(Event.t(), [struct()]) :: :ok
+  def set_place(%Event{} = event, events) do
+    {:ok, :stored, _published} =
+      DomainEvents.transact(fn ->
+        query = from record in EventRecord, where: record.id == ^event.id.value
+
+        {1, nil} =
+          Repo.update_all(query,
+            set: [place: event.place && event.place.value, updated_at: DateTime.utc_now()]
+          )
+
+        {:ok, :stored, events}
+      end)
+
+    :ok
   end
 
   # The partial index events_scheduled_by_end_index serves it: the
@@ -311,7 +330,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       description: Description.new!(record.description),
       mode: record.mode,
       schedule: schedule(record),
-      place: record.place,
+      place: record.place && Place.new!(record.place),
       organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1),
       forum_post: forum_post(record)
     }
@@ -362,7 +381,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
         title: event.title.value,
         description: event.description.value,
         mode: event.mode,
-        place: event.place,
+        place: event.place && event.place.value,
         organizer_ids: Enum.map(event.organizer_ids, & &1.value)
       },
       schedule_columns(event.schedule)
