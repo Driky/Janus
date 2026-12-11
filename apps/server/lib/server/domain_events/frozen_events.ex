@@ -612,6 +612,16 @@ defmodule Server.DomainEvents.FrozenEvents do
     announce_followup(followup, [])
   end
 
+  defp warn_retried({:scheduled, frozen}) do
+    Logger.warning(
+      "Event #{frozen.event_id} of consumer #{frozen.consumer} is frozen with no retry " <>
+        "scheduled and no replay in flight: its next retry is due at " <>
+        "#{DateTime.to_iso8601(frozen.next_retry_at)}"
+    )
+  end
+
+  defp warn_retried(_retried), do: :ok
+
   defp dismiss_advice(head_position, head_position, dismiss),
     do: "It is the head: dismiss it with #{dismiss}"
 
@@ -622,16 +632,6 @@ defmodule Server.DomainEvents.FrozenEvents do
       "#{Position.to_string(head_position)}, which is retried first. Once this one is the " <>
       "head, dismiss it with #{dismiss}"
   end
-
-  defp warn_retried({:scheduled, frozen}) do
-    Logger.warning(
-      "Event #{frozen.event_id} of consumer #{frozen.consumer} is frozen with no retry " <>
-        "scheduled and no replay in flight: its next retry is due at " <>
-        "#{DateTime.to_iso8601(frozen.next_retry_at)}"
-    )
-  end
-
-  defp warn_retried(_retried), do: :ok
 
   # The head changed under the frozen record's lock: only a crash parked at
   # its position (a consumer that crashed while it held it back) does that.
