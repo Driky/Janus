@@ -165,7 +165,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
     closed_posts = [post(found_id, @bot_user_id, title)]
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
     stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, open_posts} end)
@@ -306,7 +306,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     expected_message = %{embed: StatusCard.card(published)}
     test_pid = self()
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
     stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, [found]} end)
@@ -347,7 +347,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     expected_message = %{embed: StatusCard.card(published)}
 
     stub_no_other_posts()
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
 
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
       {:ok, post(@post_id, @bot_user_id, published.title)}
@@ -368,7 +368,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
     recorded = post(@post_id, @bot_user_id, published.title)
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, recorded} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
     stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
@@ -399,7 +399,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       post(other_event_post_id, @bot_user_id, title)
     ]
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
 
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
       {:ok, post(@post_id, @bot_user_id, title)}
@@ -445,7 +445,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
       candidate = post("1578694137836750002", @bot_user_id, published.title)
 
-      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+      expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
 
       expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
         {:ok, post(@post_id, @bot_user_id, published.title)}
@@ -480,7 +480,8 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     test_pid = self()
 
     stub_no_other_posts()
-    # Read again once the post is redrawn, as a run that reopens a post does.
+    # Read again once the post is redrawn, as every run that redraws the
+    # post of an event it read not cancelled does.
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
@@ -871,7 +872,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       }
 
       stub_no_other_posts()
-      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+      expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
       expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, recorded} end)
       stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
       expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
@@ -910,7 +911,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     published =
       event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
 
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
       {:ok, post(@post_id, @bot_user_id, published.title)}
@@ -979,7 +980,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
     test_pid = self()
 
-    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil ->
+    expect(Bot.ServerMock, :get_event, 3, fn @event_id, nil ->
       if Process.put(:read_once?, true), do: {:ok, won}, else: {:ok, published}
     end)
 
@@ -1032,7 +1033,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     won = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: winner_id}})
     test_pid = self()
 
-    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil ->
+    expect(Bot.ServerMock, :get_event, 3, fn @event_id, nil ->
       if Process.put(:read_once?, true), do: {:ok, won}, else: {:ok, published}
     end)
 
@@ -1379,7 +1380,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       post(unread_id, @bot_user_id, published.title)
     ]
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
 
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
       {:ok, post(@post_id, @bot_user_id, published.title)}
@@ -1455,7 +1456,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       })
 
     stub_no_other_posts()
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, took_place} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, took_place} end)
 
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
       {:ok, post(@post_id, @bot_user_id, took_place.title)}

@@ -246,7 +246,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
         with {:ok, :drawn} <- edit_status_card(ports, event, post_id),
              do: retitle(ports, event, post, tag_ids)
 
-      ports |> close(event, post_id, drawn) |> read_again(ports, event, post)
+      ports |> close(event, post_id, drawn) |> read_again(ports, event)
     else
       {:error, _failure} = failed ->
         if post.archived?, do: failed, else: close(ports, event, post_id, failed)
@@ -254,15 +254,17 @@ defmodule Bot.Discord.Application.DrawEventPost do
   end
 
   # A run that read the event before it was cancelled may have reopened
-  # the post the cancel's run had closed and locked, then redrawn it as it
-  # read it, whatever its redraw did after: so a run that reopened the post
-  # of an event it read not cancelled reads the event again once done
-  # with the post, and one cancelled since has its post drawn again, as
-  # cancelled, which closes and locks it. A cancel's run that comes after
-  # the reopen closes the post itself. A read that fails fails the run,
-  # which runs again when the failure may pass.
-  defp read_again(drawn, ports, %Event{status: status} = event, %ForumPost{archived?: true})
-       when status != "cancelled" do
+  # the post the cancel's run had closed and locked, or found it still
+  # open and edited its card after the cancel's run did and before that
+  # run closed it, then redrawn it as it read it, whatever its redraw did
+  # after: so a run that drew the post of an event it read not cancelled
+  # reads the event again once done with the post, and one cancelled
+  # since has its post drawn again, as cancelled, which closes and locks
+  # it. The cancel is stored before its run edits the card, so a run
+  # whose edit landed after that one reads it cancelled. A cancel's run
+  # that comes after this run's edits draws the post itself. A read that
+  # fails fails the run, which runs again when the failure may pass.
+  defp read_again(drawn, ports, %Event{status: status} = event) when status != "cancelled" do
     case ports.server.get_event(event.event_id, nil) do
       {:ok, %Event{status: "cancelled"} = current} -> {:cancelled_since, current}
       {:ok, %Event{}} -> drawn
@@ -270,7 +272,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
-  defp read_again(drawn, _ports, _event, _post), do: drawn
+  defp read_again(drawn, _ports, _event), do: drawn
 
   defp edit_status_card(ports, event, post_id) do
     case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
