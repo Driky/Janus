@@ -202,9 +202,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     else
       Logger.warning(
         "The status card edits are not running, so the status card of event #{event_id} " <>
-          "is not redrawn after this change to its roster: the next change to the event's " <>
-          "roster, or the organizer's Refresh of its setup card while they still have it, " <>
-          "redraws it."
+          "is not redrawn after this change to its roster or place: the next change to the " <>
+          "event's roster or place, or the organizer's Refresh of its setup card while they " <>
+          "still have it, redraws it."
       )
     end
   end
@@ -388,9 +388,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   defp log_failure(event_id, why, details \\ "") do
     Logger.error(
-      "Redrawing the status card of event #{event_id} after a change to its roster failed: " <>
-        "#{why}. The next change to the event's roster, or the organizer's Refresh of its " <>
-        "setup card while they still have it, redraws it." <> details
+      "Redrawing the status card of event #{event_id} after a change to its roster or " <>
+        "place failed: #{why}. The next change to the event's roster or place, or the " <>
+        "organizer's Refresh of its setup card while they still have it, redraws it." <>
+        details
     )
 
     :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{event_id: event_id})
