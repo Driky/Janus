@@ -84,6 +84,18 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     end
   end
 
+  test "finds an event whose title holds a like wildcard by a name holding it",
+       %{discord_server_id: discord_server_id} do
+    name = "100%"
+    full_support = publish!(discord_server_id, "100% support night")
+    _other = publish!(discord_server_id, "100 percent fun")
+    expected_event_ids = [full_support.id]
+
+    found = found_ids(discord_server_id, @reader_id, name)
+
+    assert found == expected_event_ids
+  end
+
   defp found_ids(discord_server_id, acting_person_id, name) do
     {:ok, found} = find(discord_server_id, acting_person_id, name)
     Enum.map(found, & &1.event.id)
