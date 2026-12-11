@@ -311,7 +311,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
   # request is posted, whatever its posting answered, and the whole post
   # of one cancelled or done since is drawn, which closes and locks it.
   defp read_again(ports, event, posted) do
-    case ports.server.get_event(event.event_id, nil) do
+    case Retry.once(ports, read_event(ports, event), fn -> read_event(ports, event) end) do
       {:ok, %Event{} = current} ->
         if Event.post_closed_for_good?(current),
           do: drawn_again(ports, event, posted),
@@ -320,10 +320,17 @@ defmodule Bot.Discord.Application.AskToConfirm do
       # Whatever the posting did stays done, the request completed when
       # it was asked whole: only whether a cancel meanwhile needs the post
       # closed again is left unchecked, which the caller logs.
-      {:error, reason} ->
-        ports.not_read_again.({:read_event, reason})
+      {:error, failure} ->
+        ports.not_read_again.(failure)
         posted
     end
+  end
+
+  # A read of the event, a refusal named by its step, for the one retry
+  # of a failure that may pass.
+  defp read_event(ports, event) do
+    with {:error, reason} <- ports.server.get_event(event.event_id, nil),
+         do: {:error, {:read_event, reason}}
   end
 
   defp drawn_again(ports, event, posted) do
