@@ -42,6 +42,10 @@ defmodule Server.DomainEvents.Consumer do
 
   @impl GenServer
   def init(options) do
+    # Before the first read, so a domain event committed between that read
+    # and the subscription still wakes the consumer.
+    :ok = Feed.subscribe(Keyword.take(options, [:pubsub]))
+
     state = %{
       consumer: Keyword.fetch!(options, :consumer),
       handler: Keyword.fetch!(options, :handler)
@@ -51,9 +55,27 @@ defmodule Server.DomainEvents.Consumer do
   end
 
   @impl GenServer
-  def handle_continue(:read, state) do
+  def handle_continue(:read, state), do: read(state)
+
+  @impl GenServer
+  def handle_info({Feed, :appended}, state) do
+    :ok = drain_wake_ups()
+    read(state)
+  end
+
+  defp read(state) do
     _outcome = catch_up(state.consumer, state.handler)
     {:noreply, state}
+  end
+
+  # One catch-up reads everything committed so far, so the wake-ups queued
+  # behind the one being handled have nothing left to announce.
+  defp drain_wake_ups do
+    receive do
+      {Feed, :appended} -> drain_wake_ups()
+    after
+      0 -> :ok
+    end
   end
 
   @doc """
