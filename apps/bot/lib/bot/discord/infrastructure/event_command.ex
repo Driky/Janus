@@ -1,8 +1,7 @@
 defmodule Bot.Discord.Infrastructure.EventCommand do
   @moduledoc """
-  The handler of `/event`, whose subcommands open what an organizer needs
-  for an event, privately. So far it has one, `/event new`, which answers
-  with the choice of the new event's mode
+  The handler of `/event`, whose subcommands draft an event or open one,
+  privately. `/event new` answers with the choice of the new event's mode
   (`Bot.Discord.Infrastructure.NewEventForm.mode_choice/1`), the same
   answer as the Start here post's New event button, so an organizer can
   draft an event from any channel of the Discord server. Each button of
@@ -18,6 +17,26 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
   command ends refused (`:no_forum_channel`). The interaction handling
   still resolves the acting Person after it, leaving this handler nothing
   to do: the acknowledgement is the whole answer.
+
+  `/event view` opens the personal event view of an event of the Discord
+  server it runs in, found by its name. As the member types it, Discord
+  sends autocompletes, each answered (`autocomplete/1`) with at most 25
+  events whose title contains what they typed so far, as the server finds
+  them for their Discord user ID (`find_events_by_name`, which registers
+  nobody), each a choice whose value is the event's ID
+  (`Bot.Discord.Domain.EventChoice`). No Person is resolved for an
+  autocomplete. A read that fails is answered with no choice, ending
+  refused with its reason, and one that crashes too, logged without its
+  arguments, which hold what the member typed, ending refused as
+  `:crashed`. The command itself is acknowledged with a deferred private
+  reply, then, with the Person resolved, shows the view of the event
+  picked on its Overview tab, as Details does
+  (`Bot.Discord.Infrastructure.EventViewReply`). A value that is no event
+  ID (the member sent what they typed without picking a suggestion),
+  which the server is not asked about, an event the member may not see,
+  or one of another Discord server is answered that no event matches the
+  name here (`Bot.Discord.Domain.EventChoice.no_such_event/0`), ending
+  refused as `:no_such_event`.
   """
 
   @behaviour Bot.Discord.Infrastructure.CommandHandler

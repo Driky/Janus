@@ -27,14 +27,18 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   handler, such as one an older version left registered, is logged as a
   warning and otherwise ignored, and so is a subcommand no handler declares,
   such as one a newer version registered: during a rolling deploy both
-  bots get every interaction, and the newer one answers it. A button click
+  bots get every interaction, and the newer one answers it. An
+  autocomplete of a command's option goes to the handler of that command,
+  found the same way, through
+  `Bot.Discord.Infrastructure.InteractionHandling.run_autocomplete/3`,
+  which answers it with the handler's choices, resolving no Person. A button click
   goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its
   custom ID alone, and a form's submission to
   `Bot.Discord.Infrastructure.ModalRouter`, which routes it by the form's
   custom ID the same way. Any other interaction, a select menu's included,
   is ignored. A refused Discord call is logged, never raised.
 
-  Every command, click and form submission it hands on runs inside
+  Every command, autocomplete, click and form submission it hands on runs inside
   `Bot.Discord.Infrastructure.InteractionLog`, which logs how it ended,
   an unhandled command included (`{:not_acknowledged, :no_handler}`).
 

@@ -6,7 +6,8 @@ defmodule Bot.Discord.Infrastructure.EventViewReply do
   (`Bot.Discord.Infrastructure.OverviewTabMessage`), so the tab carries
   its Refresh from the start. The Details button
   (`Bot.Discord.Infrastructure.OpenEventViewButton`) answers its click
-  with it.
+  with it, and `/event view` (`Bot.Discord.Infrastructure.EventCommand`)
+  its command.
 
   The caller gives how the view is read for the resolved Person, and
   what the reply says when that read finds no event the Person may see,

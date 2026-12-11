@@ -3,7 +3,14 @@ defmodule Server.EventPlanning.Application.FindEventsByName do
   Finds the events of a Discord server whose title contains a name, as a
   reader may see them: what the bot suggests as a member types an
   event's name in `/event view`, so at most 25, the newest drafted, as
-  Discord takes at most 25 suggestions. The name is matched whatever its case,
+  Discord takes at most 25 suggestions, by EventId, a UUIDv7, which orders
+  them by the millisecond they were drafted in. Which events a reader
+  sees is the rule `Server.EventPlanning.Application.GetEvent` applies
+  (`Server.EventPlanning.Domain.Event.visible_to?/2`): every published
+  event, whatever its status, and the drafts, cancelled ones included,
+  the reader organizes; a reader with no Person yet sees published events
+  only. Each comes with the reader's participation in it, read for all of
+  them at once. The name is matched whatever its case,
   without the whitespace around it, which a member types as it comes.
 
   Whether the acting Person exists is not checked here: the web layer asks

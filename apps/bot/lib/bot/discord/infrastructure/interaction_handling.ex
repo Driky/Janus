@@ -10,10 +10,15 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   member, as `/setup` does, gets it as an argument, so its work comes last.
   An acknowledgement that is the whole answer, a form that opens or a
   private message, still resolves the Person (a member's first interaction
-  registers them), but has no work to call.
+  registers them), but has no work to call. An autocomplete of a command's
+  option (`run_autocomplete/3`) is the one exception: Discord sends one on
+  each keystroke, and its choices, sent as its one response, are its
+  acknowledgement and its whole answer, with no Person resolved, which
+  would register Persons and write to the server per key, while the
+  command's own run resolves the Person anyway.
 
   The button router (`run_button/3`), the form router (`run_modal/3`) and
-  the consumer (`run_command/3`) call it, each with a handler from its
+  the consumer (`run_command/3`, and `run_autocomplete/3`) call it, each with a handler from its
   table: a `Bot.Discord.Infrastructure.ButtonHandler`, a
   `Bot.Discord.Infrastructure.ModalHandler` or a
   `Bot.Discord.Infrastructure.CommandHandler`, which gives only its
@@ -33,8 +38,10 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
     * the table walk test feeds the consumer a click, a form submission
       or a command for every handler of the three tables and traces that
       it is acknowledged,
-      then resolves the Person, then reaches the handler, so a consumer
-      or router change that takes an interaction off this path fails it;
+      then resolves the Person, then reaches the handler, and an
+      autocomplete of every option marked for one and traces that it is
+      answered alone, so a consumer or router change that takes an
+      interaction off this path fails it;
     * the caller test reads the bot's compiled code, `apply/3` of a
       literal function name included, and fails when any module but
       this one calls `ActingPerson.resolve/1`, any but `ActingPerson`
@@ -43,7 +50,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
       routing the button and form routers share (its "no longer works"
       answer) sends an interaction response, Nostrum's own call being
       made by the Discord API's adapter alone, or any module calls a
-      table handler's callbacks by name. A call to `resolve/1`,
+      table handler's callbacks by name, its autocomplete included. A call to `resolve/1`,
       `resolve_person` or `create_interaction_response` through a module
       held in a variable is matched by its function's name alone, and one
       to a handler's callback that way is not seen.

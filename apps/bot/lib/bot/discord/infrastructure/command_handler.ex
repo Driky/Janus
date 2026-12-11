@@ -22,6 +22,11 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
   interaction's one option names it
   (`Bot.Discord.Infrastructure.CommandInvocation`).
 
+  A command with an option marked `autocomplete: true`, as `/event
+  view`'s name is, implements `c:autocomplete/1`: Discord sends an
+  autocomplete on each keystroke, which the interaction handling answers
+  with the choices it gives, its one response, resolving no Person.
+
   A command that answers later acknowledges with
   `deferred_private_response/0`, wrapped as `{:answer_later, response}`,
   and edits that response in `c:handle/2`, which returns how the command
