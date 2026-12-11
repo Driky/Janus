@@ -441,6 +441,17 @@ defmodule ServerWeb.EventController do
     |> json(%{errors: %{detail: "Only the event's organizers may cancel it."}})
   end
 
+  defp not_cancelled(conn, :already_took_place) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail: "The event already took place: it can no longer be cancelled.",
+        reason: "already_took_place"
+      }
+    })
+  end
+
   operation :record_forum_post,
     operation_id: "recordEventForumPost",
     summary: "Record the forum post the bot created for a published event",
