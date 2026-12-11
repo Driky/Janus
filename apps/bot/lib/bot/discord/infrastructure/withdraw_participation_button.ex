@@ -36,8 +36,15 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
 
     case withdrawn(interaction, event_id, person) do
       :ok ->
-        {:ok, view} = ReadPersonalEventView.run(server(), event_id, person)
-        edit_tab(interaction, view |> OverviewTab.card() |> OverviewTabMessage.edit(), :done)
+        case redrawn(interaction, event_id, person) do
+          {:ok, edit} ->
+            edit_tab(interaction, edit, :done)
+
+          # The withdrawal is recorded: the click did what it was for, and
+          # the tab, left as it was, is out of date.
+          {:error, _reason} ->
+            say_privately(interaction, WithdrawReply.withdrawn_tab_not_redrawn(), :done)
+        end
 
       {:error, refusal}
       when refusal in [:not_found, :not_published, :no_longer_open, :not_on_roster] ->
@@ -71,6 +78,24 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
       Logger.error("Withdrawing from the button interaction #{interaction.id} crashed: #{crash}")
+      {:error, :crashed}
+  end
+
+  # Reading the view and drawing its tab are guarded as Refresh guards
+  # them: the server client logged a failed read, and a crash is logged
+  # here without its arguments.
+  defp redrawn(interaction, event_id, person) do
+    with {:ok, view} <- ReadPersonalEventView.run(server(), event_id, person),
+         do: {:ok, view |> OverviewTab.card() |> OverviewTabMessage.edit()}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Redrawing the overview tab after a withdrawal from the button interaction " <>
+          "#{interaction.id} crashed: #{crash}"
+      )
+
       {:error, :crashed}
   end
 

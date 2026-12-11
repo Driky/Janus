@@ -66,4 +66,16 @@ defmodule Bot.Discord.Domain.WithdrawReply do
   @spec not_recorded() :: String.t()
   def not_recorded,
     do: "Janus could not record that you withdrew. Ask whoever runs the bot to check its log."
+
+  @doc """
+  What a member is told, privately, when the server recorded their
+  withdrawal but the tab could not be redrawn: their view could not be
+  read again, or the tab could not be drawn. The tab stays as it was, now
+  out of date, and Refresh reads the view again.
+  """
+  @spec withdrawn_tab_not_redrawn() :: String.t()
+  def withdrawn_tab_not_redrawn,
+    do:
+      "You withdrew from this event, but this tab could not be redrawn. " <>
+        "Click Refresh to see where you stand."
 end
