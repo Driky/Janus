@@ -443,6 +443,24 @@ defmodule ServerWeb.EventController do
     |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
   end
 
+  defp not_going(conn, reason) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{errors: %{detail: not_going_detail(reason), reason: Atom.to_string(reason)}})
+  end
+
+  defp not_going_detail(:not_published),
+    do: "The event is not published: it takes no Going while it is a draft."
+
+  defp not_going_detail(:no_longer_open),
+    do: "The event no longer takes Going: it took place, is settling up, done or cancelled."
+
+  defp not_going_detail(:not_scheduled),
+    do: "The event is not scheduled yet: it takes Going once its date is fixed."
+
+  defp not_going_detail(:not_on_roster),
+    do: "The Person is not on the event's roster: they must declare interest first."
+
   operation :cancel,
     operation_id: "cancelEvent",
     summary: "Cancel an event before it took place, so that everyone knows it is off",
