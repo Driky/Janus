@@ -101,14 +101,21 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   # that met it would meet it too. Any other failure (a missing table or
   # grant, a bug) would fail the same way again, so it is logged as an
   # error, where it stays visible. Either way the next run tries again.
+  # DBConnection exits from a checkout, rather than raising, when the pool
+  # it checks out from is gone or goes down meanwhile, as when the
+  # repository's pool restarts.
   defp database_away?(:error, reason), do: is_exception(reason) and Feed.retryable?(reason)
+  defp database_away?(:exit, {_reason, {DBConnection.Holder, :checkout, _args}}), do: true
   defp database_away?(_kind, _reason), do: false
+
+  defp cause(:error, exception), do: Exception.message(exception)
+  defp cause(:exit, reason), do: Exception.format_exit(reason)
 
   defp report_stopped(%{event_id: nil, kind: kind, reason: reason} = failure) do
     if database_away?(kind, reason) do
       Logger.warning(
         "marking events as took place could not run, the database is away; the next " <>
-          "run tries again: " <> Exception.message(reason)
+          "run tries again: " <> cause(kind, reason)
       )
     else
       Logger.error(
@@ -119,10 +126,10 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   end
 
   # Only the database away stops a run at an event.
-  defp report_stopped(%{event_id: event_id, reason: reason}) do
+  defp report_stopped(%{event_id: event_id, kind: kind, reason: reason}) do
     Logger.warning(
       "marking event #{event_id} as took place could not run, the database is away; the " <>
-        "run stops there, and the next one tries again: " <> Exception.message(reason)
+        "run stops there, and the next one tries again: " <> cause(kind, reason)
     )
   end
 
