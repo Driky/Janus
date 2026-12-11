@@ -37,6 +37,18 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert Map.take(card, [:title, :description, :fields, :footer]) == expected_card
   end
 
+  # The organizer is told, in the card's tone, that the event's updates
+  # are paused while a problem is fixed, and that nothing they do is lost.
+  test "says a frozen event's updates are paused at the top of its description" do
+    expected_description =
+      "Updates to this event are paused while a problem is fixed. Nothing you do is lost." <>
+        "\n\nBring something to share."
+
+    card = SetupCard.card(event(%{frozen: true}), @drawn_at)
+
+    assert card.description == expected_description
+  end
+
   # An embed's description cannot be empty, and an empty one would read as
   # if something failed to load.
   for {label, description} <- [{"none", ""}, {"only whitespace", "  \n "}] do
