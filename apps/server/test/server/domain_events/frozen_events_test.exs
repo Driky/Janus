@@ -666,6 +666,25 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "a Janus admin's replay or dismissal of a closed held stream message" do
+    # A repeated dismissal of a head closed already, while the next held
+    # stream message is the head now: the Janus admin hears it is closed,
+    # not that another one must go first.
+    for action <- [:replay, :dismiss] do
+      test "#{action} is refused as closed, though another held stream message is the head now" do
+        consumer = unique_consumer()
+        gathering_id = Ecto.UUID.generate()
+        head = record!(gathering_id)
+        next = record!(gathering_id)
+        {:ok, _frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+        {:ok, :held} = FrozenEvents.hold(consumer, next, gathering_id)
+        {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, head, @janus_admin, @reason)
+
+        assert act(unquote(action), consumer, head) == {:error, {:closed, "dismissed"}}
+      end
+    end
+  end
+
   describe "a Janus admin's dismissal of a frozen Event's head" do
     # Nothing is deleted, and the Event resumes as after a handled replay:
     # the next handlers redraw it from current state.
