@@ -31,6 +31,10 @@ defmodule Bot.Discord.Domain.EventList do
   """
   @type picker :: %{button_id: ButtonId.t(), placeholder: String.t(), options: [option(), ...]}
 
+  # Discord takes an option's label and description of at most 100
+  # characters.
+  @max_option 100
+
   @typedoc "The card as an embed's parts (title and fields) and the dropdown under it."
   @type t :: %{title: String.t(), fields: [EventCard.field()], picker: picker()}
 
@@ -64,7 +68,7 @@ defmodule Bot.Discord.Domain.EventList do
   # event's zone, a plain date (`EventTime.local_date/1`).
   defp option(%EventListEntry{} = entry) do
     %{
-      label: entry.title,
+      label: DiscordText.cut(entry.title, @max_option),
       description: date(entry.mode, entry.schedule) <> " · " <> in_words(entry.status),
       value: entry.event_id
     }
