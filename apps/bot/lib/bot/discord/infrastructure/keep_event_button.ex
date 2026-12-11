@@ -14,13 +14,16 @@ defmodule Bot.Discord.Infrastructure.KeepEventButton do
   alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.Crash
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case ReadEvent.run(server(), ButtonId.event_id(button_id), person) do
+    case read(interaction, ButtonId.event_id(button_id), person) do
       {:ok, event} ->
         edit_reply(interaction, SetupCard.kept(event), :done)
 
@@ -28,7 +31,7 @@ defmodule Bot.Discord.Infrastructure.KeepEventButton do
       {:error, :not_found} ->
         edit_reply(interaction, SetupCard.no_longer_available(), {:refused, :not_found})
 
-      {:error, reason} when reason in [:unavailable, :rejected] ->
+      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
         say_unchecked(interaction, reason)
     end
   end
@@ -40,6 +43,22 @@ defmodule Bot.Discord.Infrastructure.KeepEventButton do
     do: say_unchecked(interaction, :unavailable)
 
   def handle(interaction, _button_id, :error), do: say_unchecked(interaction, :crashed)
+
+  # Reading the event is the risky step: a crash still gets the member an
+  # answer, and is logged without the arguments its stack frames carry.
+  defp read(interaction, event_id, person) do
+    ReadEvent.run(server(), event_id, person)
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Reading the event the Keep it of the button interaction #{interaction.id} keeps " <>
+          "crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
 
   # Nothing changed, which stays true; the line claims no status.
   defp say_unchecked(interaction, reason),
