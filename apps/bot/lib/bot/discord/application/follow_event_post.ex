@@ -214,9 +214,10 @@ defmodule Bot.Discord.Application.FollowEventPost do
   defp edited(_post_id, :ok), do: :ok
 
   # A moderator deleted the post, or its status card, which can never be
-  # edited again, and no other post can be recorded: nobody can follow it.
+  # edited again, and no other post can be recorded: nobody can follow it,
+  # now or on a retry, so it is reported, not failed.
   defp edited(post_id, {:error, refusal}) when refusal in [:unknown_channel, :unknown_message],
-    do: {:error, {:post_gone, post_id}}
+    do: {:ok, {:post_gone, post_id}}
 
   defp edited(_post_id, {:error, reason}), do: {:error, {:mention, reason}}
 end
