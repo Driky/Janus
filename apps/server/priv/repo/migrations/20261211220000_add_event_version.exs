@@ -46,12 +46,28 @@ defmodule Server.Repo.Migrations.AddEventVersion do
         AND (event_version IS NULL OR event_version >= 1))
     """
 
+    # The ID of the Event a row is about, as its payload names it, kept in
+    # a column of its own so the index below can hold it: Postgres reads
+    # an index on an expression only together with the table row, while
+    # it answers from an index on columns alone (an index-only scan).
+    # Postgres computes it on every insert, so no writer sets it.
+    execute """
+    ALTER TABLE domain_events.outbox
+      ADD COLUMN payload_event_id text GENERATED ALWAYS AS (payload->>'event_id') STORED
+    """
+
     # One row per Event and version, which also serves the stream's and
-    # the hold's check of whether a row is early: a row of the same Event
-    # with a lower version at a later position.
+    # the hold's check of whether a row is early (a row of the same Event
+    # with a lower version at a later position) and the retry's check of
+    # whether a head is ready. Those walk the index entries of every lower
+    # version of the Event, so the entries carry the row's position: the
+    # checks compare it in the index, and read no table row on the pages
+    # vacuum has marked all visible. Included rather than keys, so the
+    # uniqueness stays on the Event and its version.
     execute """
     CREATE UNIQUE INDEX outbox_event_version_index
-    ON domain_events.outbox ((payload->>'event_id'), event_version)
+    ON domain_events.outbox (payload_event_id, event_version)
+    INCLUDE (transaction_id, sequence)
     """
 
     # Why an Event is frozen for a consumer: a critical handler failed
@@ -104,6 +120,7 @@ defmodule Server.Repo.Migrations.AddEventVersion do
     execute "ALTER TABLE domain_events.parked_stream_messages DROP COLUMN event_version"
     execute "ALTER TABLE domain_events.frozen_events DROP COLUMN cause"
     execute "DROP INDEX domain_events.outbox_event_version_index"
+    execute "ALTER TABLE domain_events.outbox DROP COLUMN payload_event_id"
     execute "ALTER TABLE domain_events.outbox DROP COLUMN event_version"
     execute "ALTER TABLE event_planning.events DROP COLUMN version"
   end

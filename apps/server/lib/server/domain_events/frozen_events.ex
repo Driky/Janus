@@ -744,7 +744,7 @@ defmodule Server.DomainEvents.FrozenEvents do
     Repo.one(
       from row in OutboxRow,
         where:
-          fragment("?->>'event_id'", row.payload) == ^frozen.event_id and
+          row.payload_event_id == ^frozen.event_id and
             row.event_version < ^event_version and
             fragment(
               "(?, ?) > (?::xid8, ?)",

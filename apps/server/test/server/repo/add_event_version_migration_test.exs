@@ -143,6 +143,7 @@ defmodule Server.Repo.AddEventVersionMigrationTest do
         WHERE (table_schema, table_name, column_name) IN (
           ('event_planning', 'events', 'version'),
           ('domain_events', 'outbox', 'event_version'),
+          ('domain_events', 'outbox', 'payload_event_id'),
           ('domain_events', 'frozen_events', 'cause'),
           ('domain_events', 'parked_stream_messages', 'event_version')
         )

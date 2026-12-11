@@ -78,7 +78,7 @@ defmodule Server.DomainEvents.Feed do
   # and its version (outbox_event_version_index) serves it.
   @lower_later """
   SELECT lower.event_version FROM domain_events.outbox AS lower
-  WHERE lower.payload->>'event_id' = candidate.payload->>'event_id'
+  WHERE lower.payload_event_id = candidate.payload_event_id
     AND lower.event_version < candidate.event_version
     AND (lower.transaction_id, lower.sequence) > (candidate.transaction_id, candidate.sequence)
   """
