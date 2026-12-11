@@ -3,6 +3,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientRetryFrozenEventTest do
   # environment, which the client reads.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Bot.Discord.Infrastructure.ServerClient
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -29,5 +31,24 @@ defmodule Bot.Discord.Infrastructure.ServerClientRetryFrozenEventTest do
 
     assert ServerClient.retry_frozen_event(@event_id) == :ok
     assert_received :asked
+  end
+
+  # Nothing goes wrong for the organizer: the server retries on its
+  # schedule all the same. The log says why it was not asked for now.
+  test "logs a warning naming the Event when the server fails, and returns the reason", %{
+    bypass: bypass
+  } do
+    retry_path = "/api/domain-events/consumers/bot/frozen-events/#{@event_id}/retry"
+    expected_start = "[warning] Asking for the next retry of frozen Event #{@event_id} now at "
+
+    Bypass.expect_once(bypass, "POST", retry_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(503, JSON.encode!(%{"errors" => %{"detail" => "Service Unavailable"}}))
+    end)
+
+    {result, log} = with_log(fn -> ServerClient.retry_frozen_event(@event_id) end)
+
+    assert {result, log =~ expected_start} == {{:error, {:unexpected_status, 503}}, true}
   end
 end
