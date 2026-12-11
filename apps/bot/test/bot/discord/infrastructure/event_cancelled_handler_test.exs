@@ -162,6 +162,26 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
     assert result == :ok
   end
 
+  # Nothing fails, so nothing else logs it: the handler says the event
+  # will not get a post, and why.
+  test "warns that an event with no post whose status has no tag will not get a post" do
+    untagged_status = %{event() | status: "took_place", forum_post: no_post()}
+
+    expected_line =
+      "[warning] The cancelled event #{@event_id} has no forum post, and its status, " <>
+        "took_place, has no tag to create one with, so it will not get a post."
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, untagged_status} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    {_result, log} = with_log(fn -> EventCancelledHandler.handle_event(event_cancelled()) end)
+
+    assert log =~ expected_line
+  end
+
   # The stream hands every domain event to every handler.
   test "leaves every other domain event alone" do
     published = %Janus.Client.EventPublished{
