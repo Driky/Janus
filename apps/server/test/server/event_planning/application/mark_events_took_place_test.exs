@@ -126,7 +126,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
     outcome = MarkEventsTookPlace.run(LateEventRepository, after_its_end, @batch_size)
 
     assert {outcome, stored_status(event), recorded("EventTookPlace")} ==
-             {%{marked: 0, failed: []}, :cancelled, []}
+             {%{marked: 0, failed: [], stopped_by: nil}, :cancelled, []}
   end
 
   # The event's date changes between the run's read of it, ended, and its
@@ -152,7 +152,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
       outcome = MarkEventsTookPlace.run(LateEventRepository, after_its_end, @batch_size)
 
       assert {outcome, stored_status(event), recorded("EventTookPlace")} ==
-               {%{marked: 0, failed: []}, :scheduled, []}
+               {%{marked: 0, failed: [], stopped_by: nil}, :scheduled, []}
     end
   end
 
@@ -183,7 +183,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
 
     outcome = Task.yield(run, wait) || Task.shutdown(run, :brutal_kill)
 
-    assert outcome == {:ok, %{marked: 0, failed: []}}
+    assert outcome == {:ok, %{marked: 0, failed: [], stopped_by: nil}}
     assert stored_status(event) == :scheduled
   end
 
@@ -205,7 +205,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
         MarkEventsTookPlace.run(EctoEventRepository, unquote(Macro.escape(now)), @batch_size)
 
       assert {outcome, stored_status(event), recorded("EventTookPlace")} ==
-               {%{marked: 0, failed: []}, unquote(expected_status), []}
+               {%{marked: 0, failed: [], stopped_by: nil}, unquote(expected_status), []}
     end
   end
 

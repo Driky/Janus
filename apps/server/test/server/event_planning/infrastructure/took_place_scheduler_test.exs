@@ -137,8 +137,8 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       interval = 10
 
       expected_line =
-        "marking events as took place could not run, the database is away; it tries " <>
-          "again in #{interval} ms:"
+        "marking events as took place could not run, the database is away; the next " <>
+          "run tries again:"
 
       _event = publish!(@ended_long_ago)
       :ok = make_database_away!()
@@ -166,7 +166,7 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       :ok = LogForwarder.forward_to_self()
       wait = 2_000
       interval = 10
-      expected_line = "marking events as took place failed; it tries again in #{interval} ms:"
+      expected_line = "marking events as took place failed; the next run tries again:"
       _renamed = Repo.query!("ALTER TABLE event_planning.events RENAME TO events_gone")
 
       log =

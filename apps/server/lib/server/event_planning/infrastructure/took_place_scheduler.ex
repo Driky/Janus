@@ -115,8 +115,27 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
     outcome = MarkEventsTookPlace.run(EctoEventRepository, now, batch_size)
     if outcome.marked > 0, do: report_marked(outcome.marked, now)
     Enum.each(outcome.failed, &report_failed/1)
+    if outcome.stopped_by, do: report_stopped(outcome.stopped_by)
     :telemetry.execute(@marked_event, %{count: outcome.marked}, %{})
     outcome
+  end
+
+  # The database away for a moment (Postgres restarting, the pool out of
+  # connections) is routine. Any other failure (a missing table or grant,
+  # a bug) would fail the same way again, so it is logged as an error,
+  # where it stays visible, and tried again at the next run.
+  defp report_stopped(%{reason: reason} = failure) do
+    if is_exception(reason) and Feed.retryable?(reason) do
+      Logger.warning(
+        "marking events as took place could not run, the database is away; the next " <>
+          "run tries again: " <> Exception.message(reason)
+      )
+    else
+      Logger.error(
+        "marking events as took place failed; the next run tries again: " <>
+          Exception.format(failure.kind, reason, failure.stacktrace)
+      )
+    end
   end
 
   # The database away for a moment is routine; any other failure is
