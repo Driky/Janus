@@ -304,6 +304,23 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # A participant who declined comes back the way anyone joins: Interested,
+  # which puts them back on the roster.
+  test "makes a Declined participant Interested again, recording InterestDeclared, then RosterChanged" do
+    event = event(:scheduled)
+    declined = participation(:declined)
+    expected_participation = participation(:interested)
+
+    expected_recorded = [
+      %InterestDeclared{event_id: @event_id, person_id: @person},
+      %RosterChanged{event_id: @event_id}
+    ]
+
+    result = Participation.declare_interest(event, @person, declined)
+
+    assert result == {:ok, expected_participation, expected_recorded}
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
