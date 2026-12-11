@@ -433,6 +433,31 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
              {:error, {:tag_missing, "Scheduled"}}
   end
 
+  # The follow may have reopened the post the cancel's run closed: a
+  # drawing that cannot close it again fails the follow, so the critical
+  # handler's failure freezes the Event, and its retry, or the
+  # EventCancelled held behind it, draws the post again.
+  test "fails with the drawing's failure when the post of an event cancelled since cannot be drawn again" do
+    stale = event(%{})
+    cancelled = %{stale | status: "cancelled"}
+    refusal = :missing_permissions
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, _text -> :ok end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, refusal} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+             {:error, {:fetch_post, refusal}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
