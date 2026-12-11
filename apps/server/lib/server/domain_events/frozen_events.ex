@@ -33,9 +33,12 @@ defmodule Server.DomainEvents.FrozenEvents do
     the head of each frozen Event whose next retry is due is replayed, as a
     parked stream message is, asked for by `automatic_retry/0`; the
     consumer's stream claims the replay once, so overlapping consumers
-    never both get it. A head whose replay was sent more than
-    `:stuck_replay_timeout` ago without an outcome is asked for again, with
-    a warning that it may be handled twice.
+    never both get it. A held stream message whose replay was sent more
+    than `:stuck_replay_timeout` ago without an outcome is asked for again,
+    with a warning that it may be handled twice, whether it is the head or
+    one a lagging overlapping bot held below it since. A frozen Event with
+    no next retry and no replay in flight gets its next retry scheduled,
+    with a warning, so none is left with nothing driving it.
   - **Outcome** (`after_outcome/3`, from
     `Server.DomainEvents.ParkedStreamMessages.report_replay/5`): handled,
     the next held record is replayed at once, asked for by `resume/0`, its
@@ -351,9 +354,11 @@ defmodule Server.DomainEvents.FrozenEvents do
   each frozen Event whose next retry is due and whose head is open, as
   the automatic retry, counts the retry and clears the next retry, which
   the replay's outcome sets again should it fail. It also asks again for
-  the replay of a head sent more than `:stuck_replay_timeout` ago and
-  still without an outcome: the consumer that got it stopped before it
-  reported it. Each frozen Event is
+  the replay of any held stream message of a frozen Event sent more than
+  `:stuck_replay_timeout` ago and still without an outcome: the consumer
+  that got it stopped before it reported it. A frozen Event with no next
+  retry and no replay in flight gets its next retry scheduled, as after a
+  failed one. Each frozen Event is
   retried in a transaction of its own, with its frozen record locked, and
   the replay is asked for only while the head is still open, so several
   server nodes never ask twice for one. Once any was asked for, it wakes
@@ -379,7 +384,14 @@ defmodule Server.DomainEvents.FrozenEvents do
                        parked.frozen_event_id == parent_as(:frozen).id and
                          parked.status == "replaying" and
                          parked.replay_sent_at <= ^stuck_before
-                 )),
+                 ) or
+                 (is_nil(frozen.next_retry_at) and
+                    not exists(
+                      from parked in ParkedStreamMessageRow,
+                        where:
+                          parked.frozen_event_id == parent_as(:frozen).id and
+                            parked.status == "replaying"
+                    ))),
           order_by: frozen.id,
           select: frozen.id
       )
@@ -422,6 +434,26 @@ defmodule Server.DomainEvents.FrozenEvents do
       nil ->
         retry_head(frozen, head(frozen.id), now)
     end
+  end
+
+  # Nothing drives a frozen Event with no next retry and no replay in
+  # flight: a path that opened its held stream message again without
+  # setting the next retry (a replay its stream claimed and could not send)
+  # leaves it so. Its next retry is scheduled, as after a failed one.
+  defp retry_head(
+         %FrozenEventRow{next_retry_at: nil} = frozen,
+         %ParkedStreamMessageRow{status: "open"},
+         now
+       ) do
+    scheduled =
+      frozen
+      |> Ecto.Changeset.change(
+        next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
+        updated_at: now
+      )
+      |> Repo.update!()
+
+    {:scheduled, scheduled}
   end
 
   defp retry_head(frozen, %ParkedStreamMessageRow{status: "open"} = head, now) do
@@ -492,6 +524,14 @@ defmodule Server.DomainEvents.FrozenEvents do
         "head with bin/server eval " <>
         ~s|'Server.Release.dismiss_parked_stream_message("#{frozen.consumer}", "#{token}", | <>
         ~s|"<Janus admin>", "<reason>")'|
+    )
+  end
+
+  defp warn_retried({:scheduled, frozen}) do
+    Logger.warning(
+      "Event #{frozen.event_id} of consumer #{frozen.consumer} is frozen with no retry " <>
+        "scheduled and no replay in flight: its next retry is due at " <>
+        "#{DateTime.to_iso8601(frozen.next_retry_at)}"
     )
   end
 
