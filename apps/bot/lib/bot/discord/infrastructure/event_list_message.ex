@@ -21,12 +21,21 @@ defmodule Bot.Discord.Infrastructure.EventListMessage do
   def edit(card) do
     %{
       content: "",
-      embeds: [
-        %{title: card.title, fields: Enum.map(card.fields, &%{name: &1.name, value: &1.value})}
-      ],
+      embeds: [embed(card)],
       components: picker(card.picker) ++ ButtonRow.components(card.controls)
     }
   end
+
+  # A list with events has no description; Discord takes none rather
+  # than an empty one.
+  defp embed(%{description: nil} = card),
+    do: %{title: card.title, fields: Enum.map(card.fields, &%{name: &1.name, value: &1.value})}
+
+  defp embed(card), do: Map.put(embed(%{card | description: nil}), :description, card.description)
+
+  # Discord refuses an action row with no component, so a list with no
+  # event has no dropdown at all.
+  defp picker(nil = _no_event), do: []
 
   defp picker(picker) do
     [
