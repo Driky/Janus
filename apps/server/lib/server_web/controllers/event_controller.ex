@@ -19,6 +19,7 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
   alias ServerWeb.Schemas.RecordEventForumPostRequest
+  alias ServerWeb.Schemas.SetPlaceConflict
   alias ServerWeb.Schemas.SetPlaceRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
@@ -477,7 +478,10 @@ defmodule ServerWeb.EventController do
          "application/json", ErrorResponse},
       not_found:
         {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse}
+         "application/json", ErrorResponse},
+      conflict:
+        {"The place cannot be set, and nothing is recorded: the event took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
+         "application/json", SetPlaceConflict}
     ]
 
   # The web layer checks with Identity that the acting Person exists, then
@@ -507,6 +511,28 @@ defmodule ServerWeb.EventController do
     conn
     |> put_status(:forbidden)
     |> json(%{errors: %{detail: "Only the event's organizers may set its place."}})
+  end
+
+  defp place_not_set(conn, :already_took_place) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail: "The event already took place: its place can no longer be set.",
+        reason: "already_took_place"
+      }
+    })
+  end
+
+  defp place_not_set(conn, :already_cancelled) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail: "The event is cancelled: its place can no longer be set.",
+        reason: "already_cancelled"
+      }
+    })
   end
 
   operation :record_forum_post,
