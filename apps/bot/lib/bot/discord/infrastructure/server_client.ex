@@ -371,8 +371,17 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     # The generated spec types a 204 as :ok, while the transport returns
     # {:ok, nil} for its empty body: anything but an error is the 204.
     case Operations.retry_frozen_event(stream_consumer(), event_id, options) do
-      {:error, %Error{reason: reason}} -> {:error, reason}
-      _no_content -> :ok
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Asking for the next retry of frozen Event #{event_id} now",
+          response: "empty answer"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, reason}
+
+      _no_content ->
+        :ok
     end
   end
 
