@@ -43,6 +43,29 @@ defmodule Bot.Discord.Infrastructure.ServerClientAttendanceTest do
     end
   end
 
+  # A first attempt that failed on the server's side may still have
+  # committed; the server answers a repeat confirmation the same and
+  # records nothing more, so the retry is safe either way.
+  @tag :capture_log
+  test "confirm_attendance tries once more when the server fails, saying the server recorded it after the retry",
+       %{bypass: bypass} do
+    answers = [
+      {503, ~s({"errors":{"detail":"Service Unavailable"}})},
+      {200, participation_body()}
+    ]
+
+    answers = start_supervised!({Agent, fn -> answers end})
+
+    Bypass.expect(bypass, "POST", "/api/events/#{@event_id}/confirm-attendance", fn conn ->
+      {status, answer} = Agent.get_and_update(answers, fn [next | later] -> {next, later} end)
+      respond(conn, status, answer)
+    end)
+
+    result = ServerClient.confirm_attendance(@event_id, @person_id)
+
+    assert result == :ok
+  end
+
   describe "confirm_attendance gives a coarse reason and logs why the server did not record it" do
     for {label, status, body, expected_reason} <- [
           {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
