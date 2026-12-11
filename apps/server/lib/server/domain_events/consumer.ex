@@ -12,6 +12,8 @@ defmodule Server.DomainEvents.Consumer do
   it.
   """
 
+  require Logger
+
   alias Server.DomainEvents.{ConsumerPositions, Feed, Position, StoredEvent, StreamCrashes}
 
   @default_batch_size 100
@@ -77,18 +79,40 @@ defmodule Server.DomainEvents.Consumer do
       kind, reason ->
         if database_away?(kind, reason),
           do: :database_away,
-          else: report_crash(consumer, position, kind, reason, __STACKTRACE__)
+          else: report_crash(consumer, event, kind, reason, __STACKTRACE__)
     else
       :ok -> ConsumerPositions.save(consumer, position)
     end
   end
 
-  defp report_crash(consumer, position, kind, reason, stacktrace) do
-    error = Exception.format(kind, reason, stacktrace)
+  defp report_crash(consumer, event, kind, reason, stacktrace) do
+    position = Position.of(event)
+    error = Exception.format(kind, reason, without_arguments(stacktrace))
+    {:ok, report} = StreamCrashes.report(consumer, position, error)
 
-    case StreamCrashes.report(consumer, position, error) do
-      {:ok, %{parked: true}} -> :parked
-      {:ok, %{parked: false}} -> {:crashed, position}
+    Logger.error(
+      "consumer #{consumer} crashed handling the domain event at position " <>
+        "#{Position.to_string(position)}, #{event.type}, envelope ID #{event.event_id}, " <>
+        "crash #{report.crashes} in a row, #{what_next(report)}: " <> error
+    )
+
+    if report.parked, do: :parked, else: {:crashed, position}
+  end
+
+  defp what_next(%{parked: true}), do: "so it is parked and the consumer moves past it"
+  defp what_next(%{parked: false}), do: "so it stops there and tries it again"
+
+  # A frame's arguments can hold whatever the domain event carried: the
+  # crash record and the log keep the arity only.
+  defp without_arguments(stacktrace) do
+    for frame <- stacktrace do
+      case frame do
+        {module, function, arguments, location} when is_list(arguments) ->
+          {module, function, length(arguments), location}
+
+        frame ->
+          frame
+      end
     end
   end
 
