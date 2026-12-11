@@ -8,8 +8,8 @@ defmodule Bot.Discord.Infrastructure.EventViewReply do
   (`Bot.Discord.Infrastructure.OpenEventViewButton`) answers its click
   with it, and `/event view` (`Bot.Discord.Infrastructure.EventCommand`)
   its command. `follow_up/5` sends it in a new private follow-up instead,
-  for an interaction acknowledged as a deferred update of the message it
-  came from, which is left for its handler: the event list's dropdown
+  for an interaction acknowledged as an update of the message it came
+  from, which the view does not replace: the event list's dropdown
   (`Bot.Discord.Infrastructure.OpenListedEventSelect`) answers its pick
   with it.
 

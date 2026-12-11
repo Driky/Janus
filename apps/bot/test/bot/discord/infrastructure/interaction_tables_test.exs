@@ -168,8 +168,10 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
   for {action, {handler, event_tie}} <- SelectRouter.routes() do
     # A pick carries the event ID in its custom ID exactly when its action
-    # is tied to an event, and the value of an option the bot posted, an
-    # event's ID.
+    # is tied to an event, the value of an option the bot posted, an
+    # event's ID, and the message it came from, as the bot drew it, which
+    # an acknowledgement may draw again (an update of the message), so it
+    # is acknowledged as it is in Discord.
     event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
     custom_id = if event_tie == :event, do: "#{action}:#{event_id}", else: action
 

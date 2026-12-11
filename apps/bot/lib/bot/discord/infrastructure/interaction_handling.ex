@@ -91,7 +91,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   What a handler's acknowledgement callback gives: the interaction
   response to send first, within Discord's 3 seconds, and whether the
   handler's work answers later (`{:answer_later, response}`, a deferred
-  reply or update its work edits), or the response is the whole answer
+  reply or update its work edits, or an update of the message the
+  interaction came from that its work follows up), or the response is
+  the whole answer
   (`{:answered, response, answer}`, a form that opens or a private
   message), with how it answered. The handler's work is not called after
   a whole answer.

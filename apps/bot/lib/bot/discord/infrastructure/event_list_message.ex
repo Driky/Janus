@@ -6,8 +6,9 @@ defmodule Bot.Discord.Infrastructure.EventListMessage do
   (component type 3) in an action row of its own, then the list's
   buttons in another (`Bot.Discord.Infrastructure.ButtonRow`). `/events`
   shows the list and its buttons redraw it through this one edit, so
-  each shows the same card. A pick in its dropdown draws it again as the
-  pick handed it back (`as_received/1`), to clear the pick.
+  each shows the same card. A pick in its dropdown is acknowledged with
+  an update that draws it again as the pick handed it back
+  (`as_received/1`), to clear the pick.
   """
 
   alias Bot.Discord.Domain.ButtonId
@@ -28,14 +29,15 @@ defmodule Bot.Discord.Infrastructure.EventListMessage do
   end
 
   @doc """
-  The edit that draws again the event list a pick in its dropdown came
-  from, `message` as Discord handed it back: its embeds and components as
-  received, Nostrum's structs turned back into maps, without the fields
-  Discord left out, a message's embeds or components among them, which
-  the edit then leaves as they are rather than send as null. Discord
+  The update that draws again the event list a pick in its dropdown came
+  from, the data of the pick's acknowledgement, `message` as Discord
+  handed it back: its embeds and components as received, Nostrum's
+  structs turned back into maps, without the fields Discord left out, a
+  message's embeds or components among them, which the update then
+  leaves as they are rather than send as null. Discord
   keeps the option picked shown in the dropdown until its message is
   edited, and sends no interaction for that option picked again, so the
-  edit clears the pick and lets the member pick the same event again.
+  update clears the pick and lets the member pick the same event again.
   """
   @spec as_received(Nostrum.Struct.Message.t()) :: map()
   def as_received(message),
