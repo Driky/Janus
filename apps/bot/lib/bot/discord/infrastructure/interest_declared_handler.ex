@@ -17,4 +17,6 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
     {:ok, _outcome} = EventPosts.follow(event_id, person_id)
     :ok
   end
+
+  def handle_event(_domain_event), do: :ok
 end
