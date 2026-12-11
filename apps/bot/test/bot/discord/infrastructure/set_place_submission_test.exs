@@ -51,11 +51,12 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
       {:ok, %{}}
     end)
 
-    {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+    {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
     assert_received {:acknowledged, %{type: 6}}
     assert_received {:edited, %{embeds: [%{fields: fields}]}}
     assert {expected_field in fields, ended} == {true, :done}
+    refute log =~ @place
   end
 
   # The card stays as it was, still true as of its last draw: a private
@@ -83,10 +84,11 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
         {:ok, %{}}
       end)
 
-      {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+      {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
       assert_received {:followed_up, ^expected_message}
       assert ended == {:refused, reason}
+      refute log =~ @place
     end
   end
 
