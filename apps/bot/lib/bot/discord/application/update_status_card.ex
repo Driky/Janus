@@ -1,15 +1,17 @@
 defmodule Bot.Discord.Application.UpdateStatusCard do
   @moduledoc """
   Updates the status card of an event's post after a change to its roster
-  or its place, with one Discord request: it reads the event as a reader acting for no
-  Person, edits the status card of the post recorded in place, and reads
-  the event again, a second server call, which is no Discord request.
+  or its place, with one Discord request: it reads the event as a reader
+  acting for no Person, edits the status card of the post recorded in
+  place, and reads the event again, a second server call, which is no
+  Discord request.
 
   A change to the roster changes only the counts the card shows, and a
-  change to the place only its Where field: the post's title follows the event's title and its tag the event's status,
-  and duplicates of the post arise only where one is created, which only
-  the drawing of the whole post (`Bot.Discord.Application.DrawEventPost`)
-  does. So it reads neither the post nor the forum, and sweeps nothing.
+  change to the place only its Where field: the post's title follows the
+  event's title and its tag the event's status, and duplicates of the post
+  arise only where one is created, which only the drawing of the whole
+  post (`Bot.Discord.Application.DrawEventPost`) does. So it reads neither
+  the post nor the forum, and sweeps nothing.
 
   1. An event it does not see (a draft, whose place its organizers may
      set, or gone) has no card: nothing to do.

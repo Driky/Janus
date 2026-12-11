@@ -21,12 +21,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   card edited again); an event with no post recorded has its whole post
   drawn instead, six requests when it creates the post. A change to the
   roster or the place (`RosterChanged`, `PlaceSet`) never changes the
-  post's title or tag, and creates no post, so a redraw neither retitles nor retags the post nor sweeps the forum for
-  duplicates. A card has at most one redraw in flight: a change marked
-  meanwhile is picked up by the next, due one window after the one in
-  flight started, or at once when it ends if that is later. A mark stays
-  until a redraw of its card starts, so no change is lost while the card
-  waits.
+  post's title or tag, and creates no post, so a redraw neither retitles
+  nor retags the post nor sweeps the forum for duplicates. A card has at
+  most one redraw in flight: a change marked meanwhile is picked up by the
+  next, due one window after the one in flight started, or at once when it
+  ends if that is later. A mark stays until a redraw of its card starts,
+  so no change is lost while the card waits.
 
   The redraws share a budget of `:requests_per_second` Discord requests in
   any second, counted over the last second as it slides. A redraw starts
