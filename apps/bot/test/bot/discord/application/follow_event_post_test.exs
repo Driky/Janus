@@ -9,6 +9,8 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumTag
 
   setup :set_mox_private
   setup :verify_on_exit!
@@ -19,6 +21,8 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   @guild_id "1100000000000000001"
   @forum_id "1578694137836732426"
   @post_id "1578694137836750001"
+  @bot_user_id "1578564390074974320"
+  @scheduled_tag_id "1578694137836731003"
 
   # The follow-system-line spike's finding: a resolved mention in a message
   # the bot edits makes the person follow the post, and they still follow
@@ -85,6 +89,43 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :no_discord_account}
   end
 
+  # The post the EventPublished handler should have drawn is not recorded
+  # (that run failed, or was killed before recording it). Every handler
+  # for an event makes sure its post exists: the whole post is drawn,
+  # which finds it or creates it, and the Person then follows it.
+  test "draws the whole post of an event with no post recorded, then makes the Person follow it" do
+    unrecorded = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}})
+    mention = %{content: "<@#{@discord_user_id}>", mentions: [@discord_user_id]}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, unrecorded} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, _tag_ids, _message ->
+      send(test_pid, :created)
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, event(%{})} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->
+      send(test_pid, {:text_edited, text})
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
+    assert received_in_order(2) == [:created, {:text_edited, mention}]
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
@@ -128,5 +169,23 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
       },
       changes
     )
+  end
+
+  defp forum do
+    %Forum{
+      id: @forum_id,
+      guild_id: @guild_id,
+      permission_overwrites: [],
+      available_tags: [
+        %ForumTag{
+          id: @scheduled_tag_id,
+          name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        }
+      ],
+      flags: 16
+    }
   end
 end
