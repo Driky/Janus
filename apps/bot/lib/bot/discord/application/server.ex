@@ -182,11 +182,33 @@ defmodule Bot.Discord.Application.Server do
   """
   @type set_place_request :: %{person_id: String.t(), place: String.t() | nil}
 
-  @doc """
-  Sets the place of the event `event_id`, or clears it. Returns the event
-  as the server stored it.
+  @typedoc """
+  Why the server did not set the place: no event the Person may see
+  (`:not_found`); the Person does not organize the event
+  (`:not_an_organizer`); the event took place, is settling up or done
+  (`:already_took_place`); it is cancelled (`:already_cancelled`); the
+  place is over the 1024 characters the server keeps
+  (`:place_too_long`); the server could not be reached, timed out,
+  failed, gave up waiting for the request or limited the bot's rate
+  (`:unavailable`); or it refused the request otherwise (`:rejected`).
   """
-  @callback set_place(event_id :: String.t(), set_place_request()) :: {:ok, Event.t()}
+  @type set_place_failure ::
+          :not_found
+          | :not_an_organizer
+          | :already_took_place
+          | :already_cancelled
+          | :place_too_long
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Sets the place of the event `event_id`, or clears it. The place it
+  already has is answered with the event as it is, the server recording
+  nothing. Returns the event as the server stored it, or a coarse reason,
+  the implementation having logged the whole cause, never the place.
+  """
+  @callback set_place(event_id :: String.t(), set_place_request()) ::
+              {:ok, Event.t()} | {:error, set_place_failure()}
 
   @typedoc """
   Why the server did not record the Person's interest: no event the

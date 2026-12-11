@@ -64,6 +64,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.RosterParticipant
   alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
+  alias Janus.Client.SetPlaceConflict
   alias Janus.Client.SetPlaceRequest
   alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ValidationErrorResponse
@@ -436,13 +437,53 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
   """
   @spec set_place(String.t(), Server.set_place_request(), pos_integer(), keyword()) ::
-          {:ok, Event.t()}
+          {:ok, Event.t()} | {:error, Server.set_place_failure()}
   def set_place(event_id, request, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
     body = %SetPlaceRequest{acting_person_id: request.person_id, place: request.place}
-    {:ok, event} = Operations.set_place(event_id, body, options)
-    {:ok, to_event(event)}
+
+    case Operations.set_place(event_id, body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      # The line names the event and the Person, never the place, which the
+      # member typed.
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Setting the place of event #{event_id} for Person #{request.person_id}",
+          response: "Event"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, set_place_failure(reason, details)}
+    end
   end
+
+  # The 403 is the one the spec describes: the Person does not organize the
+  # event. The 409 says which conflict it is, machine readably, and the
+  # 422 which field it refused: the place, which the member can shorten,
+  # or another, which they cannot put right. A 409 without a reason the
+  # spec describes is refused otherwise.
+  defp set_place_failure({:error_response, 403}, _details), do: :not_an_organizer
+
+  defp set_place_failure({:error_response, 409}, %SetPlaceConflict{
+         errors: %{reason: "already_took_place"}
+       }),
+       do: :already_took_place
+
+  defp set_place_failure({:error_response, 409}, %SetPlaceConflict{
+         errors: %{reason: "already_cancelled"}
+       }),
+       do: :already_cancelled
+
+  defp set_place_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}) do
+    case errors.fields do
+      [%{pointer: "/place"} | _more] -> :place_too_long
+      _other_fields -> :rejected
+    end
+  end
+
+  defp set_place_failure(reason, _details), do: read_failure(reason)
 
   @impl true
   def declare_interest(event_id, person_id),
