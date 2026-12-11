@@ -23,8 +23,12 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace do
 
   @impl true
   def handle(%StoredEvent{type: "EventTookPlace", payload: %{"event_id" => event_id}}) do
-    {:ok, :archived} = ArchiveEvent.run(EctoEventRepository, %{event_id: event_id})
-    :ok
+    case ArchiveEvent.run(EctoEventRepository, %{event_id: event_id}) do
+      {:ok, :archived} -> :ok
+      # Delivered again (a crash before the checkpoint's save, a replay):
+      # nothing more to do.
+      {:ok, :already_done} -> :ok
+    end
   end
 
   def handle(%StoredEvent{}), do: :ok
