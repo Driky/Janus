@@ -102,7 +102,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   def post_marker(event_id), do: "Event ID " <> event_id
 
   defp description(%Event{status: "cancelled", description: description}),
-    do: "Cancelled: this event is off.\n\n" <> EventCard.description(description)
+    do: EventCard.description("Cancelled: this event is off.", description)
 
   defp description(%Event{description: description}), do: EventCard.description(description)
 

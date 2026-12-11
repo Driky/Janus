@@ -49,6 +49,15 @@ defmodule Bot.Discord.Domain.EventCard do
       else: DiscordText.cut(description, @max_description)
   end
 
+  @doc """
+  The card's description led by `line`, a paragraph of its own: the
+  whole cut to the 4096 characters Discord takes, so the event's
+  description, or the line saying it has none, gives way to `line`.
+  """
+  @spec description(String.t(), String.t()) :: String.t()
+  def description(line, description),
+    do: DiscordText.cut(line <> "\n\n" <> description(description), @max_description)
+
   @doc "Whether `value` fits whole in a field: Discord takes 1024 characters."
   @spec fits_in_field?(String.t()) :: boolean()
   def fits_in_field?(value), do: DiscordText.character_count(value) <= @max_field_value
