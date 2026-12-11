@@ -370,6 +370,35 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received :posted
   end
 
+  # Discord refuses a message in a post it closed for quiet, or one a
+  # moderator locked (50083): the post is reopened, its lock left as a
+  # moderator set it, and the notice posted once more.
+  test "reopens a closed post when Discord refuses the notice for it, leaving its lock, and posts once more" do
+    test_pid = self()
+
+    stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id ->
+      send(test_pid, :reopened)
+      :ok
+    end)
+
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice ->
+      send(test_pid, :posted)
+      :ok
+    end)
+
+    assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received :reopened
+    assert_received :posted
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
