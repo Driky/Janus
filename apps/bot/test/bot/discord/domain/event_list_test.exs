@@ -43,6 +43,25 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert field.value == expected_value
   end
 
+  # A call for interest's date may still move, marked as every card marks
+  # it.
+  test "marks a call for interest's start as tentative" do
+    expected_value =
+      "<t:1797098400:F> (<t:1797098400:R>) (tentative)\n" <>
+        "Gauging interest · Your status: Interested"
+
+    tentative =
+      entry(%{
+        status: "gauging_interest",
+        mode: :call_for_interest,
+        participation_status: "interested"
+      })
+
+    [field] = EventList.card(page([tentative]), :first).fields
+
+    assert field.value == expected_value
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
