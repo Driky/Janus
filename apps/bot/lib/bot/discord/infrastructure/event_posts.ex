@@ -183,7 +183,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "the post closed and locked."
 
   @doc "Why a run failed, in words for the log, saying what fixes it where something does."
-  @spec describe(DrawEventPost.failure() | FollowEventPost.failure()) :: String.t()
+  @spec describe(DrawEventPost.failure() | FollowEventPost.failure() | AskToConfirm.failure()) ::
+          String.t()
   def describe({:tag_missing, name}),
     do:
       "the forum has no #{name} tag (someone renamed or deleted it): " <>
@@ -211,6 +212,13 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
     do:
       "the server named no post for the event once its post was drawn and recorded; the " <>
         "retry of the frozen event follows again"
+
+  def describe({:claim_request, :held}),
+    do:
+      "another run holds the claim of its confirm request and may be posting it now (a " <>
+        "second bot of an overlapping deploy, or a run that failed less than its lease ago); " <>
+        "the retry of the frozen event asks nobody once that run completed the request, or " <>
+        "posts what is missing once its claim lapsed"
 
   def describe({step, reason})
       when step in [
