@@ -6,14 +6,20 @@ defmodule Bot.Discord.Application.AskToConfirm do
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
 
   def run(%{drawn: drawn} = ports, request) do
     {:ok, outcome} = DrawEventPost.run(Map.delete(ports, :drawn), request.event_id)
     drawn.(outcome)
 
     case ports.server.get_event(request.event_id, nil) do
-      {:ok, %Event{status: "scheduled"} = event} -> ask_interested(ports, event, request)
-      {:ok, %Event{status: status}} -> {:ok, {:not_scheduled, status}}
+      {:ok, %Event{status: "scheduled"} = event} ->
+        if same_date?(event.schedule, request.schedule),
+          do: ask_interested(ports, event, request),
+          else: {:ok, :date_moved}
+
+      {:ok, %Event{status: status}} ->
+        {:ok, {:not_scheduled, status}}
     end
   end
 
@@ -27,6 +33,12 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
     ask(ports, event, request, user_ids)
   end
+
+  # The date the domain event set, as the event has it now.
+  defp same_date?(%EventSchedule{} = current, set),
+    do:
+      DateTime.compare(current.starts_at, set.starts_at) == :eq and
+        current.time_zone == set.time_zone and current.duration_minutes == set.duration_minutes
 
   defp ask(_ports, _event, _request, []), do: {:ok, :nobody_to_ask}
 
