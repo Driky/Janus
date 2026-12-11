@@ -7,6 +7,8 @@ defmodule Server.DomainEvents.FrozenEventRetriesTest do
   # Freezing logs a warning, which these tests do not check.
   @moduletag :capture_log
 
+  import ExUnit.CaptureLog
+
   alias Server.DomainEvents.{
     Feed,
     FrozenEventRetries,
@@ -18,6 +20,7 @@ defmodule Server.DomainEvents.FrozenEventRetriesTest do
   }
 
   alias Server.DomainEventsFixture.WireEvent
+  alias Server.Test.LogForwarder
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
   @wait 2_000
@@ -36,6 +39,31 @@ defmodule Server.DomainEvents.FrozenEventRetriesTest do
 
       assert_receive {Feed, :appended}, @wait
       assert Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).status == "replaying"
+    end
+
+    # A failure the database will give again, such as a missing table, is
+    # no reason to restart the process, which would fail the same way: it
+    # waits for the next interval, logging each failure as an error. The
+    # table is renamed in the test's transaction, which the process shares
+    # and which rolls back with the test.
+    test "logs an error when a run fails, and keeps running" do
+      :ok = LogForwarder.forward_to_self()
+      interval = 10
+
+      expected_line =
+        "the retry job of the frozen Events failed; it tries again in #{interval} ms:"
+
+      _renamed =
+        Repo.query!("ALTER TABLE domain_events.frozen_events RENAME TO frozen_events_gone")
+
+      log =
+        capture_log(fn ->
+          retries = start_supervised!({FrozenEventRetries, interval: interval})
+          assert_receive {:log, :error, ^expected_line <> _first_cause, ^retries}, @wait
+          assert_receive {:log, :error, ^expected_line <> _second_cause, ^retries}, @wait
+        end)
+
+      refute log =~ "terminating"
     end
   end
 
