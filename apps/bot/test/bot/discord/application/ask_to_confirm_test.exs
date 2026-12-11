@@ -216,6 +216,28 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, :asked_already}
   end
 
+  # A run posted the whole request and was stopped before it completed it
+  # (killed at its timeout, its completion failed): the run that resumes
+  # it finds it all posted, and completes it, so no later run looks again.
+  test "completes a resumed request its lookup finds posted whole" do
+    test_pid = self()
+    stub_draw(event(%{}))
+    stub_claim(:resumed)
+    stub_roster([@interested_user_id])
+
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after ->
+      {:ok, [posted_request([@interested_user_id], @event_version)]}
+    end)
+
+    expect(Bot.ServerMock, :complete_one_time_effect, fn @effect ->
+      send(test_pid, :completed)
+      :ok
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, :asked_already}
+    assert_received :completed
+  end
+
   # Discord gives at most 100 messages a page: a full page may have more
   # after it, read from its greatest ID on, until a page that is not full,
   # the end of the post. The request a first run posted after a long chat
