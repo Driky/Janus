@@ -341,6 +341,18 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.cancel(cancelled, @drafter) == {:ok, cancelled, []}
   end
 
+  # The follow-ups it unlocks, remaining expenses, make sense once it is
+  # over: its end, the start plus the duration, has passed.
+  test "marks a scheduled event as took place once its end has passed" do
+    {event, _event_drafted} = draft()
+    scheduled = %{event | status: :scheduled}
+    after_its_end = DateTime.add(Schedule.ends_at(@schedule), 1, :second)
+
+    {:ok, took_place, _recorded} = Event.mark_took_place(scheduled, after_its_end)
+
+    assert took_place.status == :took_place
+  end
+
   # The invariants the table's checks hold too: a forum post reference
   # exactly once the event was published, cancelled or not, and its first
   # post kept whatever is recorded after it. Each command answers as a
