@@ -24,7 +24,14 @@ defmodule Server.DomainEvents.StreamCrashes do
 
   import Ecto.Query
 
-  alias Server.DomainEvents.{ConsumerPositions, ParkedStreamMessages, Position, StreamCrashRow}
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    FrozenEvents,
+    ParkedStreamMessages,
+    Position,
+    StreamCrashRow
+  }
+
   alias Server.Repo
 
   @default_park_after_crashes 3
@@ -55,7 +62,15 @@ defmodule Server.DomainEvents.StreamCrashes do
     end
   end
 
+  # The locks come in the one order every write touching a frozen Event
+  # takes them (see Server.DomainEvents.FrozenEvents): the frozen record of
+  # a held position first, then the consumer's checkpoint, then the crash
+  # record, then the parked record, so a crash report never waits in a
+  # circle with a freeze, a hold or a checkpoint save of an overlapping
+  # consumer.
   defp record(consumer, position, error) do
+    _frozen = FrozenEvents.lock_of_held(consumer, position)
+    :ok = ConsumerPositions.lock(consumer)
     crashes = count(consumer, position, error)
 
     if crashes >= park_after_crashes() do

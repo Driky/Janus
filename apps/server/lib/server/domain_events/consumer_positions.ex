@@ -81,6 +81,25 @@ defmodule Server.DomainEvents.ConsumerPositions do
   end
 
   @doc """
+  Locks the checkpoint of `consumer`, in the caller's transaction, so that
+  a write that takes the crash record or a parked record after it (a crash
+  report) takes the locks in the order a save does: the checkpoint first,
+  then the crash record. A consumer with no checkpoint has nothing to lock.
+  """
+  @spec lock(String.t()) :: :ok
+  def lock(consumer) when is_binary(consumer) do
+    _row =
+      Repo.one(
+        from row in ConsumerPositionRow,
+          where: row.consumer == ^consumer,
+          lock: "FOR UPDATE",
+          select: row.consumer
+      )
+
+    :ok
+  end
+
+  @doc """
   Clears the checkpoint of `consumer`, so that it reads the outbox from
   the start, and returns the consumers it cleared: `[consumer]`, or `[]`
   when it had none. Clearing one that is already clear is no error. It
