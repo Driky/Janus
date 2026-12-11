@@ -143,7 +143,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   # The partial index events_scheduled_by_end_index serves it: the
-  # expression of the end is the index's, word for word.
+  # expression of the end is the index's, word for word, and the status
+  # is the literal of its predicate, not a parameter, so the planner can
+  # prove the predicate under a generic plan too, which knows no
+  # parameter's value.
   @impl true
   @spec ended_scheduled(DateTime.t(), Event.t() | nil, pos_integer()) :: [Event.t()]
   def ended_scheduled(%DateTime{} = now, after_event, limit) do
@@ -151,7 +154,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
     from(record in EventRecord,
       where:
-        record.status == ^:scheduled and
+        fragment("? = 'scheduled'", record.status) and
           ends_at(record) < type(^naive_now, :naive_datetime_usec),
       order_by: [ends_at(record), record.id],
       limit: ^limit
