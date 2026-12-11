@@ -12,8 +12,8 @@ defmodule Server.EventPlanning.Application.ArchiveEvent do
   checks no ledger. The story that records expenses adds the condition: an
   event that took place with expenses goes on to Settling up instead.
 
-  An archiving is refused, recording nothing, for an ID no event has
-  (`:not_found`) and for an event that did not take place
+  An archiving is refused, recording nothing, for an ID no event has, or
+  one that is no EventId (`:not_found`) and for an event that did not take place
   (`:not_took_place`). An event done already is answered so
   (`:already_done`), recording nothing, so the policy that runs again
   after a crash, a replay or a reset checkpoint is harmless.
@@ -43,9 +43,18 @@ defmodule Server.EventPlanning.Application.ArchiveEvent do
   """
   @spec run(module(), input()) :: {:ok, :archived | :already_done} | {:error, error()}
   def run(events, input) do
-    with {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
+    with {:ok, event_id} <- event_id(input.event_id),
+         {:ok, event} <- events.fetch(event_id),
          {:ok, archived, recorded} <- Event.archive(event) do
       store(events, archived, recorded)
+    end
+  end
+
+  # No event has an ID that is no EventId.
+  defp event_id(event_id) do
+    case EventId.new(event_id) do
+      {:ok, event_id} -> {:ok, event_id}
+      {:error, {:invalid, _message}} -> {:error, :not_found}
     end
   end
 
