@@ -105,6 +105,68 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
              {{:error, {:post_notice, :missing_permissions}}, true, false}
   end
 
+  # Each way a run ends without a failure is logged, the Persons named by
+  # PersonId alone: nothing to tell, or the post gone, holds no Event
+  # back, and an organizer with no Discord account (a web-only Person)
+  # cannot be told until email exists.
+  for {label, arrangement, expected_line} <- [
+        {"an organizer it could not mention", :web_only_organizer,
+         "[info] Organizer 01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e12 of event 0193f1a2-7b3c-7def-8123-456789abcdef is not told that Person 01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10 withdrew: they have no Discord account to mention, and email is not built yet."},
+        {"no organizer left to mention", :no_organizer_to_mention,
+         "[info] Nobody is told that Person 01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10 withdrew from event 0193f1a2-7b3c-7def-8123-456789abcdef: no organizer is left to mention."},
+        {"a participant who came back", :came_back,
+         "[info] Nobody is told that Person 01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10 withdrew from event 0193f1a2-7b3c-7def-8123-456789abcdef: the Person is no longer Withdrawn, having come back since."},
+        {"a post a moderator deleted", :post_gone,
+         "[warning] Nobody is told that Person 01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10 withdrew from event 0193f1a2-7b3c-7def-8123-456789abcdef: its forum post 1578694137836750001 is gone from Discord (a moderator deleted it), and no other post can be recorded for the event."}
+      ] do
+    test "logs #{label}, and succeeds" do
+      arrange(unquote(arrangement))
+
+      {result, log} = with_log(fn -> ParticipantWithdrewHandler.handle_event(withdrew()) end)
+
+      assert {result, log =~ unquote(expected_line)} == {:ok, true}
+    end
+  end
+
+  defp arrange(:web_only_organizer) do
+    organizers = [
+      %EventOrganizer{
+        person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e12",
+        display_name: "Cy",
+        discord_user_id: nil
+      },
+      %EventOrganizer{
+        person_id: @organizer_id,
+        display_name: "Ada",
+        discord_user_id: @organizer_discord_user_id
+      }
+    ]
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      {:ok, %{event() | organizers: organizers}}
+    end)
+
+    stub(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+  end
+
+  defp arrange(:no_organizer_to_mention),
+    do:
+      stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+        {:ok, %{event() | organizers: []}}
+      end)
+
+  defp arrange(:came_back),
+    do:
+      stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+        {:ok, %PersonalEventView{event: event(), participation_status: "going", roster: []}}
+      end)
+
+  defp arrange(:post_gone),
+    do:
+      stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id ->
+        {:error, :unknown_channel}
+      end)
+
   defp withdrew do
     %ParticipantWithdrew{
       id: @envelope_id,
