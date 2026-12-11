@@ -83,6 +83,24 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # A call for interest may carry a tentative date, which the API gives as
+  # its schedule.
+  test "POST /api/events drafts a call for interest with a tentative date and answers 201 with its mode and that date, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    request =
+      register_person!()
+      |> draft_request(discord_server_id)
+      |> Map.put("mode", "call_for_interest")
+
+    expected = {"draft", "call_for_interest", "2099-06-12T16:00:00Z"}
+
+    conn = post_json(conn, ~p"/api/events", request)
+
+    body = json_response(conn, 201)
+    assert {body["status"], body["mode"], body["schedule"]["starts_at"]} == expected
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
   # The zone of a draft prefills its organizer's next form.
   test "POST /api/events remembers the draft's time zone as its organizer's", %{
     conn: conn,
