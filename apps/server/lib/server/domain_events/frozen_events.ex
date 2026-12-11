@@ -47,6 +47,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   @automatic_retry "automatic retry"
   @resume "resume"
 
+  # Emitted once per frozen Event that resumed, with how long it was frozen
+  # in ms; ServerWeb.Telemetry counts it.
+  @resumed_event [:server, :domain_events, :frozen_event, :resumed]
+
   # The retry schedule's defaults, which config/config.exs sets too: the
   # first retry this long after the freeze, in ms.
   @default_first_retry_delay 30_000
@@ -298,13 +302,33 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   @doc """
   Announces what `after_outcome/3` did, once its transaction committed:
-  wakes the streams when it asked for a replay. Takes `:pubsub` as
+  wakes the streams when it asked for a replay, and, once the Event
+  resumed, logs it at info, emits
+  `[:server, :domain_events, :frozen_event, :resumed]` and wakes the
+  streams, which send the consumer the resume notice. Takes `:pubsub` as
   `Server.DomainEvents.ParkedStreamMessages.replay/4` does.
   """
   @spec announce_followup(followup(), keyword()) :: :ok
   def announce_followup(:none, _options), do: :ok
   def announce_followup(:next_requested, options), do: ParkedStreamMessages.wake_streams(options)
-  def announce_followup({:resumed, _resumed}, _options), do: :ok
+  # The stream sends the resume notice, so the consumer redraws the Event:
+  # woken, it sends it at once.
+  def announce_followup({:resumed, resumed}, options) do
+    frozen_for = DateTime.diff(resumed.resumed_at, resumed.frozen_at, :millisecond)
+
+    Logger.info(
+      "resumed Event #{resumed.event_id} for consumer #{resumed.consumer}, frozen since " <>
+        "#{DateTime.to_iso8601(resumed.frozen_at)} (#{frozen_for} ms): every stream message " <>
+        "held back for it was handled or dismissed"
+    )
+
+    :telemetry.execute(@resumed_event, %{count: 1, duration: frozen_for}, %{
+      consumer: resumed.consumer,
+      event_id: resumed.event_id
+    })
+
+    ParkedStreamMessages.wake_streams(options)
+  end
 
   # The frozen Event's head: its open or replaying held record with the
   # lowest position. Only the head is ever replayed or dismissed; the
