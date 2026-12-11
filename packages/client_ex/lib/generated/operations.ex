@@ -129,7 +129,7 @@ defmodule Janus.Client.Operations do
   @doc """
   Decline a published event, Can't make it, the Person becoming Declined
 
-  Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster.
+  Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster. A participant who withdrew (withdrawParticipation) cannot decline: Declined would let them skip the rule that they come back on their own only while the event accepts new attendees, and would lose that they withdrew.
 
   ## Request Body
 
@@ -402,7 +402,7 @@ defmodule Janus.Client.Operations do
   @doc """
   Read the Discord account linked to a Person
 
-  Domain events and every context but Identity and Access name Persons by PersonId alone; a client that mentions a Person in Discord reads their Discord account here. The bot reads it when a Person declared interest, to make them follow the event's post.
+  Domain events and every context but Identity and Access name Persons by PersonId alone; a client that mentions a Person in Discord, or names one it cannot mention, reads their Discord account and display name here. The bot reads it when a Person declared interest, to make them follow the event's post, and when a participant withdrew, to name them to the organizers.
   """
   @spec get_person_discord_account(person_id :: String.t(), opts :: keyword) ::
           {:ok, Janus.Client.PersonDiscordAccount.t()} | {:error, Janus.Client.Error.t()}
@@ -914,6 +914,46 @@ defmodule Janus.Client.Operations do
         {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {409, {Janus.Client.SetPlaceConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Withdraw from a published event, the participant becoming Withdrawn
+
+  Both clients may call it: the bot for the Person its interaction resolved (the Overview tab's Withdraw button), the web app for the Person of its signed-in session. A participant on the event's roster, Interested or Going, withdraws: it records ParticipantWithdrew, then RosterChanged, from which the bot tells the event's organizers and redraws its status card. The participation is kept, Withdrawn: they stay a participant, off the roster, and come back on their own by declaring interest (declareInterest) while the event accepts new attendees; confirmAttendance refuses them as not on the roster, and declineParticipation refuses them as withdrawn. A participant already Withdrawn is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The participant withdrawing
+  """
+  @spec withdraw_participation(
+          event_id :: String.t(),
+          body :: Janus.Client.WithdrawParticipationRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Participation.t()} | {:error, Janus.Client.Error.t()}
+  def withdraw_participation(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :withdraw_participation},
+      url: "/api/events/#{event_id}/withdraw",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.WithdrawParticipationRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Participation, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.WithdrawParticipationConflict, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],

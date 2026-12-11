@@ -140,6 +140,29 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
   @callback fetch_message(channel_id :: pos_integer(), message_id :: pos_integer()) ::
               {:ok, Message.t()} | api_error()
 
+  @doc """
+  One page of a channel's messages after the message `after_id` (`GET
+  /channels/{channel id}/messages?after=...&limit=100`), at most 100, in
+  the order Discord gives them: newest first.
+  """
+  @callback list_channel_messages(channel_id :: pos_integer(), after_id :: pos_integer()) ::
+              {:ok, [Message.t()]} | api_error()
+
+  @doc """
+  Posts a message in a channel, such as a forum post (`POST
+  /channels/{channel id}/messages`), with the `content`, `embeds` and
+  `allowed_mentions` in `message`, the last in Nostrum's forms.
+  """
+  @callback create_message(channel_id :: pos_integer(), message :: map()) ::
+              {:ok, Message.t()} | api_error()
+
+  @doc """
+  Deletes a message of a channel, such as a forum post (`DELETE
+  /channels/{channel id}/messages/{message id}`).
+  """
+  @callback delete_message(channel_id :: pos_integer(), message_id :: pos_integer()) ::
+              {:ok} | api_error()
+
   @doc "Deletes a channel, such as a forum post (`DELETE /channels/{id}`)."
   @callback delete_channel(channel_id :: pos_integer()) ::
               {:ok, Nostrum.Struct.Channel.t()} | api_error()

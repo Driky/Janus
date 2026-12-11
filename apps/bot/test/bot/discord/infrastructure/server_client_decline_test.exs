@@ -51,6 +51,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
           {"an event that no longer takes a decline", 409,
            ~s({"errors":{"detail":"No longer open.","reason":"no_longer_open"}}),
            :no_longer_open},
+          {"a participant who withdrew", 409,
+           ~s({"errors":{"detail":"Withdrew.","reason":"withdrawn"}}), :withdrawn},
           {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
           {"a refusal of the bot's request", 422, ~s({"errors":{"detail":"x"}}), :rejected},
           {"a conflict it does not describe", 409, ~s({"errors":{"detail":"Conflict"}}),

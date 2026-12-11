@@ -17,9 +17,13 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
   organizers; a draft its organizer sees is not published
   (`:not_published`); and an event that took place, is settling up, done
   or cancelled is no longer open (`:no_longer_open`) (see
-  `Server.EventPlanning.Domain.Event.takes_decline/1`). A Person already
-  Declined is answered with their participation, and nothing is recorded,
-  so a repeat click reads as the first one did.
+  `Server.EventPlanning.Domain.Event.takes_decline/1`); and a participant
+  who withdrew is refused as withdrawn (`:withdrawn`), since Declined
+  would let them skip the rule that they come back on their own only while
+  the event accepts new attendees (see
+  `Server.EventPlanning.Domain.Participation.decline_participation/3`). A
+  Person already Declined is answered with their participation, and
+  nothing is recorded, so a repeat click reads as the first one did.
 
   Whether the acting Person exists is not checked here: the web layer asks
   the Identity and Access context before it calls this use case, so the
@@ -56,7 +60,7 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
   @type input :: %{event_id: String.t(), acting_person_id: String.t()}
 
   @typedoc "Why a decline was refused, nothing being recorded."
-  @type error :: :not_found | :not_published | :no_longer_open
+  @type error :: :not_found | :not_published | :no_longer_open | :withdrawn
 
   @doc """
   Runs the use case with `events`, an implementation of

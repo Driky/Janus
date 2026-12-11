@@ -136,13 +136,14 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonalEventViewTest do
     end
 
     # The generated client decodes the participation statuses as the API
-    # lists them, so far `interested`, `going` and `declined`, the last
-    # for the Person's own status only. A server deployed ahead of the bot
-    # with a status the bot does not know yet, such as Withdrawn, is
-    # refused until the bot is redeployed with the contract that adds it.
+    # lists them, so far `interested`, `going`, `declined` and
+    # `withdrawn`, the last two for the Person's own status only. A server
+    # deployed ahead of the bot with a status the bot does not know yet,
+    # such as Removed, is refused until the bot is redeployed with the
+    # contract that adds it.
     for {label, participation_status, roster_status} <- [
-          {"the Person's own status", "withdrawn", "interested"},
-          {"a participant's status on the roster", "interested", "withdrawn"}
+          {"the Person's own status", "removed", "interested"},
+          {"a participant's status on the roster", "interested", "removed"}
         ] do
       test "when the server gives a participation status the API does not list yet as #{label}",
            %{bypass: bypass, base_url: base_url} do

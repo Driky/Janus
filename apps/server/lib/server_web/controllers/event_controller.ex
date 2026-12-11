@@ -26,19 +26,23 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.SetPlaceConflict
   alias ServerWeb.Schemas.SetPlaceRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
+  alias ServerWeb.Schemas.WithdrawParticipationConflict
+  alias ServerWeb.Schemas.WithdrawParticipationRequest
 
   # Before the cast, so a client other than the bot gets 403 for any
   # Discord server it states, whatever the spec would make of it. Every
   # action runs it but publishing, declaring interest, confirming
-  # attendance, declining and cancelling, which take no Discord server and
-  # refuse one in the cast, from any client, as a field the spec does not
-  # describe. An action added later runs it unless it is listed here.
+  # attendance, declining, withdrawing and cancelling, which take no Discord
+  # server and refuse one in the cast, from any client, as a field the spec
+  # does not describe. An action added later runs it unless it is listed
+  # here.
   plug ServerWeb.RequireBotForDiscordServer
        when action not in [
               :publish,
               :declare_interest,
               :confirm_attendance,
               :decline_participation,
+              :withdraw_participation,
               :cancel,
               :set_place
             ]
@@ -481,7 +485,7 @@ defmodule ServerWeb.EventController do
     operation_id: "declineParticipation",
     summary: "Decline a published event, Can't make it, the Person becoming Declined",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster.",
+      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster. A participant who withdrew (withdrawParticipation) cannot decline: Declined would let them skip the rule that they come back on their own only while the event accepts new attendees, and would lose that they withdrew.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person declining", "application/json", DeclineParticipationRequest, required: true},
@@ -494,7 +498,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
-        {"The event takes no decline, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open). The reasons are checked in that order",
+        {"The Person cannot decline, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Person withdrew from it (reason withdrawn). The reasons are checked in that order",
          "application/json", DeclineParticipationConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
@@ -541,6 +545,81 @@ defmodule ServerWeb.EventController do
 
   defp not_declined_detail(:no_longer_open),
     do: "The event no longer takes a decline: it took place, is settling up, done or cancelled."
+
+  defp not_declined_detail(:withdrawn),
+    do:
+      "The Person withdrew from the event: they come back by declaring interest, while the event accepts new attendees, and cannot decline instead."
+
+  operation :withdraw_participation,
+    operation_id: "withdrawParticipation",
+    summary: "Withdraw from a published event, the participant becoming Withdrawn",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved (the Overview tab's Withdraw button), the web app for the Person of its signed-in session. A participant on the event's roster, Interested or Going, withdraws: it records ParticipantWithdrew, then RosterChanged, from which the bot tells the event's organizers and redraws its status card. The participation is kept, Withdrawn: they stay a participant, off the roster, and come back on their own by declaring interest (declareInterest) while the event accepts new attendees; confirmAttendance refuses them as not on the roster, and declineParticipation refuses them as withdrawn. A participant already Withdrawn is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The participant withdrawing", "application/json", WithdrawParticipationRequest,
+       required: true},
+    responses: [
+      ok:
+        {"The participant is Withdrawn, off the event's roster: newly, or as they were already",
+         "application/json", Participation},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The Person cannot withdraw, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Person is not on its roster, with no participation or Declined (reason not_on_roster). The reasons are checked in that order",
+         "application/json", WithdrawParticipationConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning withdraws that Person.
+  def withdraw_participation(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, participation} <- Server.EventPlanning.withdraw_participation(input) do
+      json(conn, %{
+        event_id: participation.event_id.value,
+        person_id: participation.person_id.value,
+        status: Atom.to_string(participation.status)
+      })
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        not_withdrawn(conn, reason)
+    end
+  end
+
+  defp not_withdrawn(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp not_withdrawn(conn, reason) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{errors: %{detail: not_withdrawn_detail(reason), reason: Atom.to_string(reason)}})
+  end
+
+  defp not_withdrawn_detail(:not_published),
+    do: "The event is not published: it has no roster to withdraw from while it is a draft."
+
+  defp not_withdrawn_detail(:no_longer_open),
+    do:
+      "The event no longer takes a withdrawal: it took place, is settling up, done or cancelled."
+
+  defp not_withdrawn_detail(:not_on_roster),
+    do:
+      "The Person is not on the event's roster, Interested or Going, so has nothing to withdraw from."
 
   operation :cancel,
     operation_id: "cancelEvent",

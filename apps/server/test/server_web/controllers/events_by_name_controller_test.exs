@@ -48,9 +48,13 @@ defmodule ServerWeb.EventsByNameControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
-  # The Going and Can't make it buttons set the member's status, which
+  # The Going, Can't make it and Withdraw buttons set the member's status, which
   # each suggestion gives as the API spec names it.
-  for {status, answer} <- [{"going", :confirm_attendance}, {"declined", :decline_participation}] do
+  for {status, answer} <- [
+        {"going", :confirm_attendance},
+        {"declined", :decline_participation},
+        {"withdrawn", :withdraw_participation}
+      ] do
     test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events gives a member who is #{status} their status",
          %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
       member_id = register_person!(discord_user_id)

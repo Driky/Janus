@@ -46,7 +46,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   `InterestDeclared` handler is critical by the first rule
   (`Bot.Discord.Infrastructure.InterestDeclaredHandler`): following the
   event's post is a one-time effect no redraw repeats, and the messages
-  later posted in the post rely on it. A handler that converges, and
+  later posted in the post rely on it. The `ParticipantWithdrew` handler
+  is critical by the second
+  (`Bot.Discord.Infrastructure.ParticipantWithdrewHandler`): its notice to
+  the organizers is a one-time message no later domain event of the Event
+  repeats. A handler that converges, and
   whose failure a later domain event repairs, as the `RosterChanged`,
   `ParticipationDeclined` and `PlaceSet` handlers' do, is not critical: it leaves
   `critical?/0` out, and its failure is logged and moved past, the next

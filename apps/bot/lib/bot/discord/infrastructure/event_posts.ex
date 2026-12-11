@@ -16,12 +16,20 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   both. `follow/2` runs `Bot.Discord.Application.FollowEventPost`, which
   makes a Person who declared interest follow the post, drawing it first
   when none is recorded, for the `InterestDeclared` handler, which logs
-  how it went.
+  how it went. `notify_withdrawal/3` runs
+  `Bot.Discord.Application.NotifyWithdrawal`, which tells the organizers
+  in the post that a participant withdrew, drawing it first when none is
+  recorded, for the `ParticipantWithdrew` handler, which logs how it
+  went.
 
   It logs, once for every caller, what only the log can say: a post
   recorded that a moderator deleted, which the bot leaves be;
   duplicates of the post Discord refused to delete; and a sweep for
-  duplicates that stopped, out of time or refused by Discord. Once the
+  duplicates that stopped, out of time or refused by Discord; and, for a
+  withdrawal notice, a duplicate notice Discord refused to delete or left
+  for want of time, which stays until a moderator deletes it, or its
+  sweep stopped, after which duplicates may remain (at info when the run
+  found the notice posted already, and so posted none). Once the
   post is recorded, the organizer's Refresh of the event's setup card
   (or Publish clicked again), while they still have the card, sweeps the
   forum again and tries those duplicates again; a refusal for a lasting
@@ -32,6 +40,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Application.FollowEventPost
+  alias Bot.Discord.Application.NotifyWithdrawal
   alias Bot.Discord.Application.UpdateStatusCard
   alias Bot.Discord.Infrastructure.RedrawTally
   alias Bot.Discord.Infrastructure.TalliedForumPosts
@@ -88,6 +97,61 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def follow(event_id, person_id) do
     ports = Map.put(ports(), :drawn, &log_outcome(event_id, &1))
     FollowEventPost.run(ports, event_id, person_id)
+  end
+
+  @doc """
+  Tells the organizers of the event `event_id` that the Person
+  `person_id` withdrew, for the domain event `envelope_id` (see
+  `Bot.Discord.Application.NotifyWithdrawal`), with the ports a drawing of
+  the post runs with and the post's messages, since it may draw the post
+  first, and logs how each such drawing ended, as `draw/1` does.
+  """
+  @spec notify_withdrawal(String.t(), String.t(), String.t()) ::
+          {:ok, NotifyWithdrawal.outcome()} | {:error, NotifyWithdrawal.failure()}
+  def notify_withdrawal(envelope_id, event_id, person_id) do
+    messages = Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :post_messages)
+
+    ports =
+      ports()
+      |> Map.put(:messages, messages)
+      |> Map.put(:handler_timeout, handler_timeout())
+      |> Map.put(:drawn, &log_outcome(event_id, &1))
+      |> Map.put(:swept, &log_sweep(event_id, &1))
+
+    NotifyWithdrawal.run(ports, envelope_id, event_id, person_id)
+  end
+
+  # The notice is posted whatever its sweep met: what the sweep left is
+  # warned of, naming the post and each message.
+  defp log_sweep(_event_id, :swept), do: :ok
+
+  defp log_sweep(event_id, {:duplicates_left, post_id, left}) do
+    for {message_id, reason} <- left do
+      Logger.warning(
+        "The forum post #{post_id} of event #{event_id} keeps a duplicate withdrawal notice, " <>
+          "message #{message_id}, #{describe_left_notice(reason)}. The notice is posted; " <>
+          "the duplicate stays until a moderator deletes it."
+      )
+    end
+  end
+
+  defp log_sweep(event_id, {:sweep_stopped, post_id, :posted, failure}) do
+    Logger.warning(
+      "The sweep for duplicate withdrawal notices in the forum post #{post_id} of event " <>
+        "#{event_id} stopped: #{describe_stopped_notice_sweep(failure)}. The notice is " <>
+        "posted; duplicates may remain until a moderator deletes them."
+    )
+  end
+
+  # A run that found its notice posted already posted nothing that could
+  # be a duplicate: its stopped sweep is no sign of one.
+  defp log_sweep(event_id, {:sweep_stopped, post_id, :already_posted, failure}) do
+    Logger.info(
+      "The sweep for duplicate withdrawal notices in the forum post #{post_id} of event " <>
+        "#{event_id} stopped: #{describe_stopped_notice_sweep(failure)}. The notice was " <>
+        "posted already and this run posted none; duplicates of other runs may remain until " <>
+        "a moderator deletes them."
+    )
   end
 
   defp logged({:ok, outcome}, event_id) do
@@ -147,7 +211,11 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "the post closed and locked."
 
   @doc "Why a run failed, in words for the log, saying what fixes it where something does."
-  @spec describe(DrawEventPost.failure() | FollowEventPost.failure()) :: String.t()
+  @spec describe(
+          DrawEventPost.failure()
+          | FollowEventPost.failure()
+          | NotifyWithdrawal.failure()
+        ) :: String.t()
   def describe({:tag_missing, name}),
     do:
       "the forum has no #{name} tag (someone renamed or deleted it): " <>
@@ -177,7 +245,13 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "retry of the frozen event follows again"
 
   def describe({step, reason})
-      when step in [:read_event, :read_discord_account, :read_participation, :record_post],
+      when step in [
+             :read_event,
+             :read_discord_account,
+             :read_person,
+             :read_participation,
+             :record_post
+           ],
       do: "the server failed at #{step}: #{inspect(reason)}"
 
   def describe({step, reason}), do: "Discord refused at #{step}: #{inspect(reason)}"
@@ -202,6 +276,86 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def describe_follow(failure), do: describe(failure)
 
   @doc """
+  Why a withdrawal notice failed, in words for the log, as `describe/1`
+  says it, but for time running out, which the retry of the frozen event
+  repairs, not a Refresh, which does not unfreeze it: the search for the
+  notice says it ran out of time and how many pages it read.
+  """
+  @spec describe_notify(NotifyWithdrawal.failure()) :: String.t()
+  def describe_notify(:no_time_to_notify),
+    do:
+      "too little time was left before the handler timeout to start telling the organizers; " <>
+        "the retry of the frozen event tells them"
+
+  # A search that read no page did not run out of time for the post's
+  # size: the drawing of the post or the reads before it used the time,
+  # as on the retry within a run, which starts with little more than an
+  # attempt's time.
+  def describe_notify({:search_out_of_time, 0}),
+    do:
+      "too little time was left before the handler timeout to read the first page of the " <>
+        "post's messages, the drawing of the post or the reads before it having used the " <>
+        "time; the retry of the frozen event searches again"
+
+  # Each run reads pages only while an attempt's time is left, so the
+  # search covers about the messages it can page through in that time: a
+  # post with more since the withdrawal ends every run so, the event
+  # frozen until a Janus admin dismisses the held domain event.
+  def describe_notify({:search_out_of_time, pages_read}),
+    do:
+      "the search for the notice in the post ran out of time after reading #{pages_read} " <>
+        "pages of its messages since the withdrawal; the retry of the frozen event searches " <>
+        "again, but a post with more messages since the withdrawal than a run can read in " <>
+        "time keeps the event frozen until a Janus admin dismisses the held domain event"
+
+  def describe_notify(:out_of_time),
+    do:
+      "too little time was left before the handler timeout to draw the post; the retry of " <>
+        "the frozen event draws it and tells the organizers"
+
+  # The notice is posted: the retry finds it and tells nobody again, and
+  # only closes the post, as for any cancelled or done event found open.
+  def describe_notify(:no_time_to_close),
+    do:
+      "the notice is posted, but too little time was left before the handler timeout to " <>
+        "close the post of the event, cancelled or done since; the retry of the frozen " <>
+        "event finds the notice posted and closes the post"
+
+  def describe_notify({:no_time_to_retry, failure}),
+    do:
+      "#{describe_notify(failure)}, and too little time was left before the handler timeout " <>
+        "to try again"
+
+  def describe_notify(failure), do: describe(failure)
+
+  @doc """
+  Why the sweep for duplicates of a withdrawal notice left one, in words
+  for the log, as a clause on the message: Discord refused to delete it,
+  or the run had too little time left to try.
+  """
+  @spec describe_left_notice(term()) :: String.t()
+  def describe_left_notice(:no_time_to_delete),
+    do: "that the sweep had too little time left before the handler timeout to delete"
+
+  def describe_left_notice(refusal), do: "that Discord refused to delete: #{inspect(refusal)}"
+
+  @doc """
+  Why a sweep for duplicates of a withdrawal notice stopped, in words for
+  the log: the notice is posted by then, so time running out only cut the
+  sweep short, after the pages it read.
+  """
+  @spec describe_stopped_notice_sweep(
+          {:read_messages, term()}
+          | {:search_out_of_time, non_neg_integer()}
+        ) :: String.t()
+  def describe_stopped_notice_sweep({:search_out_of_time, pages_read}),
+    do:
+      "too little time was left before the handler timeout to read the next page of the " <>
+        "post's messages, after reading #{pages_read}"
+
+  def describe_stopped_notice_sweep(failure), do: describe(failure)
+
+  @doc """
   Why a sweep for duplicates stopped, in words for the log: the post is
   drawn by then, so time running out only cut the sweep short.
   """
@@ -217,16 +371,16 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   defp ports do
     config = Application.fetch_env!(:bot, :event_post)
 
-    handler_timeout =
-      Keyword.fetch!(Application.fetch_env!(:bot, :domain_event_stream), :handler_timeout)
-
     %{
       server: Application.fetch_env!(:bot, :server),
       forums: Keyword.fetch!(config, :forums),
       posts: Keyword.fetch!(config, :forum_posts),
       retry_delay: Keyword.fetch!(config, :retry_delay),
-      deadline: System.monotonic_time(:millisecond) + handler_timeout,
+      deadline: System.monotonic_time(:millisecond) + handler_timeout(),
       attempt_time: Keyword.fetch!(config, :attempt_time)
     }
   end
+
+  defp handler_timeout,
+    do: Keyword.fetch!(Application.fetch_env!(:bot, :domain_event_stream), :handler_timeout)
 end

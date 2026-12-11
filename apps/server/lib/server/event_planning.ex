@@ -46,6 +46,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Application.SetPlace
+  alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -162,6 +163,18 @@ defmodule Server.EventPlanning do
           {:ok, Participation.t()} | {:error, DeclineParticipation.error()}
   def decline_participation(input),
     do: DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  Withdraws a participant on an event's roster, Interested or Going, who
+  becomes Withdrawn, off it, recording `ParticipantWithdrew`, then
+  `RosterChanged`, or answers one Withdrawn already as they are,
+  recording nothing; see
+  `Server.EventPlanning.Application.WithdrawParticipation`.
+  """
+  @spec withdraw_participation(WithdrawParticipation.input()) ::
+          {:ok, Participation.t()} | {:error, WithdrawParticipation.error()}
+  def withdraw_participation(input),
+    do: WithdrawParticipation.run(EctoEventRepository, EctoParticipationRepository, input)
 
   @doc """
   Cancels an event before it took place, for one of its organizers, and

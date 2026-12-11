@@ -394,6 +394,82 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.fetch_first_message(@post_id) == {:ok, %{footer: nil}}
   end
 
+  # The bot looks for a notice it posted among the messages of the post
+  # after a snowflake, a page of at most 100 at a time. Discord answers a
+  # page newest first; the port gives it oldest first, so the caller pages
+  # on from the last.
+  test "list_messages_after reads a page of the post's messages after the snowflake, oldest first, with each author and embed footer" do
+    after_id = "1578694137836750100"
+    footer_text = "Withdrawal 0193f1a2-7b3c-7def-8123-456789abcd01"
+
+    newer = %Nostrum.Struct.Message{
+      id: 1_578_694_137_836_750_102,
+      author: %Nostrum.Struct.User{id: 1_578_564_390_074_974_320},
+      embeds: [%Nostrum.Struct.Embed{footer: %Nostrum.Struct.Embed.Footer{text: footer_text}}]
+    }
+
+    older = %Nostrum.Struct.Message{
+      id: 1_578_694_137_836_750_101,
+      author: %Nostrum.Struct.User{id: 80_351_110_224_678_912},
+      embeds: []
+    }
+
+    expected = [
+      %{id: "1578694137836750101", author_id: "80351110224678912", footer: nil},
+      %{id: "1578694137836750102", author_id: @bot_user_id, footer: footer_text}
+    ]
+
+    expect(Bot.DiscordApiMock, :list_channel_messages, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_100 -> {:ok, [newer, older]}
+    end)
+
+    assert ForumThreads.list_messages_after(@post_id, after_id) == {:ok, expected}
+  end
+
+  # A notice notifies the users its text mentions, and resolves those
+  # alone: inside its embed a mention notifies nobody. Nostrum turns
+  # `{:users, ids}` into Discord's `users: ids` (see
+  # nostrum_allowed_mentions_test.exs).
+  test "create_message posts the notice's text, resolving the mentions it lists alone, and its embed" do
+    notice = %{
+      content: "<@80351110224678913> <@80351110224678914>",
+      mentions: ["80351110224678913", "80351110224678914"],
+      embed: %{
+        description: "<@80351110224678912> withdrew from this event.",
+        footer: "Withdrawal 0193f1a2-7b3c-7def-8123-456789abcd01"
+      }
+    }
+
+    expected_message = %{
+      content: "<@80351110224678913> <@80351110224678914>",
+      allowed_mentions: {:users, ["80351110224678913", "80351110224678914"]},
+      embeds: [
+        %{
+          description: "<@80351110224678912> withdrew from this event.",
+          footer: %{text: "Withdrawal 0193f1a2-7b3c-7def-8123-456789abcd01"}
+        }
+      ]
+    }
+
+    expect(Bot.DiscordApiMock, :create_message, fn
+      1_578_694_137_836_750_001, ^expected_message -> {:ok, %Nostrum.Struct.Message{}}
+    end)
+
+    assert ForumThreads.create_message(@post_id, notice) == :ok
+  end
+
+  # A duplicate withdrawal notice is deleted by its ID in its post; the
+  # bot deletes only its own messages, which takes no permission.
+  test "delete_message deletes the message in the post" do
+    message_id = "1320598918551044201"
+
+    expect(Bot.DiscordApiMock, :delete_message, fn
+      1_578_694_137_836_750_001, 1_320_598_918_551_044_201 -> {:ok}
+    end)
+
+    assert ForumThreads.delete_message(@post_id, message_id) == :ok
+  end
+
   # Closed posts come newest first. An event's post the bot created but
   # could not record is recent, so one page is all it reads; an unrecorded
   # post deep in the archive is not looked for.
