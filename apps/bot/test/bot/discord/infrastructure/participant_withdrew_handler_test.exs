@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.PersonalEventView
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.ParticipantWithdrewHandler
   alias Janus.Client.ParticipantWithdrew
   alias Janus.Client.ParticipantWithdrewData
@@ -166,6 +167,33 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
       stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id ->
         {:error, :unknown_channel}
       end)
+
+  # The dispatcher hands the failure on for the stream to freeze the
+  # Event, rather than move past it: the notice would otherwise be lost.
+  test "has the dispatcher return a critical failure naming it when the notice fails" do
+    position = "7421-60"
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    expected_error =
+      "The domain event handler Bot.Discord.Infrastructure.ParticipantWithdrewHandler failed " <>
+        "on ParticipantWithdrew #{@envelope_id} (position #{position}): " <>
+        "it returned {:error, {:post_notice, :missing_permissions}}"
+
+    stub(Bot.PostMessagesMock, :create_message, fn @post_id, _notice ->
+      {:error, :missing_permissions}
+    end)
+
+    {result, _log} =
+      with_log(fn ->
+        DomainEventDispatcher.dispatch(withdrew(), position,
+          handlers: [ParticipantWithdrewHandler],
+          task_supervisor: task_supervisor,
+          timeout: 15_000
+        )
+      end)
+
+    assert result == {:critical_failure, expected_error}
+  end
 
   defp withdrew do
     %ParticipantWithdrew{
