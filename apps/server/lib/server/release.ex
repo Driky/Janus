@@ -119,8 +119,9 @@ defmodule Server.Release do
   Each line names the consumer, the position (the token to give
   `replay_parked_stream_message/3` and `dismiss_parked_stream_message/4`),
   the domain event type, the envelope ID, the Event it is about, its
-  status, when it was parked, how many crashes parked it, how many replays
-  were asked for, and the first line of its error. `bin/server eval`
+  status, why it was parked and when (after how many crashes, or held back
+  while its Event is frozen, see `frozen_events/0`), how many replays were
+  asked for, and the first line of its error. `bin/server eval`
   prints nothing of a return value, so this prints.
   """
   @spec parked_stream_messages() :: [ParkedStreamMessageRow.t()]
@@ -302,10 +303,18 @@ defmodule Server.Release do
   defp parked_line(%ParkedStreamMessageRow{} = parked) do
     "- #{parked.consumer} #{Position.to_string(Position.of(parked))}: " <>
       "#{ParkedStreamMessages.describe(parked)}; #{status_text(parked)}" <>
-      "#{dismissed_before(parked)}, parked at " <>
-      "#{DateTime.to_iso8601(parked.parked_at)} after #{parked.crashes} crashes, " <>
+      "#{dismissed_before(parked)}, #{why_parked(parked)}, " <>
       "#{parked.replays} replays; error: #{error_preview(parked.error)}"
   end
+
+  # A held record crashed nothing: it waits while its Event is frozen.
+  defp why_parked(%ParkedStreamMessageRow{reason: "held"} = held) do
+    "held back at #{DateTime.to_iso8601(held.parked_at)} while Event #{held.event_id} is " <>
+      "frozen for #{held.consumer}"
+  end
+
+  defp why_parked(%ParkedStreamMessageRow{} = parked),
+    do: "parked at #{DateTime.to_iso8601(parked.parked_at)} after #{parked.crashes} crashes"
 
   defp status_text(%ParkedStreamMessageRow{status: "replaying"} = parked) do
     sent =
