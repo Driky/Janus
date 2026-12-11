@@ -15,7 +15,8 @@ defmodule Server.DomainEvents.FrozenEvents do
     created, the stream message parked as a held record of it and the
     consumer's checkpoint saved at its position, so the consumer moves past
     it, in one transaction; once it committed, a warning names the Event,
-    the stream message and the error. A new frozen Event has its first retry due
+    the stream message and the error, and
+    `[:server, :domain_events, :frozen_event, :frozen]` is emitted. A new frozen Event has its first retry due
     after `:first_retry_delay`.
 
   The retry schedule is set in `config/config.exs`
@@ -27,6 +28,10 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   alias Server.DomainEvents.{ConsumerPositions, FrozenEventRow, ParkedStreamMessages, Position}
   alias Server.Repo
+
+  # Emitted once per stream message that froze its Event, or found it
+  # frozen; ServerWeb.Telemetry counts it.
+  @frozen_event [:server, :domain_events, :frozen_event, :frozen]
 
   # The retry schedule's defaults, which config/config.exs sets too: the
   # first retry this long after the freeze, in ms.
@@ -70,6 +75,14 @@ defmodule Server.DomainEvents.FrozenEvents do
         "#{DateTime.to_iso8601(frozen.next_retry_at)}. List the frozen Events with " <>
         ~s|bin/server eval 'Server.Release.frozen_events("#{consumer}")'|
     )
+
+    :telemetry.execute(@frozen_event, %{count: 1}, %{
+      consumer: consumer,
+      event_id: frozen.event_id,
+      position: token,
+      type: held.type,
+      envelope_id: held.envelope_id
+    })
   end
 
   # One statement finds the Event's frozen record, created by an overlapping
