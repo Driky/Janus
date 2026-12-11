@@ -140,6 +140,63 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # Nothing to ask is no failure: the reason is logged at info, naming
+  # the event, never a member.
+  for {label, arrange, expected_reason} <- [
+        {"nobody Interested has a Discord account", :nobody,
+         "nobody Interested has a Discord account"},
+        {"its request asked everyone already", :asked,
+         "its request asked everyone Interested already"},
+        {"the event is no longer scheduled", :cancelled, "the event is cancelled"}
+      ] do
+    test "succeeds, saying at info why it asked nobody, when #{label}" do
+      arrange(unquote(arrange))
+
+      expected_line =
+        "[info] Asked nobody in event #{@event_id} to confirm its date: #{unquote(expected_reason)}."
+
+      {result, log} = with_log(fn -> EventScheduledHandler.handle_event(event_scheduled()) end)
+
+      assert {result, log =~ expected_line} == {:ok, true}
+    end
+  end
+
+  # What a test arranges once the post is drawn.
+  defp arrange(:nobody) do
+    stub_draw()
+    stub(Bot.ServerMock, :get_event_roster, fn @event_id -> {:ok, []} end)
+  end
+
+  defp arrange(:asked) do
+    stub_draw()
+
+    [message] =
+      Bot.Discord.Domain.ConfirmRequest.messages(@event_id, @schedule, 7, [@interested_user_id])
+
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id ->
+      {:ok,
+       [
+         %Bot.Discord.Domain.PostMessage{
+           id: "1578694137836760001",
+           own?: true,
+           content: message.content,
+           footer: message.embed.footer
+         }
+       ]}
+    end)
+  end
+
+  defp arrange(:cancelled) do
+    stub_draw()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      {:ok, %{event() | status: "cancelled"}}
+    end)
+
+    stub(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id -> :ok end)
+    stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
+  end
+
   defp event_scheduled do
     %EventScheduled{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
