@@ -11,6 +11,7 @@ defmodule ServerWeb.FrozenEventControllerTest do
 
   alias Server.DomainEvents.{
     ConsumerPositions,
+    FrozenEvents,
     Outbox,
     ParkedStreamMessageRow,
     Position
@@ -49,12 +50,63 @@ defmodule ServerWeb.FrozenEventControllerTest do
     end
   end
 
+  describe "POST /api/domain-events/consumers/:consumer/held" do
+    test "holds back a stream message of a frozen Event and answers held, as the API spec describes",
+         %{conn: conn} do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      token = Position.to_string(record!(gathering_id))
+      expected_status = 200
+
+      expected_body = %{
+        "consumer" => consumer,
+        "event_id" => gathering_id,
+        "position" => token,
+        "outcome" => "held"
+      }
+
+      conn = hold(conn, consumer, token, gathering_id)
+
+      assert json_response(conn, expected_status) == expected_body
+      assert_operation_response(conn, "holdStreamMessage")
+    end
+
+    # It resumed since the consumer learnt it was frozen.
+    test "changes nothing for an Event not frozen and answers not_frozen, as the API spec describes",
+         %{conn: conn} do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      token = Position.to_string(record!(gathering_id))
+      expected_status = 200
+
+      expected_body = %{
+        "consumer" => consumer,
+        "event_id" => gathering_id,
+        "position" => token,
+        "outcome" => "not_frozen"
+      }
+
+      conn = hold(conn, consumer, token, gathering_id)
+
+      assert json_response(conn, expected_status) == expected_body
+      assert_operation_response(conn, "holdStreamMessage")
+    end
+  end
+
   # Records one RosterChanged about the Event `gathering_id` and returns its
   # position.
   defp record!(gathering_id) do
     event = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
     {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     Position.of(published)
+  end
+
+  defp hold(conn, consumer, token, gathering_id) do
+    post_json(conn, ~p"/api/domain-events/consumers/#{consumer}/held", %{
+      "position" => token,
+      "event_id" => gathering_id
+    })
   end
 
   defp post_json(conn, path, body) do
