@@ -1,7 +1,7 @@
 defmodule Bot.Discord.Infrastructure.ActingMemberTest do
   use ExUnit.Case, async: true
 
-  import ExUnit.CaptureLog
+  import Bot.Test.ProcessLog
 
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ActingMember
@@ -30,6 +30,11 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
 
   # Discord's MANAGE_GUILD permission bit, shown as Manage Server.
   @manage_guild 0x20
+
+  # ActingMember logs in the process that reads the member, so the tests
+  # that check a line holds no member's name read the test process's log
+  # only: the tests running alongside log too, and a line of theirs may
+  # hold the same letters.
 
   # Interactions built the way Nostrum builds them from Discord's payloads,
   # decoded with atom keys: in a guild the user comes under member, in a DM
@@ -199,7 +204,9 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     stub(Bot.DiscordApiMock, :fetch_guild, fn @guild_id -> refusal end)
 
     {member, log} =
-      with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
+      with_log_of([self()], fn ->
+        ActingMember.from_interaction(guild_interaction([@admin_role_id]))
+      end)
 
     refute member.discord_server_admin?
     assert log =~ "[warning] " <> expected_line
@@ -227,7 +234,9 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     end)
 
     {member, log} =
-      with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
+      with_log_of([self()], fn ->
+        ActingMember.from_interaction(guild_interaction([@admin_role_id]))
+      end)
 
     refute member.discord_server_admin?
     assert log =~ "[warning] " <> expected_line
@@ -259,7 +268,9 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
       stub(Bot.DiscordApiMock, :fetch_guild, unquote(failing_fetch))
 
       {member, log} =
-        with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
+        with_log_of([self()], fn ->
+          ActingMember.from_interaction(guild_interaction([@admin_role_id]))
+        end)
 
       refute member.discord_server_admin?
       assert log =~ "[warning] " <> expected_line
@@ -282,7 +293,9 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     stub(Bot.DiscordApiMock, :fetch_guild, fn @guild_id -> Process.exit(self(), :kill) end)
 
     {member, log} =
-      with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
+      with_log_of([self()], fn ->
+        ActingMember.from_interaction(guild_interaction([@admin_role_id]))
+      end)
 
     refute member.discord_server_admin?
     assert log =~ "[warning] " <> expected_line
@@ -307,7 +320,9 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
         "so they count as no Discord server admin: the interaction carries no member."
 
     {member, log} =
-      with_log(fn -> payload |> Interaction.to_struct() |> ActingMember.from_interaction() end)
+      with_log_of([self()], fn ->
+        payload |> Interaction.to_struct() |> ActingMember.from_interaction()
+      end)
 
     refute member.discord_server_admin?
     assert log =~ "[warning] " <> expected_line

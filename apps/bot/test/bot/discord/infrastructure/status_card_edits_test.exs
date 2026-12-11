@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   use ExUnit.Case, async: true
 
+  import Bot.Test.ProcessLog
   import ExUnit.CaptureLog
 
   alias Bot.Discord.Infrastructure.StatusCardEdits
@@ -30,7 +31,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   @one_request %{requests: 1, discord_server_id: nil}
 
   # The lines the edits log: a redraw that failed, or a message they did
-  # not expect.
+  # not expect. The edits process logs them, so the tests that check they
+  # are absent read its log only: other tests' edits run alongside.
   @edits_lines ~r/Redrawing the status card of event|status card edits/
 
   test "redraws a card at once when it is marked after a quiet spell" do
@@ -271,7 +273,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     {edits, time} = start_edits()
 
     log =
-      capture_log(fn ->
+      capture_log_of([edits], fn ->
         mark(edits, @event_id)
         assert_receive {:redraw, @event_id, first}
         end_redraw(edits, first, {:ok, @one_request})
@@ -290,7 +292,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     {edits, time} = start_edits()
 
     log =
-      capture_log(fn ->
+      capture_log_of([edits], fn ->
         mark(edits, @event_id)
         assert_receive {:redraw, @event_id, redraw}
         end_redraw(edits, redraw, {:ok, @one_request})
@@ -306,7 +308,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     {edits, _time} = start_edits()
 
     log =
-      capture_log(fn ->
+      capture_log_of([edits], fn ->
         send(edits, {make_ref(), :ok})
         _state = :sys.get_state(edits)
       end)
@@ -455,7 +457,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # A crash's message and its stack frames' arguments can hold an
   # event's details or a Discord response: only its shape is logged.
   test "logs a redraw that crashed as an error, without its message or the arguments of its stack frames" do
-    secret = "Picnic by the lake"
+    # Read in every process's log, the redraw's task's crash report
+    # included, so no other test logs it.
+    secret = "a crash message the log must not hold"
 
     expected_start =
       failure_line("it crashed") <> "\n** (ArgumentError)"
