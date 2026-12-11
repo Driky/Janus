@@ -290,6 +290,14 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
              {:ok, {:mention_left, @post_id, refusal}}
   end
 
+  test "fails with the read's step when the server refuses to read the event" do
+    reason = :rejected
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, reason} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:error, {:read_event, reason}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
