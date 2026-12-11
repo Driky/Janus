@@ -42,6 +42,18 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
              {:cancelled, {:ok, %{draft | status: :cancelled}}}
   end
 
+  # A draft is private to its organizers, and no role in its Discord server
+  # makes anyone an organizer: telling it apart from a missing event would
+  # reveal it, as for publishing.
+  test "finds no event for a Person who does not organize the draft, and cancels nothing" do
+    draft = draft!()
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    result = cancel(draft.id.value, other_person_id)
+
+    assert {result, EctoEventRepository.fetch(draft.id)} == {{:error, :not_found}, {:ok, draft}}
+  end
+
   defp cancel(event_id, acting_person_id),
     do:
       CancelEvent.run(EctoEventRepository, %{
