@@ -32,6 +32,8 @@ defmodule Server.DomainEvents do
     deps: [Server.Repo],
     exports: [
       ClaimedReplay,
+      Consumer,
+      ConsumerHandler,
       ConsumerPositions,
       Contract,
       Feed,
