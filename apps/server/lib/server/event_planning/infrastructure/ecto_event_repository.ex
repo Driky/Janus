@@ -284,13 +284,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   @impl true
   @spec find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t()) :: [Event.t()]
   def find_by_title(%DiscordServerId{value: discord_server_id}, reader, name) do
+    contains_name = "%" <> escape_like(name) <> "%"
+
     from(event in EventRecord,
-      where: event.discord_server_id == ^discord_server_id and ilike(event.title, ^"%#{name}%")
+      where:
+        event.discord_server_id == ^discord_server_id and
+          ilike(event.title, ^contains_name)
     )
     |> where(^visible_to(reader))
     |> Repo.all()
     |> Enum.map(&to_domain/1)
   end
+
+  # ILIKE reads % and _ as wildcards and the backslash as its escape
+  # character: each is escaped, so the name matches only itself.
+  defp escape_like(name), do: String.replace(name, ["\\", "%", "_"], &("\\" <> &1))
 
   # Event.visible_to?/2 in SQL: an event was published exactly when it has
   # a forum channel, which every reader sees, while a draft, cancelled or
