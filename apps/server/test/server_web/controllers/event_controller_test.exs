@@ -23,6 +23,7 @@ defmodule ServerWeb.EventControllerTest do
   @record_post_operation_id "recordEventForumPost"
   @declare_interest_operation_id "declareInterest"
   @confirm_attendance_operation_id "confirmAttendance"
+  @decline_participation_operation_id "declineParticipation"
   @cancel_operation_id "cancelEvent"
   @post_id "1578694137836732500"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
@@ -1519,6 +1520,34 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # Both clients may decline: the web app for the Person of its session,
+  # the bot for the Person its interaction resolved. A Person with no
+  # participation may decline as one on the roster may.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+    test "POST /api/events/:event_id/decline-participation makes a Person Declined for #{label}, answering their participation, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
+
+      expected_body = %{
+        "event_id" => published["event_id"],
+        "person_id" => person_id,
+        "status" => "declined"
+      }
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(
+          ~p"/api/events/#{published["event_id"]}/decline-participation",
+          decline_participation_request(person_id)
+        )
+
+      assert json_response(conn, 200) == expected_body
+      assert_operation_response(conn, @decline_participation_operation_id)
+    end
+  end
+
   defp arrange_going(:own_draft, conn, discord_server_id) do
     organizer_id = register_person!()
 
@@ -1857,6 +1886,9 @@ defmodule ServerWeb.EventControllerTest do
 
   # What a client sends to confirm attendance: the acting Person alone.
   defp confirm_attendance_request(acting_person_id),
+    do: %{"acting_person_id" => acting_person_id}
+
+  defp decline_participation_request(acting_person_id),
     do: %{"acting_person_id" => acting_person_id}
 
   # The Person on the event's roster, Interested, as the API answers a
