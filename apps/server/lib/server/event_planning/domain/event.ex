@@ -301,16 +301,46 @@ defmodule Server.EventPlanning.Domain.Event do
   @doc """
   Sets the date of `event` to `schedule` for `acting_person_id`, fixing it
   for good, and the `EventScheduled` it records: the event is scheduled
-  with that schedule, whatever tentative date it had.
+  with that schedule, whatever tentative date it had. Only a published
+  event whose date is not fixed yet takes one: one gauging interest or
+  picking a date. Refused, recording nothing, in this order: to a Person
+  who is not one of its organizers (`:not_an_organizer`), whatever their
+  role in its Discord server; then a draft (`:not_published`), which gets
+  its date by being drafted with it; then a scheduled event
+  (`:already_scheduled`), whose date moves by a reschedule; then once the
+  event took place, is settling up or done (`:already_took_place`); then
+  once it is cancelled (`:already_cancelled`). The schedule's start is
+  checked by whoever builds it (`Server.EventPlanning.Domain.Schedule.from_local/4`
+  refuses a start before the current instant).
   """
   @spec set_date(t(), Schedule.t(), PersonId.t()) ::
-          {:ok, t(), [EventScheduled.t()]} | {:error, :not_an_organizer}
+          {:ok, t(), [EventScheduled.t()]}
+          | {:error,
+             :not_an_organizer
+             | :not_published
+             | :already_scheduled
+             | :already_took_place
+             | :already_cancelled}
   def set_date(%__MODULE__{} = event, %Schedule{} = schedule, %PersonId{} = acting_person_id) do
-    if organizer?(event, acting_person_id) do
-      {:ok, %{event | status: :scheduled, schedule: schedule},
-       [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
-    else
-      {:error, :not_an_organizer}
+    cond do
+      not organizer?(event, acting_person_id) ->
+        {:error, :not_an_organizer}
+
+      event.status == :draft ->
+        {:error, :not_published}
+
+      event.status == :scheduled ->
+        {:error, :already_scheduled}
+
+      event.status in [:took_place, :settling_up, :done] ->
+        {:error, :already_took_place}
+
+      event.status == :cancelled ->
+        {:error, :already_cancelled}
+
+      true ->
+        {:ok, %{event | status: :scheduled, schedule: schedule},
+         [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
     end
   end
 
