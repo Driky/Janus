@@ -7,7 +7,7 @@ defmodule Janus.Client.DraftEventRequest do
           acting_person_id: String.t(),
           description: String.t(),
           idempotency_key: String.t(),
-          mode: String.t(),
+          mode: String.t() | nil,
           schedule: Janus.Client.DraftEventSchedule.t() | nil,
           server: Janus.Client.DiscordServerContext.t(),
           title: String.t()
@@ -36,6 +36,6 @@ defmodule Janus.Client.DraftEventRequest do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:acting_person_id, :description, :idempotency_key, :mode, :schedule, :server, :title]
+    [:acting_person_id, :description, :idempotency_key, :schedule, :server, :title]
   end
 end

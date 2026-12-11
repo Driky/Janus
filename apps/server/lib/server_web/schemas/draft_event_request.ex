@@ -39,7 +39,7 @@ defmodule ServerWeb.Schemas.DraftEventRequest do
           type: :string,
           enum: ["fixed_date", "call_for_interest"],
           description:
-            "How the event starts. fixed_date: its schedule is its date, which publishing makes scheduled. call_for_interest: to see who would come before the date is fixed, which publishing makes gauge interest; its schedule, when it has one, is a tentative date, which the story that sets a date on a call for interest fixes for good."
+            "How the event starts. fixed_date: its schedule is its date, which publishing makes scheduled. call_for_interest: to see who would come before the date is fixed, which publishing makes gauge interest; its schedule, when it has one, is a tentative date, which the story that sets a date on a call for interest fixes for good. Optional, for the clients older than the mode: a request without it is in the mode its schedule states, fixed_date with a schedule and call_for_interest with a null one, and is the same request as one stating that mode, for the idempotency key too. The bot always sends it. A later version may make it required, once every client sends it."
         },
         schedule: %Schema{
           oneOf: [DraftEventSchedule],
@@ -60,7 +60,6 @@ defmodule ServerWeb.Schemas.DraftEventRequest do
         :server,
         :title,
         :description,
-        :mode,
         :schedule,
         :idempotency_key
       ],

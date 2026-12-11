@@ -43,7 +43,7 @@ defmodule ServerWeb.EventController do
     summary:
       "Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published",
     description:
-      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest.",
+      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states.",
     request_body:
       {"The event to draft, and the Person drafting it", "application/json", DraftEventRequest,
        required: true},
@@ -144,7 +144,7 @@ defmodule ServerWeb.EventController do
       discord_server_id: request.server.discord_server_id,
       title: request.title,
       description: request.description,
-      mode: request.mode,
+      mode: Map.get(request, :mode),
       schedule: schedule_input(request.schedule)
     }
   end
