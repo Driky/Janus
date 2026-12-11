@@ -216,6 +216,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
+  # A cancelled event's post is closed and locked on every way out once
+  # it is open, as the post read says or the reopen made it: a closed one
+  # the run stopped before reopening stays as it is, and Discord would
+  # refuse to modify it.
   defp redraw(ports, event, %ForumPost{id: post_id} = post) do
     with {:ok, forum} <- fetch_forum(ports, event),
          {:ok, tag_ids} <- tag_ids(forum, event, post),
@@ -225,6 +229,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
              do: retitle(ports, event, post, tag_ids)
 
       close(ports, event, post_id, drawn)
+    else
+      {:error, _failure} = failed ->
+        if post.archived?, do: failed, else: close(ports, event, post_id, failed)
     end
   end
 

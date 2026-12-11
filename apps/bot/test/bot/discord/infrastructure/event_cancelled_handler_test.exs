@@ -87,6 +87,7 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
     stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open_post()} end)
+    stub(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id -> :ok end)
 
     {result, log} = with_log(fn -> EventCancelledHandler.handle_event(event_cancelled()) end)
 
