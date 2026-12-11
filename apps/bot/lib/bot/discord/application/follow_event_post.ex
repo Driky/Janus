@@ -14,9 +14,10 @@ defmodule Bot.Discord.Application.FollowEventPost do
   Makes the Person `person_id` follow the post of the event `event_id`
   with `ports`, those of `Bot.Discord.Application.DrawEventPost`.
   """
-  @spec run(map(), String.t(), String.t()) :: {:ok, :followed | :not_published}
+  @spec run(map(), String.t(), String.t()) :: {:ok, :followed | :not_published | :cancelled}
   def run(%{server: server} = ports, event_id, person_id) do
     case server.get_event(event_id, nil) do
+      {:ok, %Event{status: "cancelled"}} -> {:ok, :cancelled}
       {:ok, %Event{} = event} -> follow(ports, event, person_id)
       {:error, :not_found} -> {:ok, :not_published}
     end
