@@ -611,23 +611,49 @@ defmodule Server.DomainEvents.FrozenEvents do
   Locks the frozen record of the held record of `consumer` at `position`,
   in the caller's transaction, and answers `{:ok, frozen}` when that
   record is its frozen Event's head, `{:ok, nil}` when it is no held record
-  of a frozen Event, and `{:error, {:not_head, head}}`, with the head's
-  position, otherwise: only the head is ever replayed or dismissed.
+  of a frozen Event, `{:error, {:closed, status}}` when it is closed
+  already, whichever is the head now, and `{:error, {:not_head, head}}`,
+  with the head's position, otherwise: only the head is ever replayed or
+  dismissed.
   """
   @spec require_head(String.t(), Position.t()) ::
-          {:ok, FrozenEventRow.t() | nil} | {:error, {:not_head, Position.t()}}
+          {:ok, FrozenEventRow.t() | nil}
+          | {:error, {:not_head, Position.t()} | {:closed, String.t()}}
   def require_head(consumer, %Position{} = position) do
     case lock_of_held(consumer, position) do
       nil ->
         {:ok, nil}
 
       %FrozenEventRow{} = frozen ->
-        head_position = frozen.id |> head() |> Position.of()
-
-        if head_position == position,
-          do: {:ok, frozen},
-          else: {:error, {:not_head, head_position}}
+        frozen |> held_at(consumer, position) |> require_open_head(frozen)
     end
+  end
+
+  # A closed held stream message is refused as closed before it is
+  # compared with the head: another may be the head by now, or none, and
+  # the Janus admin needs to hear that this one is done.
+  defp require_open_head(%ParkedStreamMessageRow{status: status}, _frozen)
+       when status in ["replayed", "dismissed"],
+       do: {:error, {:closed, status}}
+
+  # An open or replaying held stream message is a candidate for the head
+  # itself, so its frozen Event has one.
+  defp require_open_head(%ParkedStreamMessageRow{} = held, frozen) do
+    head_position = frozen.id |> head() |> Position.of()
+
+    if head_position == Position.of(held),
+      do: {:ok, frozen},
+      else: {:error, {:not_head, head_position}}
+  end
+
+  defp held_at(frozen, consumer, position) do
+    Repo.one!(
+      from parked in ParkedStreamMessageRow,
+        where:
+          parked.consumer == ^consumer and
+            parked.transaction_id == ^position.transaction_id and
+            parked.sequence == ^position.sequence and parked.frozen_event_id == ^frozen.id
+    )
   end
 
   @typedoc """
