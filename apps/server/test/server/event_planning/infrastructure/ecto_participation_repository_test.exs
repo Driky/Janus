@@ -1,6 +1,7 @@
 defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
   use Server.DataCase, async: true
 
+  import Server.EventVersionsFixture
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
@@ -20,6 +21,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
   @person_id PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+
+  test "advances the Event version by one per domain event of an added participation" do
+    event = publish!()
+    participation = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+
+    recorded = [
+      %InterestDeclared{event_id: event.id, person_id: @person_id},
+      %RosterChanged{event_id: event.id}
+    ]
+
+    expected_versions = {4, [1, 2, 3, 4]}
+
+    :ok = EctoParticipationRepository.add(participation, recorded)
+
+    assert versions(event.id.value) == expected_versions
+  end
 
   # A declaration of interest reads the event before it stores the
   # participation: a cancel committed in between must not let the
