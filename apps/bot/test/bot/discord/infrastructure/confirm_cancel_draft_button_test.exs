@@ -99,6 +99,58 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
     assert ended == {:refused, :no_longer_a_draft}
   end
 
+  # Nothing was cancelled, which stays true, but the confirmation for the
+  # event as it is now cannot be drawn without reading it: the setup
+  # card's Cancel event asks again. A crash is logged without the
+  # arguments its stack frames carry.
+  for {label, arrangement} <- [
+        {"the server is unavailable", :read_unavailable},
+        {"the server refuses", :read_rejected},
+        {"reading crashes", :read_crashes}
+      ] do
+    test "says nothing was cancelled since the draft was published, with no button left, when reading it again fails because #{label}" do
+      interaction = button_interaction(@custom_id)
+
+      expected_edit = %{
+        content:
+          "Nothing was cancelled: this event was published since you were asked. " <>
+            "Cancel event on the setup card asks again.",
+        components: []
+      }
+
+      test_pid = self()
+
+      stub(Bot.ServerMock, :cancel_event, fn @event_id, _request ->
+        {:error, :no_longer_a_draft}
+      end)
+
+      arrange_read(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      refute log =~ "bad port"
+      assert ended == {:refused, :no_longer_a_draft}
+    end
+  end
+
+  defp arrange_read(:read_unavailable),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :unavailable} end)
+
+  defp arrange_read(:read_rejected),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :rejected} end)
+
+  defp arrange_read(:read_crashes),
+    do:
+      stub(Bot.ServerMock, :get_event, fn _event_id, _person_id ->
+        raise ArgumentError, "bad port"
+      end)
+
   defp published do
     %Event{
       event_id: @event_id,
