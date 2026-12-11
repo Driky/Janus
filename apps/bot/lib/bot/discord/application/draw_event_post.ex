@@ -7,11 +7,13 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   1. It reads the event as a reader acting for no Person. One it does not
      see (a draft, or gone) has no post: nothing to do.
-  2. With a post recorded, it redraws it: reopened first when Discord
-     closed it (its lock, a moderator's, stays; no status wants its post
-     closed yet, and Done and Cancelled will change this), the status
-     card edited in place, the title and tag changed only when they
-     differ (Discord allows two renames in 10 minutes). A post or status
+  2. With a post recorded, it redraws it: reopened first when it is
+     closed (its lock, a moderator's or a cancel's, stays), since Discord
+     refuses to edit a closed post, the status card edited in place, the
+     title and tag changed only when they differ (Discord allows two
+     renames in 10 minutes). A cancelled event's post is then closed and
+     locked, so only moderators write in it again; Done will close its
+     post too, with the story that makes an event Done. A post or status
      card a moderator deleted is left as it is and reported: the
      reference is first writer wins, so no other post can be recorded
      (replacing a deleted event post is a later decision).
@@ -27,7 +29,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
      recording it left it there. Found, it is recorded, then redrawn as in
      2, since an earlier run drew it; else the post is created in the
      forum fixed at publish, with the status's tag and the status card as
-     its first message, and recorded.
+     its first message, and recorded; a cancelled event's post, which it
+     creates when the event was cancelled before its post was recorded, is
+     then closed and locked.
   4. When the server recorded another post first, as when two bots of an
      overlapping deploy each created one, the event read again names it,
      and it is redrawn as in 2.
@@ -54,7 +58,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   A run lists the forum at most twice, once to look for an unrecorded
   post and once to sweep, and reads the first message of a post at most
-  once, its retry included. It makes about eight Discord and server calls,
+  once, its retry included. It makes about eight Discord and server calls
+  (one more to close a cancelled event's post),
   whether it creates the post or redraws it, and up to about fifteen when
   another run's post won the record, plus a read for each of the bot's
   posts titled as the event and created since it other than the recorded
@@ -232,9 +237,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
   end
 
   # Discord closes a post that goes quiet, and refuses to edit a closed
-  # one, so it is reopened first. Its lock stays: a moderator locked it.
-  # No status wants its post closed yet; Done and Cancelled will, and
-  # change this.
+  # one, so it is reopened first. Its lock stays: a moderator, or a
+  # cancel, locked it. A cancelled event's post is closed again once
+  # drawn.
   defp reopen(ports, %ForumPost{id: post_id, archived?: true}),
     do: step(:reopen_post, ports.posts.reopen_closed_post(post_id))
 
