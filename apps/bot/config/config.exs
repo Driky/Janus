@@ -165,9 +165,10 @@ config :bot, :status_card_edits,
 # status card edits (see :status_card_edits above), which redraw the card
 # with the counts the server gives then, collapsing the changes of a
 # window into one edit, an EventCancelled draws the event's whole post,
-# which says it is off, then closes and locks it, and a PlaceSet marks
+# which says it is off, then closes and locks it, a PlaceSet marks
 # the status card changed as a RosterChanged does, so it shows the
-# place. InterestDeclared
+# place, and an EventArchived draws the event's whole post, which says it
+# took place, with the Done tag, then closes and locks it. InterestDeclared
 # has none: the RosterChanged recorded after it has the card redrawn, so
 # a click costs at most one redraw. Every draw of an event's post draws it again
 # (Bot.Discord.Application.DrawEventPost), and every redraw of its card
@@ -178,7 +179,8 @@ config :bot,
     Bot.Discord.Infrastructure.EventPublishedHandler,
     Bot.Discord.Infrastructure.RosterChangedHandler,
     Bot.Discord.Infrastructure.EventCancelledHandler,
-    Bot.Discord.Infrastructure.PlaceSetHandler
+    Bot.Discord.Infrastructure.PlaceSetHandler,
+    Bot.Discord.Infrastructure.EventArchivedHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the
