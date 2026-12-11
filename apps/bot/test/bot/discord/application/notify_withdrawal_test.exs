@@ -482,9 +482,10 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
   # Each page of the post's messages is read only with an attempt's time
   # left: Discord slow to answer a page, as when Nostrum waits out a rate
   # limit, leaves too little time to read the next and post the notice,
-  # and the run fails, the server retrying the frozen Event. The run's
-  # clock is a counter here, which the slow page moves on.
-  test "fails out of time, posting nothing, when too little time is left to read the next page" do
+  # and the run fails, the server retrying the frozen Event, saying how
+  # many pages it read, so a post too busy to search in time shows in the
+  # log. The run's clock is a counter here, which the slow page moves on.
+  test "fails out of time with the pages it read, posting nothing, when too little time is left to read the next page" do
     clock = start_supervised!({Agent, fn -> 0 end})
     slow_page = 600
 
@@ -504,7 +505,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     expect(Bot.PostMessagesMock, :create_message, 0, fn _post_id, _notice -> :ok end)
 
     assert NotifyWithdrawal.run(short_of_time, @envelope_id, @event_id, @person_id) ==
-             {:error, :out_of_time}
+             {:error, {:search_out_of_time, 1}}
   end
 
   # The post the EventPublished handler should have drawn is not recorded
