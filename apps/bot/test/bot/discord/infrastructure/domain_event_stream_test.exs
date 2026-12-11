@@ -906,6 +906,50 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert {:sys.get_state(stream).position, :sys.get_state(stream).frozen} ==
                {held_position, MapSet.new()}
     end
+
+    # The notice does not say which freeze it ends: during a catch-up the
+    # server can claim the notice of an earlier freeze while the stream
+    # froze the Event again. The stream keeps holding the Event back, and
+    # the server's not_frozen answers a hold of an Event that did resume.
+    test "keeps holding back the Event's next stream message after a resume notice that follows a new freeze of it",
+         context do
+      failed = roster_changed("0193f1a2-0000-7000-8000-000000004711")
+      next = roster_changed("0193f1a2-0000-7000-8000-000000004712")
+      next_position = "7421-92"
+      gathering_id = next.event_id
+      test_process = self()
+      stub(Bot.CriticalDomainEventHandlerMock, :critical?, fn -> true end)
+
+      stub(Bot.CriticalDomainEventHandlerMock, :handle_event, fn event ->
+        send(test_process, {:handled, event})
+        {:error, :refused}
+      end)
+
+      stub(Bot.FrozenEventsMock, :freeze_event, fn "bot", _position, _id, _error, _c -> :ok end)
+
+      expect(Bot.FrozenEventsMock, :hold_stream_message, fn "bot",
+                                                            ^next_position,
+                                                            ^gathering_id,
+                                                            _c ->
+        send(test_process, :held)
+        {:ok, :held}
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7421-91", roster_changed_json(failed.id)),
+           "event: resumed\ndata: " <> JSON.encode!(%{"event_id" => gathering_id}) <> "\n\n",
+           message(next_position, roster_changed_json(next.id))
+         ]}
+      ])
+
+      _stream = start_stream(context, handlers: [Bot.CriticalDomainEventHandlerMock])
+
+      assert_receive :held, @network_wait
+      finish(context)
+      refute_received {:handled, ^next}
+    end
   end
 
   describe "a message of an SSE event type it does not know" do
