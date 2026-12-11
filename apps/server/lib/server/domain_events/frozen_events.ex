@@ -295,7 +295,8 @@ defmodule Server.DomainEvents.FrozenEvents do
   now: its frozen record's next retry is set to `now`, so the retry job
   asks for its head's replay at its next tick.
   """
-  @spec retry_now(String.t(), Ecto.UUID.t(), DateTime.t()) :: {:ok, :retry_due | :not_frozen}
+  @spec retry_now(String.t(), Ecto.UUID.t(), DateTime.t()) ::
+          {:ok, :retry_due | :not_frozen | :replay_in_flight}
   def retry_now(consumer, event_id, %DateTime{} = now \\ DateTime.utc_now())
       when is_binary(consumer) do
     {:ok, answer} =
@@ -306,12 +307,19 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   defp retry_frozen_now(nil, _now), do: :not_frozen
 
+  # With no held stream message replaying, the head is open. While one
+  # is, its outcome sets the next retry or goes on with the resume, so
+  # one replay of a frozen Event is ever in flight.
   defp retry_frozen_now(%FrozenEventRow{} = frozen, now) do
-    frozen
-    |> Ecto.Changeset.change(next_retry_at: now, updated_at: now)
-    |> Repo.update!()
+    if replay_in_flight?(frozen.id) do
+      :replay_in_flight
+    else
+      frozen
+      |> Ecto.Changeset.change(next_retry_at: now, updated_at: now)
+      |> Repo.update!()
 
-    :retry_due
+      :retry_due
+    end
   end
 
   @typedoc """
