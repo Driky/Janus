@@ -12,7 +12,11 @@ defmodule Bot.Discord.Infrastructure.CancelEventButton do
 
   The reply says instead that the event is no longer available when
   there is no event the Person may see, and why nothing can be confirmed
-  (`Bot.Discord.Domain.SetupCard.cancel_failure/1`) when the server could
+  (`Bot.Discord.Domain.SetupCard.cancel_failure/1`) when the event read
+  can no longer be cancelled, which a setup card drawn before it moved on
+  still offers (`Bot.Discord.Domain.SetupCard.cancellable/1`): it is
+  cancelled already (`:already_cancelled`), or took place, is settling up
+  or done (`:already_took_place`); when the server could
   not be reached or failed or the Person could not be resolved
   (`:unavailable`), the server refused (`:rejected`), or the bot crashed
   reading the event or drawing the confirmation (`:crashed`, logged
