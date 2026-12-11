@@ -100,10 +100,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
         {:ok, event} ->
           confirmation = SetupCard.published_since_confirmation(event)
 
-          %{
-            content: confirmation.content,
-            components: ButtonRow.components(confirmation.controls)
-          }
+          %{content: confirmation.content, components: components(confirmation.controls)}
 
         {:error, _reason} ->
           %{content: SetupCard.published_since(), components: []}
@@ -111,6 +108,10 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
 
     edit_reply(interaction, edit, {:refused, :no_longer_a_draft})
   end
+
+  # Discord refuses an action row with no button in it.
+  defp components([]), do: []
+  defp components(controls), do: ButtonRow.components(controls)
 
   defp read_again(interaction, event_id, person) do
     ReadEvent.run(server(), event_id, person)
