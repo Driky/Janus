@@ -705,6 +705,58 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert received_in_order(2) == [:posted, :closed_and_locked]
   end
 
+  # Closing the post of an event cancelled since can fail the run, while
+  # the sweep never does: the event is read again, and the post closed,
+  # before the sweep reads a page, so a sweep that uses up the time
+  # leaves the closing its own. The run's clock is a counter here, which
+  # the sweep's slow page moves on.
+  test "closes the post of an event cancelled since before the sweep, which would use up the time" do
+    clock = start_supervised!({Agent, fn -> 0 end})
+    slow_page = 600
+    stale = event(%{})
+    cancelled = %{stale | status: "cancelled"}
+
+    reopened = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: stale.title,
+      applied_tag_ids: [@cancelled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: true
+    }
+
+    timed =
+      ports(%{clock: fn -> Agent.get(clock, & &1) end, deadline: 1000, attempt_time: 500})
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, reopened} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      Agent.update(clock, &(&1 + slow_page))
+      {:ok, []}
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert NotifyWithdrawal.run(timed, @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received :closed_and_locked
+  end
+
   # A cancelled event is off and a done one over for good: their post is
   # closed and locked, and reopening it to tell the organizers would be
   # wrong. The post is read, one Discord request, to check it is still
