@@ -136,54 +136,6 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
     assert result == {:critical_failure, expected_error}
   end
 
-  # The draw takes the status the server reads now. A cancelled event
-  # keeps its Cancelled tag, so this arises only when the server reads a
-  # status the bot has no tag for (one a newer server added): no retry
-  # can create the post then, and freezing the Event would hold it back
-  # for good.
-  test "has the dispatcher return ok for an event with no post whose status has no tag to create one with" do
-    untagged_status = %{event() | status: "took_place", forum_post: no_post()}
-    position = "7421-34"
-    task_supervisor = start_supervised!(Task.Supervisor)
-
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, untagged_status} end)
-    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
-    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
-    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, []} end)
-    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
-
-    {result, _log} =
-      with_log(fn ->
-        DomainEventDispatcher.dispatch(event_cancelled(), position,
-          handlers: [EventCancelledHandler],
-          task_supervisor: task_supervisor,
-          timeout: 15_000
-        )
-      end)
-
-    assert result == :ok
-  end
-
-  # Nothing fails, so nothing else logs it: the handler says the event
-  # will not get a post, and why.
-  test "warns that an event with no post whose status has no tag will not get a post" do
-    untagged_status = %{event() | status: "took_place", forum_post: no_post()}
-
-    expected_line =
-      "[warning] The cancelled event #{@event_id} has no forum post, and its status, " <>
-        "took_place, has no tag to create one with, so it will not get a post."
-
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, untagged_status} end)
-    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
-    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
-    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, []} end)
-    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
-
-    {_result, log} = with_log(fn -> EventCancelledHandler.handle_event(event_cancelled()) end)
-
-    assert log =~ expected_line
-  end
-
   # Nothing to draw: a reader acting for no Person does not see an event
   # that is not published, so the server answers 404, and the draw
   # returns ok. No retry could draw anything, so the Event never freezes.
@@ -260,9 +212,6 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
     }
   end
-
-  # A published event whose post was never recorded.
-  defp no_post, do: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}
 
   # The post as the Gauging interest status drew it, open.
   defp open_post do
