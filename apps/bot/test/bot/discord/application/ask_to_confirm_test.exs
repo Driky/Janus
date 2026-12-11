@@ -183,6 +183,26 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     refute_received :read
   end
 
+  # A step the server or Discord refuses fails the run with the step and
+  # why, so the handler's failure freezes the Event and the server's
+  # retry asks again: the request is posted once it can be.
+  for {step, failing} <- [
+        {:read_event, :event},
+        {:read_roster, :roster},
+        {:read_messages, :messages},
+        {:post_request, :post}
+      ] do
+    test "fails with #{step} when that step is refused" do
+      stub_draw(event(%{}))
+      stub_roster([@interested_user_id])
+      stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+      stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
+      refuse(unquote(failing))
+
+      assert AskToConfirm.run(ports(), request()) == {:error, {unquote(step), :rejected}}
+    end
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
@@ -230,6 +250,26 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
       }
     end
   end
+
+  # The step a test has refused, once the drawing of the post is done: the
+  # read of the event after the drawing's own two reads, the roster's,
+  # the messages' or the posting.
+  defp refuse(:event) do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      reads = Process.get(:event_reads, 0) + 1
+      Process.put(:event_reads, reads)
+      if reads > 2, do: {:error, :rejected}, else: {:ok, event(%{})}
+    end)
+  end
+
+  defp refuse(:roster),
+    do: stub(Bot.ServerMock, :get_event_roster, fn @event_id -> {:error, :rejected} end)
+
+  defp refuse(:messages),
+    do: stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _ -> {:error, :rejected} end)
+
+  defp refuse(:post),
+    do: stub(Bot.ForumPostsMock, :post_message, fn @post_id, _ -> {:error, :rejected} end)
 
   defp participant(person_id, discord_user_id, status),
     do: %RosterParticipant{
