@@ -3,6 +3,7 @@ defmodule Server.EventPlanning.Application.ListEventsTest do
 
   import Server.SnowflakeFixture
 
+  alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.PublishEvent
@@ -94,6 +95,25 @@ defmodule Server.EventPlanning.Application.ListEventsTest do
     {:ok, page} = list(discord_server_id, @reader_id, {:newer_than, cursor.value})
 
     assert summary(page) == expected
+  end
+
+  test "gives the reader's own participation in each event listed, none where they have none",
+       %{discord_server_id: discord_server_id} do
+    board_games = publish!(discord_server_id, "Board games night")
+    quiz = publish!(discord_server_id, "Quiz night")
+    {:ok, interest} = declare(board_games.id.value, @reader_id)
+    expected = %{quiz.id => nil, board_games.id => interest}
+
+    {:ok, page} = list(discord_server_id, @reader_id, :first)
+
+    assert Map.new(page.entries, &{&1.event.id, &1.participation}) == expected
+  end
+
+  defp declare(event_id, person_id) do
+    DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id
+    })
   end
 
   defp summary(page),
