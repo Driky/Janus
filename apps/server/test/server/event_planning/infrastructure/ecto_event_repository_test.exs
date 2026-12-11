@@ -572,6 +572,34 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # A caller may read a page inside a transaction of its own that has
+  # read already, at Postgres's default level, as a transaction outside
+  # the tests runs; the page then reads in that transaction's snapshot.
+  @tag sandbox_isolation: nil
+  test "lists the older events after a cursor inside a transaction that has read already" do
+    discord_server_id = unique_snowflake()
+    limit = 25
+    [oldest, older, cursor, newer] = event_ids(4)
+
+    _published =
+      for event_id <- [oldest, older, cursor, newer],
+          do: store!(:published, discord_server_id, event_id)
+
+    expected = {:ok, %{event_ids: [older, oldest], has_older: false, has_newer: true}}
+
+    listed =
+      Repo.transaction(fn ->
+        _read = Repo.query!("SELECT 1")
+
+        discord_server_id
+        |> DiscordServerId.new!()
+        |> EctoEventRepository.list_page(@reader, {:older_than, EventId.new!(cursor)}, limit)
+        |> summary()
+      end)
+
+    assert listed == expected
+  end
+
   # The pages below are read by @reader, who organizes none of the events
   # stored, all drafted by @drafter: @drafter's drafts are events @reader
   # may not see.
