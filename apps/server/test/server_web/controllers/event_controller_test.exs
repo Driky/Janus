@@ -1407,6 +1407,79 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @confirm_attendance_operation_id)
   end
 
+  # Each refusal is a reason of its own, so the bot tells the member why.
+  # Only the API lets an organizer ask about their draft, which has no post
+  # to click on; no story moves an event past Scheduled through the API, so
+  # the stored event is put there directly.
+  for {label, arrangement, reason, detail} <- [
+        {"a draft's organizer", :own_draft, "not_published",
+         "The event is not published: it takes no Going while it is a draft."},
+        {"a participant of an event that took place", :took_place, "no_longer_open",
+         "The event no longer takes Going: it took place, is settling up, done or cancelled."},
+        {"a participant of an event gauging interest", :gauging_interest, "not_scheduled",
+         "The event is not scheduled yet: it takes Going once its date is fixed."},
+        {"a Person who never declared interest", :not_on_roster, "not_on_roster",
+         "The Person is not on the event's roster: they must declare interest first."}
+      ] do
+    test "POST /api/events/:event_id/confirm-attendance answers the 409 the API spec describes to #{label}, saying #{reason}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      {event_id, person_id} = arrange_going(unquote(arrangement), conn, discord_server_id)
+      expected_body = %{"errors" => %{"detail" => unquote(detail), "reason" => unquote(reason)}}
+      expected_confirmed_count = 0
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{event_id}/confirm-attendance",
+          confirm_attendance_request(person_id)
+        )
+
+      assert {json_response(conn, 409), confirmed_count()} ==
+               {expected_body, expected_confirmed_count}
+
+      assert_operation_response(conn, @confirm_attendance_operation_id)
+    end
+  end
+
+  defp arrange_going(:own_draft, conn, discord_server_id) do
+    organizer_id = register_person!()
+
+    drafted =
+      conn
+      |> post_json(~p"/api/events", draft_request(organizer_id, discord_server_id))
+      |> json_response(201)
+
+    {drafted["event_id"], organizer_id}
+  end
+
+  defp arrange_going(:took_place, conn, discord_server_id) do
+    published = publish!(conn, discord_server_id)
+    person_id = register_person!()
+    declare_interest!(conn, published["event_id"], person_id)
+    took_place!(published["event_id"])
+    {published["event_id"], person_id}
+  end
+
+  defp arrange_going(:gauging_interest, conn, discord_server_id) do
+    organizer_id = register_person!()
+    request = Map.put(draft_request(organizer_id, discord_server_id), "mode", "call_for_interest")
+    drafted = conn |> post_json(~p"/api/events", request) |> json_response(201)
+
+    conn
+    |> post_json(
+      ~p"/api/events/#{drafted["event_id"]}/publish",
+      publish_request(organizer_id, nil)
+    )
+    |> json_response(200)
+
+    person_id = register_person!()
+    declare_interest!(conn, drafted["event_id"], person_id)
+    {drafted["event_id"], person_id}
+  end
+
+  defp arrange_going(:not_on_roster, conn, discord_server_id),
+    do: {publish!(conn, discord_server_id)["event_id"], register_person!()}
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
