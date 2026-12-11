@@ -244,6 +244,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   for {step, failing} <- [
         {:read_event, :event},
         {:read_roster, :roster},
+        {:claim_request, :claim},
         {:read_messages, :messages},
         {:post_request, :post}
       ] do
@@ -494,6 +495,12 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
 
   defp refuse(:roster),
     do: stub(Bot.ServerMock, :get_event_roster, fn @event_id -> {:error, :rejected} end)
+
+  defp refuse(:claim) do
+    stub(Bot.ServerMock, :claim_one_time_effect, fn @effect, @claimant, @claim_lease ->
+      {:error, :rejected}
+    end)
+  end
 
   defp refuse(:messages),
     do: stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _ -> {:error, :rejected} end)
