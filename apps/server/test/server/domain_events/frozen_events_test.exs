@@ -352,6 +352,28 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "ParkedStreamMessages.replay/4, of a head a lower Event version follows" do
+    # A Janus admin replaying the head by hand would hand it on before the
+    # lower version still ahead of the consumer, the misorder the freeze
+    # for order exists to prevent: refused, naming the version awaited,
+    # and the head left as it was, for the retry job once it is ready.
+    test "refuses the replay while an outbox row of its Event with a lower version lies past the checkpoint" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      _awaited = record_version!(gathering_id, 1)
+      awaited_version = 1
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+
+      refusal = ParkedStreamMessages.replay(consumer, early, @janus_admin)
+
+      head = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      assert {refusal, head.status, head.replays} ==
+               {{:error, {:not_ready, awaited_version}}, "open", 0}
+    end
+  end
+
   describe "retry_due/2, for an Event frozen for order" do
     # Nothing failed: the lower version is handled as soon as the consumer
     # has reached it, not after the delay a failure waits.
