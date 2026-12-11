@@ -41,6 +41,7 @@ defmodule Bot.Discord.Domain do
       ServerPing,
       SetupCard,
       StartHere,
-      StatusCard
+      StatusCard,
+      WithdrawReply
     ]
 end

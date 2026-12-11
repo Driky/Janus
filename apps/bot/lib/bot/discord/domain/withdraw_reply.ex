@@ -1,0 +1,43 @@
+defmodule Bot.Discord.Domain.WithdrawReply do
+  @moduledoc """
+  The private messages to a member who clicked Withdraw on the Overview
+  tab of their personal event view (see `Bot.Discord.Domain.OverviewTab`)
+  when the tab could not show them Withdrawn: why their withdrawal could
+  not be recorded, or that it was and the tab could not be redrawn. Each
+  is a message of its own beside the tab, which stays as it was, still
+  true as of its last draw.
+  """
+
+  @doc """
+  What a member is told, privately, when there is no event they may see:
+  it was deleted, or they may not see it.
+  """
+  @spec no_longer_available() :: String.t()
+  def no_longer_available, do: "This event is no longer available."
+
+  @doc """
+  What a member is told, privately, when the event is a draft, which has
+  no roster to withdraw from until it is published.
+  """
+  @spec not_published() :: String.t()
+  def not_published, do: "This event is not published yet."
+
+  @doc """
+  What a member is told, privately, when the event no longer takes a
+  withdrawal: it took place, is settling up, done or cancelled since the
+  tab was drawn.
+  """
+  @spec no_longer_open() :: String.t()
+  def no_longer_open,
+    do: "This event took place or was cancelled: it takes no more withdrawals."
+
+  @doc """
+  What a member is told, privately, when they are not on the roster, so
+  have nothing to withdraw from: they declined on the status card since
+  the tab was drawn. Refresh shows where they stand.
+  """
+  @spec not_on_roster() :: String.t()
+  def not_on_roster,
+    do:
+      "You are not on this event's roster, so there is nothing to withdraw from. Click Refresh to see where you stand."
+end

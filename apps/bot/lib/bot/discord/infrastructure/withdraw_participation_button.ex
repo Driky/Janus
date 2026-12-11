@@ -20,6 +20,7 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
   alias Bot.Discord.Application.ReadPersonalEventView
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.OverviewTab
+  alias Bot.Discord.Domain.WithdrawReply
   alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.OverviewTabMessage
 
@@ -29,9 +30,36 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
     event_id = ButtonId.event_id(button_id)
-    :ok = server().withdraw_participation(event_id, person.person_id)
-    {:ok, view} = ReadPersonalEventView.run(server(), event_id, person)
-    edit_tab(interaction, view |> OverviewTab.card() |> OverviewTabMessage.edit(), :done)
+
+    case server().withdraw_participation(event_id, person.person_id) do
+      :ok ->
+        {:ok, view} = ReadPersonalEventView.run(server(), event_id, person)
+        edit_tab(interaction, view |> OverviewTab.card() |> OverviewTabMessage.edit(), :done)
+
+      {:error, refusal}
+      when refusal in [:not_found, :not_published, :no_longer_open, :not_on_roster] ->
+        say_privately(interaction, refusal_reply(refusal), {:refused, refusal})
+    end
+  end
+
+  defp refusal_reply(:not_found), do: WithdrawReply.no_longer_available()
+  defp refusal_reply(:not_published), do: WithdrawReply.not_published()
+  defp refusal_reply(:no_longer_open), do: WithdrawReply.no_longer_open()
+  defp refusal_reply(:not_on_roster), do: WithdrawReply.not_on_roster()
+
+  # The tab stays as it was, still true as of its last draw: a private
+  # message beside it says why. Editing the tab instead would drop the
+  # view it shows for a refusal.
+  defp say_privately(interaction, content, answer) do
+    message = %{content: content, flags: 64}
+
+    # Nostrum answers {:ok} when it does not wait for the created message.
+    case DiscordCall.guarded(fn ->
+           discord_api().create_followup_message(interaction, message)
+         end) do
+      {:ok} -> answer
+      {:ok, _message} -> answer
+    end
   end
 
   # The click is a new interaction, so Discord lets the bot edit the tab
