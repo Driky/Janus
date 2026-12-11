@@ -28,6 +28,13 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandler do
   the next change to the event's place or roster, or the organizer's
   Refresh on the setup card, which draws the whole post, since the
   stream's checkpoint has moved past it.
+
+  It is not critical (see `Bot.Discord.Infrastructure.DomainEventHandler`)
+  and leaves `critical?/0` out, as `RosterChangedHandler` does: it fails
+  only when marking fails, and the redraw's own failures come after it
+  returned, so marking it critical could not catch them. The place
+  converges: the next change to the counts or the place, a Refresh, a
+  cancel or the archiving redraws it.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

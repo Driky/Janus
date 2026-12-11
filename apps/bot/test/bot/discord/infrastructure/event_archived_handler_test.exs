@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.EventArchivedHandlerTest do
   use ExUnit.Case, async: true
 
   import Bot.Test.Mailbox
+  import Bot.Test.ProcessLog
   import ExUnit.CaptureLog
   import Mox
 
@@ -10,6 +11,7 @@ defmodule Bot.Discord.Infrastructure.EventArchivedHandlerTest do
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.StatusCard
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.EventArchivedHandler
   alias Janus.Client.EventArchived
   alias Janus.Client.EventArchivedData
@@ -71,7 +73,7 @@ defmodule Bot.Discord.Infrastructure.EventArchivedHandlerTest do
     expected_line =
       "[error] Drawing the forum post of done event #{@event_id} failed: the forum has no " <>
         "Done tag (someone renamed or deleted it): run /setup again, which puts the tags " <>
-        "back. The organizer's Refresh on the setup card draws it again."
+        "back. Meanwhile the organizer's Refresh on the setup card draws it."
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
@@ -81,6 +83,67 @@ defmodule Bot.Discord.Infrastructure.EventArchivedHandlerTest do
     {result, log} = with_log(fn -> EventArchivedHandler.handle_event(event_archived()) end)
 
     assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Done"}}, true}
+  end
+
+  # Skipping a failed draw leaves the post open, saying the event is on,
+  # with its Interested and Can't make it buttons, for good: the archiving
+  # is the Event's last domain event, so no later one would redraw it.
+  # That its failure freezes the Event is what the dispatcher test below
+  # checks.
+  test "says it is critical" do
+    assert EventArchivedHandler.critical?()
+  end
+
+  # A lasting cause, such as a tag renamed, heals on the server's next
+  # retry once /setup is run again, so the dispatcher hands the failure on
+  # for the stream to freeze the Event, rather than move past it.
+  test "has the dispatcher return a critical failure naming it when the draw fails" do
+    untagged_forum = %{forum() | available_tags: []}
+    position = "7421-52"
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    expected_error =
+      "The domain event handler Bot.Discord.Infrastructure.EventArchivedHandler failed on " <>
+        "EventArchived #{event_archived().id} (position #{position}): " <>
+        "it returned {:error, {:tag_missing, a binary}}"
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open_post()} end)
+    stub(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id -> :ok end)
+
+    {result, _log} = with_log(fn -> dispatch(event_archived(), position, task_supervisor) end)
+
+    assert result == {:critical_failure, expected_error}
+  end
+
+  # Nothing to draw: the server answers 404 for an event a reader acting
+  # for no Person does not see, gone since, and the draw returns ok. No
+  # retry could draw anything, so the Event never freezes.
+  test "has the dispatcher return ok for an event the server no longer shows" do
+    position = "7421-53"
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
+
+    result = dispatch(event_archived(), position, task_supervisor)
+
+    assert result == :ok
+  end
+
+  # Nothing to draw: a moderator deleted the recorded post, which the
+  # bot leaves be, and the draw logs it and returns ok. No retry could
+  # draw it, so the Event never freezes.
+  test "has the dispatcher return ok for an event whose recorded post is gone" do
+    position = "7421-54"
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :unknown_channel} end)
+
+    {result, _log} = with_log(fn -> dispatch(event_archived(), position, task_supervisor) end)
+
+    assert result == :ok
   end
 
   # The stream hands every domain event to every handler.
@@ -93,6 +156,14 @@ defmodule Bot.Discord.Infrastructure.EventArchivedHandlerTest do
     }
 
     assert EventArchivedHandler.handle_event(took_place) == :ok
+  end
+
+  defp dispatch(domain_event, position, task_supervisor) do
+    DomainEventDispatcher.dispatch(domain_event, position,
+      handlers: [EventArchivedHandler],
+      task_supervisor: task_supervisor,
+      timeout: 15_000
+    )
   end
 
   defp event_archived do

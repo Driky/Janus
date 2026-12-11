@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandlerTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.PlaceSetHandler
   alias Bot.Discord.Infrastructure.StatusCardEdits
   alias Janus.Client.PlaceSet
@@ -48,6 +49,15 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandlerTest do
     assert_receive {:redrawn, %{embed: %{fields: fields}}}
     await_redraws(task_supervisor)
     assert expected_field in fields
+  end
+
+  # Not critical, as the RosterChanged handler is not: it only marks the
+  # card, the redraw's failures are the status card edits' own, and the
+  # next change, a Refresh, a cancel or the archiving redraws the place.
+  # Marking never fails, so no failure can be driven through the
+  # dispatcher: the dispatcher's own rule is asked instead.
+  test "is not critical by the dispatcher's rule, so a failure would be moved past" do
+    refute DomainEventDispatcher.critical?(PlaceSetHandler)
   end
 
   # An organizer sets the place of a draft from its setup card, and a

@@ -188,15 +188,16 @@ config :bot, :status_card_edits,
 # whose effect no later domain event of the Event would repair, says it
 # is critical with critical?/0 (see Bot.Discord.Infrastructure.
 # DomainEventHandler), and its failure then freezes the Event. The
-# EventPublished and EventCancelled handlers are critical: skipping
-# either loses the post's drawing for good in practice, since a
-# RosterChanged needs a click on the post, and a cancelled Event gets
-# almost no later domain event. The InterestDeclared handler is critical
-# too: following is a one-time effect no redraw repeats, and the post's
-# later messages reach the Person only if they follow it. The
-# RosterChanged and ParticipationDeclined handlers are not: the next
-# change, a Refresh or a cancel redraws the counts, so their failure is
-# logged and moved past.
+# EventPublished, EventCancelled and EventArchived handlers are
+# critical: skipping any loses the post's drawing for good in practice,
+# since a RosterChanged needs a click on the post, a cancelled Event gets
+# almost no later domain event, and the archiving is an Event's last. The
+# InterestDeclared handler is critical too: following is a one-time
+# effect no redraw repeats, and the post's later messages reach the
+# Person only if they follow it. The RosterChanged, ParticipationDeclined
+# and PlaceSet handlers are not: the next change, a Refresh or a cancel
+# redraws the counts and the place, so their failure is logged and moved
+# past.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
