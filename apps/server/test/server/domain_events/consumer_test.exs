@@ -4,7 +4,16 @@ defmodule Server.DomainEvents.ConsumerTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed, Position, StreamCrashRow}
+
+  alias Server.DomainEvents.{
+    Consumer,
+    ConsumerPositions,
+    Feed,
+    ParkedStreamMessages,
+    Position,
+    StreamCrashRow
+  }
+
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.ConsumerSpy
 
@@ -85,6 +94,32 @@ defmodule Server.DomainEvents.ConsumerTest do
       {_outcome, _log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
 
       assert {handled(), ConsumerPositions.fetch(consumer), crash_records(consumer)} == expected
+    end
+
+    # One poison row must not stop the consumer for ever: the third crash
+    # in a row parks it, for a Janus admin to replay or dismiss, and the
+    # consumer moves past it in the same catch-up.
+    test "moves past a domain event parked at its third crash in a row, handling the ones after it" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["crash", "Bring the map"]
+      :ok = ConsumerPositions.save(consumer, Feed.last_position())
+
+      {:ok, _note_ids, [crashing, last]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      expected = {[last.event_id], {:ok, Position.of(last)}, [{Position.of(crashing), "open"}]}
+
+      {_outcomes, _log} =
+        with_log(fn ->
+          for _catch_up <- 1..3, do: Consumer.catch_up(consumer, ConsumerSpy)
+        end)
+
+      parked =
+        for record <- ParkedStreamMessages.list(consumer: consumer),
+            do: {Position.of(record), record.status}
+
+      assert {handled(), ConsumerPositions.fetch(consumer), parked} == expected
     end
   end
 
