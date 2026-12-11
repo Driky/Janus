@@ -413,6 +413,29 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {"open", why, 2, why, third_retry_delay}
     end
 
+    # The Janus admin hears which held stream message cannot be replayed,
+    # that it is the head, and how to dismiss it.
+    test "warns that the held stream message it cannot replay is the head, with the command that dismisses it" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      token = Position.to_string(head)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = delete_outbox_row!(head)
+
+      expected_line =
+        "[warning] cannot replay the held stream message at position #{token} of Event " <>
+          "#{gathering_id} of consumer #{consumer}: its outbox row is gone, so there is " <>
+          "nothing to hand on. It is open again, and the Event stays frozen, retried on the " <>
+          "schedule. It is the head: dismiss it with bin/server eval " <>
+          ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>", "<reason>")'|
+
+      log = capture_log(fn -> 0 = FrozenEvents.retry_due(frozen.next_retry_at) end)
+
+      assert log =~ expected_line
+    end
+
     # A lagging overlapping bot held a stream message below the stuck one,
     # which cannot be replayed: once it opened again, the head below is
     # retried on the schedule, rather than starved by the stuck one.
@@ -460,7 +483,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       log = capture_log(fn -> 1 = FrozenEvents.retry_due(due_at) end)
 
-      assert {log =~ "cannot replay the head of Event #{gone_id} of consumer #{consumer}",
+      assert {log =~
+                "cannot replay the held stream message at position #{Position.to_string(gone)} " <>
+                  "of Event #{gone_id} of consumer #{consumer}",
               DateTime.after?(Repo.get!(FrozenEventRow, gone_frozen.id).next_retry_at, due_at)} ==
                {true, true}
     end
