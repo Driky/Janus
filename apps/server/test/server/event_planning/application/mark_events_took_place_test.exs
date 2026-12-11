@@ -48,6 +48,24 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
     assert {outcome.marked, Enum.map(events, &stored_status/1)} == {3, expected_statuses}
   end
 
+  # The event that has been over longest has waited longest for its
+  # follow-ups. The later one is drafted first, so the order stored is
+  # not the order of the ends.
+  test "marks the event whose end passed first, first" do
+    later = publish!("2027-06-12T19:00")
+    earlier = publish!(@starts_at_local)
+    after_their_end = ~U[2027-06-12 20:00:01Z]
+
+    expected_recorded = [
+      {"EventTookPlace", %{"event_id" => earlier.id.value}},
+      {"EventTookPlace", %{"event_id" => later.id.value}}
+    ]
+
+    _outcome = MarkEventsTookPlace.run(EctoEventRepository, after_their_end, @batch_size)
+
+    assert recorded("EventTookPlace") == expected_recorded
+  end
+
   defp stored_status(event) do
     {:ok, stored} = EctoEventRepository.fetch(event.id)
     stored.status
