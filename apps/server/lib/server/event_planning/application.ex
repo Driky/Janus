@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Application do
       CountParticipations,
       DeclareInterest,
       DraftEvent,
+      FindEventsByName,
       GetDraftToDraftAgain,
       GetEvent,
       GetPersonalEventView,

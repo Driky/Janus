@@ -282,6 +282,18 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   @impl true
+  @spec find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t()) :: [Event.t()]
+  def find_by_title(%DiscordServerId{value: discord_server_id}, _reader, name) do
+    Repo.all(
+      from event in EventRecord,
+        where:
+          event.discord_server_id == ^discord_server_id and not is_nil(event.forum_channel_id) and
+            like(event.title, ^"%#{name}%")
+    )
+    |> Enum.map(&to_domain/1)
+  end
+
+  @impl true
   @spec find_draft_request(PersonId.t(), IdempotencyKey.t()) ::
           {:ok, DraftRequest.t()} | {:error, :not_found}
   def find_draft_request(%PersonId{value: person_id}, %IdempotencyKey{value: key}) do

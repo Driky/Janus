@@ -1,0 +1,44 @@
+defmodule Server.EventPlanning.Application.FindEventsByName do
+  @moduledoc """
+  Finds the events of a Discord server whose title contains a name, as a
+  reader may see them: what the bot suggests as a member types an
+  event's name in `/event view`.
+
+  Whether the acting Person exists is not checked here: the web layer asks
+  the Identity and Access context before it calls this use case, so the
+  acting Person's ID is trusted to be a PersonId.
+  """
+
+  alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.Participation
+  alias Server.EventPlanning.Domain.PersonId
+
+  @typedoc """
+  The Discord server whose events to find, the reader, a Person or nil
+  for one with no Person yet, and the name their titles must contain.
+  """
+  @type input :: %{
+          discord_server_id: String.t(),
+          acting_person_id: String.t() | nil,
+          name: String.t()
+        }
+
+  @typedoc "An event found, and the reader's participation in it, nil while they have none."
+  @type entry :: %{event: Event.t(), participation: Participation.t() | nil}
+
+  @doc """
+  Runs the use case with `events`, an implementation of
+  `Server.EventPlanning.Domain.EventRepository`, and `participations`,
+  one of `Server.EventPlanning.Domain.ParticipationRepository`.
+  """
+  @spec run(module(), module(), input()) :: {:ok, [entry()]}
+  def run(events, _participations, %{discord_server_id: discord_server_id} = input) do
+    reader = if input.acting_person_id, do: PersonId.new!(input.acting_person_id)
+
+    found =
+      events.find_by_title(DiscordServerId.new!(discord_server_id), reader, input.name)
+
+    {:ok, Enum.map(found, &%{event: &1, participation: nil})}
+  end
+end
