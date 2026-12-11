@@ -15,7 +15,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   with `ports`, those of `Bot.Discord.Application.DrawEventPost`.
   """
   @spec run(map(), String.t(), String.t()) ::
-          {:ok, :followed | :not_published | :cancelled | :no_person}
+          {:ok, :followed | :not_published | :cancelled | :no_person | :no_discord_account}
   def run(%{server: server} = ports, event_id, person_id) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{status: "cancelled"}} -> {:ok, :cancelled}
@@ -26,6 +26,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
 
   defp follow(%{server: server} = ports, event, person_id) do
     case server.get_person_discord_account(person_id) do
+      {:ok, nil} -> {:ok, :no_discord_account}
       {:ok, discord_user_id} -> mention(ports, event, discord_user_id)
       {:error, :not_found} -> {:ok, :no_person}
     end
