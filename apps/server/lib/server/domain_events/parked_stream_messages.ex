@@ -1,10 +1,14 @@
 defmodule Server.DomainEvents.ParkedStreamMessages do
   @moduledoc """
   The parked stream messages of the outbox's durable consumers: the stream
-  messages a consumer's stream process crashed on too many times in a row
-  (see `Server.DomainEvents.StreamCrashes`), which the consumer moved past,
-  in `domain_events.parked_stream_messages`, one record per consumer and
-  position. The logic a Janus admin uses lives here, so that the
+  messages a consumer moved past without handling them, in
+  `domain_events.parked_stream_messages`, one record per consumer and
+  position. A record's reason says why: `"crash"`, the consumer's stream
+  process crashed on it too many times in a row (see
+  `Server.DomainEvents.StreamCrashes`), or `"held"`, the consumer holds it
+  back because its Event is frozen (see `Server.DomainEvents.FrozenEvents`,
+  which parks those with `hold/4`, and whose head alone is replayed or
+  dismissed). The logic a Janus admin uses lives here, so that the
   `bin/server eval` functions of `Server.Release` and a later web screen
   share it.
 
@@ -113,6 +117,11 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
           {ParkedStreamMessageRow.t(), [notice()]}
   def park(consumer, %Position{} = position, error, crashes) do
     now = DateTime.utc_now()
+    # A crash on a stream message held back already (the consumer crashed
+    # as it held it) touches its frozen Event, which is locked first, as
+    # every write touching one does. The record stays held, behind its
+    # head.
+    _frozen = FrozenEvents.lock_of_held(consumer, position)
     {copied, outbox_notices} = copy_outbox_row(position)
     parked_before = lock_parked(consumer, position)
     notices = outbox_notices ++ dropped_replay(parked_before)
@@ -671,14 +680,20 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @doc """
   Records the outcome of replay number `replay` (as the stream sent it,
   see `claim_replays/2`) the consumer handled: `:handled` closes the
-  record as `"replayed"` (a handler failure inside the consumer's
-  dispatcher is still a handled replay, as for the stream); `{:failed,
-  error}` puts it back `"open"`, with the error, for a Janus admin to
-  replay again or dismiss. Only the record `"replaying"` that replay takes
-  an outcome: the outcome of an earlier replay, which a Janus admin asked
-  for again since, is `{:error, :stale_replay}`, and changes nothing, so it
-  never settles the newer one; any other is `{:error, :not_replaying}`, as
-  is a position with no parked stream message.
+  record as `"replayed"` (a failure of a handler that is not critical
+  inside the consumer's dispatcher is still a handled replay, as for the
+  stream); `{:failed, error}` puts it back `"open"`, with the error, for a
+  Janus admin to replay again or dismiss. The outcome of a held record
+  goes on, in the same transaction, to its frozen Event
+  (`Server.DomainEvents.FrozenEvents.after_outcome/3`): the next held
+  record's replay, the resume, or the next retry.
+
+  Only the record `"replaying"` that replay takes an outcome: the outcome
+  of an earlier replay, which a Janus admin asked for again since, is
+  `{:error, :stale_replay}`, and changes nothing, so it never settles the
+  newer one; any other is `{:error, :not_replaying}`, as is a position
+  with no parked stream message. Options: `:pubsub`, as `replay/4` takes
+  it, to wake the streams for what follows.
   """
   @spec report_replay(String.t(), Position.t(), pos_integer(), replay_outcome(), keyword()) ::
           :ok | {:error, :stale_replay | :not_replaying}

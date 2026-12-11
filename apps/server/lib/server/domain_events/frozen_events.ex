@@ -2,26 +2,66 @@ defmodule Server.DomainEvents.FrozenEvents do
   @moduledoc """
   The frozen Events of the outbox's durable consumers: an Event whose
   domain events a consumer holds back, because a critical handler of that
-  consumer failed on one of them, in `domain_events.frozen_events`, at most
-  one frozen record per consumer and Event.
+  consumer (one with a one-time effect that later handlers depend on, such
+  as a direct message) failed on one of them, in
+  `domain_events.frozen_events`, at most one frozen record per consumer and
+  Event. The logic a Janus admin uses lives here and in
+  `Server.DomainEvents.ParkedStreamMessages`, so that the `bin/server eval`
+  functions of `Server.Release` and a later web screen share it.
 
   The stream messages held back for a frozen Event are parked stream
-  messages of the reason `"held"`, tied to it
-  (`Server.DomainEvents.ParkedStreamMessages`), so that retention, the
-  fold, the listing, replay and dismissal keep working for them.
+  messages of the reason `"held"`, tied to it, so that retention, the
+  fold, the listing, replay and dismissal keep working for them. Its
+  **head** is its open or replaying held record with the lowest position:
+  only the head is ever replayed or dismissed, the others wait in position
+  order, so the Event's domain events are handled once, in order.
 
-  - **Freeze** (`freeze/4`): the consumer's critical handler failed on the
-    stream message at a position: the Event's frozen record is found or
-    created, the stream message parked as a held record of it and the
-    consumer's checkpoint saved at its position, so the consumer moves past
-    it, in one transaction; once it committed, a warning names the Event,
-    the stream message and the error, and
-    `[:server, :domain_events, :frozen_event, :frozen]` is emitted. A new frozen Event has its first retry due
-    after `:first_retry_delay`.
+  - **Freeze** (`freeze/4`, `freezeEvent`): the consumer's critical handler
+    failed on the stream message at a position: the Event's frozen record
+    is found (one an overlapping consumer created) or created, the stream
+    message parked as a held record of it and the consumer's checkpoint
+    saved at its position, so the consumer moves past it, in one
+    transaction; once it committed, a warning names the Event, the stream
+    message and the error, and
+    `[:server, :domain_events, :frozen_event, :frozen]` is emitted. A new
+    frozen Event has its first retry due after `:first_retry_delay`.
+  - **Hold** (`hold/3`, `holdStreamMessage`): a later stream message of an
+    Event frozen for the consumer is parked as a held record of it, behind
+    its head, and the checkpoint saved at it; one of an Event no longer
+    frozen is left to the consumer to handle (`:not_frozen`).
+  - **Retry** (`retry_due/2`, run by `Server.DomainEvents.FrozenEventRetries`):
+    the head of each frozen Event whose next retry is due is replayed, as a
+    parked stream message is, asked for by `automatic_retry/0`; the
+    consumer's stream claims the replay once, so overlapping consumers
+    never both get it. A head whose replay was sent more than
+    `:stuck_replay_timeout` ago without an outcome is asked for again, with
+    a warning that it may be handled twice.
+  - **Outcome** (`after_outcome/3`, from
+    `Server.DomainEvents.ParkedStreamMessages.report_replay/5`): handled,
+    the next held record is replayed at once, asked for by `resume/0`, its
+    retries starting over, or, when none is left, the Event resumes
+    (logged at info, `[:server, :domain_events, :frozen_event, :resumed]`)
+    and the consumer's stream sends it a resume notice (`event: resumed`,
+    `claim_resumes/2`). Failed, the next retry is due after the last delay
+    doubled, up to `:max_retry_delay`, without a limit on the count; once
+    `:alert_after_retries` automatic retries of the head failed, an error
+    alerts the Janus admin, once per frozen Event, and
+    `[:server, :domain_events, :frozen_event, :alert]`, the telemetry event
+    to alert on, is emitted.
+  - **Dismissal** of the head by a Janus admin goes on with the resume as a
+    handled replay does (`after_closed/2`); a replay or dismissal of a held
+    record behind the head is refused (`require_head/2`).
+
+  Every write that touches a frozen Event (freeze, hold, outcome, retry,
+  dismissal, parking a crash) locks its frozen record first, so a hold
+  racing the last replay's outcome either lands before it, and is replayed
+  next, or finds the Event resumed, and is answered `:not_frozen`.
 
   The retry schedule is set in `config/config.exs`
   (`config :janus_server, Server.DomainEvents.FrozenEvents`):
-  `:first_retry_delay`, 30 seconds.
+  `:first_retry_delay`, 30 seconds; `:max_retry_delay`, an hour;
+  `:alert_after_retries`, 5, about 15 minutes frozen; and
+  `:stuck_replay_timeout`, 10 minutes.
   """
 
   import Ecto.Query

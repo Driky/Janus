@@ -8,8 +8,9 @@ defmodule ServerWeb.DomainEventStream do
   written as one opaque token by `ServerWeb.StreamPosition`, its `data`
   the `DomainEvent` envelope as JSON (`ServerWeb.Schemas.DomainEvent`), and
   it has no `event` field, so an SSE client sees the default `message`
-  type and tells domain events apart by the envelope's `type`. The one
-  exception is a replay of a parked stream message (see "Replays").
+  type and tells domain events apart by the envelope's `type`. The
+  exceptions are a replay of a parked stream message (see "Replays"), and
+  the messages about a frozen Event (see "Frozen Events").
   Stream messages go out in the outbox's reading order,
   `(transaction_id, sequence)`, each once per connection. Across
   transactions that is the order in which they took their IDs, not the
@@ -121,6 +122,27 @@ defmodule ServerWeb.DomainEventStream do
   be away then, the stream does not crash, but warns that those replays
   stay claimed, which no stream sends again, for a Janus admin to ask for
   them again; any other error raises, as a read's does.
+
+  ## Frozen Events
+
+  A stream served for a consumer reads, once per batch, after the batch,
+  the Events frozen for it (`Server.DomainEvents.FrozenEvents`), and sends
+  a domain event about one of them as `event: held`, with its `id` and its
+  envelope as data, so that a consumer that does not know the Event is
+  frozen (it restarted, or it overlaps the one that froze it during a
+  deploy) holds it back rather than handle it. A consumer that does not
+  know `event: held` skips it and keeps its position, which is safe: only
+  one that knows it freezes an Event. The order and the horizon of the
+  feed are untouched.
+
+  Before each batch, as for replays, the stream claims in one statement
+  the resume notices of its consumer, one per frozen Event that resumed
+  (`FrozenEvents.claim_resumes/2`), and sends each as `event: resumed`,
+  with no `id` and data `{"event_id": ...}`
+  (`ServerWeb.Schemas.FrozenEventResumeNotice`), so the consumer redraws
+  the Event. Once the client has gone, those claimed and not written go
+  back unsent (`FrozenEvents.give_back_resumes/3`); should the database be
+  away then, the stream warns that they stay claimed.
 
   ## Keep-alive and the end of the stream
 
