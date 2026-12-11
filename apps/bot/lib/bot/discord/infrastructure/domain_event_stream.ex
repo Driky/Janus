@@ -314,6 +314,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # :parked] is the one to alert on.
   @crash_event [:bot, :domain_event_stream, :crash]
 
+  # Emitted once per domain event dispatched late, at or below the last
+  # Event version dispatched for its Event.
+  @late_event [:bot, :domain_event_stream, :late]
+
   # What report_crash returns for a report that raised, which no client
   # reason can be.
   @report_crashed :report_crashed
@@ -1098,6 +1102,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           "it carries Event version #{event_version} of Event #{event_id}, which this bot " <>
           "dispatched up to version #{last} already. Its successors ran before it."
       )
+
+      :telemetry.execute(@late_event, %{count: 1}, %{
+        consumer: state.consumer,
+        event_id: event_id,
+        event_version: event_version,
+        last_version: last,
+        type: event.type,
+        envelope_id: event.id,
+        position: position
+      })
     else
       _in_order -> :ok
     end
