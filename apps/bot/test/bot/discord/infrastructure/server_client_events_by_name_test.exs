@@ -147,6 +147,29 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsByNameTest do
     assert {result, log =~ expected_line, log =~ name} == {{:error, expected_reason}, true, false}
   end
 
+  # Janus.Client formats a crash in the request's process with its
+  # arguments, the query holding the name among them, so the line says it
+  # crashed and nothing more.
+  test "find_events_by_name logs a crashed request without its details, which hold the name",
+       %{base_url: base_url} do
+    name = "secret plans"
+    timeout_ms = 200
+    expected_reason = :rejected
+
+    expected_line =
+      "[warning] Finding the events by name of Discord server #{@server_id} for Discord " <>
+        "user #{@user_id} at #{base_url} failed: the request crashed."
+
+    {result, log} =
+      with_log(fn ->
+        ServerClient.find_events_by_name(@user_id, @server_id, name, timeout_ms,
+          client: Bot.CrashedRequestTransport
+        )
+      end)
+
+    assert {result, log =~ expected_line, log =~ name} == {{:error, expected_reason}, true, false}
+  end
+
   # The request stays open until the test ends, so only the timeout ends
   # the read.
   defp never_answer(bypass) do
