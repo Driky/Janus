@@ -114,6 +114,16 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:error, {:claim_request, :held}}
   end
 
+  # A run posted the whole request: a replay, however late, asks nobody,
+  # and reads no message of the post for it.
+  test "asks nobody, reading no message of the post, when the claim answers completed" do
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+    stub_claim(:completed)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, :asked_already}
+  end
+
   # Nobody to ask: those on the roster are all Going already, or have no
   # Discord account. No message is read nor posted.
   test "asks nobody, posting nothing, when nobody Interested has a Discord account" do
