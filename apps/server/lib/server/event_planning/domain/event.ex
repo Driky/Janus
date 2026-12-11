@@ -5,7 +5,7 @@ defmodule Server.EventPlanning.Domain.Event do
   Person who drafted it first, and its status follows the lifecycle of
   `Server.EventPlanning.Domain.EventStatus`.
 
-  An event starts as a draft (`draft/7`) in its mode, how it starts: a
+  An event starts as a draft (`draft/8`) in its mode, how it starts: a
   fixed date, with a start and a duration, or a call for interest, to see
   who would come, with a tentative date or none (a date poll will have no
   start either, until its date is chosen). Publishing
@@ -13,19 +13,29 @@ defmodule Server.EventPlanning.Domain.Event do
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`).
 
-  Once scheduled, it is marked as took place (`mark_took_place/2`) when
-  its end has passed, by the scheduler; cancelling it is refused from
-  then on.
+  Once published, it takes declarations of interest (`takes_interest/1`)
+  and declines, Can't make it (`takes_decline/1`), until it took place or
+  is cancelled, and once scheduled, its date fixed for good,
+  confirmations of Going (`takes_going/1`) too. Once scheduled,
+  it is marked as took place (`mark_took_place/2`) when its end has
+  passed, by the scheduler; cancelling it is refused from then on. Once
+  it took place with no expenses, it is archived (`archive/1`), Done, by
+  the server's policy, and its post is closed and locked.
 
-  Its place, where it takes place as its organizers write it, is nil while
-  none is set, and nothing sets one yet: the story that lets the
-  organizers set it gives it its rules. The commitment deadline, settings
-  and invite links join it with the stories that use them.
+  Its place, where it takes place as its organizers write it
+  (`Server.EventPlanning.Domain.Place`), is nil while none is set. A draft
+  is drafted with one when it is drafted again from a draft that has one;
+  its organizers set, change or clear it (`set_place/3`) until it took
+  place or was cancelled. The commitment deadline, settings and invite links
+  join it with the stories that use them; until the settings do, every
+  event accepts new attendees and has no maximum headcount, so neither
+  refuses Going.
   """
 
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.EventArchived
   alias Server.EventPlanning.Domain.EventCancelled
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
@@ -34,6 +44,8 @@ defmodule Server.EventPlanning.Domain.Event do
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
+  alias Server.EventPlanning.Domain.PlaceSet
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.Title
 
@@ -63,16 +75,19 @@ defmodule Server.EventPlanning.Domain.Event do
           description: Description.t(),
           mode: mode(),
           schedule: Schedule.t() | nil,
-          place: String.t() | nil,
+          place: Place.t() | nil,
           organizer_ids: [PersonId.t(), ...],
           forum_post: ForumPostReference.t() | nil
         }
 
   @doc """
   Drafts an event in `mode` with `schedule`: a fixed date has one; a call
-  for interest has a tentative one or none (nil). A draft, private to its
-  organizers until it is published, whose one organizer is `drafter`, and
-  the `EventDrafted` it records.
+  for interest has a tentative one or none (nil). It is drafted with
+  `place`, nil for none: a draft drafted again from another carries that
+  one's place. A draft, private to its organizers until it is published,
+  whose one organizer is `drafter`, and the `EventDrafted` it records,
+  the one domain event drafting records: nothing set the place, so no
+  `PlaceSet` is recorded for it.
   """
   @spec draft(
           EventId.t(),
@@ -81,7 +96,8 @@ defmodule Server.EventPlanning.Domain.Event do
           Title.t(),
           Description.t(),
           mode(),
-          Schedule.t() | nil
+          Schedule.t() | nil,
+          Place.t() | nil
         ) ::
           {t(), EventDrafted.t()}
   def draft(
@@ -91,10 +107,13 @@ defmodule Server.EventPlanning.Domain.Event do
         %Title{} = title,
         %Description{} = description,
         mode,
-        schedule
+        schedule,
+        place
       )
-      when (mode == :fixed_date and is_struct(schedule, Schedule)) or
-             (mode == :call_for_interest and (is_struct(schedule, Schedule) or is_nil(schedule))) do
+      when ((mode == :fixed_date and is_struct(schedule, Schedule)) or
+              (mode == :call_for_interest and
+                 (is_struct(schedule, Schedule) or is_nil(schedule)))) and
+             (is_struct(place, Place) or is_nil(place)) do
     event = %__MODULE__{
       id: id,
       discord_server_id: discord_server_id,
@@ -103,6 +122,7 @@ defmodule Server.EventPlanning.Domain.Event do
       description: description,
       mode: mode,
       schedule: schedule,
+      place: place,
       organizer_ids: [drafter]
     }
 
@@ -163,6 +183,44 @@ defmodule Server.EventPlanning.Domain.Event do
   end
 
   @doc """
+  Whether `event` takes a confirmation of Going, as far as the event
+  itself says: only a scheduled one does, its date fixed for good. Refused
+  in this order: a draft, since it is not published (`:not_published`);
+  one that took place, is settling up, done or cancelled
+  (`:no_longer_open`); one gauging interest or picking a date, not
+  scheduled yet (`:not_scheduled`).
+
+  Whether the event accepts new attendees, and its maximum headcount,
+  will refuse Going too, but no event holds those settings yet: every
+  event accepts new attendees and has no maximum headcount, so neither
+  refuses anything now. The story that adds them adds their check here.
+  """
+  @spec takes_going(t()) :: :ok | {:error, :not_published | :no_longer_open | :not_scheduled}
+  def takes_going(%__MODULE__{status: :draft}), do: {:error, :not_published}
+
+  def takes_going(%__MODULE__{status: status}) do
+    cond do
+      status in EventStatus.taking_going() -> :ok
+      status in EventStatus.taking_interest() -> {:error, :not_scheduled}
+      true -> {:error, :no_longer_open}
+    end
+  end
+
+  @doc """
+  Whether `event` takes a decline, Can't make it, as far as the event
+  itself says: one gauging interest, picking a date or scheduled does; a
+  draft does not, since it is not published (`:not_published`), nor one
+  that took place, is settling up, done or cancelled
+  (`:no_longer_open`).
+  """
+  @spec takes_decline(t()) :: :ok | {:error, :not_published | :no_longer_open}
+  def takes_decline(%__MODULE__{status: :draft}), do: {:error, :not_published}
+
+  def takes_decline(%__MODULE__{status: status}) do
+    if status in EventStatus.taking_decline(), do: :ok, else: {:error, :no_longer_open}
+  end
+
+  @doc """
   Cancels `event` for `acting_person_id`, and the `EventCancelled` it
   records. Cancelled is reachable from any status before Took place: a
   draft, an event gauging interest, picking a date or scheduled. Refused,
@@ -171,10 +229,19 @@ defmodule Server.EventPlanning.Domain.Event do
   server; then once the event took place, is settling up or done
   (`:already_took_place`). An event cancelled already is answered as it
   is, with nothing recorded, so a retried click is harmless.
+
+  With `only_while_draft: true`, the cancel an organizer consented to
+  while the event was a draft, private to its organizers, it is refused
+  last, recording nothing, once the event was published since
+  (`:no_longer_a_draft`): cancelling it would then be public, which they
+  never agreed to. An event cancelled already is still answered as it is.
   """
-  @spec cancel(t(), PersonId.t()) ::
-          {:ok, t(), [EventCancelled.t()]} | {:error, :not_an_organizer | :already_took_place}
-  def cancel(%__MODULE__{} = event, %PersonId{} = acting_person_id) do
+  @spec cancel(t(), PersonId.t(), only_while_draft: boolean()) ::
+          {:ok, t(), [EventCancelled.t()]}
+          | {:error, :not_an_organizer | :already_took_place | :no_longer_a_draft}
+  def cancel(%__MODULE__{} = event, %PersonId{} = acting_person_id, options \\ []) do
+    only_while_draft? = Keyword.get(options, :only_while_draft, false)
+
     cond do
       not organizer?(event, acting_person_id) ->
         {:error, :not_an_organizer}
@@ -185,9 +252,48 @@ defmodule Server.EventPlanning.Domain.Event do
       event.status == :cancelled ->
         {:ok, event, []}
 
+      only_while_draft? and event.status != :draft ->
+        {:error, :no_longer_a_draft}
+
       true ->
         {:ok, %{event | status: :cancelled},
          [%EventCancelled{event_id: event.id, person_id: acting_person_id}]}
+    end
+  end
+
+  @doc """
+  Sets the place of `event` to `place`, nil to clear it, for
+  `acting_person_id`, and the `PlaceSet` it records. The place can be set,
+  changed or cleared before the event took place: a draft, an event
+  gauging interest, picking a date or scheduled. Refused, recording
+  nothing, in this order: to a Person who is not one of its organizers
+  (`:not_an_organizer`), whatever their role in its Discord server; then
+  once the event took place, is settling up or done
+  (`:already_took_place`); then once it is cancelled
+  (`:already_cancelled`). The place it already has, none included, is
+  answered as it is, with nothing recorded, so a retried submission is
+  harmless.
+  """
+  @spec set_place(t(), Place.t() | nil, PersonId.t()) ::
+          {:ok, t(), [PlaceSet.t()]}
+          | {:error, :not_an_organizer | :already_took_place | :already_cancelled}
+  def set_place(%__MODULE__{} = event, place, %PersonId{} = acting_person_id) do
+    cond do
+      not organizer?(event, acting_person_id) ->
+        {:error, :not_an_organizer}
+
+      event.status in [:took_place, :settling_up, :done] ->
+        {:error, :already_took_place}
+
+      event.status == :cancelled ->
+        {:error, :already_cancelled}
+
+      event.place == place ->
+        {:ok, event, []}
+
+      true ->
+        {:ok, %{event | place: place},
+         [%PlaceSet{event_id: event.id, person_id: acting_person_id, place: place}]}
     end
   end
 
@@ -216,6 +322,22 @@ defmodule Server.EventPlanning.Domain.Event do
   end
 
   def mark_took_place(%__MODULE__{}, %DateTime{}), do: {:error, :not_scheduled}
+
+  @doc """
+  Archives `event`, which took place, and the `EventArchived` it records:
+  it is Done, over for good, and its post is closed and locked. An event
+  done already is answered as it is, with nothing recorded, so archiving
+  it again is harmless. Any other status is refused, recording nothing
+  (`:not_took_place`): one before Took place is not over, one settling up
+  still has transfers open, and a cancelled one is off.
+  """
+  @spec archive(t()) :: {:ok, t(), [EventArchived.t()]} | {:error, :not_took_place}
+  def archive(%__MODULE__{status: :took_place} = event),
+    do: {:ok, %{event | status: :done}, [%EventArchived{event_id: event.id}]}
+
+  def archive(%__MODULE__{status: :done} = event), do: {:ok, event, []}
+
+  def archive(%__MODULE__{}), do: {:error, :not_took_place}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published

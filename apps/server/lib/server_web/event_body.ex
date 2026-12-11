@@ -13,8 +13,28 @@ defmodule ServerWeb.EventBody do
 
   alias Server.DomainEvents.FrozenEvents
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.Schedule
   alias Server.Identity.Domain.Person
+
+  @doc """
+  The `EventListEntry` body of an event listed, with the reader's
+  participation in it, nil while they have none.
+  """
+  @spec event_list_entry(%{event: Event.t(), participation: Participation.t() | nil}) :: map()
+  def event_list_entry(%{event: event, participation: participation}) do
+    %{
+      event_id: event.id.value,
+      title: event.title.value,
+      status: Atom.to_string(event.status),
+      mode: Atom.to_string(event.mode),
+      schedule: schedule(event.schedule),
+      participation_status: participation_status(participation)
+    }
+  end
+
+  defp participation_status(nil), do: nil
+  defp participation_status(participation), do: Atom.to_string(participation.status)
 
   @doc "The `Event` body of `event`."
   @spec event(Event.t()) :: map()
@@ -26,8 +46,8 @@ defmodule ServerWeb.EventBody do
       title: event.title.value,
       description: event.description.value,
       mode: Atom.to_string(event.mode),
-      schedule: schedule_body(event.schedule),
-      place: event.place,
+      schedule: schedule(event.schedule),
+      place: event.place && event.place.value,
       forum_post: forum_post_body(event.forum_post),
       organizer_ids: Enum.map(event.organizer_ids, & &1.value),
       organizers: organizers(event.id.value, event.organizer_ids),
@@ -83,9 +103,21 @@ defmodule ServerWeb.EventBody do
     }
   end
 
-  defp schedule_body(nil), do: nil
+  @doc """
+  The `EventSchedule` body of `schedule`, null for an event with no start
+  yet.
+  """
+  @spec schedule(Schedule.t() | nil) ::
+          %{
+            starts_at: String.t(),
+            ends_at: String.t(),
+            time_zone: String.t(),
+            duration_minutes: pos_integer()
+          }
+          | nil
+  def schedule(nil), do: nil
 
-  defp schedule_body(schedule) do
+  def schedule(schedule) do
     %{
       starts_at: DateTime.to_iso8601(schedule.starts_at),
       ends_at: DateTime.to_iso8601(Schedule.ends_at(schedule)),

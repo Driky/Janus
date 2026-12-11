@@ -8,6 +8,35 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { requiredEnv, run, USAGE, type Io } from "./main.ts";
 import { SERVICES, watchPathsText } from "./services.ts";
 
+// A git hook runs these tests with git's repository variables set, such as
+// GIT_DIR, which is absolute in a linked worktree: the code under test would
+// then run git in the repository the hook belongs to, not in the test's own.
+// They are cleared for each test, as git clears them when it enters another
+// repository, and put back after it.
+const localGitVariables = execFileSync("git", ["rev-parse", "--local-env-vars"], {
+  encoding: "utf8",
+})
+  .split("\n")
+  .filter((name) => name !== "");
+let savedGitVariables: Map<string, string | undefined>;
+
+beforeEach(() => {
+  savedGitVariables = new Map(localGitVariables.map((name) => [name, process.env[name]]));
+  for (const name of localGitVariables) {
+    delete process.env[name];
+  }
+});
+
+afterEach(() => {
+  for (const [name, value] of savedGitVariables) {
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
+});
+
 // An Io that keeps what the command prints and fails any request or sleep
 // a test did not expect.
 function io(env: Record<string, string> = {}): { io: Io; out: string[] } {

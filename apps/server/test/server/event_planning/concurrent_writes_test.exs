@@ -10,12 +10,15 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
+  alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -174,6 +177,371 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     assert {tally, stored, recorded} == {expected_results, expected_stored, expected_recorded}
   end
 
+  # A participant clicking Going twice at once, or the bot and the web app:
+  # each confirmation reads the participation Interested, but the stored
+  # one changes from Interested once only, so one AttendanceConfirmed and
+  # one RosterChanged are recorded, in that order, and every confirmation
+  # is answered with the participant Going.
+  test "confirmations of attendance of one participant at once store Going once and record one AttendanceConfirmed and one RosterChanged" do
+    confirmations = 10
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a97"
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    input = %{event_id: event_id, acting_person_id: person_id}
+
+    {:ok, _interested} =
+      DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+    expected_results = %{going: confirmations}
+
+    expected_recorded = [
+      {"AttendanceConfirmed", %{"event_id" => event_id, "person_id" => person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
+    ]
+
+    results =
+      1..confirmations
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, input)
+        end)
+      end)
+      |> Task.await_many()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, participation} -> participation.status
+        {:error, reason} -> reason
+      end)
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type in ["AttendanceConfirmed", "RosterChanged"] and
+              fragment("?->>'event_id'", row.payload) == ^event_id,
+          order_by: [row.transaction_id, row.sequence],
+          select: {row.type, row.payload}
+      )
+      # The declaration of interest recorded the first RosterChanged.
+      |> Enum.drop(1)
+
+    assert {tally, recorded} == {expected_results, expected_recorded}
+  end
+
+  # A Going participant clicking Interested twice at once, or the bot and
+  # the web app: each declaration reads the participation Going, but the
+  # stored one changes from Going once only, so one InterestDeclared and
+  # one RosterChanged are recorded, in that order, and every declaration
+  # is answered with the participant Interested.
+  test "declarations of interest of one Going participant at once store Interested once and record one InterestDeclared and one RosterChanged" do
+    declarations = 10
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a96"
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    input = %{event_id: event_id, acting_person_id: person_id}
+
+    {:ok, _interested} =
+      DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+    {:ok, _going} =
+      ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, input)
+
+    expected_results = %{interested: declarations}
+
+    expected_recorded = [
+      {"InterestDeclared", %{"event_id" => event_id, "person_id" => person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
+    ]
+
+    results =
+      1..declarations
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+        end)
+      end)
+      |> Task.await_many()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, participation} -> participation.status
+        {:error, reason} -> reason
+      end)
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type in ["InterestDeclared", "RosterChanged"] and
+              fragment("?->>'event_id'", row.payload) == ^event_id,
+          order_by: [row.transaction_id, row.sequence],
+          select: {row.type, row.payload}
+      )
+      # The first declaration and the confirmation recorded these.
+      |> Enum.drop(3)
+
+    assert {tally, recorded} == {expected_results, expected_recorded}
+  end
+
+  # A participant clicking Going and Interested in quick turns, or the bot
+  # and the web app: every request reads the participation, and a change
+  # is stored only from the status it was read in, so the stored changes
+  # alternate between Going and Interested, each committing its fact and
+  # one RosterChanged, and a request whose change did not land records
+  # nothing. The outbox is ordered by transaction ID, which a transaction
+  # takes when it locks the event, not when it commits, so the facts are
+  # counted rather than read in order: from Interested, the stored status
+  # is Going exactly when one more AttendanceConfirmed than
+  # InterestDeclared was recorded, which is what the last change
+  # committed says.
+  test "confirmations and declarations of one participant interleaved record a fact and one RosterChanged per stored change, ending in the status of the last change" do
+    sources = 5
+    turns = 4
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a95"
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    input = %{event_id: event_id, acting_person_id: person_id}
+
+    {:ok, _interested} =
+      DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+    expected_results = %{going: sources * turns, interested: sources * turns}
+
+    # Each source (the bot, the web app) sends the participant's clicks on
+    # Going then Interested in turns, as they change their mind, so changes
+    # keep landing while the sources interleave.
+    results =
+      1..sources
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          for _turn <- 1..turns, use_case <- [ConfirmAttendance, DeclareInterest] do
+            use_case.run(EctoEventRepository, EctoParticipationRepository, input)
+          end
+        end)
+      end)
+      |> Task.await_many()
+      |> List.flatten()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, participation} -> participation.status
+        {:error, reason} -> reason
+      end)
+
+    transactions =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type in ["InterestDeclared", "AttendanceConfirmed", "RosterChanged"] and
+              fragment("?->>'event_id'", row.payload) == ^event_id,
+          order_by: [row.transaction_id, row.sequence],
+          select: {row.transaction_id, row.type}
+      )
+      |> Enum.chunk_by(fn {transaction_id, _type} -> transaction_id end)
+      |> Enum.map(fn rows -> Enum.map(rows, fn {_transaction_id, type} -> type end) end)
+      # The declaration before the race recorded the first.
+      |> Enum.drop(1)
+
+    expected_tails = [["RosterChanged"]]
+    expected_facts = ["AttendanceConfirmed", "InterestDeclared"]
+    # From Interested, alternating changes leave as many Going as
+    # Interested changes, or one Going more.
+    status_by_lead = %{0 => :interested, 1 => :going}
+
+    tails = transactions |> Enum.map(&tl/1) |> Enum.uniq()
+    facts = Enum.frequencies_by(transactions, &hd/1)
+    lead = Map.get(facts, "AttendanceConfirmed", 0) - Map.get(facts, "InterestDeclared", 0)
+
+    {:ok, stored} =
+      EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(person_id))
+
+    assert {tally, tails, Map.keys(facts) -- expected_facts, Map.fetch(status_by_lead, lead)} ==
+             {expected_results, expected_tails, [], {:ok, stored.status}}
+  end
+
+  # A Person with no participation clicking Can't make it twice at once, or
+  # the bot and the web app: each decline finds no participation, but the
+  # event and the Person have one row at most, so one is stored and one
+  # ParticipationDeclined recorded, with no RosterChanged since they never
+  # were on the roster, and every decline is answered with the Person
+  # Declined.
+  test "declines of one Person with no participation at once store one participation and record one ParticipationDeclined and no RosterChanged" do
+    declines = 10
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a94"
+    event_id = publish_draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+    input = %{event_id: event_id, acting_person_id: person_id}
+    expected_results = %{declined: declines}
+    expected_stored = 1
+
+    expected_recorded = [
+      {"ParticipationDeclined", %{"event_id" => event_id, "person_id" => person_id}}
+    ]
+
+    results =
+      1..declines
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, input)
+        end)
+      end)
+      |> Task.await_many()
+
+    stored =
+      Repo.aggregate(
+        from(participation in ParticipationRecord, where: participation.event_id == ^event_id),
+        :count
+      )
+
+    assert {tally(results), stored, rsvp_recorded(event_id)} ==
+             {expected_results, expected_stored, expected_recorded}
+  end
+
+  # An Interested participant clicking Can't make it twice at once: each
+  # decline reads the participation Interested, but the stored one changes
+  # from Interested once only, so one ParticipationDeclined and one
+  # RosterChanged are recorded, in that order, and every decline is
+  # answered with the participant Declined.
+  test "declines of one Interested participant at once store Declined once and record one ParticipationDeclined and one RosterChanged" do
+    declines = 10
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a93"
+    event_id = publish_draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+    input = %{event_id: event_id, acting_person_id: person_id}
+
+    {:ok, _interested} =
+      DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+    expected_results = %{declined: declines}
+
+    expected_recorded = [
+      {"ParticipationDeclined", %{"event_id" => event_id, "person_id" => person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
+    ]
+
+    results =
+      1..declines
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, input)
+        end)
+      end)
+      |> Task.await_many()
+
+    # The declaration of interest recorded the first two.
+    recorded = event_id |> rsvp_recorded() |> Enum.drop(2)
+
+    assert {tally(results), recorded} == {expected_results, expected_recorded}
+  end
+
+  # A participant clicking Going, Interested and Can't make it in quick
+  # turns, or the bot and the web app: every request reads the
+  # participation, and a change is stored only from the status it was read
+  # in, so each stored change commits its fact and one RosterChanged, and a
+  # request whose change did not land records nothing. Going read while
+  # Declined is refused as not on the roster, recording nothing. The
+  # outbox is ordered by transaction ID, which a transaction takes when it
+  # locks the event, not when it commits, so the transactions are checked
+  # one by one rather than in order, and the stored status against the
+  # statuses the facts recorded could leave. A decline is never refused
+  # here, the event being Scheduled, so each source's decline is answered
+  # Declined: the participation, Interested before the race, was then
+  # Declined, which only a stored decline makes it, so at least one
+  # ParticipationDeclined lands on every run.
+  test "declines racing confirmations and declarations of one participant record a fact and one RosterChanged per stored change, recording nothing for a refused Going" do
+    sources = 5
+    turns = 4
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a92"
+    event_id = publish_draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+    input = %{event_id: event_id, acting_person_id: person_id}
+
+    {:ok, _interested} =
+      DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+    results =
+      1..sources
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          for _turn <- 1..turns,
+              use_case <- [ConfirmAttendance, DeclineParticipation, DeclareInterest] do
+            use_case.run(EctoEventRepository, EctoParticipationRepository, input)
+          end
+        end)
+      end)
+      |> Task.await_many()
+      |> List.flatten()
+
+    transactions =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type in [
+              "InterestDeclared",
+              "AttendanceConfirmed",
+              "ParticipationDeclined",
+              "RosterChanged"
+            ] and fragment("?->>'event_id'", row.payload) == ^event_id,
+          order_by: [row.transaction_id, row.sequence],
+          select: {row.transaction_id, row.type}
+      )
+      |> Enum.chunk_by(fn {transaction_id, _type} -> transaction_id end)
+      |> Enum.map(fn rows -> Enum.map(rows, fn {_transaction_id, type} -> type end) end)
+      # The declaration before the race recorded the first.
+      |> Enum.drop(1)
+
+    expected_outcomes = MapSet.new([:interested, :going, :declined, :not_on_roster])
+    expected_tails = [["RosterChanged"]]
+    expected_facts = ["AttendanceConfirmed", "InterestDeclared", "ParticipationDeclined"]
+
+    status_by_fact = %{
+      "AttendanceConfirmed" => :going,
+      "InterestDeclared" => :interested,
+      "ParticipationDeclined" => :declined
+    }
+
+    outcomes = results |> tally() |> Map.keys() |> MapSet.new()
+    tails = transactions |> Enum.map(&tl/1) |> Enum.uniq()
+    facts = transactions |> Enum.map(&hd/1) |> Enum.uniq()
+
+    {:ok, stored} =
+      EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(person_id))
+
+    stored_by_a_fact? = stored.status in Enum.map(facts, &Map.fetch!(status_by_fact, &1))
+
+    assert {MapSet.subset?(outcomes, expected_outcomes), :declined in outcomes, tails,
+            facts -- expected_facts, "ParticipationDeclined" in facts, stored_by_a_fact?} ==
+             {true, true, expected_tails, [], true, true}
+  end
+
   # Two clicks on Yes, cancel it at once, or two organizers, or the bot and
   # the web app: every cancel reads the event before it took place, but the
   # stored event becomes cancelled once only, so one EventCancelled is
@@ -256,6 +624,44 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     {:ok, stored} = EctoEventRepository.fetch(EventId.new!(event_id))
 
     assert {stored.status, failed, recorded} == {:took_place, [], expected_recorded}
+  end
+
+  # A draft by the organizer, published: Scheduled.
+  defp publish_draft! do
+    event_id = draft!()
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    event_id
+  end
+
+  defp tally(results) do
+    Enum.frequencies_by(results, fn
+      {:ok, participation} -> participation.status
+      {:error, reason} -> reason
+    end)
+  end
+
+  # The domain events the event's RSVP answers recorded, oldest first.
+  defp rsvp_recorded(event_id) do
+    Repo.all(
+      from row in OutboxRow,
+        where:
+          row.type in [
+            "InterestDeclared",
+            "AttendanceConfirmed",
+            "ParticipationDeclined",
+            "RosterChanged"
+          ] and fragment("?->>'event_id'", row.payload) == ^event_id,
+        order_by: [row.transaction_id, row.sequence],
+        select: {row.type, row.payload}
+    )
   end
 
   defp draft! do

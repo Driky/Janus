@@ -2,6 +2,68 @@
   "components": {
     "responses": {},
     "schemas": {
+      "AttendanceConfirmed": {
+        "additionalProperties": false,
+        "description": "A participant on a scheduled event's roster confirmed they are Going: an attendee, counted in its headcount and its cost splits. A RosterChanged follows it, in the same transaction.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AttendanceConfirmedData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always AttendanceConfirmed for this one.",
+            "enum": [
+              "AttendanceConfirmed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "AttendanceConfirmed",
+        "type": "object"
+      },
+      "AttendanceConfirmedData": {
+        "additionalProperties": false,
+        "description": "The payload of an AttendanceConfirmed domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event the participant confirmed they are Going to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the participant who confirmed they are Going.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "person_id"
+        ],
+        "title": "AttendanceConfirmedData",
+        "type": "object"
+      },
       "CancelEventConflict": {
         "additionalProperties": false,
         "description": "Why the event could not be cancelled, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
@@ -14,9 +76,10 @@
                 "type": "string"
               },
               "reason": {
-                "description": "already_took_place: the event took place, is settling up or done, and Cancelled is reachable only before Took place.",
+                "description": "already_took_place: the event took place, is settling up or done, and Cancelled is reachable only before Took place. no_longer_a_draft: the cancel was given only while the event is a draft (only_while_draft), and it was published since.",
                 "enum": [
-                  "already_took_place"
+                  "already_took_place",
+                  "no_longer_a_draft"
                 ],
                 "type": "string"
               }
@@ -42,12 +105,67 @@
             "description": "The internal ID of the Person cancelling the event (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
             "format": "uuid",
             "type": "string"
+          },
+          "only_while_draft": {
+            "description": "Whether the cancel was consented to only while the event is a draft, private to its organizers, as on the bot's confirmation drawn for a draft: true refuses it, recording nothing, once the event was published (409, reason no_longer_a_draft), since cancelling it would then be public. An event cancelled already is still answered as it is. False, or left out, cancels the event whatever its status before Took place.",
+            "type": "boolean"
           }
         },
         "required": [
           "acting_person_id"
         ],
         "title": "CancelEventRequest",
+        "type": "object"
+      },
+      "ConfirmAttendanceConflict": {
+        "additionalProperties": false,
+        "description": "Why the Person cannot be Going, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_published: the event is a draft, which only its organizers see, and takes no Going until it is published and scheduled. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more Going. not_scheduled: the event gauges interest or picks a date, and takes Going once its date is fixed for good, when it is scheduled. not_on_roster: the Person is not on the event's roster, having no participation in it or being Declined: anyone joins its roster as Interested first, then confirms Going.",
+                "enum": [
+                  "not_published",
+                  "no_longer_open",
+                  "not_scheduled",
+                  "not_on_roster"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "ConfirmAttendanceConflict",
+        "type": "object"
+      },
+      "ConfirmAttendanceRequest": {
+        "additionalProperties": false,
+        "description": "The participant confirming they are Going to an event. It states no Discord server: any participant on the event's roster may confirm, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person confirming attendance (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id"
+        ],
+        "title": "ConfirmAttendanceRequest",
         "type": "object"
       },
       "ConsumerPositionResponse": {
@@ -118,6 +236,55 @@
         "title": "DeclareInterestRequest",
         "type": "object"
       },
+      "DeclineParticipationConflict": {
+        "additionalProperties": false,
+        "description": "Why the Person cannot decline, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_published: the event is a draft, which only its organizers see, and takes no decline until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more RSVP answers.",
+                "enum": [
+                  "not_published",
+                  "no_longer_open"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "DeclineParticipationConflict",
+        "type": "object"
+      },
+      "DeclineParticipationRequest": {
+        "additionalProperties": false,
+        "description": "The Person answering Can't make it to an event. It states no Discord server: anyone who may see the event may decline, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person declining (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id"
+        ],
+        "title": "DeclineParticipationRequest",
+        "type": "object"
+      },
       "DiscordPersonResponse": {
         "additionalProperties": false,
         "description": "The Person behind a Discord account.",
@@ -172,11 +339,15 @@
         "description": "A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.",
         "discriminator": {
           "mapping": {
+            "AttendanceConfirmed": "#/components/schemas/AttendanceConfirmed",
+            "EventArchived": "#/components/schemas/EventArchived",
             "EventCancelled": "#/components/schemas/EventCancelled",
             "EventDrafted": "#/components/schemas/EventDrafted",
             "EventPublished": "#/components/schemas/EventPublished",
             "EventTookPlace": "#/components/schemas/EventTookPlace",
             "InterestDeclared": "#/components/schemas/InterestDeclared",
+            "ParticipationDeclined": "#/components/schemas/ParticipationDeclined",
+            "PlaceSet": "#/components/schemas/PlaceSet",
             "RosterChanged": "#/components/schemas/RosterChanged"
           },
           "propertyName": "type"
@@ -199,6 +370,18 @@
           },
           {
             "$ref": "#/components/schemas/InterestDeclared"
+          },
+          {
+            "$ref": "#/components/schemas/AttendanceConfirmed"
+          },
+          {
+            "$ref": "#/components/schemas/ParticipationDeclined"
+          },
+          {
+            "$ref": "#/components/schemas/PlaceSet"
+          },
+          {
+            "$ref": "#/components/schemas/EventArchived"
           }
         ],
         "title": "DomainEvent",
@@ -326,8 +509,14 @@
             "minLength": 0,
             "type": "string"
           },
+          "drafted_again_from": {
+            "description": "The internal ID (EventId) of the draft this one is drafted again from, with Draft again, absent or null for a new event. The new draft gets the place that draft holds when this request is drafted, since the form the organizer types in cannot carry it, and no PlaceSet is recorded for it. Only an event the acting Person organizes may be named: any ID that is not one, a UUID that is not an EventId (version 7) included, is refused with one 422 naming /drafted_again_from, so the answer reveals nothing of an event they may not see, checked after every other field. Its status is not checked: a draft published or cancelled since the form opened still holds what its organizer typed. The bot sends it for a form opened by Draft again.",
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "idempotency_key": {
-            "description": "An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description, mode or schedule is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction.",
+            "description": "An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location (a draft drafted again keeps the place copied when it was drafted, whatever its source holds since); the same key with a request that differs in its Discord server, title, description, mode, schedule or drafted_again_from is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction.",
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -476,8 +665,18 @@
           },
           "participation_counts": {
             "additionalProperties": false,
-            "description": "How many participants the event has in each Participation status, counted when the event is read. Going and Declined counts join with the stories that add those statuses.",
+            "description": "How many participants the event has in each Participation status, counted when the event is read. Withdrawn and Removed join with the stories that add them.",
             "properties": {
+              "declined": {
+                "description": "How many participants are Declined, having answered Can't make it, off the roster: those who were on it and those who never were. A draft has none.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "going": {
+                "description": "How many participants are Going, the attendees: the headcount, while plus-ones do not exist. A draft, and an event not scheduled yet, has none.",
+                "minimum": 0,
+                "type": "integer"
+              },
               "interested": {
                 "description": "How many participants are Interested. A draft has none.",
                 "minimum": 0,
@@ -485,12 +684,14 @@
               }
             },
             "required": [
-              "interested"
+              "interested",
+              "going",
+              "declined"
             ],
             "type": "object"
           },
           "place": {
-            "description": "Where the event takes place, as its organizers write it, or null while none is set. No operation sets it yet.",
+            "description": "Where the event takes place, as its organizers write it, trimmed of the whitespace around it, at most 1024 characters as people see them (graphemes), or null while none is set. Its organizers set it, change it or clear it with setPlace.",
             "nullable": true,
             "type": "string"
           },
@@ -532,6 +733,62 @@
           "frozen"
         ],
         "title": "Event",
+        "type": "object"
+      },
+      "EventArchived": {
+        "additionalProperties": false,
+        "description": "An event that took place is archived: it is Done, over for good, so its forum post gets the Done tag and is closed and locked. The server archives an event that took place with no expenses (so far every one, since no expense is recorded yet). No Person acts.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EventArchivedData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always EventArchived for this one.",
+            "enum": [
+              "EventArchived"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "EventArchived",
+        "type": "object"
+      },
+      "EventArchivedData": {
+        "additionalProperties": false,
+        "description": "The payload of an EventArchived domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event archived.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "EventArchivedData",
         "type": "object"
       },
       "EventCancelled": {
@@ -683,6 +940,96 @@
           "post_id"
         ],
         "title": "EventForumPost",
+        "type": "object"
+      },
+      "EventListEntry": {
+        "additionalProperties": false,
+        "description": "One event of an event list, as the Person who reads the list may see it: what a client needs to name the event, place it in time and say where the Person stands in it, and to open it (getPersonalEventView, by its event_id). Lighter than the Event, it carries no organizers, roster or counts.",
+        "properties": {
+          "event_id": {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "mode": {
+            "description": "How the event starts, as the Event's mode says.",
+            "enum": [
+              "fixed_date",
+              "call_for_interest"
+            ],
+            "type": "string"
+          },
+          "participation_status": {
+            "description": "The reading Person's own Participation status in the event, or null while they have no participation in it, or no Person yet. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. declined: answered Can't make it, off the roster. Withdrawn and Removed arrive with the stories that add them.",
+            "enum": [
+              "interested",
+              "going",
+              "declined",
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/EventSchedule"
+          },
+          "status": {
+            "description": "Where the event is in its lifecycle, as the Event's status says.",
+            "enum": [
+              "draft",
+              "gauging_interest",
+              "picking_a_date",
+              "scheduled",
+              "took_place",
+              "settling_up",
+              "done",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "The event's title, also the title of its forum post.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "title",
+          "status",
+          "mode",
+          "schedule",
+          "participation_status"
+        ],
+        "title": "EventListEntry",
+        "type": "object"
+      },
+      "EventListPage": {
+        "additionalProperties": false,
+        "description": "One page of the event list of a Discord server, as the Person who reads it may see it: at most 25 events, newest drafted first (by EventId, a UUIDv7), and whether events they may see lie beyond the page on either side, which a client pages to with older_than (the page's last event_id) or newer_than (its first).",
+        "properties": {
+          "events": {
+            "description": "At most 25 events, newest drafted first, each with the reader's own status in it. Empty when the Discord server has no event the reader may see on this side of the page asked for.",
+            "items": {
+              "$ref": "#/components/schemas/EventListEntry"
+            },
+            "maxItems": 25,
+            "type": "array"
+          },
+          "has_newer": {
+            "description": "Whether events the reader may see were drafted after this page's.",
+            "type": "boolean"
+          },
+          "has_older": {
+            "description": "Whether events the reader may see were drafted before this page's.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "events",
+          "has_older",
+          "has_newer"
+        ],
+        "title": "EventListPage",
         "type": "object"
       },
       "EventOrganizer": {
@@ -1137,9 +1484,11 @@
             "type": "string"
           },
           "status": {
-            "description": "The Participation status. interested: on the event's roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.",
+            "description": "The Participation status. interested: on the event's roster, not yet committed. going: on the event's roster, committed, an attendee counted in its headcount and its cost splits. declined: answered Can't make it, off the roster; they come back as Interested. Withdrawn and Removed arrive with the stories that add them.",
             "enum": [
-              "interested"
+              "interested",
+              "going",
+              "declined"
             ],
             "type": "string"
           }
@@ -1152,6 +1501,117 @@
         "title": "Participation",
         "type": "object"
       },
+      "ParticipationDeclined": {
+        "additionalProperties": false,
+        "description": "A Person answered Can't make it to a published event: they are Declined, a participant off its roster. When they were on the roster, Interested or Going, a RosterChanged follows it, in the same transaction; a Person who had no participation never was on the roster, and none follows.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ParticipationDeclinedData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always ParticipationDeclined for this one.",
+            "enum": [
+              "ParticipationDeclined"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "ParticipationDeclined",
+        "type": "object"
+      },
+      "ParticipationDeclinedData": {
+        "additionalProperties": false,
+        "description": "The payload of a ParticipationDeclined domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event the Person answered Can't make it to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the Person who answered Can't make it.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "person_id"
+        ],
+        "title": "ParticipationDeclinedData",
+        "type": "object"
+      },
+      "PersonDiscordAccount": {
+        "additionalProperties": false,
+        "description": "The Discord account linked to a Person, which a client needs to mention them in Discord: the bot makes a Person who declared interest follow the event's post by mentioning them.",
+        "properties": {
+          "discord_user_id": {
+            "description": "The Person's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only Person).",
+            "nullable": true,
+            "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "discord_user_id"
+        ],
+        "title": "PersonDiscordAccount",
+        "type": "object"
+      },
+      "PersonDiscordAccountNotFound": {
+        "additionalProperties": false,
+        "description": "No Person has the PersonId: the ErrorResponse's shape, with a machine-readable reason. A 404 without it, such as one from a server older than this operation, does not say the Person is gone.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "person_not_found: no Person has the PersonId (a merge of two Persons will leave one gone).",
+                "enum": [
+                  "person_not_found"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "PersonDiscordAccountNotFound",
+        "type": "object"
+      },
       "PersonalEventView": {
         "additionalProperties": false,
         "description": "What one Person sees of one event in their personal event view: the event, their own Participation status, and the event's roster.",
@@ -1160,16 +1620,18 @@
             "$ref": "#/components/schemas/Event"
           },
           "participation_status": {
-            "description": "The Person's own Participation status in the event, or null while they have no participation in it. It always agrees with roster: a status that puts the Person on the roster is given only when roster lists them. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.",
+            "description": "The Person's own Participation status in the event, or null while they have no participation in it. It always agrees with roster: a status that puts the Person on the roster is given only when roster lists them. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. declined: answered Can't make it, off the roster, which does not list them. Withdrawn and Removed arrive with the stories that add them.",
             "enum": [
               "interested",
+              "going",
+              "declined",
               null
             ],
             "nullable": true,
             "type": "string"
           },
           "roster": {
-            "description": "The participants on the event's roster (so far those Interested), in the order they joined the event, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it.",
+            "description": "The participants on the event's roster, those Interested and those Going, in the order they joined the roster, a participant who declined and came back counting from their return, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it.",
             "items": {
               "$ref": "#/components/schemas/RosterParticipant"
             },
@@ -1200,6 +1662,74 @@
           "message"
         ],
         "title": "PingResponse",
+        "type": "object"
+      },
+      "PlaceSet": {
+        "additionalProperties": false,
+        "description": "An organizer set the place of an event, changed it or cleared it.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlaceSetData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always PlaceSet for this one.",
+            "enum": [
+              "PlaceSet"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "PlaceSet",
+        "type": "object"
+      },
+      "PlaceSetData": {
+        "additionalProperties": false,
+        "description": "The payload of a PlaceSet domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event whose place was set.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the organizer who set the place.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "place": {
+            "description": "The place as the server keeps it, trimmed of the whitespace around it, or null when it was cleared.",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "person_id",
+          "place"
+        ],
+        "title": "PlaceSetData",
         "type": "object"
       },
       "PublishEventConflict": {
@@ -1424,9 +1954,10 @@
             "type": "string"
           },
           "status": {
-            "description": "The participant's Participation status, one of those on the roster. interested: on the roster, not yet committed. Going arrives with the story that adds it.",
+            "description": "The participant's Participation status, one of those on the roster. interested: on the roster, not yet committed. going: on the roster, committed, an attendee counted in the event's headcount and its cost splits.",
             "enum": [
-              "interested"
+              "interested",
+              "going"
             ],
             "type": "string"
           }
@@ -1487,6 +2018,61 @@
           "server"
         ],
         "title": "SetForumChannelRequest",
+        "type": "object"
+      },
+      "SetPlaceConflict": {
+        "additionalProperties": false,
+        "description": "Why the place of the event could not be set, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. The place is set only before Took place, and not once the event is off.",
+                "enum": [
+                  "already_took_place",
+                  "already_cancelled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "SetPlaceConflict",
+        "type": "object"
+      },
+      "SetPlaceRequest": {
+        "additionalProperties": false,
+        "description": "The Person setting the place of an event, and the place. It states no Discord server: only the event's organizers set its place, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person setting the place (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "place": {
+            "description": "Where the event takes place, as its organizers write it. The server trims the whitespace around it and keeps at most 1024 characters as people see them (graphemes), Discord's limit on an embed field's value, where the place is shown; a longer one, or one holding U+0000, which the server cannot store, is refused with a 422 naming /place. Null, or a string that is empty or only whitespace, clears the place.",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id",
+          "place"
+        ],
+        "title": "SetPlaceRequest",
         "type": "object"
       },
       "StreamCrashResponse": {
@@ -1582,6 +2168,108 @@
   },
   "openapi": "3.0.0",
   "paths": {
+    "/api/discord-servers/{discord_server_id}/events": {
+      "get": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (/events), the web app for the Person of its signed-in session. It answers at most 25 events, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the acting Person organizes; each with the Person's own status in it. Without older_than or newer_than it answers the first page.",
+        "operationId": "listEvents",
+        "parameters": [
+          {
+            "description": "The Discord server whose events are listed: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+            "in": "path",
+            "name": "discord_server_id",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The internal ID of the Person who reads the list (PersonId, never a Discord ID).",
+            "in": "query",
+            "name": "acting_person_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An EventId, the last of the page the client shows: the page answered is the 25 events drafted right before it, still newest first. Not with newer_than.",
+            "in": "query",
+            "name": "older_than",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An EventId, the first of the page the client shows: the page answered is the 25 events drafted right after it, still newest first. Not with older_than.",
+            "in": "query",
+            "name": "newer_than",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventListPage"
+                }
+              }
+            },
+            "description": "A page of the events, newest drafted first, each with the acting Person's own status in it, and whether events lie beyond it"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The Discord server ID is not a snowflake, the acting Person ID is not a UUID, a cursor is not an EventId (a UUIDv7 in lowercase), the acting Person ID is missing, the acting Person does not exist, or both older_than and newer_than are given"
+          }
+        },
+        "summary": "List the events of a Discord server as the acting Person may see them, a page at a time",
+        "tags": []
+      }
+    },
     "/api/discord-servers/{discord_server_id}/forum-channel": {
       "put": {
         "callbacks": {},
@@ -2007,6 +2695,90 @@
           }
         },
         "summary": "Freeze an Event after a critical handler of the consumer failed on its stream message",
+        "tags": []
+      }
+    },
+    "/api/domain-events/consumers/{consumer}/frozen-events/{event_id}/retry": {
+      "post": {
+        "callbacks": {},
+        "description": "The consumer repaired what the frozen Event's head failed on outside the stream (the bot drew an Event's forum post from its organizer's setup card), so the retry need not wait for its schedule, up to an hour. The server, in one transaction with the Event's frozen record locked, makes its next retry due now when its head is open and no held stream message of it is replaying, so the retry job asks for the head's replay at its next tick, through the same `event: replay` messages as any retry, marked as a retry asked for. That replay is no automatic retry: it does not count toward the retry count, and should it fail, the next retry is due after the delay the unchanged count gives and the alert threshold is not reached by it, so asking again and again costs at most one replay each time and never grows the delay or alerts the Janus admin. It answers 204 when that is done and when there is nothing to do: the Event is not frozen for the consumer, or a replay of it is already in flight, whose outcome sets the next retry.",
+        "operationId": "retryFrozenEvent",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The frozen Event's ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The next retry is due now, or there is nothing to do: the Event is not frozen for the consumer, or a replay of it is in flight"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing changes: the consumer is not the requesting client, which may ask for its own retries only"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing changes: the event_id is not a UUID"
+          }
+        },
+        "summary": "Ask for the next retry of an Event frozen for the consumer now",
         "tags": []
       }
     },
@@ -2521,7 +3293,7 @@
     "/api/events": {
       "post": {
         "callbacks": {},
-        "description": "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states.",
+        "description": "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states. A request drafted again from a draft names it (drafted_again_from), and the new draft gets the place that draft holds.",
         "operationId": "draftEvent",
         "parameters": [],
         "requestBody": {
@@ -2632,7 +3404,7 @@
                 }
               }
             },
-            "description": "The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded"
+            "description": "The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), an idempotency key the acting Person already used for another request (/idempotency_key), or an ID to draft again from that is not an event the acting Person organizes, a UUID that is not an EventId (version 7) included (/drafted_again_from, one message for every such ID). Nothing is recorded"
           }
         },
         "summary": "Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published",
@@ -2734,7 +3506,7 @@
     "/api/events/{event_id}/cancel": {
       "post": {
         "callbacks": {},
-        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did.",
+        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did. A cancel given only while the event is a draft (only_while_draft), as the bot sends for the confirmation it drew for a draft, is refused once the event was published, recording nothing, even when the publish commits while the cancel runs.",
         "operationId": "cancelEvent",
         "parameters": [
           {
@@ -2837,7 +3609,7 @@
                 }
               }
             },
-            "description": "The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place)"
+            "description": "The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place), or the cancel was given only while the event is a draft and it was published since (reason no_longer_a_draft). The reasons are checked in that order"
           },
           "413": {
             "content": {
@@ -2864,10 +3636,133 @@
         "tags": []
       }
     },
+    "/api/events/{event_id}/confirm-attendance": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first, a participant who declined included. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.",
+        "operationId": "confirmAttendance",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmAttendanceRequest"
+              }
+            }
+          },
+          "description": "The participant confirming attendance",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Participation"
+                }
+              }
+            },
+            "description": "The participant is Going, an attendee of the event: newly, or as they were already"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmAttendanceConflict"
+                }
+              }
+            },
+            "description": "The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded"
+          }
+        },
+        "summary": "Confirm attendance at a scheduled event, a participant on its roster becoming Going",
+        "tags": []
+      }
+    },
     "/api/events/{event_id}/declare-interest": {
       "post": {
         "callbacks": {},
-        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and a participant Declined comes back to the roster Interested, as anyone joins; both record the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
         "operationId": "declareInterest",
         "parameters": [
           {
@@ -2901,7 +3796,7 @@
                 }
               }
             },
-            "description": "The Person is Interested, on the event's roster: newly, or as they were already"
+            "description": "The Person is Interested, on the event's roster: newly, again after being Going or Declined, or as they were already"
           },
           "400": {
             "content": {
@@ -2984,6 +3879,129 @@
           }
         },
         "summary": "Declare interest in a published event, joining its roster as Interested",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/decline-participation": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster.",
+        "operationId": "declineParticipation",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineParticipationRequest"
+              }
+            }
+          },
+          "description": "The Person declining",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Participation"
+                }
+              }
+            },
+            "description": "The Person is Declined, off the event's roster: newly, or as they were already"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclineParticipationConflict"
+                }
+              }
+            },
+            "description": "The event takes no decline, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open). The reasons are checked in that order"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded"
+          }
+        },
+        "summary": "Decline a published event, Can't make it, the Person becoming Declined",
         "tags": []
       }
     },
@@ -3209,6 +4227,139 @@
           }
         },
         "summary": "Read the personal event view of the acting Person for an event",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/place": {
+      "put": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its place: being Discord server admin of its Discord server makes nobody an organizer. The place can be set, changed or cleared (null, or a blank string) on a draft, an event gauging interest, picking a date or scheduled. It records PlaceSet, from which the bot redraws the event's status card. The place the event already has, once trimmed, none included, is answered with the event as it is, and nothing more is recorded, so a retried request reads as the first one did.",
+        "operationId": "setPlace",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPlaceRequest"
+              }
+            }
+          },
+          "description": "The Person setting the place, and the place",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "The event, with its place as kept, trimmed, or null once cleared: newly, or as it was already"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The acting Person does not organize the event, which they may see since it is published: only its organizers set its place, whatever their role in its Discord server. Nothing is recorded"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetPlaceConflict"
+                }
+              }
+            },
+            "description": "The place cannot be set, and nothing is recorded: the event took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the place is over 1024 characters once trimmed (/place). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded"
+          }
+        },
+        "summary": "Set the place of an event, change it or clear it, so that participants know where it happens",
         "tags": []
       }
     },
@@ -3446,6 +4597,113 @@
         "tags": []
       }
     },
+    "/api/persons/discord/{discord_user_id}/discord-servers/{discord_server_id}/events": {
+      "get": {
+        "callbacks": {},
+        "description": "Only the bot may call it: it names Discord IDs. The bot suggests the events it answers as a member types an event's name in /event view, an autocomplete Discord sends on each keystroke and takes an answer to within 3 seconds, before and without the member's Person being resolved: it registers nobody. It answers at most 25 events, as Discord takes at most 25 suggestions, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the member's Person organizes; a Discord user with no Person yet sees published events only.",
+        "operationId": "findEventsByName",
+        "parameters": [
+          {
+            "description": "The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+            "in": "path",
+            "name": "discord_user_id",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Discord server the member types in, whose events are found: a snowflake, as its decimal string with no leading zero.",
+            "in": "path",
+            "name": "discord_server_id",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. At most 100 characters, as a title holds, and no NUL character, which no title holds. The server counts the 100 in graphemes, as it counts a title, while JSON Schema counts code points, which are never fewer, so a client that keeps within 100 code points is always accepted.",
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "pattern": "^[^\\x00]*$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EventListEntry"
+                  },
+                  "maxItems": 25,
+                  "type": "array"
+                }
+              }
+            },
+            "description": "At most 25 events, newest drafted first, each with the member's own status in it"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The client is not the bot, which alone may name Discord members"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The Discord user ID or the Discord server ID is not a snowflake, or the name is longer than 100 characters or holds a NUL character"
+          }
+        },
+        "summary": "Find the events of a Discord server whose title contains a name, as a Discord member may see them",
+        "tags": []
+      }
+    },
     "/api/persons/discord/{discord_user_id}/events/{event_id}/draft-again-defaults": {
       "get": {
         "callbacks": {},
@@ -3647,6 +4905,88 @@
           }
         },
         "summary": "Read what the form of a new event is prefilled with for a Discord member",
+        "tags": []
+      }
+    },
+    "/api/persons/{person_id}/discord-account": {
+      "get": {
+        "callbacks": {},
+        "description": "Domain events and every context but Identity and Access name Persons by PersonId alone; a client that mentions a Person in Discord reads their Discord account here. The bot reads it when a Person declared interest, to make them follow the event's post.",
+        "operationId": "getPersonDiscordAccount",
+        "parameters": [
+          {
+            "description": "The Person's internal ID (PersonId, never a Discord ID), a UUIDv7.",
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonDiscordAccount"
+                }
+              }
+            },
+            "description": "The Person's Discord account"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonDiscordAccountNotFound"
+                }
+              }
+            },
+            "description": "No Person has this PersonId: a merge of two Persons will leave one gone, while the domain events recorded before it keep its PersonId. The reason person_not_found tells it apart from the 404 of a server without this operation"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The PersonId is not a UUID"
+          }
+        },
+        "summary": "Read the Discord account linked to a Person",
         "tags": []
       }
     },

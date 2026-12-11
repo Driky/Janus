@@ -11,9 +11,19 @@ defmodule Server.EventPlanning.LateEventRepository do
     `compete_before_cancel/1`, as if the other request committed between
     the use case's read of the event and its cancel. Later cancels, and a
     process that gave none, cancel at once.
+  - a process's first set of a place first runs the competing write the
+    test gave `compete_before_set_place/1`, as if the other request
+    committed between the use case's read of the event and its set.
   - a process's first marking of an event as took place first runs the
     competing write the test gave `compete_before_mark/1`, as if the other
     request committed between the run's read of the event and its mark.
+  - a process's first archiving first runs the competing write the test
+    gave `compete_before_archive/1`, as if the other archiving committed
+    between the use case's read of the event and its archiving.
+  - a process's first fetch of an event, once the test gave
+    `compete_after_fetch/1` a competing write, runs it just after the read,
+    as if the other request committed between the use case's read of the
+    event and whatever it does next. Later fetches read the table.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -32,6 +42,23 @@ defmodule Server.EventPlanning.LateEventRepository do
   @impl true
   def publish(event, events), do: EctoEventRepository.publish(event, events)
 
+  @doc "Commits `write` before this process's next archiving, once."
+  @spec compete_before_archive((-> term())) :: :ok
+  def compete_before_archive(write) do
+    Process.put(:competing_archive_write, write)
+    :ok
+  end
+
+  @impl true
+  def archive(event, events) do
+    case Process.delete(:competing_archive_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoEventRepository.archive(event, events)
+  end
+
   @doc "Commits `write` before this process's next cancel, once."
   @spec compete_before_cancel((-> term())) :: :ok
   def compete_before_cancel(write) do
@@ -40,13 +67,13 @@ defmodule Server.EventPlanning.LateEventRepository do
   end
 
   @impl true
-  def cancel(event, events) do
+  def cancel(event, events, options) do
     case Process.delete(:competing_write) do
       nil -> :ok
       write -> write.()
     end
 
-    EctoEventRepository.cancel(event, events)
+    EctoEventRepository.cancel(event, events, options)
   end
 
   @impl true
@@ -70,12 +97,53 @@ defmodule Server.EventPlanning.LateEventRepository do
     EctoEventRepository.mark_took_place(event, events)
   end
 
+  @doc "Commits `write` before this process's next set of a place, once."
+  @spec compete_before_set_place((-> term())) :: :ok
+  def compete_before_set_place(write) do
+    Process.put(:competing_set_place_write, write)
+    :ok
+  end
+
+  @impl true
+  def set_place(event, events) do
+    case Process.delete(:competing_set_place_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoEventRepository.set_place(event, events)
+  end
+
   @impl true
   def record_forum_post(event_id, post_id),
     do: EctoEventRepository.record_forum_post(event_id, post_id)
 
+  @doc "Commits `write` just after this process's next fetch of an event, once."
+  @spec compete_after_fetch((-> term())) :: :ok
+  def compete_after_fetch(write) do
+    Process.put(:competing_fetch_write, write)
+    :ok
+  end
+
   @impl true
-  def fetch(event_id), do: EctoEventRepository.fetch(event_id)
+  def fetch(event_id) do
+    fetched = EctoEventRepository.fetch(event_id)
+
+    case Process.delete(:competing_fetch_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    fetched
+  end
+
+  @impl true
+  def find_by_title(discord_server_id, reader, name, limit),
+    do: EctoEventRepository.find_by_title(discord_server_id, reader, name, limit)
+
+  @impl true
+  def list_page(discord_server_id, reader, page, limit),
+    do: EctoEventRepository.list_page(discord_server_id, reader, page, limit)
 
   @impl true
   def latest_time_zone(discord_server_id),

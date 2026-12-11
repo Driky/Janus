@@ -26,7 +26,10 @@ defmodule ServerWeb.EventControllerTest do
   @publish_operation_id "publishEvent"
   @record_post_operation_id "recordEventForumPost"
   @declare_interest_operation_id "declareInterest"
+  @confirm_attendance_operation_id "confirmAttendance"
+  @decline_participation_operation_id "declineParticipation"
   @cancel_operation_id "cancelEvent"
+  @set_place_operation_id "setPlace"
   @post_id "1578694137836732500"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -59,7 +62,7 @@ defmodule ServerWeb.EventControllerTest do
           "discord_user_id" => discord_user_id
         }
       ],
-      "participation_counts" => %{"interested" => 0},
+      "participation_counts" => %{"interested" => 0, "going" => 0, "declined" => 0},
       "frozen" => false
     }
 
@@ -68,6 +71,35 @@ defmodule ServerWeb.EventControllerTest do
     %{"event_id" => event_id} = body = json_response(conn, 201)
     assert Map.delete(body, "event_id") == expected_body
     assert get_resp_header(conn, "location") == ["/api/events/#{event_id}"]
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
+  # Draft again names the draft it drafts again from, whose place the new
+  # draft gets: the form the organizer typed in cannot carry it.
+  test "POST /api/events drafts again from a draft with the place it holds and answers 201 with it, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    place = "The boathouse, north shore"
+    source = draft!(conn, discord_server_id)
+    [organizer_id] = source["organizer_ids"]
+
+    conn
+    |> put_json(
+      ~p"/api/events/#{source["event_id"]}/place",
+      set_place_request(organizer_id, place)
+    )
+    |> json_response(200)
+
+    request =
+      organizer_id
+      |> draft_request(discord_server_id)
+      |> Map.merge(%{
+        "drafted_again_from" => source["event_id"],
+        "idempotency_key" => "discord-interaction:" <> unique_snowflake()
+      })
+
+    conn = post_json(conn, ~p"/api/events", request)
+
+    assert json_response(conn, 201)["place"] == place
     assert_operation_response(conn, @draft_operation_id)
   end
 
@@ -296,6 +328,9 @@ defmodule ServerWeb.EventControllerTest do
           {"a time zone the server does not know",
            %{"schedule" => %{"time_zone" => "Europe/Pariss"}}, "/schedule/time_zone"},
           {"a fixed date with a null schedule", %{"schedule" => nil}, "/schedule"},
+          {"a draft to draft again from that no event is",
+           %{"drafted_again_from" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a99"},
+           "/drafted_again_from"},
           {"a call for interest's tentative start in the past",
            %{
              "mode" => "call_for_interest",
@@ -601,7 +636,7 @@ defmodule ServerWeb.EventControllerTest do
        %{conn: conn, discord_server_id: discord_server_id} do
     first_discord_user_id = unique_snowflake()
     second_discord_user_id = unique_snowflake()
-    expected_counts = %{"interested" => 2}
+    expected_counts = %{"interested" => 2, "going" => 0, "declined" => 0}
     published = publish!(conn, discord_server_id)
     declare_interest_path = ~p"/api/events/#{published["event_id"]}/declare-interest"
 
@@ -625,6 +660,49 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # The status card shows the Going count, the headcount while plus-ones do
+  # not exist, redrawn from this read.
+  test "GET /api/events/:event_id counts the participants Going apart from those Interested, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    expected_counts = %{"interested" => 1, "going" => 1, "declined" => 0}
+    published = publish!(conn, discord_server_id)
+    interested = register_person!()
+    going = register_person!()
+    declare_interest!(conn, published["event_id"], interested)
+    declare_interest!(conn, published["event_id"], going)
+
+    conn
+    |> post_json(
+      ~p"/api/events/#{published["event_id"]}/confirm-attendance",
+      confirm_attendance_request(going)
+    )
+    |> json_response(200)
+
+    conn = get(conn, ~p"/api/events/#{published["event_id"]}")
+
+    assert json_response(conn, 200)["participation_counts"] == expected_counts
+    assert_operation_response(conn, @get_operation_id)
+  end
+
+  # The status card shows the Declined count, redrawn from this read: a
+  # Person who never was on the roster counts as one who left it.
+  test "GET /api/events/:event_id counts the participants Declined apart from those Interested and Going, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    expected_counts = %{"interested" => 0, "going" => 0, "declined" => 2}
+    published = publish!(conn, discord_server_id)
+    left_the_roster = register_person!()
+    never_on_the_roster = register_person!()
+    declare_interest!(conn, published["event_id"], left_the_roster)
+
+    decline_participation!(conn, published["event_id"], left_the_roster)
+    decline_participation!(conn, published["event_id"], never_on_the_roster)
+
+    conn = get(conn, ~p"/api/events/#{published["event_id"]}")
+
+    assert json_response(conn, 200)["participation_counts"] == expected_counts
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   test "GET /api/events/:event_id gives the mode the event was drafted in, as the API spec describes",
        %{conn: conn, discord_server_id: discord_server_id} do
     expected_mode = "fixed_date"
@@ -636,13 +714,18 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
-  # Nothing sets a place yet, so the test writes it past the API, as the
-  # story that lets organizers set one will through it.
   test "GET /api/events/:event_id gives the event's place, as the API spec describes",
        %{conn: conn, discord_server_id: discord_server_id} do
     place = "The boathouse, north shore"
     published = publish!(conn, discord_server_id)
-    set_place!(published["event_id"], place)
+    [organizer_id] = published["organizer_ids"]
+
+    conn
+    |> put_json(
+      ~p"/api/events/#{published["event_id"]}/place",
+      set_place_request(organizer_id, place)
+    )
+    |> json_response(200)
 
     conn = get(conn, ~p"/api/events/#{published["event_id"]}")
 
@@ -1383,6 +1466,314 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # Both clients may confirm attendance: the web app for the Person of its
+  # session, the bot for the Person its interaction resolved.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+    test "POST /api/events/:event_id/confirm-attendance makes an Interested participant Going for #{label}, answering their participation, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
+      declare_interest!(conn, published["event_id"], person_id)
+
+      expected_body = %{
+        "event_id" => published["event_id"],
+        "person_id" => person_id,
+        "status" => "going"
+      }
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(
+          ~p"/api/events/#{published["event_id"]}/confirm-attendance",
+          confirm_attendance_request(person_id)
+        )
+
+      assert json_response(conn, 200) == expected_body
+      assert_operation_response(conn, @confirm_attendance_operation_id)
+    end
+  end
+
+  # A draft is private to its organizers; telling it apart from a missing
+  # event would reveal it.
+  test "POST /api/events/:event_id/confirm-attendance answers the 404 the API spec describes to a Person who may not see the draft, recording nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    person_id = register_person!()
+    expected_confirmed_count = 0
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/confirm-attendance",
+        confirm_attendance_request(person_id)
+      )
+
+    assert {json_response(conn, 404), confirmed_count()} ==
+             {@not_found_body, expected_confirmed_count}
+
+    assert_operation_response(conn, @confirm_attendance_operation_id)
+  end
+
+  # Each refusal is a reason of its own, so the bot tells the member why.
+  # Only the API lets an organizer ask about their draft, which has no post
+  # to click on; no story moves an event past Scheduled through the API, so
+  # the stored event is put there directly.
+  for {label, arrangement, reason, detail} <- [
+        {"a draft's organizer", :own_draft, "not_published",
+         "The event is not published: it takes no Going while it is a draft."},
+        {"a participant of an event that took place", :took_place, "no_longer_open",
+         "The event no longer takes Going: it took place, is settling up, done or cancelled."},
+        {"a participant of an event gauging interest", :gauging_interest, "not_scheduled",
+         "The event is not scheduled yet: it takes Going once its date is fixed."},
+        {"a Person who never declared interest", :not_on_roster, "not_on_roster",
+         "The Person is not on the event's roster: they must declare interest first."}
+      ] do
+    test "POST /api/events/:event_id/confirm-attendance answers the 409 the API spec describes to #{label}, saying #{reason}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      {event_id, person_id} = arrange_going(unquote(arrangement), conn, discord_server_id)
+      expected_body = %{"errors" => %{"detail" => unquote(detail), "reason" => unquote(reason)}}
+      expected_confirmed_count = 0
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{event_id}/confirm-attendance",
+          confirm_attendance_request(person_id)
+        )
+
+      assert {json_response(conn, 409), confirmed_count()} ==
+               {expected_body, expected_confirmed_count}
+
+      assert_operation_response(conn, @confirm_attendance_operation_id)
+    end
+  end
+
+  for {label, acting_person_id} <- [
+        {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
+        {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
+      ] do
+    test "POST /api/events/:event_id/confirm-attendance answers the 422 the API spec describes to an acting Person ID that #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      expected_pointers = ["/acting_person_id"]
+      expected_confirmed_count = 0
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/confirm-attendance",
+          confirm_attendance_request(unquote(acting_person_id))
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+
+      assert {Enum.map(fields, & &1["pointer"]), confirmed_count()} ==
+               {expected_pointers, expected_confirmed_count}
+
+      assert_operation_response(conn, @confirm_attendance_operation_id)
+    end
+  end
+
+  # Any participant on the roster may confirm, whatever their role in its
+  # Discord server, so the request takes no Discord server context: it is
+  # a field the spec does not describe, from the bot as from any client.
+  for client <- [:bot, :web] do
+    test "POST /api/events/:event_id/confirm-attendance answers the 422 the API spec describes, naming /server, to a Discord server the #{client} client states, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
+      declare_interest!(conn, published["event_id"], person_id)
+      server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+      request = Map.put(confirm_attendance_request(person_id), "server", server)
+      expected_pointers = ["/server"]
+      expected_confirmed_count = 0
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(~p"/api/events/#{published["event_id"]}/confirm-attendance", request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+
+      assert {Enum.map(fields, & &1["pointer"]), confirmed_count()} ==
+               {expected_pointers, expected_confirmed_count}
+
+      assert_operation_response(conn, @confirm_attendance_operation_id)
+    end
+  end
+
+  # Both clients may decline: the web app for the Person of its session,
+  # the bot for the Person its interaction resolved. A Person with no
+  # participation may decline as one on the roster may.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+    test "POST /api/events/:event_id/decline-participation makes a Person Declined for #{label}, answering their participation, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
+
+      expected_body = %{
+        "event_id" => published["event_id"],
+        "person_id" => person_id,
+        "status" => "declined"
+      }
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(
+          ~p"/api/events/#{published["event_id"]}/decline-participation",
+          decline_participation_request(person_id)
+        )
+
+      assert json_response(conn, 200) == expected_body
+      assert_operation_response(conn, @decline_participation_operation_id)
+    end
+  end
+
+  # A draft is private to its organizers; telling it apart from a missing
+  # event would reveal it.
+  test "POST /api/events/:event_id/decline-participation answers the 404 the API spec describes to a Person who may not see the draft, recording nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    person_id = register_person!()
+    expected_declined_count = 0
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/decline-participation",
+        decline_participation_request(person_id)
+      )
+
+    assert {json_response(conn, 404), declined_count()} ==
+             {@not_found_body, expected_declined_count}
+
+    assert_operation_response(conn, @decline_participation_operation_id)
+  end
+
+  # Each refusal is a reason of its own, so the bot tells the member why.
+  # Only the API lets an organizer ask about their draft, which has no post
+  # to click on; no story moves an event past Scheduled through the API, so
+  # the stored event is put there directly.
+  for {label, arrangement, reason, detail} <- [
+        {"a draft's organizer", :own_draft, "not_published",
+         "The event is not published: it takes no decline while it is a draft."},
+        {"a participant of an event that took place", :took_place, "no_longer_open",
+         "The event no longer takes a decline: it took place, is settling up, done or cancelled."}
+      ] do
+    test "POST /api/events/:event_id/decline-participation answers the 409 the API spec describes to #{label}, saying #{reason}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      {event_id, person_id} = arrange_going(unquote(arrangement), conn, discord_server_id)
+      expected_body = %{"errors" => %{"detail" => unquote(detail), "reason" => unquote(reason)}}
+      expected_declined_count = 0
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{event_id}/decline-participation",
+          decline_participation_request(person_id)
+        )
+
+      assert {json_response(conn, 409), declined_count()} ==
+               {expected_body, expected_declined_count}
+
+      assert_operation_response(conn, @decline_participation_operation_id)
+    end
+  end
+
+  for {label, acting_person_id} <- [
+        {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
+        {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
+      ] do
+    test "POST /api/events/:event_id/decline-participation answers the 422 the API spec describes to an acting Person ID that #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      expected_pointers = ["/acting_person_id"]
+      expected_declined_count = 0
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/decline-participation",
+          decline_participation_request(unquote(acting_person_id))
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+
+      assert {Enum.map(fields, & &1["pointer"]), declined_count()} ==
+               {expected_pointers, expected_declined_count}
+
+      assert_operation_response(conn, @decline_participation_operation_id)
+    end
+  end
+
+  # Anyone who may see the event may decline, whatever their role in its
+  # Discord server, so the request takes no Discord server context: it is
+  # a field the spec does not describe, from the bot as from any client.
+  for client <- [:bot, :web] do
+    test "POST /api/events/:event_id/decline-participation answers the 422 the API spec describes, naming /server, to a Discord server the #{client} client states, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
+      server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+      request = Map.put(decline_participation_request(person_id), "server", server)
+      expected_pointers = ["/server"]
+      expected_declined_count = 0
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(~p"/api/events/#{published["event_id"]}/decline-participation", request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+
+      assert {Enum.map(fields, & &1["pointer"]), declined_count()} ==
+               {expected_pointers, expected_declined_count}
+
+      assert_operation_response(conn, @decline_participation_operation_id)
+    end
+  end
+
+  defp arrange_going(:own_draft, conn, discord_server_id) do
+    organizer_id = register_person!()
+
+    drafted =
+      conn
+      |> post_json(~p"/api/events", draft_request(organizer_id, discord_server_id))
+      |> json_response(201)
+
+    {drafted["event_id"], organizer_id}
+  end
+
+  defp arrange_going(:took_place, conn, discord_server_id) do
+    published = publish!(conn, discord_server_id)
+    person_id = register_person!()
+    declare_interest!(conn, published["event_id"], person_id)
+    took_place!(published["event_id"])
+    {published["event_id"], person_id}
+  end
+
+  defp arrange_going(:gauging_interest, conn, discord_server_id) do
+    organizer_id = register_person!()
+    request = Map.put(draft_request(organizer_id, discord_server_id), "mode", "call_for_interest")
+    drafted = conn |> post_json(~p"/api/events", request) |> json_response(201)
+
+    conn
+    |> post_json(
+      ~p"/api/events/#{drafted["event_id"]}/publish",
+      publish_request(organizer_id, nil)
+    )
+    |> json_response(200)
+
+    person_id = register_person!()
+    declare_interest!(conn, drafted["event_id"], person_id)
+    {drafted["event_id"], person_id}
+  end
+
+  defp arrange_going(:not_on_roster, conn, discord_server_id),
+    do: {publish!(conn, discord_server_id)["event_id"], register_person!()}
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
@@ -1432,6 +1823,31 @@ defmodule ServerWeb.EventControllerTest do
            {400, "ErrorResponse"},
            {404, "ErrorResponse"},
            {409, "DeclareInterestConflict"},
+           {422, "ValidationErrorResponse"}
+         ]},
+        {"confirmAttendance", :post, "/api/events/{event_id}/confirm-attendance",
+         [
+           {200, "Participation"},
+           {400, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "ConfirmAttendanceConflict"},
+           {422, "ValidationErrorResponse"}
+         ]},
+        {"declineParticipation", :post, "/api/events/{event_id}/decline-participation",
+         [
+           {200, "Participation"},
+           {400, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "DeclineParticipationConflict"},
+           {422, "ValidationErrorResponse"}
+         ]},
+        {"setPlace", :put, "/api/events/{event_id}/place",
+         [
+           {200, "Event"},
+           {400, "ErrorResponse"},
+           {403, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "SetPlaceConflict"},
            {422, "ValidationErrorResponse"}
          ]},
         {"recordEventForumPost", :put, "/api/events/{event_id}/forum-post",
@@ -1563,6 +1979,60 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @cancel_operation_id)
   end
 
+  # The bot sends only_while_draft for the cancel an organizer confirmed
+  # while the event was a draft: once published, cancelling it would be
+  # public, which they never agreed to.
+  test "POST /api/events/:event_id/cancel answers the 409 the API spec describes, saying the event is no longer a draft, to a cancel given only while a draft, recording nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
+    [organizer_id] = published["organizer_ids"]
+    request = Map.put(cancel_request(organizer_id), "only_while_draft", true)
+
+    expected_body = %{
+      "errors" => %{
+        "detail" =>
+          "The event is no longer a draft: it was published since, and the cancel was given only while it was a draft.",
+        "reason" => "no_longer_a_draft"
+      }
+    }
+
+    conn = post_json(conn, ~p"/api/events/#{published["event_id"]}/cancel", request)
+
+    assert {json_response(conn, 409), cancelled_count()} == {expected_body, 0}
+    assert_operation_response(conn, @cancel_operation_id)
+  end
+
+  # The cancel an organizer confirmed while the event was a draft still
+  # cancels it while it is one, privately, recording one EventCancelled.
+  test "POST /api/events/:event_id/cancel cancels a draft for a cancel given only while a draft, recording one EventCancelled, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    [organizer_id] = drafted["organizer_ids"]
+    request = Map.put(cancel_request(organizer_id), "only_while_draft", true)
+    expected = {"cancelled", 1}
+
+    conn = post_json(conn, ~p"/api/events/#{drafted["event_id"]}/cancel", request)
+
+    assert {json_response(conn, 200)["status"], cancelled_count()} == expected
+    assert_operation_response(conn, @cancel_operation_id)
+  end
+
+  # only_while_draft is a boolean: anything else is refused before the
+  # event is read.
+  test "POST /api/events/:event_id/cancel answers the 422 the API spec describes, naming /only_while_draft, to a value that is no boolean, cancelling nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    [organizer_id] = drafted["organizer_ids"]
+    request = Map.put(cancel_request(organizer_id), "only_while_draft", "yes")
+    expected_pointers = ["/only_while_draft"]
+
+    conn = post_json(conn, ~p"/api/events/#{drafted["event_id"]}/cancel", request)
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert {Enum.map(fields, & &1["pointer"]), cancelled_count()} == {expected_pointers, 0}
+    assert_operation_response(conn, @cancel_operation_id)
+  end
+
   for {label, acting_person_id} <- [
         {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
         {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
@@ -1606,6 +2076,177 @@ defmodule ServerWeb.EventControllerTest do
       assert {Enum.map(fields, & &1["pointer"]), cancelled_count()} == {expected_pointers, 0}
       assert_operation_response(conn, @cancel_operation_id)
     end
+  end
+
+  # Both clients may set the place, neither stating a Discord server: the
+  # web app for the Person of its session, the bot for the Person its
+  # interaction resolved.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+    test "PUT /api/events/:event_id/place sets the place of an organizer's published event for #{label} and answers it, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      [organizer_id] = published["organizer_ids"]
+      expected_place = "The lakeside pavilion"
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> put_json(
+          ~p"/api/events/#{published["event_id"]}/place",
+          set_place_request(organizer_id, "  The lakeside pavilion ")
+        )
+
+      assert json_response(conn, 200)["place"] == expected_place
+      assert_operation_response(conn, @set_place_operation_id)
+    end
+  end
+
+  # The bot sends a Set place form left empty as a null place, and another
+  # client may send a blank one: both clear the place, across the spec's
+  # check of a place both required and nullable.
+  for {label, cleared_place} <- [{"a null place", nil}, {"a blank place", "   "}] do
+    test "PUT /api/events/:event_id/place clears the place of an event that has one on #{label}, recording PlaceSet with none, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      [organizer_id] = published["organizer_ids"]
+      path = ~p"/api/events/#{published["event_id"]}/place"
+      put_json(conn, path, set_place_request(organizer_id, "The lakeside pavilion"))
+
+      conn = put_json(conn, path, set_place_request(organizer_id, unquote(cleared_place)))
+
+      assert {json_response(conn, 200)["place"], last_place_set()["place"], place_set_count()} ==
+               {nil, nil, 2}
+
+      assert_operation_response(conn, @set_place_operation_id)
+    end
+  end
+
+  # A draft is private to its organizers; telling it apart from a missing
+  # event would reveal it.
+  test "PUT /api/events/:event_id/place answers the 404 the API spec describes to a Person who does not organize the draft, setting no place",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    [organizer_id] = drafted["organizer_ids"]
+    other_person_id = register_person!()
+
+    conn =
+      put_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/place",
+        set_place_request(other_person_id, "The lakeside pavilion")
+      )
+
+    {:ok, read} =
+      Server.EventPlanning.get_event(%{
+        event_id: drafted["event_id"],
+        acting_person_id: organizer_id
+      })
+
+    assert {json_response(conn, 404), read.place} == {@not_found_body, nil}
+    assert_operation_response(conn, @set_place_operation_id)
+  end
+
+  # Every reader sees a published event, but only its organizers set its
+  # place, whatever their role in its Discord server.
+  test "PUT /api/events/:event_id/place answers the 403 the API spec describes to a Person who does not organize the published event, setting no place",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
+    other_person_id = register_person!()
+
+    expected_body = %{
+      "errors" => %{"detail" => "Only the event's organizers may set its place."}
+    }
+
+    conn =
+      put_json(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/place",
+        set_place_request(other_person_id, "The lakeside pavilion")
+      )
+
+    {:ok, read} =
+      Server.EventPlanning.get_event(%{event_id: published["event_id"], acting_person_id: nil})
+
+    assert {json_response(conn, 403), read.place} == {expected_body, nil}
+    assert_operation_response(conn, @set_place_operation_id)
+  end
+
+  # The place is set only before Took place, and not once the event is
+  # off: the conflict names which.
+  for {label, reason, detail} <- [
+        {"took place", "already_took_place",
+         "The event already took place: its place can no longer be set."},
+        {"is cancelled", "already_cancelled",
+         "The event is cancelled: its place can no longer be set."}
+      ] do
+    test "PUT /api/events/:event_id/place answers the 409 the API spec describes, saying the event #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      [organizer_id] = published["organizer_ids"]
+      move_on!(conn, published["event_id"], organizer_id, unquote(reason))
+
+      expected_body = %{"errors" => %{"detail" => unquote(detail), "reason" => unquote(reason)}}
+
+      conn =
+        put_json(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/place",
+          set_place_request(organizer_id, "The lakeside pavilion")
+        )
+
+      assert {json_response(conn, 409), place_set_count()} == {expected_body, 0}
+      assert_operation_response(conn, @set_place_operation_id)
+    end
+  end
+
+  # The acting Person is checked with Identity first, then the place with
+  # the domain's bound, which counts the place trimmed, as kept.
+  for {label, acting_person, place, pointer} <- [
+        {"an acting Person ID no Person has", :unknown, "The lakeside pavilion",
+         "/acting_person_id"},
+        {"a place over 1024 characters", :organizer, String.duplicate("a", 1025), "/place"}
+      ] do
+    test "PUT /api/events/:event_id/place answers the 422 the API spec describes, naming #{pointer}, to #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      [organizer_id] = published["organizer_ids"]
+      acting_person_id = acting_person_id(unquote(acting_person), organizer_id)
+      expected_pointers = [unquote(pointer)]
+
+      conn =
+        put_json(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/place",
+          set_place_request(acting_person_id, unquote(place))
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert {Enum.map(fields, & &1["pointer"]), place_set_count()} == {expected_pointers, 0}
+      assert_operation_response(conn, @set_place_operation_id)
+    end
+  end
+
+  # JSON's \u0000 escape reaches the server as a NUL byte, which the spec
+  # lets through and Postgres text cannot store.
+  test "PUT /api/events/:event_id/place answers the 422 the API spec describes, naming /place, to a place holding U+0000, never repeating it",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
+    [organizer_id] = published["organizer_ids"]
+    place = "Hall\u0000B"
+
+    conn =
+      put_json(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/place",
+        set_place_request(organizer_id, place)
+      )
+
+    %{"errors" => %{"fields" => [field]}} = json_response(conn, 422)
+
+    assert {field["pointer"], field["message"] =~ "Hall", place_set_count()} ==
+             {"/place", false, 0}
+
+    assert_operation_response(conn, @set_place_operation_id)
   end
 
   defp put_json(conn, path, request) do
@@ -1668,9 +2309,42 @@ defmodule ServerWeb.EventControllerTest do
   # What a client sends to cancel: the acting Person alone.
   defp cancel_request(acting_person_id), do: %{"acting_person_id" => acting_person_id}
 
+  # What a client sends to set the place: the acting Person and the place,
+  # null or blank to clear it.
+  defp set_place_request(acting_person_id, place),
+    do: %{"acting_person_id" => acting_person_id, "place" => place}
+
   # What a client sends to declare interest: the acting Person alone.
   defp declare_interest_request(acting_person_id),
     do: %{"acting_person_id" => acting_person_id}
+
+  # What a client sends to confirm attendance: the acting Person alone.
+  defp confirm_attendance_request(acting_person_id),
+    do: %{"acting_person_id" => acting_person_id}
+
+  defp decline_participation_request(acting_person_id),
+    do: %{"acting_person_id" => acting_person_id}
+
+  # The Person Declined, as the API answers a click on Can't make it.
+  defp decline_participation!(conn, event_id, person_id) do
+    conn
+    |> post_json(
+      ~p"/api/events/#{event_id}/decline-participation",
+      decline_participation_request(person_id)
+    )
+    |> json_response(200)
+  end
+
+  # The Person on the event's roster, Interested, as the API answers a
+  # click on Interested.
+  defp declare_interest!(conn, event_id, person_id) do
+    conn
+    |> post_json(
+      ~p"/api/events/#{event_id}/declare-interest",
+      declare_interest_request(person_id)
+    )
+    |> json_response(200)
+  end
 
   # The forum channel a Discord server admin's /setup saved for the Discord
   # server.
@@ -1722,17 +2396,41 @@ defmodule ServerWeb.EventControllerTest do
       )
   end
 
-  # The stored event, with `place` as its place.
-  defp set_place!(event_id, place) do
+  # The acting Person a test names: the event's organizer, or a PersonId
+  # no Person has.
+  defp acting_person_id(:organizer, organizer_id), do: organizer_id
+  defp acting_person_id(:unknown, _organizer_id), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+  # Moves the published event on past where its place can be set.
+  defp move_on!(_conn, event_id, _organizer_id, "already_took_place"), do: took_place!(event_id)
+
+  defp move_on!(conn, event_id, organizer_id, "already_cancelled") do
+    conn
+    |> post_json(~p"/api/events/#{event_id}/cancel", cancel_request(organizer_id))
+    |> json_response(200)
+  end
+
+  # How many PlaceSet the outbox holds.
+  defp place_set_count do
     import Ecto.Query
 
-    {1, nil} =
-      Server.Repo.update_all(
-        from(event in Server.EventPlanning.Infrastructure.EventRecord,
-          where: event.id == ^event_id
-        ),
-        set: [place: place]
-      )
+    Server.Repo.aggregate(
+      from(row in Server.DomainEvents.OutboxRow, where: row.type == "PlaceSet"),
+      :count
+    )
+  end
+
+  # The payload of the last PlaceSet the outbox holds.
+  defp last_place_set do
+    import Ecto.Query
+
+    Server.Repo.one(
+      from row in Server.DomainEvents.OutboxRow,
+        where: row.type == "PlaceSet",
+        order_by: [desc: row.transaction_id, desc: row.sequence],
+        limit: 1,
+        select: row.payload
+    )
   end
 
   # How many EventCancelled the outbox holds.
@@ -1751,6 +2449,25 @@ defmodule ServerWeb.EventControllerTest do
 
     Server.Repo.aggregate(
       from(row in Server.DomainEvents.OutboxRow, where: row.type == "InterestDeclared"),
+      :count
+    )
+  end
+
+  # How many AttendanceConfirmed the outbox holds.
+  defp declined_count do
+    import Ecto.Query
+
+    Server.Repo.aggregate(
+      from(row in Server.DomainEvents.OutboxRow, where: row.type == "ParticipationDeclined"),
+      :count
+    )
+  end
+
+  defp confirmed_count do
+    import Ecto.Query
+
+    Server.Repo.aggregate(
+      from(row in Server.DomainEvents.OutboxRow, where: row.type == "AttendanceConfirmed"),
       :count
     )
   end

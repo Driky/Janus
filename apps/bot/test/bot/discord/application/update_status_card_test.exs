@@ -24,6 +24,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
   @cancelled_tag_id "1578694137836731006"
+  @done_tag_id "1578694137836731005"
 
   # A change to the roster changes only the counts on the card: the title
   # and the tag follow the event's title and status, and duplicates arise
@@ -43,7 +44,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       :ok
     end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert_received {:edited, ^expected_message}
   end
 
@@ -70,8 +71,20 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       {:ok, event(%{})}
     end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert_received :created
+  end
+
+  # A change to the place of a draft read by a bot behind on the stream,
+  # once the draft is published and before publishing's handler drew its
+  # post: that handler draws it, so the update leaves it, making no
+  # Discord request (the mocks expect none) and reading the event once.
+  test "leaves an event with no post recorded to publishing when told to, drawing nothing" do
+    unrecorded = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}})
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, unrecorded} end)
+
+    assert UpdateStatusCard.run(ports(), @event_id, :leave) == {:ok, :no_post_recorded}
   end
 
   # A roster change can land after the cancel, when its handler ran last
@@ -115,7 +128,51 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       :ok
     end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
+    assert received_in_order(3) == [:reopened, :card_redrawn, :closed_and_locked]
+  end
+
+  # A change to the place or the roster can land after the archiving, as
+  # after a cancel: a done event's post is drawn whole too, so it ends
+  # closed and locked.
+  test "draws the whole post of a done event, so that it ends closed and locked" do
+    done = event(%{status: "done"})
+
+    closed = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: done.title,
+      applied_tag_ids: [@done_tag_id],
+      flags: 0,
+      archived?: true,
+      locked?: true
+    }
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, done} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id ->
+      send(test_pid, :reopened)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      send(test_pid, :card_redrawn)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert received_in_order(3) == [:reopened, :card_redrawn, :closed_and_locked]
   end
 
@@ -124,7 +181,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   test "updates nothing for an event the server does not show a reader acting for no Person" do
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :not_published}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :not_published}
   end
 
   # A refusal that will not pass, such as a permission the bot lacks, is
@@ -136,7 +193,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> {:error, refusal} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) ==
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) ==
              {:error, {:edit_status_card, refusal}}
   end
 
@@ -154,7 +211,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
         {:error, unquote(refusal)}
       end)
 
-      assert UpdateStatusCard.run(ports(), @event_id) == {:ok, {:post_gone, @post_id}}
+      assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, {:post_gone, @post_id}}
     end
   end
 
@@ -180,7 +237,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :reopen_post, 0, fn _post_id -> :ok end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert_received :reopened
   end
 
@@ -197,7 +254,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) ==
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) ==
              {:error, {:edit_status_card, :post_closed}}
   end
 
@@ -257,7 +314,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
         :ok
       end)
 
-      assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+      assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
       assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
     end
   end
@@ -306,7 +363,52 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       :ok
     end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
+    assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
+  end
+
+  # The same race with the archiving: the update read the event took
+  # place and its edit of the open post landed after the archiving's run
+  # edited the card and before that run closed the post. The event read
+  # again is done: its whole post is drawn, closed and locked again.
+  test "draws the whole post of an event done since it read it once it edited the card of the open post" do
+    stale = event(%{status: "took_place"})
+    done = %{stale | status: "done"}
+
+    closed_by_archiving = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: stale.title,
+      applied_tag_ids: [@done_tag_id],
+      flags: 0,
+      archived?: true,
+      locked?: true
+    }
+
+    expected_last_card = %{embed: StatusCard.card(done)}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, done} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed_by_archiving} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:card_redrawn, message})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
   end
 
@@ -327,7 +429,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:error, {:read_event, reason}}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:error, {:read_event, reason}}
   end
 
   # The server away for a moment when the update reads the event after
@@ -372,7 +474,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       :ok
     end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert_received :closed_and_locked
   end
 
@@ -387,7 +489,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> {:error, refusal} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:error, {:reopen_post, refusal}}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:error, {:reopen_post, refusal}}
   end
 
   # A moderator deleted the post between the refused edit and the reopen:
@@ -401,7 +503,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> {:error, :unknown_channel} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, {:post_gone, @post_id}}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, {:post_gone, @post_id}}
   end
 
   # As a drawing of the post does: a failure that may pass runs the update
@@ -417,7 +519,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
   end
 
   test "runs again once when the server could not be reached" do
@@ -425,7 +527,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
   end
 
   # The first read failed for a moment; the retry reads the event and
@@ -449,7 +551,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, event(%{})} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert_received :created
   end
 
@@ -469,7 +571,8 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     assert UpdateStatusCard.run(
              ports(%{deadline: deadline, attempt_time: attempt_time}),
-             @event_id
+             @event_id,
+             :draw
            ) ==
              {:error, {:no_time_to_retry, {:edit_status_card, unavailable}}}
   end
@@ -479,7 +582,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, reason} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:error, {:read_event, reason}}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:error, {:read_event, reason}}
   end
 
   # The ports of a run: the mocks, a retry at once, and an attempt given
@@ -536,6 +639,13 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
         %ForumTag{
           id: @scheduled_tag_id,
           name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
+        %ForumTag{
+          id: @done_tag_id,
+          name: "Done",
           moderated: true,
           emoji_id: nil,
           emoji_name: nil

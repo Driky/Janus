@@ -39,7 +39,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
                     "discord_user_id" => "80351110224678912"
                   }
                 ],
-                "participation_counts" => %{"interested" => 0},
+                "participation_counts" => %{"interested" => 0, "going" => 0, "declined" => 0},
                 "frozen" => false
               })
 
@@ -125,6 +125,45 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     _result = ServerClient.draft_event(request)
 
     assert_received {:sent, %{"schedule" => nil}}
+  end
+
+  # A Draft again form names the draft it drafts again from, so the server
+  # gives the new draft its place, which the form cannot carry.
+  test "draft_event posts the draft a Draft again form drafts again from", %{bypass: bypass} do
+    source_id = "0193f1a2-0000-7def-8123-456789abcdef"
+    request = Map.put(draft_request(), :drafted_again_from, source_id)
+    test_process = self()
+
+    Bypass.expect_once(bypass, "POST", "/api/events", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:sent, JSON.decode!(body)})
+      respond(conn, 201, @event_body)
+    end)
+
+    _result = ServerClient.draft_event(request)
+
+    assert_received {:sent, %{"drafted_again_from" => ^source_id}}
+  end
+
+  # A New event form names no draft. The key is left out, not sent as
+  # null, so a server older than the field, which takes none it does not
+  # describe, still drafts the submissions of the New event and Call for
+  # interest forms.
+  test "draft_event leaves out the draft drafted again from for a new event", %{bypass: bypass} do
+    absent_key = "drafted_again_from"
+    request = Map.put(draft_request(), :drafted_again_from, nil)
+    test_process = self()
+
+    Bypass.expect_once(bypass, "POST", "/api/events", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:sent, JSON.decode!(body)})
+      respond(conn, 201, @event_body)
+    end)
+
+    _result = ServerClient.draft_event(request)
+
+    assert_received {:sent, body}
+    refute Map.has_key?(body, absent_key)
   end
 
   # The reply tells the member what to do from the reason, so a refusal of
@@ -339,7 +378,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     counted_body =
       @event_body
       |> JSON.decode!()
-      |> Map.put("participation_counts", %{"interested" => expected_interested_count})
+      |> Map.put("participation_counts", %{
+        "interested" => expected_interested_count,
+        "going" => 0,
+        "declined" => 0
+      })
       |> JSON.encode!()
 
     Bypass.expect_once(
@@ -352,6 +395,60 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     {:ok, event} = ServerClient.get_event(@event_id, @person_id)
 
     assert event.interested_count == expected_interested_count
+  end
+
+  # The status card shows how many participants are Going, the headcount
+  # while plus-ones do not exist.
+  test "get_event gives how many participants are Going to the event", %{bypass: bypass} do
+    expected_going_count = 2
+
+    counted_body =
+      @event_body
+      |> JSON.decode!()
+      |> Map.put("participation_counts", %{
+        "interested" => 3,
+        "going" => expected_going_count,
+        "declined" => 0
+      })
+      |> JSON.encode!()
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 200, counted_body)
+    )
+
+    {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+    assert event.going_count == expected_going_count
+  end
+
+  # The status card shows how many participants said they are not coming:
+  # those Declined.
+  test "get_event gives how many participants are Declined", %{bypass: bypass} do
+    expected_declined_count = 4
+
+    counted_body =
+      @event_body
+      |> JSON.decode!()
+      |> Map.put("participation_counts", %{
+        "interested" => 3,
+        "going" => 2,
+        "declined" => expected_declined_count
+      })
+      |> JSON.encode!()
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 200, counted_body)
+    )
+
+    {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+    assert event.declined_count == expected_declined_count
   end
 
   # Both cards say so while the bot holds back the event's domain events.
@@ -660,6 +757,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
         discord_server_admin?: false
       },
       idempotency_key: "discord-interaction:1300000000000000020",
+      drafted_again_from: nil,
       draft: %{
         title: "Picnic by the lake",
         description: "Bring something to share.",

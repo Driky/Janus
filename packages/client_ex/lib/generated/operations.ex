@@ -8,7 +8,7 @@ defmodule Janus.Client.Operations do
   @doc """
   Cancel an event before it took place, so that everyone knows it is off
 
-  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did.
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did. A cancel given only while the event is a draft (only_while_draft), as the bot sends for the confirmation it drew for a draft, is refused once the event was published, recording nothing, even when the publish commits while the cancel runs.
 
   ## Request Body
 
@@ -47,9 +47,49 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Confirm attendance at a scheduled event, a participant on its roster becoming Going
+
+  Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first, a participant who declined included. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The participant confirming attendance
+  """
+  @spec confirm_attendance(
+          event_id :: String.t(),
+          body :: Janus.Client.ConfirmAttendanceRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Participation.t()} | {:error, Janus.Client.Error.t()}
+  def confirm_attendance(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :confirm_attendance},
+      url: "/api/events/#{event_id}/confirm-attendance",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.ConfirmAttendanceRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Participation, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.ConfirmAttendanceConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Declare interest in a published event, joining its roster as Interested
 
-  Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
+  Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and a participant Declined comes back to the roster Interested, as anyone joins; both record the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
 
   ## Request Body
 
@@ -87,9 +127,49 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Decline a published event, Can't make it, the Person becoming Declined
+
+  Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person declining
+  """
+  @spec decline_participation(
+          event_id :: String.t(),
+          body :: Janus.Client.DeclineParticipationRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Participation.t()} | {:error, Janus.Client.Error.t()}
+  def decline_participation(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :decline_participation},
+      url: "/api/events/#{event_id}/decline-participation",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.DeclineParticipationRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Participation, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.DeclineParticipationConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published
 
-  Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states.
+  Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states. A request drafted again from a draft names it (drafted_again_from), and the new draft gets the place that draft holds.
 
   ## Request Body
 
@@ -117,6 +197,42 @@ defmodule Janus.Client.Operations do
         {406, {Janus.Client.ErrorResponse, :t}},
         {409, {Janus.Client.DraftEventConflict, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Find the events of a Discord server whose title contains a name, as a Discord member may see them
+
+  Only the bot may call it: it names Discord IDs. The bot suggests the events it answers as a member types an event's name in /event view, an autocomplete Discord sends on each keystroke and takes an answer to within 3 seconds, before and without the member's Person being resolved: it registers nobody. It answers at most 25 events, as Discord takes at most 25 suggestions, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the member's Person organizes; a Discord user with no Person yet sees published events only.
+
+  ## Options
+
+    * `name`: What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. At most 100 characters, as a title holds, and no NUL character, which no title holds. The server counts the 100 in graphemes, as it counts a title, while JSON Schema counts code points, which are never fewer, so a client that keeps within 100 code points is always accepted.
+
+  """
+  @spec find_events_by_name(
+          discord_user_id :: String.t(),
+          discord_server_id :: String.t(),
+          opts :: keyword
+        ) :: {:ok, [Janus.Client.EventListEntry.t()]} | {:error, Janus.Client.Error.t()}
+  def find_events_by_name(discord_user_id, discord_server_id, opts \\ []) do
+    client = opts[:client] || @default_client
+    query = Keyword.take(opts, [:name])
+
+    client.request(%{
+      args: [discord_user_id: discord_user_id, discord_server_id: discord_server_id],
+      call: {Janus.Client.Operations, :find_events_by_name},
+      url: "/api/persons/discord/#{discord_user_id}/discord-servers/#{discord_server_id}/events",
+      method: :get,
+      query: query,
+      response: [
+        {200, [{Janus.Client.EventListEntry, :t}]},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
@@ -284,6 +400,32 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Read the Discord account linked to a Person
+
+  Domain events and every context but Identity and Access name Persons by PersonId alone; a client that mentions a Person in Discord reads their Discord account here. The bot reads it when a Person declared interest, to make them follow the event's post.
+  """
+  @spec get_person_discord_account(person_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.PersonDiscordAccount.t()} | {:error, Janus.Client.Error.t()}
+  def get_person_discord_account(person_id, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [person_id: person_id],
+      call: {Janus.Client.Operations, :get_person_discord_account},
+      url: "/api/persons/#{person_id}/discord-account",
+      method: :get,
+      response: [
+        {200, {Janus.Client.PersonDiscordAccount, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.PersonDiscordAccountNotFound, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Read the personal event view of the acting Person for an event
 
   Both clients may call it: the bot for the Person its interaction resolved (the status card's Details button), the web app for the Person of its signed-in session. Unlike getEvent, it is always for a Person, since it gives their own status. The event is found as getEvent finds it: a draft only its organizers see.
@@ -351,6 +493,40 @@ defmodule Janus.Client.Operations do
         {413, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}},
         {503, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  List the events of a Discord server as the acting Person may see them, a page at a time
+
+  Both clients may call it: the bot for the Person its interaction resolved (/events), the web app for the Person of its signed-in session. It answers at most 25 events, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the acting Person organizes; each with the Person's own status in it. Without older_than or newer_than it answers the first page.
+
+  ## Options
+
+    * `acting_person_id`: The internal ID of the Person who reads the list (PersonId, never a Discord ID).
+    * `older_than`: An EventId, the last of the page the client shows: the page answered is the 25 events drafted right before it, still newest first. Not with newer_than.
+    * `newer_than`: An EventId, the first of the page the client shows: the page answered is the 25 events drafted right after it, still newest first. Not with older_than.
+
+  """
+  @spec list_events(discord_server_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.EventListPage.t()} | {:error, Janus.Client.Error.t()}
+  def list_events(discord_server_id, opts \\ []) do
+    client = opts[:client] || @default_client
+    query = Keyword.take(opts, [:acting_person_id, :newer_than, :older_than])
+
+    client.request(%{
+      args: [discord_server_id: discord_server_id],
+      call: {Janus.Client.Operations, :list_events},
+      url: "/api/discord-servers/#{discord_server_id}/events",
+      method: :get,
+      query: query,
+      response: [
+        {200, {Janus.Client.EventListPage, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
     })
@@ -604,6 +780,32 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Ask for the next retry of an Event frozen for the consumer now
+
+  The consumer repaired what the frozen Event's head failed on outside the stream (the bot drew an Event's forum post from its organizer's setup card), so the retry need not wait for its schedule, up to an hour. The server, in one transaction with the Event's frozen record locked, makes its next retry due now when its head is open and no held stream message of it is replaying, so the retry job asks for the head's replay at its next tick, through the same `event: replay` messages as any retry, marked as a retry asked for. That replay is no automatic retry: it does not count toward the retry count, and should it fail, the next retry is due after the delay the unchanged count gives and the alert threshold is not reached by it, so asking again and again costs at most one replay each time and never grows the delay or alerts the Janus admin. It answers 204 when that is done and when there is nothing to do: the Event is not frozen for the consumer, or a replay of it is already in flight, whose outcome sets the next retry.
+  """
+  @spec retry_frozen_event(consumer :: String.t(), event_id :: String.t(), opts :: keyword) ::
+          :ok | {:error, Janus.Client.Error.t()}
+  def retry_frozen_event(consumer, event_id, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, event_id: event_id],
+      call: {Janus.Client.Operations, :retry_frozen_event},
+      url: "/api/domain-events/consumers/#{consumer}/frozen-events/#{event_id}/retry",
+      method: :post,
+      response: [
+        {204, :null},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Save a consumer's checkpoint, replacing the one before
 
   ## Request Body
@@ -671,6 +873,47 @@ defmodule Janus.Client.Operations do
         {401, {Janus.Client.ErrorResponse, :t}},
         {403, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Set the place of an event, change it or clear it, so that participants know where it happens
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its place: being Discord server admin of its Discord server makes nobody an organizer. The place can be set, changed or cleared (null, or a blank string) on a draft, an event gauging interest, picking a date or scheduled. It records PlaceSet, from which the bot redraws the event's status card. The place the event already has, once trimmed, none included, is answered with the event as it is, and nothing more is recorded, so a retried request reads as the first one did.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person setting the place, and the place
+  """
+  @spec set_place(
+          event_id :: String.t(),
+          body :: Janus.Client.SetPlaceRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def set_place(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :set_place},
+      url: "/api/events/#{event_id}/place",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.SetPlaceRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Event, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.SetPlaceConflict, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],

@@ -76,9 +76,13 @@ defmodule Mix.Tasks.Api.Drift do
   # no commit yet, the command runs again with its error output captured for
   # the message; every command here only reads, so running one twice is safe.
   # git runs in the C locale, so its messages are in English like the rest of
-  # the message, whatever the language of the machine.
+  # the message, whatever the language of the machine. git's repository
+  # variables, such as the GIT_DIR a git hook sets (absolute in a linked
+  # worktree), are cleared, as git clears them when it enters another
+  # repository: git then finds the repository that holds `directory`, and
+  # its root, rather than take the folder as the root of the one they name.
   defp git!(directory, args) do
-    options = [cd: directory, env: [{"LC_ALL", "C"}]]
+    options = [cd: directory, env: [{"LC_ALL", "C"} | cleared_repository_variables()]]
 
     case System.cmd("git", args, options) do
       {output, 0} ->
@@ -89,5 +93,10 @@ defmodule Mix.Tasks.Api.Drift do
         command = Enum.join(["git" | args], " ")
         Mix.raise("`#{command}` failed in #{directory} with exit status #{status}:\n#{output}")
     end
+  end
+
+  defp cleared_repository_variables do
+    {names, 0} = System.cmd("git", ["rev-parse", "--local-env-vars"])
+    names |> String.split() |> Enum.map(&{&1, nil})
   end
 end

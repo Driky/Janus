@@ -1,10 +1,12 @@
 defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
-  # Every handler the button router and the consumer register is built on
-  # the enforced path: it implements its table's behaviour, and the click
-  # or command, fed to the consumer as Nostrum delivers it, reaches its
+  # Every handler the button, form and dropdown routers and the consumer
+  # register is built on the enforced path: it implements its table's
+  # behaviour, and the click, submission, pick or command, fed to the
+  # consumer as Nostrum delivers it, reaches its
   # work only once acknowledged and once the acting Person is resolved; a
   # handler whose acknowledgement is the whole answer has no work, and the
-  # Person is resolved all the same. A handler
+  # Person is resolved all the same. An autocomplete, answered with its
+  # choices only, resolves no Person and reaches no work. A handler
   # added to a table later is checked here too, and so is a consumer clause
   # that would take a click or a command away from its table.
   use ExUnit.Case, async: true
@@ -14,6 +16,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   import Mox
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventListPage
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Infrastructure.ButtonHandler
@@ -23,6 +26,8 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   alias Bot.Discord.Infrastructure.Consumer
   alias Bot.Discord.Infrastructure.ModalHandler
   alias Bot.Discord.Infrastructure.ModalRouter
+  alias Bot.Discord.Infrastructure.SelectHandler
+  alias Bot.Discord.Infrastructure.SelectRouter
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
   alias Nostrum.Struct.ApplicationCommandInteractionDataResolved
   alias Nostrum.Struct.Channel
@@ -42,6 +47,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
   # Discord's option type for a channel, and its channel type for a forum.
   @channel_option 7
+  @string_option 3
   @forum_channel 15
 
   # Whatever a handler does after the resolution, its Discord and server
@@ -52,6 +58,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub_guild_without_admin_rights()
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
     stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+    stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _ -> {:ok} end)
 
     stub(Bot.ServerMock, :resolve_person, fn _member ->
       {:ok, %{person_id: @person_id, created?: false, roles: []}}
@@ -78,7 +85,15 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, event()} end)
     stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :cancel_event, fn _event_id, _request -> {:ok, event()} end)
+    stub(Bot.ServerMock, :set_place, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :declare_interest, fn _event_id, _person_id -> :ok end)
+    stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id -> :ok end)
+    stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id -> :ok end)
+    stub(Bot.ServerMock, :find_events_by_name, fn _user_id, _server_id, _name -> {:ok, []} end)
+
+    stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, _page ->
+      {:ok, %EventListPage{entries: [], has_older: false, has_newer: false}}
+    end)
 
     stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
       {:ok, %PersonalEventView{event: event(), participation_status: nil, roster: []}}
@@ -154,6 +169,44 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     end
   end
 
+  for {action, {handler, event_tie}} <- SelectRouter.routes() do
+    # A pick carries the event ID in its custom ID exactly when its action
+    # is tied to an event, the value of an option the bot posted, an
+    # event's ID, and the message it came from, as the bot drew it, which
+    # an acknowledgement may draw again (an update of the message), so it
+    # is acknowledged as it is in Discord.
+    event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+    custom_id = if event_tie == :event, do: "#{action}:#{event_id}", else: action
+
+    test "the handler of the #{action} dropdown, #{inspect(handler)}, is a SelectHandler" do
+      handler = unquote(handler)
+
+      assert SelectHandler in behaviours(handler)
+    end
+
+    test "a #{action} pick is acknowledged, then resolves the acting Person, then reaches its handler" do
+      handler = unquote(handler)
+
+      interaction = %{
+        select_interaction(unquote(custom_id), [unquote(event_id)])
+        | id: @interaction_id
+      }
+
+      expected_calls =
+        [
+          {Bot.DiscordApiMock, :create_interaction_response},
+          {Bot.ServerMock, :resolve_person}
+        ] ++ work(handler)
+
+      calls =
+        traced_calls(handler, fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert calls == expected_calls
+    end
+  end
+
   for handler <- Consumer.commands() do
     name = handler.definition().name
 
@@ -187,11 +240,66 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
         %{command_interaction(unquote(name), unquote(subcommand)) | id: @interaction_id}
         |> with_required_options()
 
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+        send(test_pid, {:acknowledged, response})
+        {:ok}
+      end)
+
+      calls =
+        traced_calls(handler, fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      # One handler answers every subcommand of its command, some with a
+      # deferred response its work edits, others with their whole answer.
+      assert_received {:acknowledged, acknowledgement}
+
       expected_calls =
         [
           {Bot.DiscordApiMock, :create_interaction_response},
           {Bot.ServerMock, :resolve_person}
-        ] ++ work(handler)
+        ] ++ command_work(handler, acknowledgement)
+
+      assert calls == expected_calls
+    end
+  end
+
+  # An autocomplete is walked for every option a command's definition
+  # marks for it, its own, its subcommands' and those in its subcommand
+  # groups: Discord sends one on each keystroke, and takes its choices as
+  # its one response, so no Person is resolved and no work follows.
+  @autocomplete_options for handler <- Consumer.commands(),
+                            definition = handler.definition(),
+                            {path, option} <-
+                              autocomplete_options(definition[:options] || []),
+                            do: {handler, definition.name, path, option}
+
+  # Should the definitions lose their autocomplete marks, the walk below
+  # would generate no test and stay green. The options are read again at
+  # run time, the same way, so the compiler does not settle the check.
+  test "walks at least one option marked for autocomplete" do
+    options =
+      for handler <- Consumer.commands(),
+          option <- autocomplete_options(handler.definition()[:options] || []),
+          do: option
+
+    assert options != []
+  end
+
+  for {handler, name, path, option} <- @autocomplete_options do
+    invocation = Enum.join([name | path], " ")
+
+    test "an autocomplete of /#{invocation}'s #{option} is answered with its choices, without resolving the acting Person or reaching its handler's work" do
+      handler = unquote(handler)
+
+      interaction = %{
+        autocomplete_at(unquote(name), unquote(path), unquote(option), "pic")
+        | id: @interaction_id
+      }
+
+      expected_calls = [{Bot.DiscordApiMock, :create_interaction_response}]
 
       calls =
         traced_calls(handler, fn ->
@@ -221,6 +329,21 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
     resolved = %ApplicationCommandInteractionDataResolved{channels: %{forum.id => forum}}
     %{interaction | data: %{data | options: options, resolved: resolved}}
+  end
+
+  # /event view requires the event's name, whose value is the event's ID
+  # once the member picked a suggestion.
+  defp with_required_options(
+         %Interaction{data: %{name: "event", options: [%{name: "view"} = view]} = data} =
+           interaction
+       ) do
+    name = %ApplicationCommandInteractionDataOption{
+      name: "name",
+      type: @string_option,
+      value: "0193f1a2-7b3c-7def-8123-456789abcdef"
+    }
+
+    %{interaction | data: %{data | options: [%{view | options: [name]}]}}
   end
 
   defp with_required_options(interaction), do: interaction
@@ -254,6 +377,12 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   end
 
   defp submitted_fields(_action), do: %{}
+
+  # A command acknowledged with a deferred response (type 5) is answered
+  # by its work; one whose acknowledgement is its whole answer, a message
+  # or a form, has none.
+  defp command_work(handler, %{type: 5}), do: [{handler, :handle}]
+  defp command_work(_handler, _whole_answer), do: []
 
   # A handler whose acknowledgement is the whole answer, as a form that
   # opens, has no work, so the click ends once the Person is resolved.

@@ -14,16 +14,18 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   calls take the stream's own base URL and API token.
 
   A failed call (a ping, resolving a member's Person, saving a Discord
-  server's forum channel, or loading, saving or clearing the stream's
-  checkpoint) is logged here once, with its cause, as a warning, and only
-  its reason goes back to the caller. A save of the checkpoint the server
-  refused (a `4xx` other than `408` and `429`, see
+  server's forum channel, asking for a frozen Event's retry now, or
+  loading, saving or clearing the stream's checkpoint) is logged here
+  once, with its cause, as a warning, and only its reason goes back to
+  the caller. A save of the checkpoint the server refused (a `4xx` other
+  than `408` and `429`, see
   `Bot.Discord.Infrastructure.StreamCheckpoints.refused?/1`) is an error
-  instead: the stream does not try that position again, so the checkpoint
-  stays behind until a later save, of a newer position, succeeds. Members
-  never see why a call failed. The line names the Discord user ID of a member whose Person could not be resolved, never their
-  display name. A body in the log line is cut short: its first 500
-  characters, or the first 50 entries of a decoded one.
+  instead: the stream does not try that position again, so the
+  checkpoint stays behind until a later save, of a newer position,
+  succeeds. Members never see why a call failed. The line names the
+  Discord user ID of a member whose Person could not be resolved, never
+  their display name. A body in the log line is cut short: its first
+  500 characters, or the first 50 entries of a decoded one.
   """
 
   @behaviour Bot.Discord.Application.Server
@@ -41,9 +43,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.CancelEventConflict
   alias Janus.Client.CancelEventRequest
+  alias Janus.Client.ConfirmAttendanceConflict
+  alias Janus.Client.ConfirmAttendanceRequest
   alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DeclareInterestConflict
   alias Janus.Client.DeclareInterestRequest
+  alias Janus.Client.DeclineParticipationConflict
+  alias Janus.Client.DeclineParticipationRequest
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
   alias Janus.Client.DraftAgainDefaults
@@ -53,6 +59,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.DraftEventSchedule
   alias Janus.Client.Error
   alias Janus.Client.EventForumPost
+  alias Janus.Client.EventListEntry
   alias Janus.Client.EventOrganizer
   alias Janus.Client.EventSchedule
   alias Janus.Client.ForumChannelResponse
@@ -62,6 +69,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.HoldStreamMessageResponse
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
+  alias Janus.Client.PersonDiscordAccount
+  alias Janus.Client.PersonDiscordAccountNotFound
   alias Janus.Client.PingResponse
   alias Janus.Client.PublishEventConflict
   alias Janus.Client.PublishEventRequest
@@ -72,6 +81,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.RosterParticipant
   alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
+  alias Janus.Client.SetPlaceConflict
+  alias Janus.Client.SetPlaceRequest
   alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ValidationErrorResponse
 
@@ -243,7 +254,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       description: request.draft.description,
       mode: Atom.to_string(request.draft.mode),
       schedule: draft_schedule(request.draft.schedule),
-      idempotency_key: request.idempotency_key
+      idempotency_key: request.idempotency_key,
+      drafted_again_from: request.drafted_again_from
     }
 
     case Operations.draft_event(body, options) do
@@ -348,11 +360,167 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
+  @impl true
+  def find_events_by_name(user_id, server_id, name),
+    do: find_events_by_name(user_id, server_id, name, @defaults_timeout_ms)
+
+  @doc """
+  Finds events by name like `find_events_by_name/3`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec find_events_by_name(String.t(), String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, [Bot.Discord.Domain.EventListEntry.t()]} | {:error, :unavailable | :rejected}
+  def find_events_by_name(user_id, server_id, name, timeout_ms, client_options \\ []) do
+    options = [name: name] ++ operation_options(timeout_ms, client_options)
+
+    case Operations.find_events_by_name(user_id, server_id, options) do
+      {:ok, entries} ->
+        {:ok, Enum.map(entries, &to_event_list_entry/1)}
+
+      # The name is what the member typed: the line names the Discord
+      # server and the user only.
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Finding the events by name of Discord server #{server_id} for Discord user " <>
+              user_id,
+          response: "EventListEntry list"
+        }
+
+        Logger.warning(
+          failure_line(call, options[:base_url], without_arguments(error), timeout_ms)
+        )
+
+        {:error, if(may_pass?(reason), do: :unavailable, else: :rejected)}
+    end
+  end
+
+  @impl true
+  def list_events(server_id, person_id, page),
+    do: list_events(server_id, person_id, page, @timeout_ms)
+
+  @doc """
+  Reads a page of a Discord server's events like `list_events/3`, giving
+  up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`.
+  """
+  @spec list_events(
+          String.t(),
+          String.t(),
+          Server.event_list_page(),
+          pos_integer(),
+          keyword()
+        ) :: {:ok, Bot.Discord.Domain.EventListPage.t()} | {:error, :unavailable | :rejected}
+  def list_events(server_id, person_id, page, timeout_ms, client_options \\ []) do
+    options =
+      [acting_person_id: person_id] ++
+        cursor(page) ++ operation_options(timeout_ms, client_options)
+
+    case Operations.list_events(server_id, options) do
+      {:ok, page} ->
+        {:ok,
+         %Bot.Discord.Domain.EventListPage{
+           entries: Enum.map(page.events, &to_event_list_entry/1),
+           has_older: page.has_older,
+           has_newer: page.has_newer
+         }}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Listing the events of Discord server #{server_id} for Person #{person_id}",
+          response: "EventListPage"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, if(may_pass?(reason), do: :unavailable, else: :rejected)}
+    end
+  end
+
+  # The page's cursor, as listEvents takes it: none for the first page.
+  defp cursor(:first), do: []
+  defp cursor({side, event_id}) when side in [:older_than, :newer_than], do: [{side, event_id}]
+
+  @impl true
+  def get_person_discord_account(person_id),
+    do: get_person_discord_account(person_id, @timeout_ms)
+
+  @doc """
+  Reads a Person's Discord account like `get_person_discord_account/1`,
+  giving up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`.
+  """
+  @spec get_person_discord_account(String.t(), pos_integer(), keyword()) ::
+          {:ok, String.t() | nil} | {:error, Server.read_failure()}
+  def get_person_discord_account(person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    case Operations.get_person_discord_account(person_id, options) do
+      {:ok, %PersonDiscordAccount{discord_user_id: discord_user_id}} ->
+        {:ok, discord_user_id}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Reading the Discord account of Person #{person_id}",
+          response: "PersonDiscordAccount"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, discord_account_failure(reason, details)}
+    end
+  end
+
+  # Only the operation's own 404 says the Person is gone: a server older
+  # than it answers a 404 without the reason, which is refused, so the
+  # follow fails and is retried once the server is current, rather than
+  # follow nobody.
+  defp discord_account_failure(
+         {:error_response, 404},
+         %PersonDiscordAccountNotFound{errors: %{reason: "person_not_found"}}
+       ),
+       do: :not_found
+
+  defp discord_account_failure({:error_response, 404}, _details), do: :rejected
+  defp discord_account_failure(reason, _details), do: read_failure(reason)
+
   defp reader(nil), do: "for a reader acting for no Person"
   defp reader(person_id), do: "for Person #{person_id}"
 
   defp read_failure({:error_response, 404}), do: :not_found
   defp read_failure(reason), do: if(may_pass?(reason), do: :unavailable, else: :rejected)
+
+  @impl true
+  def retry_frozen_event(event_id), do: retry_frozen_event(event_id, @timeout_ms)
+
+  @doc """
+  Asks for the next retry of a frozen Event now like
+  `retry_frozen_event/1`, giving up after `timeout_ms` milliseconds, with
+  `client_options` as for `ping/2`. The Event is frozen for the consumer
+  the domain event stream reads under, the bot's API client name.
+  """
+  @spec retry_frozen_event(String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Error.reason()}
+  def retry_frozen_event(event_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    # The generated spec types a 204 as :ok, while the transport returns
+    # {:ok, nil} for its empty body: anything but an error is the 204.
+    case Operations.retry_frozen_event(stream_consumer(), event_id, options) do
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Asking for the next retry of frozen Event #{event_id} now",
+          response: "empty answer"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, reason}
+
+      _no_content ->
+        :ok
+    end
+  end
+
+  defp stream_consumer,
+    do: Keyword.fetch!(Application.fetch_env!(:bot, :domain_event_stream), :consumer)
 
   @impl true
   def publish_event(event_id, request), do: publish_event(event_id, request, @timeout_ms)
@@ -405,7 +573,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           {:ok, Event.t()} | {:error, Server.cancel_failure()}
   def cancel_event(event_id, request, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
-    body = %CancelEventRequest{acting_person_id: request.person_id}
+
+    body = %CancelEventRequest{
+      acting_person_id: request.person_id,
+      only_while_draft: Map.get(request, :only_while_draft)
+    }
 
     case Operations.cancel_event(event_id, body, options) do
       {:ok, event} ->
@@ -433,33 +605,89 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
        }),
        do: :already_took_place
 
+  defp cancel_failure({:error_response, 409}, %CancelEventConflict{
+         errors: %{reason: "no_longer_a_draft"}
+       }),
+       do: :no_longer_a_draft
+
   defp cancel_failure(reason, _details), do: read_failure(reason)
+
+  @impl true
+  def set_place(event_id, request), do: set_place(event_id, request, @timeout_ms)
+
+  @doc """
+  Sets the place of an event like `set_place/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec set_place(String.t(), Server.set_place_request(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.set_place_failure()}
+  def set_place(event_id, request, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %SetPlaceRequest{acting_person_id: request.person_id, place: request.place}
+
+    case Operations.set_place(event_id, body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      # The line names the event and the Person, never the place the
+      # request carried, which the member typed. Like any call's, its cause
+      # quotes the start of an error answer's body, or of an answer it
+      # cannot decode: the server's own never repeat the place, but a
+      # malformed answer, holding the event, or a proxy's could.
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Setting the place of event #{event_id} for Person #{request.person_id}",
+          response: "Event"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, set_place_failure(reason, details)}
+    end
+  end
+
+  # The 403 is the one the spec describes: the Person does not organize the
+  # event. The 409 says which conflict it is, machine readably, and the
+  # 422 which field it refused: the place, which the member can shorten,
+  # or another, which they cannot put right. A 409 without a reason the
+  # spec describes is refused otherwise.
+  defp set_place_failure({:error_response, 403}, _details), do: :not_an_organizer
+
+  defp set_place_failure({:error_response, 409}, %SetPlaceConflict{
+         errors: %{reason: "already_took_place"}
+       }),
+       do: :already_took_place
+
+  defp set_place_failure({:error_response, 409}, %SetPlaceConflict{
+         errors: %{reason: "already_cancelled"}
+       }),
+       do: :already_cancelled
+
+  defp set_place_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}) do
+    case errors.fields do
+      [%{pointer: "/place"} | _more] -> :place_too_long
+      _other_fields -> :rejected
+    end
+  end
+
+  defp set_place_failure(reason, _details), do: read_failure(reason)
 
   @impl true
   def declare_interest(event_id, person_id),
     do: declare_interest(event_id, person_id, @timeout_ms)
 
   @doc """
-  Declares a Person's interest like `declare_interest/2`, giving up on an
-  attempt after `timeout_ms` milliseconds, with `client_options` as for
-  `ping/2`. An attempt that timed out, could not reach the server, or got
-  a 5xx, a 408 or a 429 is tried once more, as for `draft_event/3`: the
-  server answers a repeat declaration the same and records nothing more,
-  so a first attempt that committed after all is not told as a failure.
-  Each failed attempt is logged.
+  Declares a Person's interest like `declare_interest/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. A
+  failure is logged. Unlike drafting, whose idempotency key makes a
+  repeat draft nothing, the call is never tried again: a timeout, a lost
+  connection or a 5xx may come after the server committed it, and a retry
+  could then land after a newer answer of the same member, a click on
+  Going, and take them back to Interested. Such a failure is
+  `:unavailable`, and the member's next click is their latest answer.
   """
   @spec declare_interest(String.t(), String.t(), pos_integer(), keyword()) ::
           :ok | {:error, Server.declare_interest_failure()}
   def declare_interest(event_id, person_id, timeout_ms, client_options \\ []) do
-    attempt = fn -> attempt_declare_interest(event_id, person_id, timeout_ms, client_options) end
-
-    # As for draft_event/3.
-    with {:error, {:retry, _reason}} <- attempt.(),
-         {:error, {:retry, _reason}} <- attempt.(),
-         do: {:error, :unavailable}
-  end
-
-  defp attempt_declare_interest(event_id, person_id, timeout_ms, client_options) do
     options = operation_options(timeout_ms, client_options)
     body = %DeclareInterestRequest{acting_person_id: person_id}
 
@@ -474,13 +702,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-
-        failure =
-          if may_pass?(reason),
-            do: {:retry, reason},
-            else: declare_interest_failure(reason, details)
-
-        {:error, failure}
+        {:error, declare_interest_failure(reason, details)}
     end
   end
 
@@ -497,6 +719,105 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp interest_conflict("not_published"), do: :not_published
   defp interest_conflict("no_longer_open"), do: :no_longer_open
+
+  @impl true
+  def confirm_attendance(event_id, person_id),
+    do: confirm_attendance(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Confirms a Person's attendance like `confirm_attendance/2`, giving up
+  after `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  A failure is logged. The call is never tried again: a timeout, a lost
+  connection or a 5xx may come after the server committed it, and a retry
+  could then land after a newer answer of the same member, a click on
+  Interested, and make them Going again. Such a failure is `:unavailable`,
+  and the member's next click is their latest answer.
+  """
+  @spec confirm_attendance(String.t(), String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Server.confirm_attendance_failure()}
+  def confirm_attendance(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %ConfirmAttendanceRequest{acting_person_id: person_id}
+
+    case Operations.confirm_attendance(event_id, body, options) do
+      {:ok, _participation} ->
+        :ok
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Confirming the attendance of Person #{person_id} at event #{event_id}",
+          response: "Participation"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, confirm_attendance_failure(reason, details)}
+    end
+  end
+
+  # The 409 says why the Person cannot be Going, machine readably; a 409
+  # without that reason, which the spec does not describe, is refused
+  # otherwise.
+  defp confirm_attendance_failure(
+         {:error_response, 409},
+         %ConfirmAttendanceConflict{errors: %{reason: reason}}
+       ),
+       do: attendance_conflict(reason)
+
+  defp confirm_attendance_failure(reason, _details), do: read_failure(reason)
+
+  defp attendance_conflict("not_published"), do: :not_published
+  defp attendance_conflict("no_longer_open"), do: :no_longer_open
+  defp attendance_conflict("not_scheduled"), do: :not_scheduled
+  defp attendance_conflict("not_on_roster"), do: :not_on_roster
+
+  @impl true
+  def decline_participation(event_id, person_id),
+    do: decline_participation(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Declines a Person's participation like `decline_participation/2`,
+  giving up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`. A failure is logged. The call is never tried again: a
+  timeout, a lost connection or a 5xx may come after the server committed
+  it, and a retry could then land after a newer answer of the same
+  member, a click on Interested, and make them Declined again. Such a
+  failure is `:unavailable`, and the member's next click is their latest
+  answer.
+  """
+  @spec decline_participation(String.t(), String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Server.decline_participation_failure()}
+  def decline_participation(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %DeclineParticipationRequest{acting_person_id: person_id}
+
+    case Operations.decline_participation(event_id, body, options) do
+      {:ok, _participation} ->
+        :ok
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Declining the participation of Person #{person_id} in event #{event_id}",
+          response: "Participation"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, decline_participation_failure(reason, details)}
+    end
+  end
+
+  # The 409 says why the event takes no decline, machine readably; a 409
+  # without that reason, which the spec does not describe, is refused
+  # otherwise.
+  defp decline_participation_failure(
+         {:error_response, 409},
+         %DeclineParticipationConflict{errors: %{reason: reason}}
+       ),
+       do: decline_conflict(reason)
+
+  defp decline_participation_failure(reason, _details), do: read_failure(reason)
+
+  defp decline_conflict("not_published"), do: :not_published
+  defp decline_conflict("no_longer_open"), do: :no_longer_open
 
   @impl true
   def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)
@@ -643,7 +964,26 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       forum_post: to_forum_post(event.forum_post),
       organizers: Enum.map(event.organizers, &to_organizer/1),
       interested_count: event.participation_counts.interested,
+      going_count: event.participation_counts.going,
+      declined_count: event.participation_counts.declined,
       frozen: event.frozen
+    }
+  end
+
+  # A crashed request's details are the crash formatted with its
+  # arguments, the query holding the name among them: the line says it
+  # crashed and nothing more.
+  defp without_arguments(%Error{reason: :request_crashed} = error), do: %{error | details: nil}
+  defp without_arguments(error), do: error
+
+  defp to_event_list_entry(%EventListEntry{} = entry) do
+    %Bot.Discord.Domain.EventListEntry{
+      event_id: entry.event_id,
+      title: entry.title,
+      status: entry.status,
+      mode: to_mode(entry.mode),
+      schedule: to_schedule(entry.schedule),
+      participation_status: entry.participation_status
     }
   end
 
@@ -965,6 +1305,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp cause(_call, %Error{reason: :unreachable, details: exception}, _timeout_ms),
     do: "the server is unreachable (#{Exception.message(exception)})"
+
+  defp cause(_call, %Error{reason: :request_crashed, details: nil}, _timeout_ms),
+    do: "the request crashed"
 
   defp cause(_call, %Error{reason: :request_crashed, details: details}, _timeout_ms),
     do: "the request crashed: #{details}"

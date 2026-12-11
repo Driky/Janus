@@ -11,7 +11,9 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
   which the bot redraws it.
 
   The reply says the member is on the roster, Interested, whether this
-  click put them there or they were already; that the event is no longer
+  click put them there, took them back from Going, or they were already
+  (the server answers each the same, and the one reply is true of all
+  three); that the event is no longer
   available, when there is no event the Person may see; that it is not
   published yet, for a draft; that it no longer takes interest, for an
   event that took place, is settling up, done or cancelled; that Janus

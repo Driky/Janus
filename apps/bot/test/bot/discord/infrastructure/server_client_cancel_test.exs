@@ -31,7 +31,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientCancelTest do
                         "discord_user_id" => "80351110224678912"
                       }
                     ],
-                    "participation_counts" => %{"interested" => 0},
+                    "participation_counts" => %{"interested" => 0, "going" => 0, "declined" => 0},
                     "frozen" => false
                   })
 
@@ -64,6 +64,26 @@ defmodule Bot.Discord.Infrastructure.ServerClientCancelTest do
     end
   end
 
+  describe "cancel_event given only while a draft" do
+    # The confirmation drawn for a draft cancels it only while it is one,
+    # so the server refuses it once the event was published since.
+    test "posts only_while_draft with the acting Person", %{bypass: bypass} do
+      expected_body = %{"acting_person_id" => @person_id, "only_while_draft" => true}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", "/api/events/#{@event_id}/cancel", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:sent, JSON.decode!(body)})
+        respond(conn, 200, @cancelled_body)
+      end)
+
+      {:ok, _event} =
+        ServerClient.cancel_event(@event_id, %{person_id: @person_id, only_while_draft: true})
+
+      assert_received {:sent, ^expected_body}
+    end
+  end
+
   describe "cancel_event gives a coarse reason and logs why the server did not cancel" do
     for {label, status, body, expected_reason} <- [
           {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
@@ -73,6 +93,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientCancelTest do
           {"an event that already took place", 409,
            ~s({"errors":{"detail":"It took place.","reason":"already_took_place"}}),
            :already_took_place},
+          {"an event published since a cancel given only while a draft", 409,
+           ~s({"errors":{"detail":"Published since.","reason":"no_longer_a_draft"}}),
+           :no_longer_a_draft},
           {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
           {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
           {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},

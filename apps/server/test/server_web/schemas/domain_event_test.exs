@@ -19,6 +19,10 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     event_published_ref = "#/components/schemas/EventPublished"
     event_took_place_ref = "#/components/schemas/EventTookPlace"
     interest_declared_ref = "#/components/schemas/InterestDeclared"
+    attendance_confirmed_ref = "#/components/schemas/AttendanceConfirmed"
+    participation_declined_ref = "#/components/schemas/ParticipationDeclined"
+    place_set_ref = "#/components/schemas/PlaceSet"
+    event_archived_ref = "#/components/schemas/EventArchived"
 
     expected_discriminator = %Discriminator{
       propertyName: "type",
@@ -28,7 +32,11 @@ defmodule ServerWeb.Schemas.DomainEventTest do
         "EventDrafted" => event_drafted_ref,
         "EventPublished" => event_published_ref,
         "EventTookPlace" => event_took_place_ref,
-        "InterestDeclared" => interest_declared_ref
+        "InterestDeclared" => interest_declared_ref,
+        "AttendanceConfirmed" => attendance_confirmed_ref,
+        "ParticipationDeclined" => participation_declined_ref,
+        "PlaceSet" => place_set_ref,
+        "EventArchived" => event_archived_ref
       }
     }
 
@@ -42,7 +50,11 @@ defmodule ServerWeb.Schemas.DomainEventTest do
              event_drafted_ref,
              event_published_ref,
              event_took_place_ref,
-             interest_declared_ref
+             interest_declared_ref,
+             attendance_confirmed_ref,
+             participation_declined_ref,
+             place_set_ref,
+             event_archived_ref
            ]
 
     assert envelope.discriminator == expected_discriminator

@@ -11,29 +11,30 @@ defmodule Bot.Discord.Application.DrawEventPost do
      closed (its lock, a moderator's or a cancel's, stays), since Discord
      refuses to edit a closed post, the status card edited in place, the
      title and tag changed only when they differ (Discord allows two
-     renames in 10 minutes). A cancelled event's post is then closed and
-     locked, so only moderators write in it again; Done will close its
-     post too, with the story that makes an event Done. A post or status
+     renames in 10 minutes). The post of an event whose post ends closed
+     for good (`Bot.Discord.Domain.Event.post_closed_for_good?/1`: a
+     cancelled event, off, or a done one, over) is then closed and
+     locked, so only moderators write in it again. A post or status
      card a moderator deleted is left as it is and reported: the
      reference is first writer wins, so no other post can be recorded
      (replacing a deleted event post is a later decision).
 
-     A cancelled event's post never stays open after a run: once the post
-     is open, as read or reopened, it is closed and locked on every way
-     out, its status card gone or a step of the redraw refused included.
-     A closed one the run stopped before reopening is left closed. A run
-     that read the event before the cancel (a second bot during an
-     overlapping deploy, a Refresh racing the cancel) may reopen the post
-     the cancel's run closed and locked, or find it still open and edit
-     its card after the cancel's run edited it and before that run closes
-     it, and so redraw the status it read under the Cancelled tag: so a
-     run that redrew the post of an event it read not cancelled, reopened
-     or not, reads the event again once done with the post (a server
-     call, not a Discord request), and one cancelled since has its post
-     drawn again, as cancelled, which closes and locks it. The cancel is
-     stored before its run edits the card, so a run whose edit landed
-     after that one reads it cancelled; a cancel's run that comes after
-     this run's edits draws the post itself. A read that fails fails the
+     Such a post never stays open after a run: once the post is open, as
+     read or reopened, it is closed and locked on every way out, its
+     status card gone or a step of the redraw refused included. A closed
+     one the run stopped before reopening is left closed. A run that read
+     the event before the cancel or the archiving (a second bot during an
+     overlapping deploy, a Refresh racing it) may reopen the post that
+     run closed and locked, or find it still open and edit its card after
+     that run edited it and before it closes it, and so redraw the status
+     it read under the Cancelled or Done tag: so a run that redrew the
+     post of an event it read not closed for good, reopened or not, reads
+     the event again once done with the post (a server call, not a
+     Discord request), and one cancelled or done since has its post drawn
+     again, as it now is, which closes and locks it. The cancel and the
+     archiving are stored before their run edits the card, so a run whose
+     edit landed after that one reads the event as it now is; their run
+     that comes after this run's edits draws the post itself. A read that fails fails the
      run, which runs again when the failure may pass; one that fails for
      good, or with no time left to retry, leaves the post to the next run
      for the event.
@@ -49,9 +50,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
      recording it left it there. Found, it is recorded, then redrawn as in
      2, since an earlier run drew it; else the post is created in the
      forum fixed at publish, with the status's tag and the status card as
-     its first message, and recorded; a cancelled event's post, which it
-     creates when the event was cancelled before its post was recorded, is
-     then closed and locked.
+     its first message, and recorded; a cancelled or done event's post,
+     which it creates when the event was cancelled or archived before its
+     post was recorded, is then closed and locked.
   4. When the server recorded another post first, as when two bots of an
      overlapping deploy each created one, the event read again names it,
      and it is redrawn as in 2.
@@ -73,16 +74,16 @@ defmodule Bot.Discord.Application.DrawEventPost do
      the whole post of a recorded post, or publishing's handler run again
      (a second bot during a deploy, a replayed stream message); a refusal
      for a lasting reason, such as a missing permission, repeats until
-     `/setup` run again gives it back. A change to the roster, which only
+     `/setup` run again gives it back. A change to the counts, which only
      edits the status card, never sweeps.
 
   A run lists the forum at most twice, once to look for an unrecorded
   post and once to sweep, and reads the first message of a post at most
   once, its retry included. It makes about eight Discord and server calls
-  (one more to close a cancelled event's post, one more, to the server,
-  to read the event again once it redrew a post of an event it read not
-  cancelled, and a second drawing when the event was cancelled since it
-  read it),
+  (one more to close a cancelled or done event's post, one more, to the
+  server, to read the event again once it redrew a post of an event it
+  read not closed for good, and a second drawing when the event was
+  cancelled or archived since it read it),
   whether it creates the post or redraws it, and up to about fifteen when
   another run's post won the record, plus a read for each of the bot's
   posts titled as the event and created since it other than the recorded
@@ -227,7 +228,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
           {:ok, :drawn} -> sweep(ports, event, scan)
           {:ok, {:post_gone, _post_id}} = gone -> {gone, scan}
           {:error, _failure} = failed -> {failed, scan}
-          {:cancelled_since, current} -> ensure_post(ports, current, scan)
+          {:closed_since, current} -> ensure_post(ports, current, scan)
         end
 
       # A moderator deleted it. The reference is first writer wins, so no
@@ -240,8 +241,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
-  # A cancelled event's post is closed and locked on every way out once
-  # it is open, as the post read says or the reopen made it: a closed one
+  # A post closed for good (a cancelled or done event's) is closed and
+  # locked on every way out once it is open, as the post read says or the reopen made it: a closed one
   # the run stopped before reopening stays as it is, and Discord would
   # refuse to modify it.
   defp redraw(ports, event, %ForumPost{id: post_id} = post) do
@@ -259,26 +260,33 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
-  # A run that read the event before it was cancelled may have reopened
-  # the post the cancel's run had closed and locked, or found it still
-  # open and edited its card after the cancel's run did and before that
-  # run closed it, then redrawn it as it read it, whatever its redraw did
-  # after: so a run that drew the post of an event it read not cancelled
-  # reads the event again once done with the post, and one cancelled
-  # since has its post drawn again, as cancelled, which closes and locks
-  # it. The cancel is stored before its run edits the card, so a run
-  # whose edit landed after that one reads it cancelled. A cancel's run
-  # that comes after this run's edits draws the post itself. A read that
+  # A run that read the event before it was cancelled or archived may
+  # have reopened the post that run had closed and locked, or found it
+  # still open and edited its card after that run did and before it
+  # closed it, then redrawn it as it read it, whatever its redraw did
+  # after: so a run that drew the post of an event it read not closed for
+  # good reads the event again once done with the post, and one cancelled
+  # or done since has its post drawn again, as it now is, which closes and
+  # locks it. The cancel and the archiving are stored before their run
+  # edits the card, so a run whose edit landed after that one reads the
+  # event as it now is. Their run that comes after this run's edits draws
+  # the post itself. A read that
   # fails fails the run, which runs again when the failure may pass.
-  defp read_again(drawn, ports, %Event{status: status} = event) when status != "cancelled" do
-    case ports.server.get_event(event.event_id, nil) do
-      {:ok, %Event{status: "cancelled"} = current} -> {:cancelled_since, current}
-      {:ok, %Event{}} -> drawn
-      {:error, reason} -> {:error, {:read_event, reason}}
-    end
+  defp read_again(drawn, ports, %Event{} = event) do
+    if Event.post_closed_for_good?(event),
+      do: drawn,
+      else: read_current(drawn, ports, event)
   end
 
-  defp read_again(drawn, _ports, _event), do: drawn
+  defp read_current(drawn, ports, event) do
+    case ports.server.get_event(event.event_id, nil) do
+      {:ok, %Event{} = current} ->
+        if Event.post_closed_for_good?(current), do: {:closed_since, current}, else: drawn
+
+      {:error, reason} ->
+        {:error, {:read_event, reason}}
+    end
+  end
 
   defp edit_status_card(ports, event, post_id) do
     case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
@@ -292,22 +300,24 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   # Discord closes a post that goes quiet, and refuses to edit a closed
   # one, so it is reopened first. Its lock stays: a moderator, or a
-  # cancel, locked it. A cancelled event's post is closed again once
-  # drawn.
+  # cancel or an archiving, locked it. A post closed for good is closed
+  # again once drawn.
   defp reopen(ports, %ForumPost{id: post_id, archived?: true}),
     do: step(:reopen_post, ports.posts.reopen_closed_post(post_id))
 
   defp reopen(_ports, %ForumPost{archived?: false}), do: :ok
 
-  # A cancelled event's post is closed and locked once drawn, since
+  # A cancelled or done event's post is closed and locked once drawn, since
   # Discord refuses to edit a closed post, and whatever stopped the
   # drawing after the post was reopened, its status card gone or a step
   # Discord refused: the post must not stay open.
-  defp close(ports, %Event{status: "cancelled"}, post_id, drawn) do
-    with :ok <- step(:close_and_lock_post, ports.posts.close_and_lock_post(post_id)), do: drawn
+  defp close(ports, %Event{} = event, post_id, drawn) do
+    if Event.post_closed_for_good?(event) do
+      with :ok <- step(:close_and_lock_post, ports.posts.close_and_lock_post(post_id)), do: drawn
+    else
+      drawn
+    end
   end
-
-  defp close(_ports, _event, _post_id, drawn), do: drawn
 
   # Discord allows two renames of a channel in 10 minutes, and Nostrum
   # would wait out the limit, so a post already right is left alone.
@@ -491,8 +501,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
   end
 
   # The post it created was drawn from the event as read: only closing
-  # it, for a cancelled event, and the sweep are left to do. One it found
-  # was drawn by an earlier run, from the event as it was then, and is
+  # it, for a cancelled or done event, and the sweep are left to do. One
+  # it found was drawn by an earlier run, from the event as it was then, and is
   # redrawn as any post recorded.
   defp recorded_post(
          ports,

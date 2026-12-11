@@ -37,7 +37,13 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
     viewer = register_person!(viewer_discord_user_id, "Ada")
     declare_interest!(conn, published["event_id"], first_to_join)
     declare_interest!(conn, published["event_id"], viewer)
-    expected_event = Map.put(published, "participation_counts", %{"interested" => 2})
+
+    expected_event =
+      Map.put(published, "participation_counts", %{
+        "interested" => 2,
+        "going" => 0,
+        "declined" => 0
+      })
 
     expected_body = %{
       "event" => expected_event,
@@ -65,6 +71,82 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
       )
 
     assert json_response(conn, 200) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
+  # The bot groups the roster by status, Going and Interested, and shows
+  # the viewer their own: a Going participant keeps the place they took
+  # when they joined.
+  test "GET /api/events/:event_id/personal-view gives Going participants on the roster and a Going Person their status, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    first_discord_user_id = unique_snowflake()
+    viewer_discord_user_id = unique_snowflake()
+    published = publish!(conn, discord_server_id)
+    first_to_join = register_person!(first_discord_user_id, "Bea")
+    viewer = register_person!(viewer_discord_user_id, "Ada")
+    declare_interest!(conn, published["event_id"], first_to_join)
+    declare_interest!(conn, published["event_id"], viewer)
+    confirm_attendance!(conn, published["event_id"], viewer)
+
+    expected_body = %{
+      "participation_status" => "going",
+      "roster" => [
+        %{
+          "person_id" => first_to_join,
+          "display_name" => "Bea",
+          "discord_user_id" => first_discord_user_id,
+          "status" => "interested"
+        },
+        %{
+          "person_id" => viewer,
+          "display_name" => "Ada",
+          "discord_user_id" => viewer_discord_user_id,
+          "status" => "going"
+        }
+      ]
+    }
+
+    conn =
+      get(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/personal-view?#{[acting_person_id: viewer]}"
+      )
+
+    assert Map.delete(json_response(conn, 200), "event") == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
+  # A Declined viewer sees their own status, and is off the roster, which
+  # lists only the participants Interested or Going.
+  test "GET /api/events/:event_id/personal-view gives a Declined Person their status, off the roster, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    other_discord_user_id = unique_snowflake()
+    published = publish!(conn, discord_server_id)
+    other = register_person!(other_discord_user_id, "Bea")
+    viewer = register_person!(unique_snowflake(), "Ada")
+    declare_interest!(conn, published["event_id"], other)
+    declare_interest!(conn, published["event_id"], viewer)
+    decline_participation!(conn, published["event_id"], viewer)
+
+    expected_body = %{
+      "participation_status" => "declined",
+      "roster" => [
+        %{
+          "person_id" => other,
+          "display_name" => "Bea",
+          "discord_user_id" => other_discord_user_id,
+          "status" => "interested"
+        }
+      ]
+    }
+
+    conn =
+      get(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/personal-view?#{[acting_person_id: viewer]}"
+      )
+
+    assert Map.delete(json_response(conn, 200), "event") == expected_body
     assert_operation_response(conn, @operation_id)
   end
 
@@ -208,6 +290,22 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
   defp declare_interest!(conn, event_id, person_id) do
     conn
     |> post_json(~p"/api/events/#{event_id}/declare-interest", %{"acting_person_id" => person_id})
+    |> json_response(200)
+  end
+
+  defp decline_participation!(conn, event_id, person_id) do
+    conn
+    |> post_json(~p"/api/events/#{event_id}/decline-participation", %{
+      "acting_person_id" => person_id
+    })
+    |> json_response(200)
+  end
+
+  defp confirm_attendance!(conn, event_id, person_id) do
+    conn
+    |> post_json(~p"/api/events/#{event_id}/confirm-attendance", %{
+      "acting_person_id" => person_id
+    })
     |> json_response(200)
   end
 

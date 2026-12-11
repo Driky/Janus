@@ -9,8 +9,12 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.EventBody
   alias ServerWeb.Schemas.CancelEventConflict
   alias ServerWeb.Schemas.CancelEventRequest
+  alias ServerWeb.Schemas.ConfirmAttendanceConflict
+  alias ServerWeb.Schemas.ConfirmAttendanceRequest
   alias ServerWeb.Schemas.DeclareInterestConflict
   alias ServerWeb.Schemas.DeclareInterestRequest
+  alias ServerWeb.Schemas.DeclineParticipationConflict
+  alias ServerWeb.Schemas.DeclineParticipationRequest
   alias ServerWeb.Schemas.DraftEventConflict
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
@@ -19,16 +23,25 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
   alias ServerWeb.Schemas.RecordEventForumPostRequest
+  alias ServerWeb.Schemas.SetPlaceConflict
+  alias ServerWeb.Schemas.SetPlaceRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
   # Before the cast, so a client other than the bot gets 403 for any
   # Discord server it states, whatever the spec would make of it. Every
-  # action runs it but publishing, declaring interest and cancelling, which
-  # take no Discord server and refuse one in the cast, from any client, as
-  # a field the spec does not describe. An action added later runs it
-  # unless it is listed here.
+  # action runs it but publishing, declaring interest, confirming
+  # attendance, declining and cancelling, which take no Discord server and
+  # refuse one in the cast, from any client, as a field the spec does not
+  # describe. An action added later runs it unless it is listed here.
   plug ServerWeb.RequireBotForDiscordServer
-       when action not in [:publish, :declare_interest, :cancel]
+       when action not in [
+              :publish,
+              :declare_interest,
+              :confirm_attendance,
+              :decline_participation,
+              :cancel,
+              :set_place
+            ]
 
   # Before the cast too: only the bot creates forum posts, so any other
   # client gets 403 whatever it sends.
@@ -47,7 +60,7 @@ defmodule ServerWeb.EventController do
     summary:
       "Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published",
     description:
-      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states.",
+      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states. A request drafted again from a draft names it (drafted_again_from), and the new draft gets the place that draft holds.",
     request_body:
       {"The event to draft, and the Person drafting it", "application/json", DraftEventRequest,
        required: true},
@@ -69,7 +82,7 @@ defmodule ServerWeb.EventController do
         {"The Discord server has no forum channel yet, which a Discord server admin sets with /setup (reason no_forum_channel): an event drafted there could never be published, so nothing is recorded. Checked once the Discord server ID is valid, before the other fields. A retry of a request that drafted its event still gets it",
          "application/json", DraftEventConflict},
       unprocessable_entity:
-        {"The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded",
+        {"The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), an idempotency key the acting Person already used for another request (/idempotency_key), or an ID to draft again from that is not an event the acting Person organizes, a UUID that is not an EventId (version 7) included (/drafted_again_from, one message for every such ID). Nothing is recorded",
          "application/json", ValidationErrorResponse}
     ]
 
@@ -149,7 +162,8 @@ defmodule ServerWeb.EventController do
       title: request.title,
       description: request.description,
       mode: Map.get(request, :mode),
-      schedule: schedule_input(request.schedule)
+      schedule: schedule_input(request.schedule),
+      drafted_again_from: Map.get(request, :drafted_again_from)
     }
   end
 
@@ -316,14 +330,14 @@ defmodule ServerWeb.EventController do
     operation_id: "declareInterest",
     summary: "Declare interest in a published event, joining its roster as Interested",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and a participant Declined comes back to the roster Interested, as anyone joins; both record the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person declaring interest", "application/json", DeclareInterestRequest,
        required: true},
     responses: [
       ok:
-        {"The Person is Interested, on the event's roster: newly, or as they were already",
+        {"The Person is Interested, on the event's roster: newly, again after being Going or Declined, or as they were already",
          "application/json", Participation},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       not_found:
@@ -390,11 +404,149 @@ defmodule ServerWeb.EventController do
     })
   end
 
+  operation :confirm_attendance,
+    operation_id: "confirmAttendance",
+    summary:
+      "Confirm attendance at a scheduled event, a participant on its roster becoming Going",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first, a participant who declined included. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The participant confirming attendance", "application/json", ConfirmAttendanceRequest,
+       required: true},
+    responses: [
+      ok:
+        {"The participant is Going, an attendee of the event: newly, or as they were already",
+         "application/json", Participation},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order",
+         "application/json", ConfirmAttendanceConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning confirms the attendance of that Person.
+  def confirm_attendance(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, participation} <- Server.EventPlanning.confirm_attendance(input) do
+      json(conn, %{
+        event_id: participation.event_id.value,
+        person_id: participation.person_id.value,
+        status: Atom.to_string(participation.status)
+      })
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        not_going(conn, reason)
+    end
+  end
+
+  defp not_going(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp not_going(conn, reason) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{errors: %{detail: not_going_detail(reason), reason: Atom.to_string(reason)}})
+  end
+
+  defp not_going_detail(:not_published),
+    do: "The event is not published: it takes no Going while it is a draft."
+
+  defp not_going_detail(:no_longer_open),
+    do: "The event no longer takes Going: it took place, is settling up, done or cancelled."
+
+  defp not_going_detail(:not_scheduled),
+    do: "The event is not scheduled yet: it takes Going once its date is fixed."
+
+  defp not_going_detail(:not_on_roster),
+    do: "The Person is not on the event's roster: they must declare interest first."
+
+  operation :decline_participation,
+    operation_id: "declineParticipation",
+    summary: "Decline a published event, Can't make it, the Person becoming Declined",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person declining", "application/json", DeclineParticipationRequest, required: true},
+    responses: [
+      ok:
+        {"The Person is Declined, off the event's roster: newly, or as they were already",
+         "application/json", Participation},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The event takes no decline, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open). The reasons are checked in that order",
+         "application/json", DeclineParticipationConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning declines the participation of that Person.
+  def decline_participation(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, participation} <- Server.EventPlanning.decline_participation(input) do
+      json(conn, %{
+        event_id: participation.event_id.value,
+        person_id: participation.person_id.value,
+        status: Atom.to_string(participation.status)
+      })
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        not_declined(conn, reason)
+    end
+  end
+
+  defp not_declined(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp not_declined(conn, reason) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{errors: %{detail: not_declined_detail(reason), reason: Atom.to_string(reason)}})
+  end
+
+  defp not_declined_detail(:not_published),
+    do: "The event is not published: it takes no decline while it is a draft."
+
+  defp not_declined_detail(:no_longer_open),
+    do: "The event no longer takes a decline: it took place, is settling up, done or cancelled."
+
   operation :cancel,
     operation_id: "cancelEvent",
     summary: "Cancel an event before it took place, so that everyone knows it is off",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did.",
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did. A cancel given only while the event is a draft (only_while_draft), as the bot sends for the confirmation it drew for a draft, is refused once the event was published, recording nothing, even when the publish commits while the cancel runs.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person cancelling the event", "application/json", CancelEventRequest, required: true},
@@ -410,7 +562,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
-        {"The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place)",
+        {"The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place), or the cancel was given only while the event is a draft and it was published since (reason no_longer_a_draft). The reasons are checked in that order",
          "application/json", CancelEventConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
@@ -421,7 +573,12 @@ defmodule ServerWeb.EventController do
   # Event Planning cancels for that Person.
   def cancel(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
-    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      only_while_draft: Map.get(request, :only_while_draft, false)
+    }
 
     with :ok <- acting_person_exists(request.acting_person_id),
          {:ok, event} <- Server.EventPlanning.cancel_event(input) do
@@ -455,6 +612,105 @@ defmodule ServerWeb.EventController do
       errors: %{
         detail: "The event already took place: it can no longer be cancelled.",
         reason: "already_took_place"
+      }
+    })
+  end
+
+  defp not_cancelled(conn, :no_longer_a_draft) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail:
+          "The event is no longer a draft: it was published since, and the cancel was given only while it was a draft.",
+        reason: "no_longer_a_draft"
+      }
+    })
+  end
+
+  operation :set_place,
+    operation_id: "setPlace",
+    summary:
+      "Set the place of an event, change it or clear it, so that participants know where it happens",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its place: being Discord server admin of its Discord server makes nobody an organizer. The place can be set, changed or cleared (null, or a blank string) on a draft, an event gauging interest, picking a date or scheduled. It records PlaceSet, from which the bot redraws the event's status card. The place the event already has, once trimmed, none included, is answered with the event as it is, and nothing more is recorded, so a retried request reads as the first one did.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person setting the place, and the place", "application/json", SetPlaceRequest,
+       required: true},
+    responses: [
+      ok:
+        {"The event, with its place as kept, trimmed, or null once cleared: newly, or as it was already",
+         "application/json", Event},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers set its place, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The place cannot be set, and nothing is recorded: the event took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
+         "application/json", SetPlaceConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the place is over 1024 characters once trimmed (/place). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning sets the place for that Person.
+  def set_place(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      place: request.place
+    }
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, event} <- Server.EventPlanning.set_place(input) do
+      json(conn, EventBody.event(event))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        place_not_set(conn, reason)
+    end
+  end
+
+  defp place_not_set(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp place_not_set(conn, :not_an_organizer) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{errors: %{detail: "Only the event's organizers may set its place."}})
+  end
+
+  defp place_not_set(conn, :already_took_place) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail: "The event already took place: its place can no longer be set.",
+        reason: "already_took_place"
+      }
+    })
+  end
+
+  defp place_not_set(conn, :already_cancelled) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail: "The event is cancelled: its place can no longer be set.",
+        reason: "already_cancelled"
       }
     })
   end

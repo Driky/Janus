@@ -53,6 +53,21 @@ defmodule Bot.Discord.Domain.ForumLock do
     end
   end
 
+  # The one status whose event is never tagged: the design names no tag
+  # for Took place, and an event never goes back from it.
+  @never_tagged ["took_place"]
+
+  @doc """
+  Whether an event that has the status `status` is never tagged: Took
+  place has no tag, and its event never goes back to a status that has
+  one, so a post it lacks cannot be created in a locked forum, which
+  requires a tag on every post, until the event goes on to Done, whose
+  tag the archiving's drawing gives it. A draft goes on to a status with a tag,
+  and a status the bot does not know may have one in a later bot.
+  """
+  @spec never_tagged?(String.t()) :: boolean()
+  def never_tagged?(status), do: status in @never_tagged
+
   # The pinned post's tag, the one left open to members until the forum
   # requires a tag.
   @start_here "Start here"

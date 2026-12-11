@@ -7,16 +7,22 @@ defmodule Server.EventPlanning.Application do
   use Server.Layer,
     layer: :application,
     exports: [
+      ArchiveEvent,
       CancelEvent,
+      ConfirmAttendance,
       CountParticipations,
       DeclareInterest,
+      DeclineParticipation,
       DraftEvent,
+      FindEventsByName,
       GetDraftToDraftAgain,
       GetEvent,
       GetPersonalEventView,
       LatestTimeZone,
+      ListEvents,
       MarkEventsTookPlace,
       PublishEvent,
-      RecordForumPost
+      RecordForumPost,
+      SetPlace
     ]
 end

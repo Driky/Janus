@@ -13,7 +13,9 @@ defmodule Server.EventPlanning do
   # Interface code may use domain types, never the layers' modules that act
   # on them. The web layer reads the Event this API returns, with its
   # forum post reference, asks its Schedule for the instant it ends, reads
-  # the Participation a declaration of interest returns, and
+  # the Participation a declaration of interest or a confirmation of
+  # attendance returns, checks the cursor of a page of the event list with
+  # Domain.EventId's new/1, and
   # implements the ForumChannels port drafting and publishing read a
   # Discord server's forum channel through.
   use Boundary,
@@ -21,22 +23,29 @@ defmodule Server.EventPlanning do
     exports: [
       Domain.ChannelId,
       Domain.Event,
+      Domain.EventId,
       Domain.ForumChannels,
       Domain.ForumPostReference,
       Domain.Participation,
       Domain.Schedule
     ]
 
+  alias Server.EventPlanning.Application.ArchiveEvent
   alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.CountParticipations
   alias Server.EventPlanning.Application.DeclareInterest
+  alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.FindEventsByName
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
   alias Server.EventPlanning.Application.GetPersonalEventView
   alias Server.EventPlanning.Application.LatestTimeZone
+  alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
+  alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -67,13 +76,33 @@ defmodule Server.EventPlanning do
   @doc """
   The personal event view of the acting Person: the event as they may
   see it, their participation in it, nil while they have none, and its
-  roster, in the order its participants joined the event; see
+  roster, in the order its participants joined it; see
   `Server.EventPlanning.Application.GetPersonalEventView`.
   """
   @spec get_personal_event_view(GetPersonalEventView.input()) ::
           {:ok, GetPersonalEventView.view()} | {:error, :not_found}
   def get_personal_event_view(input),
     do: GetPersonalEventView.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  At most 25 events of a Discord server whose title contains a name, as
+  the acting Person, or a reader with no Person yet (nil), may see them,
+  newest drafted first, each with the Person's participation in it; see
+  `Server.EventPlanning.Application.FindEventsByName`.
+  """
+  @spec find_events_by_name(FindEventsByName.input()) :: {:ok, [FindEventsByName.entry()]}
+  def find_events_by_name(input),
+    do: FindEventsByName.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  A page of at most 25 events of a Discord server, as the acting Person
+  may see them, newest drafted first, each with the Person's participation
+  in it, and whether events lie beyond the page on either side; see
+  `Server.EventPlanning.Application.ListEvents`.
+  """
+  @spec list_events(ListEvents.input()) :: {:ok, ListEvents.page()}
+  def list_events(input),
+    do: ListEvents.run(EctoEventRepository, EctoParticipationRepository, input)
 
   @doc """
   The draft the acting Person drafts again from, as one of its organizers;
@@ -99,7 +128,8 @@ defmodule Server.EventPlanning do
 
   @doc """
   Declares the acting Person's interest in an event, which puts them on
-  its roster, Interested, and records `InterestDeclared`, then
+  its roster, Interested, a Going or Declined participant included, and
+  records `InterestDeclared`, then
   `RosterChanged`, or answers a Person already Interested with their
   participation, recording nothing;
   see `Server.EventPlanning.Application.DeclareInterest`.
@@ -110,12 +140,60 @@ defmodule Server.EventPlanning do
     do: DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
 
   @doc """
+  Confirms the acting Person's attendance at a scheduled event, which
+  makes them, a participant on its roster, Going, and records
+  `AttendanceConfirmed`, then `RosterChanged`, or answers a participant
+  already Going with their participation, recording nothing; see
+  `Server.EventPlanning.Application.ConfirmAttendance`.
+  """
+  @spec confirm_attendance(ConfirmAttendance.input()) ::
+          {:ok, Participation.t()} | {:error, ConfirmAttendance.error()}
+  def confirm_attendance(input),
+    do: ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  Declines the acting Person's participation in a published event, Can't
+  make it, recording `ParticipationDeclined`, then `RosterChanged` when
+  they were on its roster, or answers a Person already Declined as they
+  are, recording nothing; see
+  `Server.EventPlanning.Application.DeclineParticipation`.
+  """
+  @spec decline_participation(DeclineParticipation.input()) ::
+          {:ok, Participation.t()} | {:error, DeclineParticipation.error()}
+  def decline_participation(input),
+    do: DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
   Cancels an event before it took place, for one of its organizers, and
   records `EventCancelled`, or answers an event cancelled already as it
   is, recording nothing; see `Server.EventPlanning.Application.CancelEvent`.
   """
   @spec cancel_event(CancelEvent.input()) :: {:ok, Event.t()} | {:error, CancelEvent.error()}
   def cancel_event(input), do: CancelEvent.run(EctoEventRepository, input)
+
+  @doc """
+  Archives an event that took place with no expenses, so far every one
+  that took place, and records `EventArchived`, or answers an event done
+  already so, recording nothing; see
+  `Server.EventPlanning.Application.ArchiveEvent`. No Person acts. It is
+  the context's published operation for archiving an event. The archiving
+  policy, `Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace`, does
+  not call it: in the context's own Infrastructure layer, which may not
+  call its root, it runs the use case directly, as the took place
+  scheduler does.
+  """
+  @spec archive_event(ArchiveEvent.input()) ::
+          {:ok, :archived | :already_done} | {:error, ArchiveEvent.error()}
+  def archive_event(input), do: ArchiveEvent.run(EctoEventRepository, input)
+
+  @doc """
+  Sets the place of an event before it took place, for one of its
+  organizers, or clears it, and records `PlaceSet`, or answers the place
+  it already has with the event as it is, recording nothing; see
+  `Server.EventPlanning.Application.SetPlace`.
+  """
+  @spec set_place(SetPlace.input()) :: {:ok, Event.t()} | {:error, SetPlace.error()}
+  def set_place(input), do: SetPlace.run(EctoEventRepository, input)
 
   @doc """
   How many participants the event `event_id`, read already, has in each

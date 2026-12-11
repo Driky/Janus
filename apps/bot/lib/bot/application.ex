@@ -46,15 +46,15 @@ defmodule Bot.Application do
 
   defp discord_children(false = _connect_to_discord), do: []
 
-  # The status card edits, which the RosterChanged handler marks a card
-  # changed in, run before the stream that calls the handler, under a
-  # supervisor of their own with the task supervisor of their redraws (see
-  # StatusCardEditsSupervisor), beside the stream's supervisor rather than
-  # under it: a crash of the stream, which restarts from its checkpoint,
-  # need not forget the cards waiting for a redraw, and a crash of the
-  # edits does not count against the stream's restart intensity. Each
-  # redraw gets the stream's handler timeout, which is the deadline the
-  # drawing of an event post computes.
+  # The status card edits, which the RosterChanged, ParticipationDeclined
+  # and PlaceSet handlers mark a card changed in, run before the stream
+  # that calls the handlers, under a supervisor of their own with the task
+  # supervisor of their redraws (see StatusCardEditsSupervisor), beside the
+  # stream's supervisor rather than under it: a crash of the stream, which
+  # restarts from its checkpoint, need not forget the cards waiting for a
+  # redraw, and a crash of the edits does not count against the stream's
+  # restart intensity. Each redraw gets the stream's handler timeout, which
+  # is the deadline the drawing of an event post computes.
   defp status_card_edits_options do
     :bot
     |> Application.fetch_env!(:status_card_edits)

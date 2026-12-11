@@ -13,6 +13,24 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   (`Bot.Discord.Infrastructure.EventCancelledHandler`); the setup card
   shows it once refreshed.
 
+  It also answers Yes, cancel it on a draft's confirmation
+  (`confirm_cancel_draft:<event_id>`), whose cancel was consented to for a
+  private draft only: the request carries `only_while_draft: true`, so the
+  server cancels the event only while it is still a draft. Once it was
+  published since (`:no_longer_a_draft`), nothing is cancelled, and the
+  confirmation turns into the one for the event read again for the
+  Person, led by a line saying it was published since
+  (`Bot.Discord.Domain.SetupCard.published_since_confirmation/1`), so the
+  organizer consents to the public cancel or not; no event the Person may
+  see says it is no longer available; a read that fails, or a crash
+  reading the event or drawing the confirmation, logged without its
+  arguments, leaves that line and says the setup card's Cancel event asks
+  again (`Bot.Discord.Domain.SetupCard.published_since/0`), with no
+  button. A draft-only cancel answered with an event that has a forum
+  post, published then cancelled by another click or organizer before
+  this click, says this click cancelled nothing and the event was
+  cancelled already (`Bot.Discord.Domain.SetupCard.cancelled_already/0`).
+
   The confirmation says instead, with no button left, that the event is
   no longer available when there is no event the Person may see, and why
   it was not cancelled (`Bot.Discord.Domain.SetupCard.cancel_failure/1`)
@@ -28,8 +46,11 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
+  alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.ButtonRow
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DiscordCall
 
@@ -40,7 +61,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case cancelled(interaction, ButtonId.event_id(button_id), person) do
+    case cancelled(interaction, button_id, person) do
       {:ok, edit} ->
         edit_reply(interaction, edit, :done)
 
@@ -51,6 +72,18 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
           %{content: SetupCard.no_longer_available(), components: []},
           {:refused, :not_found}
         )
+
+      {:error, :already_cancelled} ->
+        edit_reply(
+          interaction,
+          %{content: SetupCard.cancelled_already(), components: []},
+          {:refused, :already_cancelled}
+        )
+
+      # Yes on a draft's confirmation, once the draft was published: the
+      # organizer is asked again, for the public cancel.
+      {:error, :no_longer_a_draft} ->
+        ask_again(interaction, ButtonId.event_id(button_id), person)
 
       {:error, reason}
       when reason in [:not_an_organizer, :already_took_place, :unavailable, :rejected, :crashed] ->
@@ -69,8 +102,10 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   # Cancelling and drawing the line that says so are the risky steps: a
   # crash of either still gets the member an answer, and is logged
   # without the arguments its stack frames carry.
-  defp cancelled(interaction, event_id, person) do
-    with {:ok, event} <- server().cancel_event(event_id, %{person_id: person.person_id}),
+  defp cancelled(interaction, button_id, person) do
+    with {:ok, event} <-
+           server().cancel_event(ButtonId.event_id(button_id), cancel_request(button_id, person)),
+         :ok <- cancelled_by_this_click(button_id, event),
          do: {:ok, %{content: SetupCard.cancelled(event), components: []}}
   catch
     kind, reason ->
@@ -81,6 +116,70 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
       )
 
       {:error, :crashed}
+  end
+
+  # Nothing was cancelled whatever the read answers; without the event,
+  # the setup card's Cancel event asks again. Reading the event and
+  # drawing the confirmation are the risky steps: a crash of either is
+  # logged without its arguments and answered as a failed read. The
+  # server client logs a failed read.
+  defp ask_again(interaction, event_id, person) do
+    {edit, answer} = asked_again(interaction, event_id, person)
+    edit_reply(interaction, edit, answer)
+  end
+
+  defp asked_again(interaction, event_id, person) do
+    case ReadEvent.run(server(), event_id, person) do
+      {:ok, event} ->
+        confirmation = SetupCard.published_since_confirmation(event)
+
+        {%{
+           content: confirmation.content,
+           components: ButtonRow.components(confirmation.controls)
+         }, {:refused, :no_longer_a_draft}}
+
+      # No event the Person may see any more: nothing is left to ask about.
+      {:error, :not_found} ->
+        {%{content: SetupCard.no_longer_available(), components: []}, {:refused, :not_found}}
+
+      {:error, _reason} ->
+        not_asked_again()
+    end
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Asking again to confirm the cancel of the button interaction #{interaction.id}, " <>
+          "whose draft was published since, crashed: #{crash}"
+      )
+
+      not_asked_again()
+  end
+
+  defp not_asked_again,
+    do: {%{content: SetupCard.published_since(), components: []}, {:refused, :no_longer_a_draft}}
+
+  # The server cancels a draft-only cancel only while the event is a
+  # draft, so one answered with a published event, which has its forum
+  # post, found it cancelled already: it was published, then cancelled by
+  # another click or organizer, before this click, which cancelled
+  # nothing.
+  defp cancelled_by_this_click(button_id, %Event{forum_post: forum_post}) do
+    if draft_only?(button_id) and forum_post != nil,
+      do: {:error, :already_cancelled},
+      else: :ok
+  end
+
+  defp draft_only?(button_id),
+    do: ButtonId.action(button_id) == SetupCard.confirm_cancel_draft_action()
+
+  # Yes on a draft's confirmation was consented to for a private draft
+  # only, so the server cancels it only while it still is one.
+  defp cancel_request(button_id, person) do
+    if draft_only?(button_id),
+      do: %{person_id: person.person_id, only_while_draft: true},
+      else: %{person_id: person.person_id}
   end
 
   defp say_not_cancelled(interaction, reason),

@@ -6,13 +6,17 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   caller. `draw/1` runs `Bot.Discord.Application.DrawEventPost`, which
   draws the whole post, for the `EventPublished` handler and a setup
   card's Refresh and Publish, which repair a post the handlers could not
-  draw, or a recorded one left wrong. `update_status_card/1` runs
+  draw, or a recorded one left wrong. `update_status_card/2` runs
   `Bot.Discord.Application.UpdateStatusCard`, which only edits the status
-  card, with the counts the server gives then, for the status card edits
-  (`Bot.Discord.Infrastructure.StatusCardEdits`) after a change to the
-  event's roster; it runs the use case with tallied ports instead, which
-  count its Discord requests and note its event's Discord server (see
-  `Bot.Discord.Infrastructure.RedrawTally`), and reports both.
+  card, from the event as the server gives it then, for the status card
+  edits (`Bot.Discord.Infrastructure.StatusCardEdits`) after a change to
+  the event's counts or place; it runs the use case with tallied ports
+  instead, which count its Discord requests and note its event's Discord
+  server (see `Bot.Discord.Infrastructure.RedrawTally`), and reports
+  both. `follow/2` runs `Bot.Discord.Application.FollowEventPost`, which
+  makes a Person who declared interest follow the post, drawing it first
+  when none is recorded, for the `InterestDeclared` handler, which logs
+  how it went.
 
   It logs, once for every caller, what only the log can say: a post
   recorded that a moderator deleted, which the bot leaves be;
@@ -27,6 +31,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   """
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Application.FollowEventPost
   alias Bot.Discord.Application.UpdateStatusCard
   alias Bot.Discord.Infrastructure.RedrawTally
   alias Bot.Discord.Infrastructure.TalliedForumPosts
@@ -45,7 +50,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
   @doc """
   Updates the status card of the post of the event `event_id` after a
-  change to its roster: `:ok` once it is updated, or when there is
+  change to its counts or place: `:ok` once it is updated, or when there is
   nothing to update (the event is not published, or its post is gone,
   which this logs), or why the update failed, with what the update spent
   and learnt (see `Bot.Discord.Infrastructure.RedrawTally`): the Discord
@@ -53,11 +58,13 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   with, which count them, and the Discord server of the event it read,
   through the server port it runs with, which notes it.
   An event with no post recorded has its whole post drawn, as `draw/1`
-  does.
+  does, when `missing_post` is `:draw`, and is left to publishing's
+  handler, which draws it, when it is `:leave` (see
+  `Bot.Discord.Application.UpdateStatusCard`).
   """
-  @spec update_status_card(String.t()) ::
+  @spec update_status_card(String.t(), UpdateStatusCard.missing_post()) ::
           {:ok | {:error, DrawEventPost.failure()}, RedrawTally.t()}
-  def update_status_card(event_id) do
+  def update_status_card(event_id, missing_post) do
     ports = %{
       ports()
       | server: TalliedServer,
@@ -65,7 +72,22 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         posts: TalliedForumPosts
     }
 
-    RedrawTally.measure(fn -> logged(UpdateStatusCard.run(ports, event_id), event_id) end)
+    RedrawTally.measure(fn ->
+      logged(UpdateStatusCard.run(ports, event_id, missing_post), event_id)
+    end)
+  end
+
+  @doc """
+  Makes the Person `person_id` follow the post of the event `event_id`
+  (see `Bot.Discord.Application.FollowEventPost`), with the ports a
+  drawing of the post runs with, since it may draw the post first, and
+  logs how each such drawing ended, as `draw/1` does.
+  """
+  @spec follow(String.t(), String.t()) ::
+          {:ok, FollowEventPost.outcome()} | {:error, FollowEventPost.failure()}
+  def follow(event_id, person_id) do
+    ports = Map.put(ports(), :drawn, &log_outcome(event_id, &1))
+    FollowEventPost.run(ports, event_id, person_id)
   end
 
   defp logged({:ok, outcome}, event_id) do
@@ -110,8 +132,22 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
   defp log_outcome(_event_id, _outcome), do: :ok
 
+  @doc """
+  What the log says of the event `event_id`, with no post and the status
+  `status`, never tagged (`Bot.Discord.Domain.ForumLock.never_tagged?/1`):
+  no draw can create its post while it has that status, so it gets none
+  until it is done, when its archiving draws the post closed and locked.
+  The handlers and Refresh say it alike.
+  """
+  @spec no_post_ever(String.t(), String.t()) :: String.t()
+  def no_post_ever(event_id, status),
+    do:
+      "The event #{event_id} has no forum post, and its status, #{status}, has no tag to " <>
+        "create one with, so it gets no post until it is done, when its archiving draws " <>
+        "the post closed and locked."
+
   @doc "Why a run failed, in words for the log, saying what fixes it where something does."
-  @spec describe(DrawEventPost.failure()) :: String.t()
+  @spec describe(DrawEventPost.failure() | FollowEventPost.failure()) :: String.t()
   def describe({:tag_missing, name}),
     do:
       "the forum has no #{name} tag (someone renamed or deleted it): " <>
@@ -130,10 +166,40 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def describe({:no_status_tag, status}),
     do: "the event has no post yet and its status, #{status}, has no tag to create one with"
 
-  def describe({step, reason}) when step in [:read_event, :record_post],
-    do: "the server failed at #{step}: #{inspect(reason)}"
+  def describe(:no_time_to_follow),
+    do:
+      "too little time was left before the handler timeout to start making the Person follow " <>
+        "the post; the retry of the frozen event follows again"
+
+  def describe(:post_not_recorded),
+    do:
+      "the server named no post for the event once its post was drawn and recorded; the " <>
+        "retry of the frozen event follows again"
+
+  def describe({step, reason})
+      when step in [:read_event, :read_discord_account, :read_participation, :record_post],
+      do: "the server failed at #{step}: #{inspect(reason)}"
 
   def describe({step, reason}), do: "Discord refused at #{step}: #{inspect(reason)}"
+
+  @doc """
+  Why a follow failed, in words for the log, as `describe/1` says it but
+  for a drawing inside the follow that ran out of time: the retry of the
+  frozen event draws the post and follows again, not a Refresh, which
+  does not unfreeze it.
+  """
+  @spec describe_follow(FollowEventPost.failure()) :: String.t()
+  def describe_follow(:out_of_time),
+    do:
+      "too little time was left before the handler timeout to draw the post; the retry of " <>
+        "the frozen event draws it and follows again"
+
+  def describe_follow({:no_time_to_retry, failure}),
+    do:
+      "#{describe_follow(failure)}, and too little time was left before the handler timeout " <>
+        "to try again"
+
+  def describe_follow(failure), do: describe(failure)
 
   @doc """
   Why a sweep for duplicates stopped, in words for the log: the post is

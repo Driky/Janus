@@ -74,6 +74,19 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert ended_lines(log) == 1
   end
 
+  # A dropdown is a message component, as a button is, but not one.
+  test "logs one info line naming a pick in a dropdown and its dropdown's custom ID" do
+    interaction = select_interaction("retired_dropdown", ["0193f1a2-7b3c-7def-8123-456789abcdef"])
+
+    expected_line =
+      ~r/\[info\] Interaction 1300000000000000012 \(dropdown, custom ID "retired_dropdown"\) by member 80351110224678912 in Discord server 1100000000000000001 ended in \d+ ms: refused \(unknown_action\)\.\n/
+
+    log = handle_logging(interaction)
+
+    assert log =~ expected_line
+    assert ended_lines(log) == 1
+  end
+
   # What the member typed (a title, a description) may name people or
   # places, so it never reaches the log: only IDs and outcome names do.
   test "logs one info line naming a form submission and its form's custom ID, without what the member typed" do
@@ -100,6 +113,21 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert ended_lines(log) == 1
     refute log =~ typed_title
     refute log =~ typed_description
+  end
+
+  # Discord sends an autocomplete on each keystroke, with what the member
+  # typed so far, which may name people or places: the line names the
+  # command it is for, never the text.
+  test "logs one info line naming an autocomplete and the command it is for, without what the member typed" do
+    typed = "Picnic at Ada's place"
+    interaction = autocomplete_interaction("event", "view", "name", typed)
+
+    expected_line =
+      ~r/\[info\] Interaction 1300000000000000008 \(autocomplete, command "event view"\) by member 80351110224678912 in Discord server 1100000000000000001 ended in \d+ ms: done\.\n/
+
+    log = capture_log(fn -> InteractionLog.run(interaction, fn -> :done end) end)
+
+    assert {log =~ expected_line, log =~ typed} == {true, false}
   end
 
   # Discord caps a custom ID at 100 characters, but the bot does not take
@@ -176,6 +204,49 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
 
     assert_received {:telemetry, ^telemetry_event, %{duration: duration}, ^expected_metadata}
     assert is_integer(duration) and duration >= 0
+  end
+
+  test "emits the telemetry event of a pick in a dropdown as its kind, naming its custom ID" do
+    interaction = select_interaction("retired_dropdown", ["0193f1a2-7b3c-7def-8123-456789abcdef"])
+    telemetry_event = InteractionLog.telemetry_event()
+
+    expected_metadata = %{
+      interaction_id: 1_300_000_000_000_000_012,
+      kind: :dropdown,
+      custom_id: "retired_dropdown",
+      member_id: "80351110224678912",
+      server_id: "1100000000000000001",
+      outcome: {:refused, :unknown_action}
+    }
+
+    attach_telemetry(telemetry_event)
+
+    handle_logging(interaction)
+
+    assert_received {:telemetry, ^telemetry_event, _measurements, ^expected_metadata}
+  end
+
+  # An autocomplete's event names the command it is for, never what the
+  # member typed.
+  test "emits the telemetry event of an autocomplete as its kind, naming the command it is for" do
+    interaction = autocomplete_interaction("event", "view", "name", "Picnic at Ada's place")
+    telemetry_event = InteractionLog.telemetry_event()
+
+    expected_metadata = %{
+      interaction_id: 1_300_000_000_000_000_008,
+      kind: :autocomplete,
+      command: "event",
+      subcommand: "view",
+      member_id: "80351110224678912",
+      server_id: "1100000000000000001",
+      outcome: :done
+    }
+
+    attach_telemetry(telemetry_event)
+
+    capture_log(fn -> InteractionLog.run(interaction, fn -> :done end) end)
+
+    assert_received {:telemetry, ^telemetry_event, _measurements, ^expected_metadata}
   end
 
   # Discord sends every subcommand under its command's one name.

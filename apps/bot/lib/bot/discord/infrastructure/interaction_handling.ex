@@ -10,12 +10,19 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   member, as `/setup` does, gets it as an argument, so its work comes last.
   An acknowledgement that is the whole answer, a form that opens or a
   private message, still resolves the Person (a member's first interaction
-  registers them), but has no work to call.
+  registers them), but has no work to call. An autocomplete of a command's
+  option (`run_autocomplete/3`) is the one exception: Discord sends one on
+  each keystroke, and its choices, sent as its one response, are its
+  acknowledgement and its whole answer, with no Person resolved, which
+  would register Persons and write to the server per key, while the
+  command's own run resolves the Person anyway.
 
-  The button router (`run_button/3`), the form router (`run_modal/3`) and
-  the consumer (`run_command/3`) call it, each with a handler from its
-  table: a `Bot.Discord.Infrastructure.ButtonHandler`, a
-  `Bot.Discord.Infrastructure.ModalHandler` or a
+  The button router (`run_button/3`), the form router (`run_modal/3`),
+  the dropdown router (`run_select/3`) and the consumer (`run_command/3`,
+  and `run_autocomplete/3`) call it, each with a handler from its table:
+  a `Bot.Discord.Infrastructure.ButtonHandler`, a
+  `Bot.Discord.Infrastructure.ModalHandler`, a
+  `Bot.Discord.Infrastructure.SelectHandler` or a
   `Bot.Discord.Infrastructure.CommandHandler`, which gives only its
   acknowledgement and its work. An acknowledgement may read what it needs
   to build itself, as the New event button reads the time zone that
@@ -30,20 +37,22 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
       `Bot.Discord.Infrastructure.CommandHandler.ensure_distinct_names!/1`),
       so a table naming a module without its behaviour, or two handlers
       of one command, fails `mix compile`;
-    * the table walk test feeds the consumer a click, a form submission
-      or a command for every handler of the three tables and traces that
-      it is acknowledged,
-      then resolves the Person, then reaches the handler, so a consumer
-      or router change that takes an interaction off this path fails it;
+    * the table walk test feeds the consumer a click, a form submission,
+      a pick in a dropdown or a command for every handler of the four
+      tables and traces that it is acknowledged,
+      then resolves the Person, then reaches the handler, and an
+      autocomplete of every option marked for one and traces that it is
+      answered alone, so a consumer or router change that takes an
+      interaction off this path fails it;
     * the caller test reads the bot's compiled code, `apply/3` of a
       literal function name included, and fails when any module but
       this one calls `ActingPerson.resolve/1`, any but `ActingPerson`
       runs the use case behind it, any but that use case calls the
       server port's `resolve_person`, any but this one and the custom ID
-      routing the button and form routers share (its "no longer works"
-      answer) sends an interaction response, Nostrum's own call being
+      routing the button, form and dropdown routers share (its "no
+      longer works" answer) sends an interaction response, Nostrum's own call being
       made by the Discord API's adapter alone, or any module calls a
-      table handler's callbacks by name. A call to `resolve/1`,
+      table handler's callbacks by name, its autocomplete included. A call to `resolve/1`,
       `resolve_person` or `create_interaction_response` through a module
       held in a variable is matched by its function's name alone, and one
       to a handler's callback that way is not seen.
@@ -82,7 +91,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   What a handler's acknowledgement callback gives: the interaction
   response to send first, within Discord's 3 seconds, and whether the
   handler's work answers later (`{:answer_later, response}`, a deferred
-  reply or update its work edits), or the response is the whole answer
+  reply or update its work edits, or an update of the message the
+  interaction came from that its work follows up), or the response is
+  the whole answer
   (`{:answered, response, answer}`, a form that opens or a private
   message), with how it answered. The handler's work is not called after
   a whole answer.
@@ -100,6 +111,22 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
       "button interaction #{interaction.id} (action #{action})",
       fn -> handler.acknowledgement(interaction, button_id) end,
       fn resolution -> handler.handle(interaction, button_id, resolution) end
+    )
+  end
+
+  @doc """
+  Runs the pick `interaction` in a dropdown, on `select_id`, through its
+  `handler`.
+  """
+  @spec run_select(module(), Interaction.t(), ButtonId.t()) :: InteractionOutcome.t()
+  def run_select(handler, interaction, select_id) do
+    action = ButtonId.action(select_id)
+
+    run(
+      interaction,
+      "dropdown interaction #{interaction.id} (action #{action})",
+      fn -> handler.acknowledgement(interaction, select_id) end,
+      fn resolution -> handler.handle(interaction, select_id, resolution) end
     )
   end
 
@@ -138,8 +165,29 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   end
 
   @doc """
+  Answers the autocomplete `interaction`, of an option of the command
+  `name`, with the choices its `handler` suggests
+  (`c:Bot.Discord.Infrastructure.CommandHandler.autocomplete/1`), sent as
+  the interaction's one response, its acknowledgement and whole answer.
+  Discord sends one on each keystroke, so the acting Person is not
+  resolved: resolving would register Persons and write to the server per
+  key, and the command's own run resolves the Person anyway. No work
+  follows.
+  """
+  @spec run_autocomplete(module(), Interaction.t(), String.t()) :: InteractionOutcome.t()
+  def run_autocomplete(handler, interaction, name) do
+    subject = "autocomplete of the /#{name} interaction #{interaction.id}"
+
+    with {:ok, {:answered, response, answer}} <-
+           call_handler(subject, :acknowledgement, fn -> handler.autocomplete(interaction) end),
+         :ok <- acknowledge(interaction, subject, response) do
+      answer
+    end
+  end
+
+  @doc """
   Returns `handler` when it implements `behaviour`, and raises an
-  `ArgumentError` naming it otherwise. The button and form routers and the consumer
+  `ArgumentError` naming it otherwise. The button, form and dropdown routers and the consumer
   call it on each handler of their tables once they are compiled (in
   `@after_verify`), so a table that names a module built on no handler
   behaviour fails the build.

@@ -1,8 +1,11 @@
 defmodule Server.EventPlanning.Application.DeclareInterest do
   @moduledoc """
   Declares the acting Person's interest in an event: they join its
-  roster, Interested. It records `InterestDeclared`, then `RosterChanged`,
-  in the same transaction, as every change to the roster does (see
+  roster, Interested, a participant who declined coming back to it, or,
+  Going already, go back to Interested, since Interested is an RSVP
+  answer too. It records `InterestDeclared`, then
+  `RosterChanged`, in the same transaction, as every change to the
+  roster does, a status change between Interested and Going included (see
   `Server.EventPlanning.Domain.Participation`); the bot reads
   `RosterChanged` from the domain event stream to redraw the event's
   status card.
@@ -25,7 +28,22 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   lock on the event's row: a status change past Scheduled (a cancel, the
   event taking place) committed in between refuses the declaration as no
   longer open, so an Interested participation and its domain events never
-  land on an event that no longer takes interest.
+  land on an event that no longer takes interest. A new participation is
+  stored only when the Person has none, and a Going or Declined one
+  becomes Interested only from the status it was read in: of two changes
+  of the same participation racing, the second stores nothing, and its
+  declaration is decided again from the participation stored, which
+  answers one Interested already with it, recording nothing, or records
+  Interested from the Going or Declined another request left, so no
+  domain event is ever recorded for a change that did not happen.
+
+  The decision is made again as often as the write loses, with no cap: a
+  cap would have to answer with a status this request did not produce.
+  The loop ends because each new decision follows a change another
+  request committed to the same participation between this request's read
+  and its write. It goes round only while other requests keep committing
+  changes to that participation, and each round makes progress for one
+  of them: the request that won stored its change.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -52,11 +70,15 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
-         current = current(participations, event.id, acting_person_id),
-         {:ok, participation, recorded} <-
-           Participation.declare_interest(event, acting_person_id, current) do
-      store(participations, participation, recorded)
-    end
+         do: declare(participations, event, acting_person_id)
+  end
+
+  defp declare(participations, event, person_id) do
+    current = current(participations, event.id, person_id)
+
+    with {:ok, participation, recorded} <-
+           Participation.declare_interest(event, person_id, current),
+         do: store(participations, event, current, participation, recorded)
   end
 
   # No event has an ID that is no EventId.
@@ -81,22 +103,33 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   end
 
   # A Person already Interested records nothing, and nothing changes.
-  defp store(_participations, participation, []), do: {:ok, participation}
+  defp store(_participations, _event, _current, participation, []), do: {:ok, participation}
 
-  # Another declaration of the same Person stored theirs first, between the
-  # read above and this write, and recorded the one InterestDeclared and
-  # RosterChanged: the Person is answered with the participation stored.
-  defp store(participations, participation, recorded) do
-    case participations.add(participation, recorded) do
-      :ok ->
-        {:ok, participation}
-
-      {:error, :participation_exists} ->
-        participations.fetch(participation.event_id, participation.person_id)
-
-      # The event was cancelled, or took place, since it was read.
-      {:error, :no_longer_open} ->
-        {:error, :no_longer_open}
-    end
+  defp store(participations, event, nil, participation, recorded) do
+    result = participations.add(participation, recorded)
+    stored(result, participations, event, participation)
   end
+
+  # A participant Going or Declined is Interested again, a change from the
+  # status they were read in.
+  defp store(participations, event, current, participation, recorded) do
+    result = participations.update(participation, current.status, recorded)
+    stored(result, participations, event, participation)
+  end
+
+  defp stored(:ok, _participations, _event, participation), do: {:ok, participation}
+
+  # Another change of the same Person's participation stored first,
+  # between the read above and this write, and recorded its own domain
+  # events: another answer of the Person that stored their first
+  # participation, or changed the one read. The declaration is decided
+  # again from the participation stored (see the moduledoc for why this
+  # ends).
+  defp stored({:error, reason}, participations, event, participation)
+       when reason in [:participation_exists, :status_changed],
+       do: declare(participations, event, participation.person_id)
+
+  # The event was cancelled, or took place, since it was read.
+  defp stored({:error, :no_longer_open}, _participations, _event, _participation),
+    do: {:error, :no_longer_open}
 end

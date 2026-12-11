@@ -12,12 +12,48 @@ defmodule Mix.Tasks.Api.DriftTest do
     on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
   end
 
+  # A git hook runs these tests with git's repository variables set, such
+  # as GIT_DIR, which is absolute in a linked worktree: git would then run
+  # every command of these tests, and of the task, in the repository the
+  # hook belongs to, not in the test's own folder. They are cleared for
+  # each test, as git clears them when it enters another repository, and
+  # put back after it.
+  setup do
+    {names, 0} = System.cmd("git", ["rev-parse", "--local-env-vars"])
+    names = String.split(names)
+    saved = Map.new(names, &{&1, System.get_env(&1)})
+    Enum.each(names, &System.delete_env/1)
+
+    on_exit(fn ->
+      Enum.each(saved, fn
+        {name, nil} -> System.delete_env(name)
+        {name, value} -> System.put_env(name, value)
+      end)
+    end)
+  end
+
   @tag :tmp_dir
   test "passes when the spec and the generated clients match the last commit", %{
     tmp_dir: tmp_dir
   } do
     expected_message = "The spec and the generated clients match the last commit."
     server_directory = commit_repository(tmp_dir)
+
+    Drift.run([server_directory])
+
+    assert_received {:mix_shell, :info, [^expected_message]}
+  end
+
+  # A git hook sets GIT_DIR, absolute in a linked worktree, which would
+  # make git take the folder the task runs in as the root of the repository
+  # it names, so every generated file would read as deleted.
+  @tag :tmp_dir
+  test "compares with the repository that holds the folder even when GIT_DIR names it", %{
+    tmp_dir: tmp_dir
+  } do
+    expected_message = "The spec and the generated clients match the last commit."
+    server_directory = commit_repository(tmp_dir)
+    System.put_env("GIT_DIR", Path.join(tmp_dir, ".git"))
 
     Drift.run([server_directory])
 

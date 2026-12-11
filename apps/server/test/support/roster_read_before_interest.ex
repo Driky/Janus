@@ -15,6 +15,10 @@ defmodule Server.EventPlanning.RosterReadBeforeInterest do
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
 
   @impl true
+  def of_person(person_id, event_ids),
+    do: EctoParticipationRepository.of_person(person_id, event_ids)
+
+  @impl true
   defdelegate fetch(event_id, person_id), to: EctoParticipationRepository
 
   @impl true
@@ -25,4 +29,7 @@ defmodule Server.EventPlanning.RosterReadBeforeInterest do
 
   @impl true
   defdelegate add(participation, events), to: EctoParticipationRepository
+
+  @impl true
+  defdelegate update(participation, from, events), to: EctoParticipationRepository
 end

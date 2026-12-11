@@ -7,6 +7,7 @@ defmodule Bot.Discord.Application.ForumPosts do
   `Bot.Discord.Domain.ForumSetup.refusal/0`).
   """
 
+  alias Bot.Discord.Domain.Following
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.StartHere
@@ -73,7 +74,7 @@ defmodule Bot.Discord.Application.ForumPosts do
 
   @doc """
   Closes and locks the post, so that only moderators can write in it or
-  reopen it, as a cancelled event's post is. Discord refuses to edit a
+  reopen it, as a cancelled or done event's post is. Discord refuses to edit a
   closed post, so everything else is written first.
   """
   @callback close_and_lock_post(post_id :: String.t()) :: :ok | {:error, ForumSetup.refusal()}
@@ -88,6 +89,15 @@ defmodule Bot.Discord.Application.ForumPosts do
   that message and kept the post.
   """
   @callback edit_first_message(post_id :: String.t(), message()) ::
+              :ok | {:error, ForumSetup.refusal()}
+
+  @doc """
+  Replaces the text of the post's first message alone (see
+  `t:Bot.Discord.Domain.Following.text/0`), leaving its embed and buttons
+  as they are, so it never undoes a redraw of the status card that ran
+  meanwhile; answers as `c:edit_first_message/2` does.
+  """
+  @callback edit_first_message_text(post_id :: String.t(), Following.text()) ::
               :ok | {:error, ForumSetup.refusal()}
 
   @doc "Replaces the post's channel flags, which say whether it is pinned."

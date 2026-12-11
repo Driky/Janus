@@ -5,11 +5,15 @@ defmodule Janus.Client.ParkedStreamMessageReplay do
 
   @type t :: %__MODULE__{
           domain_event:
-            Janus.Client.EventCancelled.t()
+            Janus.Client.AttendanceConfirmed.t()
+            | Janus.Client.EventArchived.t()
+            | Janus.Client.EventCancelled.t()
             | Janus.Client.EventDrafted.t()
             | Janus.Client.EventPublished.t()
             | Janus.Client.EventTookPlace.t()
             | Janus.Client.InterestDeclared.t()
+            | Janus.Client.ParticipationDeclined.t()
+            | Janus.Client.PlaceSet.t()
             | Janus.Client.RosterChanged.t(),
           position: String.t(),
           replay: integer
@@ -26,11 +30,15 @@ defmodule Janus.Client.ParkedStreamMessageReplay do
       domain_event:
         {:union,
          [
+           {Janus.Client.AttendanceConfirmed, :t},
+           {Janus.Client.EventArchived, :t},
            {Janus.Client.EventCancelled, :t},
            {Janus.Client.EventDrafted, :t},
            {Janus.Client.EventPublished, :t},
            {Janus.Client.EventTookPlace, :t},
            {Janus.Client.InterestDeclared, :t},
+           {Janus.Client.ParticipationDeclined, :t},
+           {Janus.Client.PlaceSet, :t},
            {Janus.Client.RosterChanged, :t}
          ]},
       position: :string,

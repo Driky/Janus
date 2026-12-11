@@ -135,6 +135,36 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     assert_received :resolved
   end
 
+  # Discord sends an autocomplete on each keystroke and takes its choices
+  # as the interaction's one response: they are its acknowledgement and
+  # its whole answer. Resolving the Person on every keystroke would
+  # register Persons and write to the server per key, and the command's
+  # own submission resolves the Person anyway, so an autocomplete does
+  # not.
+  test "answers an autocomplete with the handler's choices as its one response and ends as the handler says, without resolving the acting Person or calling its work" do
+    interaction = autocomplete_interaction("event", "view", "name", "games")
+    answer = %{type: 8, data: %{choices: [%{name: "Board games · no date", value: "id"}]}}
+    outcome = :done
+    test_pid = self()
+
+    stub(Bot.CommandHandlerMock, :autocomplete, fn ^interaction ->
+      {:answered, answer, outcome}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn ^interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :resolve_person, 0, fn _member -> {:error, :unexpected} end)
+    expect(Bot.CommandHandlerMock, :handle, 0, fn _interaction, _resolution -> :done end)
+
+    ended = InteractionHandling.run_autocomplete(Bot.CommandHandlerMock, interaction, "event")
+
+    assert ended == outcome
+    assert_received {:answered, ^answer}
+  end
+
   # Discord answers the acknowledgement with 204 and no body, but Nostrum
   # returns {:ok, body} for a 200, which Discord sends when asked for the
   # created response, so the command goes on the same way.

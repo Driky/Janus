@@ -14,19 +14,21 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   at most, never held back until the changes stop, as a debounce would. A
   redraw updates the event's status card from the event as the server
   gives it when it runs
-  (`Bot.Discord.Infrastructure.EventPosts.update_status_card/1`), so every
+  (`Bot.Discord.Infrastructure.EventPosts.update_status_card/2`), so every
   change marked before it started is in it, however late it starts. It is
   one Discord request, the card's edit, and two more when Discord closed
   the post for quiet (the refused edit has the post reopened, then the
   card edited again); an event with no post recorded has its whole post
-  drawn instead, six requests when it creates the post. A change to the
-  roster never changes the post's title or tag, and creates no post, so a
-  redraw neither retitles nor retags the post nor sweeps the forum for
-  duplicates. A card has at most one redraw in flight: a change marked
-  meanwhile is picked up by the next, due one window after the one in
-  flight started, or at once when it ends if that is later. A mark stays
-  until a redraw of its card starts, so no change is lost while the card
-  waits.
+  drawn instead, six requests when it creates the post, unless every
+  change the redraw is for is a change to the place (`mark_place/2`),
+  which leaves it to publishing's handler. A change to the counts or the
+  place (`RosterChanged`, `ParticipationDeclined`, `PlaceSet`) never changes the post's title or
+  tag, and creates no post, so a redraw neither retitles nor retags the
+  post nor sweeps the forum for duplicates. A card has at
+  most one redraw in flight: a change marked meanwhile is picked up by the
+  next, due one window after the one in flight started, or at once when it
+  ends if that is later. A mark stays until a redraw of its card starts,
+  so no change is lost while the card waits.
 
   The redraws share a budget of `:requests_per_second` Discord requests in
   any second, counted over the last second as it slides. A redraw starts
@@ -80,10 +82,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   on publishing and on the setup card's Refresh and Publish, which run
   outside the budget; a second bot during a deploy). A redraw may race
   such a writer's edit of the same card, but each reads the event when it
-  runs, so the next change to the roster or Refresh leaves the card
-  right. A card is forgotten once it
-  is quiet: no change waiting, no redraw in flight and its window passed.
-  So the edits hold only the busy cards. An event's Discord server is
+  runs, so the next change to the counts or the place, or Refresh, leaves
+  the card right. A card is forgotten once it is quiet: no change
+  waiting, no redraw in flight and its window passed. So the edits hold
+  only the busy cards. An event's Discord server is
   dropped the next time the edits handle a mark, a wake they set or the
   end of a redraw once the retention passed with no change to its card,
   so a bot that has gone idle keeps the last ones until its next
@@ -102,14 +104,15 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   runs once more after a failure that may pass, and retrying a lasting one
   (a permission the bot lacks) would only fail again every window. The
   changes the failed redraw was for stay unshown until the next change to
-  the event's roster, or the organizer's Refresh on the setup card, which
-  draws the whole post, redraws the card. A change marked while the
-  failed redraw was in flight is still redrawn after it.
+  the event's counts or place, or the organizer's Refresh on the setup
+  card, which draws the whole post, redraws the card. A change marked
+  while the failed redraw was in flight is still redrawn after it.
 
   The edits hold their marks in memory only. A change marked but not yet
   redrawn when the bot stops (a deploy, a crash) is not redrawn until the
-  next change to the event's roster or the organizer's Refresh, since the
-  stream's checkpoint has moved past the domain event that marked it.
+  next change to the event's counts or place, or the organizer's Refresh,
+  since the stream's checkpoint has moved past the domain event that
+  marked it.
   `Bot.Discord.Infrastructure.StatusCardEditsSupervisor` starts them,
   under this module's name, with the task supervisor of their redraws;
   `Bot.Application` starts it before the domain event stream.
@@ -118,6 +121,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   use GenServer
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Application.UpdateStatusCard
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.EventPosts
   alias Bot.Discord.Infrastructure.RedrawTally
@@ -137,10 +141,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   - `:timeout`: how long a redraw may run, in milliseconds.
   - `:discord_server_retention`: how long the edits keep an event's
     Discord server after its card last changed, in milliseconds.
-  - `:redraw`: redraws the status card of an event, and gives its result
-    with the Discord requests it made and the Discord server of the event
-    it read (`Bot.Discord.Infrastructure.RedrawTally.t/0`);
-    `Bot.Discord.Infrastructure.EventPosts.update_status_card/1` by
+  - `:redraw`: redraws the status card of an event, doing for an event
+    with no post recorded what its second argument says
+    (`Bot.Discord.Application.UpdateStatusCard.missing_post/0`), and
+    gives its result with the Discord requests it made and the Discord
+    server of the event it read (`Bot.Discord.Infrastructure.RedrawTally.t/0`);
+    `Bot.Discord.Infrastructure.EventPosts.update_status_card/2` by
     default.
   - `:clock`: the time now, in milliseconds, monotonic;
     `System.monotonic_time(:millisecond)` by default.
@@ -154,7 +160,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
           | {:requests_per_second, pos_integer()}
           | {:timeout, pos_integer()}
           | {:discord_server_retention, pos_integer()}
-          | {:redraw, (String.t() -> {:ok | {:error, DrawEventPost.failure()}, RedrawTally.t()})}
+          | {:redraw,
+             (String.t(), UpdateStatusCard.missing_post() ->
+                {:ok | {:error, DrawEventPost.failure()}, RedrawTally.t()})}
           | {:clock, (-> integer())}
           | {:send_after, (pid(), term(), non_neg_integer() -> reference())}
 
@@ -190,29 +198,44 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   status card edits `server`, those running under this module's name by
   default. When they are not running, as between a crash and their
   restart, the change is logged as a warning, and not redrawn until the
-  next change to the event's roster or the organizer's Refresh.
+  next change to the event's counts or place, or the organizer's Refresh.
   """
   @spec mark(GenServer.server(), String.t()) :: :ok
-  def mark(server \\ __MODULE__, event_id) do
+  def mark(server \\ __MODULE__, event_id), do: mark_changed(server, event_id, :draw)
+
+  @doc """
+  Marks the status card of the event `event_id` as changed by a change to
+  its place, as `mark/2` does, except that its redraw leaves an event
+  with no post recorded to publishing's handler, which draws it, rather
+  than draw its post: a draft's place is set before its publishing, and
+  a bot behind on the stream would otherwise race publishing's handler
+  to create the post.
+  """
+  @spec mark_place(GenServer.server(), String.t()) :: :ok
+  def mark_place(server \\ __MODULE__, event_id), do: mark_changed(server, event_id, :leave)
+
+  defp mark_changed(server, event_id, missing_post) do
     # A cast to a name no process holds is dropped silently. The edits may
     # still stop between this check and the cast, a window too narrow to
     # guard.
     if GenServer.whereis(server) do
-      GenServer.cast(server, {:mark, event_id})
+      GenServer.cast(server, {:mark, event_id, missing_post})
     else
       Logger.warning(
         "The status card edits are not running, so the status card of event #{event_id} " <>
-          "is not redrawn after this change to its roster: the next change to the event's " <>
-          "roster, or the organizer's Refresh of its setup card while they still have it, " <>
-          "redraws it."
+          "is not redrawn after this change to its counts or place: the next change to the " <>
+          "event's counts or place, or the organizer's Refresh of its setup card while they " <>
+          "still have it, redraws it."
       )
     end
   end
 
   # Each card: when its last redraw started; when it was first marked
-  # since, while a change waits; when it was last marked; and the
-  # reference of its redraw in flight. Each redraw in flight, by its
-  # task's reference: its card's event ID and its task's pid. The
+  # since, while a change waits; when it was last marked; the reference
+  # of its redraw in flight; and what its next redraw does for an event
+  # with no post recorded (`:draw` once a change marked since asks it).
+  # Each redraw in flight, by its task's reference: its card's event ID
+  # and its task's pid. The
   # requests charged to the budget in the last second, each as the
   # instant it was charged and how many, oldest first. The Discord server
   # of each event a redraw reported one for, with when its card last
@@ -228,7 +251,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
        requests_per_second: Keyword.fetch!(options, :requests_per_second),
        timeout: Keyword.fetch!(options, :timeout),
        discord_server_retention: Keyword.fetch!(options, :discord_server_retention),
-       redraw: Keyword.get(options, :redraw, &EventPosts.update_status_card/1),
+       redraw: Keyword.get(options, :redraw, &EventPosts.update_status_card/2),
        clock: Keyword.get(options, :clock, fn -> System.monotonic_time(:millisecond) end),
        send_after: Keyword.get(options, :send_after, &Process.send_after/3),
        cards: %{},
@@ -241,7 +264,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   end
 
   @impl GenServer
-  def handle_cast({:mark, event_id}, state) do
+  def handle_cast({:mark, event_id, missing_post}, state) do
     now = state.clock.()
     state = forget_stale_discord_servers(state, now)
 
@@ -250,10 +273,16 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
         started_at: nil,
         marked_at: nil,
         changed_at: nil,
-        redraw: nil
+        redraw: nil,
+        missing_post: missing_post
       })
 
-    card = %{card | marked_at: card.marked_at || now, changed_at: now}
+    card = %{
+      card
+      | marked_at: card.marked_at || now,
+        changed_at: now,
+        missing_post: merged_missing_post(card, missing_post)
+    }
 
     discord_servers =
       case Map.fetch(state.discord_servers, event_id) do
@@ -271,6 +300,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
          discord_servers: discord_servers
      })}
   end
+
+  # The changes a redraw is for, marked since the card's last redraw
+  # started: a change to the roster draws an event's missing post, so
+  # once one of them asks for it, the redraw draws it.
+  defp merged_missing_post(%{marked_at: nil}, missing_post), do: missing_post
+  defp merged_missing_post(%{missing_post: :draw}, _missing_post), do: :draw
+  defp merged_missing_post(_card, missing_post), do: missing_post
 
   @impl GenServer
   def handle_info({:wake, token}, %{wake: {token, _at}} = state),
@@ -388,9 +424,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   defp log_failure(event_id, why, details \\ "") do
     Logger.error(
-      "Redrawing the status card of event #{event_id} after a change to its roster failed: " <>
-        "#{why}. The next change to the event's roster, or the organizer's Refresh of its " <>
-        "setup card while they still have it, redraws it." <> details
+      "Redrawing the status card of event #{event_id} after a change to its counts or " <>
+        "place failed: #{why}. The next change to the event's counts or place, or the " <>
+        "organizer's Refresh of its setup card while they still have it, redraws it." <>
+        details
     )
 
     :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{event_id: event_id})
@@ -518,7 +555,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
       discord_server_id: discord_server(state, event_id)
     })
 
-    case spawn_redraw(state, event_id) do
+    case spawn_redraw(state, event_id, card.missing_post) do
       {:ok, %Task{ref: ref, pid: pid}} ->
         state.send_after.(self(), {:redraw_timeout, ref}, state.timeout)
         card = %{card | started_at: now, marked_at: nil, redraw: ref}
@@ -536,11 +573,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     end
   end
 
-  defp spawn_redraw(state, event_id) do
+  defp spawn_redraw(state, event_id, missing_post) do
     redraw = state.redraw
 
     {:ok,
-     Task.Supervisor.async_nolink(state.task_supervisor, fn -> run_redraw(redraw, event_id) end)}
+     Task.Supervisor.async_nolink(state.task_supervisor, fn ->
+       run_redraw(redraw, event_id, missing_post)
+     end)}
   catch
     :exit, reason -> {:not_started, exit_reason(reason)}
   end
@@ -593,8 +632,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   # Inside the redraw's task: a raise, throw or exit becomes a result, so
   # it is logged once, here, rather than as a task crash report too,
   # formatted without the arguments of its stack frames.
-  defp run_redraw(redraw, event_id) do
-    {:returned, redraw.(event_id)}
+  defp run_redraw(redraw, event_id, missing_post) do
+    {:returned, redraw.(event_id, missing_post)}
   catch
     kind, reason -> {:crashed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end

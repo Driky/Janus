@@ -83,12 +83,14 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     ]
   }
 
-  # Every member sees /event, which opens what an organizer needs, but only
+  # Every member sees /event, which drafts an event or opens one, but only
   # in a server (context 0), where events belong. Each subcommand is an
-  # option of type 1.
+  # option of type 1; /event view takes the event's name, a string option
+  # (type 3) whose suggestions the bot gives as the member types, at most
+  # 100 characters, as a title holds.
   @event_command %{
     name: "event",
-    description: "Draft an event",
+    description: "Draft an event, or open your view of one",
     type: 1,
     contexts: [0],
     options: [
@@ -96,13 +98,37 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         type: 1,
         name: "new",
         description: "Draft a new event, with a fixed date or as a call for interest"
+      },
+      %{
+        type: 1,
+        name: "view",
+        description: "Open your private view of an event, found by its name",
+        options: [
+          %{
+            type: 3,
+            name: "name",
+            description: "The event's name: pick one of the suggestions",
+            required: true,
+            autocomplete: true,
+            max_length: 100
+          }
+        ]
       }
     ]
   }
 
-  @commands [@ping_command, @setup_command, @event_command]
+  # /events lists the events of the Discord server it runs in, in
+  # Discord servers only.
+  @events_command %{
+    name: "events",
+    description: "List the events of this Discord server, with your status in each",
+    type: 1,
+    contexts: [0]
+  }
 
-  describe "on READY, the /ping, /setup and /event commands" do
+  @commands [@ping_command, @setup_command, @event_command, @events_command]
+
+  describe "on READY, the /ping, /setup, /event and /events commands" do
     # Guild commands show up at once, so a developer can try a change
     # straight away.
     test "are registered in the test guild when one is configured" do
@@ -137,8 +163,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
     for {label, test_guild_id, expected_line} <- [
           {"in the test guild", 1_100_000_000_000_000_001,
-           "[info] Registered the /ping, /setup and /event commands in test guild 1100000000000000001."},
-          {"globally", nil, "[info] Registered the /ping, /setup and /event commands globally."}
+           "[info] Registered the /ping, /setup, /event and /events commands in test guild 1100000000000000001."},
+          {"globally", nil,
+           "[info] Registered the /ping, /setup, /event and /events commands globally."}
         ] do
       test "logs that they were registered #{label}" do
         test_guild_id = unquote(test_guild_id)
@@ -160,9 +187,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # scope, Discord refuses with 403 Missing Access.
     for {label, test_guild_id, expected_line} <- [
           {"in the test guild", 1_100_000_000_000_000_001,
-           "[error] Could not register the /ping, /setup and /event commands in test guild 1100000000000000001: "},
+           "[error] Could not register the /ping, /setup, /event and /events commands in test guild 1100000000000000001: "},
           {"globally", nil,
-           "[error] Could not register the /ping, /setup and /event commands globally: "}
+           "[error] Could not register the /ping, /setup, /event and /events commands globally: "}
         ] do
       test "logs a refused registration #{label} instead of crashing" do
         test_guild_id = unquote(test_guild_id)
@@ -906,7 +933,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     test "is ignored, and ends not acknowledged for want of a handler" do
       interaction = %{
         ping_interaction()
-        | data: %ApplicationCommandInteractionData{name: "events", type: 1}
+        | data: %ApplicationCommandInteractionData{name: "retired", type: 1}
       }
 
       assert Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) ==
@@ -917,12 +944,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     test "is logged as a warning naming the interaction and the command" do
       interaction = %{
         ping_interaction()
-        | data: %ApplicationCommandInteractionData{name: "events", type: 1}
+        | data: %ApplicationCommandInteractionData{name: "retired", type: 1}
       }
 
       expected_line =
         "[warning] The command interaction 1300000000000000001 is ignored: " <>
-          ~s(the bot has no handler for the command "events".)
+          ~s(the bot has no handler for the command "retired".)
 
       log =
         capture_log(fn ->
@@ -930,6 +957,36 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         end)
 
       assert log =~ expected_line
+    end
+  end
+
+  # A newer version that marks another option for autocomplete registers
+  # it when it connects, and during a rolling deploy both bots get every
+  # autocomplete: the older one, which suggests nothing for that option,
+  # leaves it to the newer one, as it does a command it has no handler
+  # for. No mock expects a call, so any call to Discord or the server fails
+  # the test.
+  describe "an autocomplete of an option the bot suggests nothing for" do
+    for {label, name, path, option, logged} <- [
+          {"a command whose handler suggests nothing", "setup", [], "forum", ~s("setup")},
+          {"an option its command does not mark for autocomplete", "event", ["new"], "title",
+           ~s("event new")}
+        ] do
+      test "is ignored, logged as a warning, and ends not acknowledged for want of a handler, for #{label}" do
+        interaction = autocomplete_at(unquote(name), unquote(path), unquote(option), "pic")
+
+        expected_line =
+          "[warning] The autocomplete interaction #{interaction.id} is ignored: the bot " <>
+            "suggests nothing for the option \"#{unquote(option)}\" of the command " <>
+            unquote(logged) <> "."
+
+        {ended, log} =
+          with_log(fn ->
+            Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+          end)
+
+        assert {ended, log =~ expected_line} == {{:not_acknowledged, :no_handler}, true}
+      end
     end
   end
 

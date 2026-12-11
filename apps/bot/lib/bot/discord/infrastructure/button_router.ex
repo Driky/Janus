@@ -19,16 +19,21 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   whose call crashes, is logged as an error.
   """
 
+  alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Domain.ModeChoice
+  alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Domain.StatusCard
   alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.CancelEventButton
+  alias Bot.Discord.Infrastructure.ConfirmAttendanceButton
   alias Bot.Discord.Infrastructure.ConfirmCancelEventButton
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.DeclareInterestButton
+  alias Bot.Discord.Infrastructure.DeclineParticipationButton
   alias Bot.Discord.Infrastructure.DraftAgainButton
+  alias Bot.Discord.Infrastructure.EventListButton
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.KeepEventButton
@@ -37,7 +42,9 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.OpenEventViewButton
   alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.PublishEventButton
+  alias Bot.Discord.Infrastructure.RefreshEventViewButton
   alias Bot.Discord.Infrastructure.RefreshSetupCardButton
+  alias Bot.Discord.Infrastructure.SetPlaceButton
   alias Bot.Discord.Infrastructure.StartHereButtons
   alias Nostrum.Struct.Interaction
 
@@ -67,11 +74,19 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.refresh_action() => {RefreshSetupCardButton, :event},
     SetupCard.publish_action() => {PublishEventButton, :event},
     SetupCard.draft_again_action() => {DraftAgainButton, :event},
+    SetupCard.set_place_action() => {SetPlaceButton, :event},
     SetupCard.cancel_action() => {CancelEventButton, :event},
     SetupCard.confirm_cancel_action() => {ConfirmCancelEventButton, :event},
+    SetupCard.confirm_cancel_draft_action() => {ConfirmCancelEventButton, :event},
     SetupCard.keep_action() => {KeepEventButton, :event},
     StatusCard.declare_interest_action() => {DeclareInterestButton, :event},
-    StatusCard.open_event_view_action() => {OpenEventViewButton, :event}
+    StatusCard.confirm_attendance_action() => {ConfirmAttendanceButton, :event},
+    StatusCard.decline_participation_action() => {DeclineParticipationButton, :event},
+    StatusCard.open_event_view_action() => {OpenEventViewButton, :event},
+    OverviewTab.refresh_action() => {RefreshEventViewButton, :event},
+    EventList.newer_action() => {EventListButton, :event},
+    EventList.older_action() => {EventListButton, :event},
+    EventList.refresh_action() => {EventListButton, :no_event}
   }
 
   # Every handler is a ButtonHandler, which the router runs through

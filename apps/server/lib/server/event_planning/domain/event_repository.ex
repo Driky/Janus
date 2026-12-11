@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventArchived
   alias Server.EventPlanning.Domain.EventCancelled
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
@@ -16,6 +17,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.PlaceSet
 
   @doc "A new, unused EventId, so an event has its ID before it is stored."
   @callback next_id() :: EventId.t()
@@ -44,10 +46,25 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   stored: only its status is written, so a write that committed since the
   caller read it, such as a publish fixing its forum channel, shows.
   Refused when it is not, which happens when two cancels of one event
-  race: nothing is stored then.
+  race: nothing is stored then. With `only_while_draft: true`, the stored
+  event must still be a draft too, so a cancel consented to for a draft
+  is refused once a publish committed since the caller read it.
   """
-  @callback cancel(Event.t(), [EventCancelled.t()]) ::
+  @callback cancel(Event.t(), [EventCancelled.t()], only_while_draft: boolean()) ::
               {:ok, Event.t()} | {:error, :not_cancellable}
+
+  @doc """
+  Stores the place of an event and the domain events setting it
+  recorded, all or nothing, provided the stored event still takes a
+  place: before Took place and not cancelled, and answers the event as
+  stored: only its place is written, so a write that committed since the
+  caller read it, such as a publish fixing its forum channel, shows.
+  Refused when it does not take one,
+  which happens when a cancel or the marking as took place committed
+  since the caller read it: nothing is stored then.
+  """
+  @callback set_place(Event.t(), [PlaceSet.t()]) ::
+              {:ok, Event.t()} | {:error, :place_not_settable}
 
   @typedoc """
   Where a read of the ended scheduled events stopped: the end and the ID
@@ -89,6 +106,15 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   @callback mark_took_place(Event.t(), [EventTookPlace.t()]) :: :ok | {:error, :not_scheduled}
 
   @doc """
+  Stores the archiving of an event, its new status, Done, and the domain
+  events archiving it recorded, all or nothing, provided the stored event
+  still took place. Refused when it does not, which happens when two
+  archivings of one event race (a replay, two servers side by side):
+  nothing is stored then.
+  """
+  @callback archive(Event.t(), [EventArchived.t()]) :: :ok | {:error, :not_took_place}
+
+  @doc """
   Stores `post_id` as the forum post of the published event with the ID,
   unless it has one already, which it keeps: the first post stored wins,
   even against a record racing with it. Nothing tells which happened; the
@@ -98,6 +124,36 @@ defmodule Server.EventPlanning.Domain.EventRepository do
 
   @doc "The event with the ID, whoever may see it."
   @callback fetch(EventId.t()) :: {:ok, Event.t()} | {:error, :not_found}
+
+  @doc """
+  At most `limit` of the events of the Discord server that `reader`, a Person or nil for a
+  reader acting for no Person, may see, whose title contains `name`, whatever its case, newest drafted
+  first (by EventId, a UUIDv7, which orders them by when they were
+  drafted).
+  """
+  @callback find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t(), pos_integer()) ::
+              [Event.t()]
+
+  @typedoc """
+  Which page of a Discord server's events to read, newest drafted first:
+  the first, or the events right after an EventId in that order (older
+  ones), or right before it (newer ones).
+  """
+  @type page :: :first | {:older_than, EventId.t()} | {:newer_than, EventId.t()}
+
+  @typedoc """
+  A page of a Discord server's events, newest drafted first, and whether
+  events the reader may see lie beyond it on either side.
+  """
+  @type event_page :: %{events: [Event.t()], has_older: boolean(), has_newer: boolean()}
+
+  @doc """
+  The page `page` of at most `limit` of the events of the Discord server
+  that `reader`, a Person, may see, newest drafted first (by EventId, a
+  UUIDv7). Whether events lie beyond it is read from the same snapshot
+  as the page.
+  """
+  @callback list_page(DiscordServerId.t(), PersonId.t(), page(), pos_integer()) :: event_page()
 
   @doc "The request the acting Person made under the idempotency key, if any."
   @callback find_draft_request(PersonId.t(), IdempotencyKey.t()) ::

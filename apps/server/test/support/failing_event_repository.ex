@@ -90,7 +90,13 @@ defmodule Server.EventPlanning.FailingEventRepository do
   def publish(event, events), do: EctoEventRepository.publish(event, events)
 
   @impl true
-  def cancel(event, events), do: EctoEventRepository.cancel(event, events)
+  def archive(event, events), do: EctoEventRepository.archive(event, events)
+
+  @impl true
+  def cancel(event, events, options), do: EctoEventRepository.cancel(event, events, options)
+
+  @impl true
+  def set_place(event, events), do: EctoEventRepository.set_place(event, events)
 
   @impl true
   def record_forum_post(event_id, post_id),
@@ -98,6 +104,14 @@ defmodule Server.EventPlanning.FailingEventRepository do
 
   @impl true
   def fetch(event_id), do: EctoEventRepository.fetch(event_id)
+
+  @impl true
+  def find_by_title(discord_server_id, reader, name, limit),
+    do: EctoEventRepository.find_by_title(discord_server_id, reader, name, limit)
+
+  @impl true
+  def list_page(discord_server_id, reader, page, limit),
+    do: EctoEventRepository.list_page(discord_server_id, reader, page, limit)
 
   @impl true
   def latest_time_zone(discord_server_id),

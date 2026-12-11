@@ -75,6 +75,24 @@ config :janus_server, Server.EventPlanning.Infrastructure.TookPlaceScheduler,
   first_run: :timer.seconds(10),
   batch_size: 100
 
+# The durable consumers of the outbox that run in the server
+# (Server.DomainEvents.Consumer, listed by
+# Server.Application.DomainEventHandlers.durable_consumers/0), in
+# milliseconds:
+# - poll_interval: how long a consumer waits for a wake-up before it reads
+#   the outbox anyway, the wake-up being best effort;
+# - held_back_retry: how long it waits before it reads again after a read
+#   held back by the visibility horizon, doubling up to the poll interval;
+# - failure_backoff: how long it waits before it tries again after a
+#   catch-up that stopped (the database away, a crash of its handler),
+#   doubling up to max_failure_backoff.
+config :janus_server, Server.DomainEvents.Consumer,
+  enabled: true,
+  poll_interval: :timer.seconds(5),
+  held_back_retry: 50,
+  failure_backoff: :timer.seconds(1),
+  max_failure_backoff: :timer.minutes(1)
+
 # How many crashes in a row of a consumer's stream process at one stream
 # message park it (Server.DomainEvents.StreamCrashes): the consumer then
 # moves past it, and a Janus admin lists, replays or dismisses it.
@@ -121,6 +139,11 @@ config :janus_server, ServerWeb.Endpoint,
     layout: false
   ],
   pubsub_server: Server.PubSub
+
+# The request parameters Phoenix logs at debug, with these filtered:
+# Phoenix's default, a password, and findEventsByName's name, what a member
+# types in /event view, on each keystroke.
+config :phoenix, :filter_parameters, ["password", "name"]
 
 # Configure Elixir's Logger
 config :logger, :default_formatter,

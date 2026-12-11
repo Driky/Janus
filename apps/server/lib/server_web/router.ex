@@ -62,6 +62,7 @@ defmodule ServerWeb.Router do
 
     get "/ping", PingController, :show
     post "/persons/discord", DiscordPersonController, :resolve
+    get "/persons/:person_id/discord-account", PersonDiscordAccountController, :show
 
     get "/persons/discord/:discord_user_id/new-event-defaults",
         NewEventDefaultsController,
@@ -71,13 +72,21 @@ defmodule ServerWeb.Router do
         DraftAgainDefaultsController,
         :show
 
+    get "/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events",
+        EventsByNameController,
+        :index
+
     put "/discord-servers/:discord_server_id/forum-channel", ForumChannelController, :update
+    get "/discord-servers/:discord_server_id/events", EventListController, :index
     post "/events", EventController, :draft
     get "/events/:event_id", EventController, :show
     get "/events/:event_id/personal-view", PersonalEventViewController, :show
     post "/events/:event_id/publish", EventController, :publish
     post "/events/:event_id/declare-interest", EventController, :declare_interest
+    post "/events/:event_id/confirm-attendance", EventController, :confirm_attendance
+    post "/events/:event_id/decline-participation", EventController, :decline_participation
     post "/events/:event_id/cancel", EventController, :cancel
+    put "/events/:event_id/place", EventController, :set_place
     put "/events/:event_id/forum-post", EventController, :record_forum_post
   end
 
@@ -100,6 +109,10 @@ defmodule ServerWeb.Router do
     post "/domain-events/consumers/:consumer/crashes", StreamCrashController, :create
     post "/domain-events/consumers/:consumer/frozen-events", FrozenEventController, :freeze
     post "/domain-events/consumers/:consumer/held", FrozenEventController, :hold
+
+    post "/domain-events/consumers/:consumer/frozen-events/:event_id/retry",
+         FrozenEventController,
+         :retry
 
     put "/domain-events/consumers/:consumer/parked/:position/replay",
         ParkedStreamMessageController,

@@ -1,8 +1,30 @@
 defmodule Bot.DiscordSetup.EnvFileTest do
-  use ExUnit.Case, async: true
+  # Not async: each test clears environment variables, which the whole VM
+  # shares.
+  use ExUnit.Case, async: false
   use ExUnitProperties
 
   alias Bot.DiscordSetup.EnvFile
+
+  # A git hook runs these tests with git's repository variables set, such
+  # as GIT_DIR, which is absolute in a linked worktree: git would then run
+  # every command of these tests, and of `EnvFile`, in the repository the
+  # hook belongs to, and git init would reinitialise it. They are cleared
+  # for each test, as git clears them when it enters another repository,
+  # and put back after it.
+  setup do
+    {names, 0} = System.cmd("git", ["rev-parse", "--local-env-vars"])
+    names = String.split(names)
+    saved = Map.new(names, &{&1, System.get_env(&1)})
+    Enum.each(names, &System.delete_env/1)
+
+    on_exit(fn ->
+      Enum.each(saved, fn
+        {name, nil} -> System.delete_env(name)
+        {name, value} -> System.put_env(name, value)
+      end)
+    end)
+  end
 
   test "adds each setting as a single-quoted line to an empty file" do
     settings = [

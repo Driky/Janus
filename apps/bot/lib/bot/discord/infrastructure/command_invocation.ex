@@ -32,6 +32,53 @@ defmodule Bot.Discord.Infrastructure.CommandInvocation do
   # without one, never a crash.
   def subcommand(_data), do: nil
 
+  # Discord's option type for a group of subcommands.
+  @subcommand_group 2
+
+  @doc """
+  The option an autocomplete is for, as `{path, name}`: the subcommand
+  groups and subcommand it sits in, from the top, `[]` for an option of
+  the command itself, and its name; nil when no option of `data` is
+  focused. Never its value, what the member typed.
+  """
+  @spec focused_option(term()) :: {[String.t()], String.t()} | nil
+  def focused_option(%{options: options}) when is_list(options), do: focused(options, [])
+  def focused_option(_data), do: nil
+
+  defp focused(options, path) do
+    Enum.find_value(options, fn
+      %{type: type, name: name, options: nested} when type in [@subcommand, @subcommand_group] ->
+        focused(nested || [], path ++ [name])
+
+      %{focused: true, name: name} ->
+        {path, name}
+
+      _option ->
+        nil
+    end)
+  end
+
+  @doc """
+  Whether the command `definition` marks the option at `{path, name}`
+  (as `focused_option/1` gives it) for autocomplete.
+  """
+  @spec autocompletes?(map(), {[String.t()], String.t()}) :: boolean()
+  def autocompletes?(definition, {path, name}) do
+    definition
+    |> Map.get(:options, [])
+    |> options_at(path)
+    |> Enum.any?(&match?(%{name: ^name, autocomplete: true}, &1))
+  end
+
+  defp options_at(options, []), do: options
+
+  defp options_at(options, [level | path]) do
+    case Enum.find(options, &match?(%{name: ^level}, &1)) do
+      %{options: nested} -> options_at(nested, path)
+      _none -> []
+    end
+  end
+
   # Discord caps a command's name, and a subcommand's, at 32 characters.
   @name_cap 32
 

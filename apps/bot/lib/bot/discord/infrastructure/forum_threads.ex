@@ -5,7 +5,10 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   forum post is a thread in the forum; this translates Discord's threads
   into `Bot.Discord.Domain.ForumPost`s, and the buttons of the Start here
   message and of a status card into Discord's components, so no Discord
-  type crosses inward.
+  type crosses inward. A resolved mention makes its user follow the post,
+  so every message it creates or draws resolves none, and only the edit
+  of a first message's text alone resolves the mentions it lists (see
+  `Bot.Discord.Domain.Following`).
   """
 
   @behaviour Bot.Discord.Application.ForumPosts
@@ -108,9 +111,14 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     end
   end
 
+  # The thread goes to Discord as it takes it, not through Nostrum's
+  # message options, so its first message resolves no mention with
+  # Discord's own `parse: []`, as an edit of it does (see
+  # `edit_first_message/2`).
   @impl true
   def create_post(forum_id, title, tag_ids, message) do
-    thread = %{name: title, applied_tags: tag_ids, message: discord_message(message)}
+    first_message = Map.put(discord_message(message), :allowed_mentions, %{parse: []})
+    thread = %{name: title, applied_tags: tag_ids, message: first_message}
 
     case discord_api().create_forum_thread(String.to_integer(forum_id), thread) do
       {:ok, %{"id" => post_id}} -> {:ok, post_id}
@@ -122,15 +130,36 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   def delete_post(post_id),
     do: post_id |> String.to_integer() |> discord_api().delete_channel() |> written()
 
-  # A post's first message has the post's ID.
+  # A post's first message has the post's ID. A resolved mention makes its
+  # user follow the post, so the message is drawn resolving none, such as
+  # a status card's organizers: Nostrum's `:none` is Discord's
+  # `parse: []`. Only a follow resolves one (see
+  # `edit_first_message_text/2`).
   @impl true
   def edit_first_message(post_id, message) do
     id = String.to_integer(post_id)
+    changes = Map.put(discord_message(message), :allowed_mentions, :none)
 
     id
-    |> discord_api().edit_message(id, discord_message(message))
+    |> discord_api().edit_message(id, changes)
     |> written()
   end
+
+  # Only the content and the mentions that resolve in it: the embed and
+  # the buttons are left out, so Discord keeps them as they are.
+  @impl true
+  def edit_first_message_text(post_id, %{content: content, mentions: mentions}) do
+    id = String.to_integer(post_id)
+
+    id
+    |> discord_api().edit_message(id, %{content: content, allowed_mentions: resolved(mentions)})
+    |> written()
+  end
+
+  # Nostrum's forms of Discord's allowed mentions: `{:users, ids}` is
+  # `users: ids`, and `:none` is `parse: []`, which resolves none.
+  defp resolved([]), do: :none
+  defp resolved(user_ids), do: {:users, user_ids}
 
   @impl true
   def edit_post(post_id, title, tag_ids),

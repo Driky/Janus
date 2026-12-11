@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Domain.OverviewTabTest do
   use ExUnit.Case, async: true
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.OverviewTab
@@ -13,7 +14,9 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
   # Paris is on UTC+1 in December. The roster lists the viewer too, in
   # the order its participants joined.
-  test "shows the event's title, when, duration, place, who is Interested and the viewer's status" do
+  test "shows the event's title, when, duration, place, who is Going, who is Interested and the viewer's status, with Refresh" do
+    {:ok, refresh_button_id} = ButtonId.new(OverviewTab.refresh_action(), @event_id)
+
     roster = [
       participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "80351110224678913", "interested"),
       participant(@viewer_person_id, @viewer_discord_user_id, "interested")
@@ -30,15 +33,38 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
         },
         %{name: "Duration", value: "3 hours"},
         %{name: "Place", value: "The boathouse, north shore"},
+        %{name: "Going (0)", value: "Nobody yet."},
         %{name: "Interested (2)", value: "<@80351110224678913>, <@80351110224678912>"},
         %{name: "Your status", value: "Interested"}
       ],
-      footer: "Overview"
+      footer: "Overview",
+      controls: [%{label: "Refresh", button_id: refresh_button_id}]
     }
 
     card = OverviewTab.card(view(%{roster: roster}))
 
     assert card == expected_card
+  end
+
+  # The attendees first, then those only Interested, each group in the
+  # order its participants joined the event, as the roster gives it; the
+  # viewer sees their own status in words.
+  test "shows who is Going before who is Interested, each in the order they joined, and a Going viewer's status" do
+    roster = [
+      participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "80351110224678913", "interested"),
+      participant(@viewer_person_id, @viewer_discord_user_id, "going"),
+      participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e11", "80351110224678914", "going")
+    ]
+
+    expected_fields = [
+      %{name: "Going (2)", value: "<@80351110224678912>, <@80351110224678914>"},
+      %{name: "Interested (1)", value: "<@80351110224678913>"},
+      %{name: "Your status", value: "Going"}
+    ]
+
+    card = OverviewTab.card(view(%{participation_status: "going", roster: roster}))
+
+    assert Enum.take(card.fields, -3) == expected_fields
   end
 
   # A call for interest's date is tentative, marked as the setup card and
@@ -63,6 +89,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     expected_fields = [
       %{name: "When", value: "No date yet."},
       %{name: "Place", value: "The boathouse, north shore"},
+      %{name: "Going (0)", value: "Nobody yet."},
       %{name: "Interested (1)", value: "<@#{@viewer_discord_user_id}>"},
       %{name: "Your status", value: "Interested"}
     ]
@@ -72,8 +99,8 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert card.fields == expected_fields
   end
 
-  # Nothing sets a place yet, and Discord refuses a field with an empty
-  # value.
+  # An event has no place until its organizers set one, and Discord
+  # refuses a field with an empty value.
   test "says an event with no place has none set yet" do
     expected_place_field = %{name: "Place", value: "No place set yet."}
 
@@ -82,8 +109,8 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert Enum.find(card.fields, &(&1.name == "Place")) == expected_place_field
   end
 
-  # Nothing writes a place yet and its column takes any text, and Discord
-  # refuses a field whose value is empty once trimmed.
+  # The server keeps no blank place, but its column takes any text, and
+  # Discord refuses a field whose value is empty once trimmed.
   for {label, place} <- [{"empty", ""}, {"whitespace-only", " \n\t "}] do
     test "says an event whose place is #{label} has none set yet" do
       expected_place_field = %{name: "Place", value: "No place set yet."}
@@ -115,6 +142,16 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert List.last(card.fields) == expected_status_field
   end
 
+  # A Declined viewer is off the roster, which the groups list, so the tab
+  # says in words that they answered Can't make it.
+  test "says a Declined viewer can't make it" do
+    expected_status_field = %{name: "Your status", value: "You can't make it."}
+
+    card = OverviewTab.card(view(%{participation_status: "declined", roster: []}))
+
+    assert List.last(card.fields) == expected_status_field
+  end
+
   # A web-only Person has no Discord account to mention.
   test "names a participant with no Discord account by their display name" do
     roster = [
@@ -130,7 +167,8 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
     card = OverviewTab.card(view(%{roster: roster}))
 
-    assert Enum.at(card.fields, 3) == expected_interested_field
+    assert Enum.find(card.fields, &String.starts_with?(&1.name, "Interested")) ==
+             expected_interested_field
   end
 
   # Discord takes 1024 characters in a field's value, and a mention cut in
@@ -157,7 +195,8 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
     card = OverviewTab.card(view(%{roster: roster}))
 
-    assert Enum.at(card.fields, 3) == %{name: "Interested (#{total})", value: expected_value}
+    assert Enum.find(card.fields, &String.starts_with?(&1.name, "Interested")) ==
+             %{name: "Interested (#{total})", value: expected_value}
   end
 
   # Nothing bounds a place yet, and Discord takes 1024 characters in a
@@ -169,6 +208,52 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     card = OverviewTab.card(view(%{event: %{event() | place: place}}))
 
     assert Enum.find(card.fields, &(&1.name == "Place")) == expected_place_field
+  end
+
+  # Discord refuses a message whose embed holds more than 6000 characters
+  # in its title, field names and values, and footer. With both roster
+  # groups at the 1024 characters a field takes, and the title and the
+  # place cut to theirs, the tab still fits.
+  test "stays within the 6000 characters Discord takes in an embed with every part at its longest" do
+    max_embed = 6000
+
+    roster =
+      for {status, number} <- Enum.zip(Stream.cycle(["going", "interested"]), 1..198) do
+        %RosterParticipant{
+          person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+          display_name: String.duplicate("e\u0301", 32) <> Integer.to_string(number),
+          discord_user_id: nil,
+          status: status
+        }
+      end
+
+    event = %{
+      event()
+      | title: String.duplicate("e\u0301\u0302\u0303", 100),
+        place: String.duplicate("a", 2000)
+    }
+
+    card = OverviewTab.card(view(%{event: event, participation_status: "going", roster: roster}))
+
+    parts = [card.title, card.footer] ++ Enum.flat_map(card.fields, &[&1.name, &1.value])
+
+    assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
+  end
+
+  # The tab is a private card, a snapshot, so it offers Refresh, which
+  # reads the view again and redraws it in place, on every status: a
+  # cancelled event's view is still readable. The custom ID is posted on
+  # the tab and kept by Discord, so this pins it.
+  for status <-
+        ~w(draft gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
+    test "offers Refresh, refresh_event_view:<event_id>, while the event is #{status}" do
+      {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
+      expected_controls = [%{label: "Refresh", button_id: refresh_button_id}]
+
+      card = OverviewTab.card(view(%{event: %{event() | status: unquote(status)}}))
+
+      assert card.controls == expected_controls
+    end
   end
 
   defp participant(person_id, discord_user_id, status) do

@@ -7,6 +7,8 @@ defmodule Bot.Discord.Application.Server do
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventListEntry
+  alias Bot.Discord.Domain.EventListPage
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.PersonalEventView
 
@@ -58,13 +60,17 @@ defmodule Bot.Discord.Application.Server do
   @typedoc """
   A draft to record: the acting Person, the member (the Discord server they
   act in and their admin rights there), the idempotency key that makes a
-  retried request draft once, and what the form asks for.
+  retried request draft once, what the form asks for, and the draft a
+  Draft again form drafts again from, by its event ID, nil for a new
+  event: the server gives the new draft that draft's place, which the
+  form cannot carry.
   """
   @type draft_request :: %{
           person_id: String.t(),
           member: DiscordMember.t(),
           idempotency_key: String.t(),
-          draft: DraftEventForm.draft()
+          draft: DraftEventForm.draft(),
+          drafted_again_from: String.t() | nil
         }
 
   @typedoc """
@@ -114,6 +120,68 @@ defmodule Bot.Discord.Application.Server do
   @callback get_personal_event_view(event_id :: String.t(), person_id :: String.t()) ::
               {:ok, PersonalEventView.t()} | {:error, read_failure()}
 
+  @doc """
+  Finds at most 25 events of the Discord server `server_id` whose title
+  contains `name`, as the Discord user `user_id` may see them, newest
+  drafted first, each with their own participation status in it. The
+  server registers nobody for it, so it can come before the Person is
+  resolved, on each keystroke of an autocomplete. The implementation waits
+  briefly, since Discord takes the suggestions within its 3 seconds.
+  Returns the entries, or a coarse reason, the implementation having
+  logged the whole cause, never the name.
+  """
+  @callback find_events_by_name(
+              user_id :: String.t(),
+              server_id :: String.t(),
+              name :: String.t()
+            ) :: {:ok, [EventListEntry.t()]} | {:error, :unavailable | :rejected}
+
+  @typedoc """
+  Which page of a Discord server's events to read, newest drafted first:
+  the first, or the events drafted right before the event with the ID
+  (`{:older_than, event_id}`, the page an Older button carries the oldest
+  event of) or right after it (`{:newer_than, event_id}`, a Newer
+  button's newest).
+  """
+  @type event_list_page :: :first | {:older_than, String.t()} | {:newer_than, String.t()}
+
+  @doc """
+  Reads the page `page` of the events of the Discord server `server_id`
+  as the Person `person_id` may see them: at most 25, newest drafted
+  first, each with their own participation status in it, and whether
+  events lie beyond the page on either side. Returns the page, or a
+  coarse reason, the implementation having logged the whole cause.
+  """
+  @callback list_events(
+              server_id :: String.t(),
+              person_id :: String.t(),
+              page :: event_list_page()
+            ) :: {:ok, EventListPage.t()} | {:error, :unavailable | :rejected}
+
+  @doc """
+  Asks the server for the next retry of the Event `event_id` now, when it
+  is frozen for the bot's domain event stream: a draw of its forum post
+  from a setup card succeeded, so the stream messages the server holds
+  back for it need not wait for the retry's schedule. The server does
+  nothing when the Event is not frozen or a retry of it is in flight.
+  Returns `:ok`, or an error whose reason the implementation has already
+  logged.
+  """
+  @callback retry_frozen_event(event_id :: String.t()) :: :ok | {:error, reason :: term()}
+
+  @doc """
+  Reads the Discord user ID of the Discord account linked to the Person
+  `person_id`, which a domain event names by PersonId alone, so the bot
+  can mention them: nil for a Person with no Discord account (a web-only
+  Person). Returns it, or a coarse reason, as for `c:get_event/2`, the
+  implementation having logged the whole cause: `:not_found` only when
+  the server says no Person has the PersonId (a merge of two Persons will
+  leave one gone); a server that does not know the operation is
+  `:rejected`.
+  """
+  @callback get_person_discord_account(person_id :: String.t()) ::
+              {:ok, discord_user_id :: String.t() | nil} | {:error, read_failure()}
+
   @typedoc """
   Who publishes: the acting Person. Only the event's organizers publish
   it, whatever their role in its Discord server, so the Discord server
@@ -150,20 +218,32 @@ defmodule Bot.Discord.Application.Server do
   @typedoc """
   Who cancels: the acting Person. Only the event's organizers cancel it,
   whatever their role in its Discord server, so the Discord server the
-  member acts in does not go with it.
+  member acts in does not go with it. With `only_while_draft: true`, the
+  cancel an organizer confirmed while the event was a draft, the server
+  cancels it only while it still is one.
   """
-  @type cancel_request :: %{person_id: String.t()}
+  @type cancel_request :: %{
+          required(:person_id) => String.t(),
+          optional(:only_while_draft) => boolean()
+        }
 
   @typedoc """
   Why the server did not cancel: no event the Person may see
   (`:not_found`); the Person does not organize the event
   (`:not_an_organizer`); the event took place, is settling up or done
-  (`:already_took_place`); the server could not be reached, timed out,
-  failed, gave up waiting for the request or limited the bot's rate
-  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  (`:already_took_place`); the cancel was given only while a draft and
+  the event was published since (`:no_longer_a_draft`); the server could
+  not be reached, timed out, failed, gave up waiting for the request or
+  limited the bot's rate (`:unavailable`); or it refused the request
+  otherwise (`:rejected`).
   """
   @type cancel_failure ::
-          :not_found | :not_an_organizer | :already_took_place | :unavailable | :rejected
+          :not_found
+          | :not_an_organizer
+          | :already_took_place
+          | :no_longer_a_draft
+          | :unavailable
+          | :rejected
 
   @doc """
   Cancels the event `event_id`, before it took place: it is off. An event
@@ -175,21 +255,62 @@ defmodule Bot.Discord.Application.Server do
               {:ok, Event.t()} | {:error, cancel_failure()}
 
   @typedoc """
+  Who sets the place, and the place: the acting Person, and the place as
+  typed, or nil to clear it. Only the event's organizers set it, whatever
+  their role in its Discord server, so the Discord server the member acts
+  in does not go with it.
+  """
+  @type set_place_request :: %{person_id: String.t(), place: String.t() | nil}
+
+  @typedoc """
+  Why the server did not set the place: no event the Person may see
+  (`:not_found`); the Person does not organize the event
+  (`:not_an_organizer`); the event took place, is settling up or done
+  (`:already_took_place`); it is cancelled (`:already_cancelled`); the
+  place is over the 1024 characters the server keeps
+  (`:place_too_long`); the server could not be reached, timed out,
+  failed, gave up waiting for the request or limited the bot's rate
+  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  """
+  @type set_place_failure ::
+          :not_found
+          | :not_an_organizer
+          | :already_took_place
+          | :already_cancelled
+          | :place_too_long
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Sets the place of the event `event_id`, or clears it. The place it
+  already has is answered with the event as the server stores it, the
+  server recording nothing. Returns the event as the server stored it, or
+  a coarse reason, the implementation having logged the whole cause,
+  naming the event and the Person, never the place the request carried;
+  like any call's, it quotes the start of an error answer's body, or of
+  an answer it cannot decode, which could hold the place.
+  """
+  @callback set_place(event_id :: String.t(), set_place_request()) ::
+              {:ok, Event.t()} | {:error, set_place_failure()}
+
+  @typedoc """
   Why the server did not record the Person's interest: no event the
   Person may see (`:not_found`); the event is a draft its organizer sees
   (`:not_published`); it took place, is settling up, done or cancelled
   (`:no_longer_open`); the server could not be reached, timed out,
   failed, gave up waiting for the request or limited the bot's rate
-  (`:unavailable`), even after one more try; or it refused the request
-  otherwise (`:rejected`).
+  (`:unavailable`), the call never being tried again, since a retry of one
+  the server committed could undo a newer answer; or it refused the
+  request otherwise (`:rejected`).
   """
   @type declare_interest_failure ::
           :not_found | :not_published | :no_longer_open | :unavailable | :rejected
 
   @doc """
   Declares the interest of the Person `person_id` in the event
-  `event_id`, which puts them on its roster, Interested. A Person already
-  Interested is answered the same, the server recording nothing. Returns
+  `event_id`, which puts them on its roster, Interested, a Going or
+  Declined participant included. A Person already Interested is answered
+  the same, the server recording nothing. Returns
   `:ok`, or a coarse reason, the implementation having logged the whole
   cause. Interest is the Person's own, whatever their role in the event's
   Discord server, so the Discord server the member acts in does not go
@@ -197,6 +318,62 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback declare_interest(event_id :: String.t(), person_id :: String.t()) ::
               :ok | {:error, declare_interest_failure()}
+
+  @typedoc """
+  Why the server did not record the participant Going: no event the Person
+  may see (`:not_found`); the event is a draft its organizer sees
+  (`:not_published`); it took place, is settling up, done or cancelled
+  (`:no_longer_open`); it gauges interest or picks a date, not scheduled
+  yet (`:not_scheduled`); the Person is not on its roster, never having
+  clicked Interested or having declined since (`:not_on_roster`); the
+  server could not be reached, timed out, failed, gave up waiting for the
+  request or limited the bot's rate (`:unavailable`); or it refused the
+  request otherwise (`:rejected`).
+  """
+  @type confirm_attendance_failure ::
+          :not_found
+          | :not_published
+          | :no_longer_open
+          | :not_scheduled
+          | :not_on_roster
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Confirms the attendance of the Person `person_id` at the event
+  `event_id`, which makes them, a participant on its roster, Going. A
+  participant already Going is answered the same, the server recording
+  nothing. Returns `:ok`, or a coarse reason, the implementation having
+  logged the whole cause. Going is the participant's own, whatever their
+  role in the event's Discord server, so the Discord server the member
+  acts in does not go with it.
+  """
+  @callback confirm_attendance(event_id :: String.t(), person_id :: String.t()) ::
+              :ok | {:error, confirm_attendance_failure()}
+
+  @typedoc """
+  Why the server did not record the Person Declined: no event the Person
+  may see (`:not_found`); the event is a draft its organizer sees
+  (`:not_published`); it took place, is settling up, done or cancelled
+  (`:no_longer_open`); the server could not be reached, timed out,
+  failed, gave up waiting for the request or limited the bot's rate
+  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  """
+  @type decline_participation_failure ::
+          :not_found | :not_published | :no_longer_open | :unavailable | :rejected
+
+  @doc """
+  Declines the participation of the Person `person_id` in the event
+  `event_id`, Can't make it, which makes them Declined, off its roster,
+  whether or not they had a participation. A Person already Declined is
+  answered the same, the server recording nothing. Returns `:ok`, or a
+  coarse reason, the implementation having logged the whole cause.
+  Declining is the Person's own, whatever their role in the event's
+  Discord server, so the Discord server the member acts in does not go
+  with it.
+  """
+  @callback decline_participation(event_id :: String.t(), person_id :: String.t()) ::
+              :ok | {:error, decline_participation_failure()}
 
   @typedoc """
   Why the server did not record a forum post: another post is recorded
