@@ -44,7 +44,44 @@ defmodule Server.DomainEvents.ConsumerPositions do
   leaves it.
   """
   @spec save(String.t(), Position.t()) :: :ok
-  def save(consumer, %Position{} = position) when is_binary(consumer) do
+  def save(consumer, %Position{} = position) when is_binary(consumer),
+    do: store(consumer, position, {:replace, [:transaction_id, :sequence, :updated_at]})
+
+  @doc """
+  Saves `position` as the checkpoint of `consumer` only when it comes
+  after the one stored, or none is stored: a position at or before the
+  stored checkpoint keeps it, in the one statement that saves, so of two
+  saves at once the later position wins whatever their order.
+
+  For the durable consumers that run in the server
+  (`Server.DomainEvents.Consumer`), which two servers side by side during
+  a rolling deploy both run: the one that lags behind must not move the
+  checkpoint back, before a row the other one parked. The bot's stream
+  saves with `save/2`, which must be able to move it backwards. Removes
+  the crash record at or before `position` as `save/2` does.
+  """
+  @spec advance(String.t(), Position.t()) :: :ok
+  def advance(consumer, %Position{} = position) when is_binary(consumer) do
+    forward_only =
+      from stored in ConsumerPositionRow,
+        update: [
+          set: [
+            transaction_id: fragment("EXCLUDED.transaction_id"),
+            sequence: fragment("EXCLUDED.sequence"),
+            updated_at: fragment("EXCLUDED.updated_at")
+          ]
+        ],
+        where:
+          fragment(
+            "(?, ?) < (EXCLUDED.transaction_id, EXCLUDED.sequence)",
+            stored.transaction_id,
+            stored.sequence
+          )
+
+    store(consumer, position, forward_only)
+  end
+
+  defp store(consumer, position, on_conflict) do
     row = %ConsumerPositionRow{
       consumer: consumer,
       transaction_id: position.transaction_id,
@@ -54,10 +91,13 @@ defmodule Server.DomainEvents.ConsumerPositions do
 
     {:ok, :ok} =
       Repo.transact(fn ->
+        # A forward-only save that keeps the stored checkpoint writes no
+        # row, which is no stale entry but the save's answer.
         _row =
           Repo.insert!(row,
-            on_conflict: {:replace, [:transaction_id, :sequence, :updated_at]},
-            conflict_target: :consumer
+            on_conflict: on_conflict,
+            conflict_target: :consumer,
+            allow_stale: true
           )
 
         _deleted = Repo.delete_all(crashes_passed(consumer, position))
