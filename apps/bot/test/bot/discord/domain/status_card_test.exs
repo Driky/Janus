@@ -359,6 +359,18 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert Enum.take(card.fields, 2) == expected_fields
   end
 
+  # Once one of its organizers set the date, a call for interest is
+  # scheduled with its date fixed for good: the server says it is no
+  # longer tentative, and the card draws it as a fixed date's.
+  test "draws the date of a call for interest whose date was set as a fixed date's, unmarked" do
+    fixed = StatusCard.card(event())
+    date_set = %{event().schedule | tentative: false}
+
+    card = StatusCard.card(event(%{mode: :call_for_interest, schedule: date_set}))
+
+    assert Enum.take(card.fields, 2) == Enum.take(fixed.fields, 2)
+  end
+
   # A call for interest has no date yet, so no duration either.
   test "says an event with no schedule has no date yet" do
     expected_fields = [
