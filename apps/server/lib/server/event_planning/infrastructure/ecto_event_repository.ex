@@ -124,15 +124,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # keeps no forum channel, a published event the one fixed at publish.
   # The statement returns the row it changed, so the event answered is the
   # one stored, with the forum channel of a publish that committed since
-  # the caller read it.
+  # the caller read it. A cancel given only while a draft changes the
+  # status only from a draft, so a publish that committed since the caller
+  # read it, which the statement waits for, leaves it nothing to update.
   @impl true
-  @spec cancel(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :not_cancellable}
-  def cancel(%Event{} = event, events) do
+  @spec cancel(Event.t(), [struct()], only_while_draft: boolean()) ::
+          {:ok, Event.t()} | {:error, :not_cancellable}
+  def cancel(%Event{} = event, events, options) do
+    from_statuses =
+      if Keyword.fetch!(options, :only_while_draft), do: [:draft], else: @cancellable
+
     result =
       DomainEvents.transact(fn ->
         query =
           from record in EventRecord,
-            where: record.id == ^event.id.value and record.status in ^@cancellable,
+            where: record.id == ^event.id.value and record.status in ^from_statuses,
             select: record
 
         case Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()]) do

@@ -29,6 +29,14 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   commits in between, a published event, cancelled, with the forum
   channel the publish fixed, which every reader sees and whose post the
   bot draws, never the draft as it read it.
+
+  A cancel given only while a draft (`only_while_draft`), the one an
+  organizer confirmed while the event was private, is also refused,
+  recording nothing, once the event was published (`:no_longer_a_draft`),
+  checked last: cancelling it would be public, which they never agreed
+  to. The repository then stores it only while the stored event is still
+  a draft, so a publish that commits between the read and the write
+  leaves it refused as well, never a published event cancelled.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -70,7 +78,7 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   defp store(_events, cancelled, [], _acting_person_id, _options), do: {:ok, cancelled}
 
   defp store(events, cancelled, recorded, acting_person_id, options) do
-    case events.cancel(cancelled, recorded) do
+    case events.cancel(cancelled, recorded, options) do
       {:ok, stored} -> {:ok, stored}
       {:error, :not_cancellable} -> as_it_is(events, cancelled.id, acting_person_id, options)
     end

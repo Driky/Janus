@@ -44,9 +44,11 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   stored: only its status is written, so a write that committed since the
   caller read it, such as a publish fixing its forum channel, shows.
   Refused when it is not, which happens when two cancels of one event
-  race: nothing is stored then.
+  race: nothing is stored then. With `only_while_draft: true`, the stored
+  event must still be a draft too, so a cancel consented to for a draft
+  is refused once a publish committed since the caller read it.
   """
-  @callback cancel(Event.t(), [EventCancelled.t()]) ::
+  @callback cancel(Event.t(), [EventCancelled.t()], only_while_draft: boolean()) ::
               {:ok, Event.t()} | {:error, :not_cancellable}
 
   @typedoc """
