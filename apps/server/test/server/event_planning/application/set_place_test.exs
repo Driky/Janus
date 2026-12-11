@@ -47,6 +47,18 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
                %{"event_id" => event_id, "person_id" => @organizer_id, "place" => nil}}}
   end
 
+  # Every reader sees a published event, but only its organizers set its
+  # place, whatever their role in its Discord server.
+  test "refuses to set the place of a published event for a Person who does not organize it, recording nothing" do
+    event = publish!()
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    result = set_place(event.id.value, other_person_id, "The lakeside pavilion")
+
+    assert {result, stored_place(event), recorded("PlaceSet")} ==
+             {{:error, :not_an_organizer}, nil, []}
+  end
+
   defp set_place(event_id, acting_person_id, place),
     do:
       SetPlace.run(EctoEventRepository, %{
