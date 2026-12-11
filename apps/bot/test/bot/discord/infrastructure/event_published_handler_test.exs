@@ -100,6 +100,34 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
     assert result == {:critical_failure, expected_error}
   end
 
+  # The event took place before any draw created its post (the first draw
+  # failed, and the scheduler marked it took place while the Event was
+  # frozen): Took place has no tag, and a locked forum requires one on
+  # every post, so no retry can ever create it, and freezing the Event
+  # would hold it back for good.
+  test "has the dispatcher return ok for an event with no post whose status has no tag to create one with" do
+    took_place = %{event() | status: "took_place"}
+    position = "7421-33"
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, took_place} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    {result, _log} =
+      with_log(fn ->
+        DomainEventDispatcher.dispatch(event_published(), position,
+          handlers: [EventPublishedHandler],
+          task_supervisor: task_supervisor,
+          timeout: 15_000
+        )
+      end)
+
+    assert result == :ok
+  end
+
   # The stream hands every domain event to every handler.
   test "leaves every other domain event alone" do
     drafted = %Janus.Client.EventDrafted{
