@@ -667,6 +667,37 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     end
   end
 
+  # A cancelled event's post can be open when the run reads it: an
+  # earlier run's close failed, or a run that read the event before the
+  # cancel reopened it. A run stopped before the redraw, here by a forum
+  # with no Cancelled tag, still closes and locks it.
+  test "closes and locks a cancelled event's open post when the run stops before redrawing it" do
+    cancelled =
+      event(%{
+        status: "cancelled",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+    untagged_forum = %{forum() | available_tags: []}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, cancelled.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:error, {:tag_missing, "Cancelled"}}
+    assert_received :closed_and_locked
+  end
+
   # An event retitled, or whose status moved on, since the post was drawn.
   for {label, post_title, post_tag_ids} <- [
         {"a title that changed", "Picnic", ["1578694137836731003"]},
