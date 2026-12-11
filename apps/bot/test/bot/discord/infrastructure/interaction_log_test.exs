@@ -102,8 +102,6 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     refute log =~ typed_description
   end
 
-  # Discord caps a custom ID at 100 characters, but the bot does not take
-  # the gateway's word for it: a longer one must not flood the log.
   # Discord sends an autocomplete on each keystroke, with what the member
   # typed so far, which may name people or places: the line names the
   # command it is for, never the text.
@@ -119,6 +117,8 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert {log =~ expected_line, log =~ typed} == {true, false}
   end
 
+  # Discord caps a custom ID at 100 characters, but the bot does not take
+  # the gateway's word for it: a longer one must not flood the log.
   test "names at most the first 100 characters of an overlong custom ID" do
     interaction = button_interaction(String.duplicate("a", 1_000))
     logged_part = String.duplicate("a", 100)
