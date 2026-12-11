@@ -254,13 +254,13 @@ defmodule Server.DomainEvents.FrozenEvents do
   What a frozen Event did after a held record's outcome, for
   `announce_followup/2` once the transaction committed.
   """
-  @opaque followup :: :none | :next_requested
+  @opaque followup :: :none | :next_requested | {:resumed, FrozenEventRow.t()}
 
   @doc """
   Follows the outcome of a replay of the held record of `frozen`, locked,
   in the caller's transaction: once it was handled, asks at once for the
   replay of the next held record, as the resume, its retries starting
-  over. Returns what to announce with `announce_followup/2` once the
+  over, or, when none is left, resumes the frozen Event. Returns what to announce with `announce_followup/2` once the
   transaction committed. A record whose Event is not frozen (`frozen` nil)
   follows nothing.
   """
@@ -278,6 +278,19 @@ defmodule Server.DomainEvents.FrozenEvents do
         |> Repo.update!()
 
         :next_requested
+
+      nil ->
+        resumed =
+          frozen
+          |> Ecto.Changeset.change(
+            status: "resumed",
+            resumed_at: now,
+            next_retry_at: nil,
+            updated_at: now
+          )
+          |> Repo.update!()
+
+        {:resumed, resumed}
     end
   end
 
@@ -291,6 +304,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   @spec announce_followup(followup(), keyword()) :: :ok
   def announce_followup(:none, _options), do: :ok
   def announce_followup(:next_requested, options), do: ParkedStreamMessages.wake_streams(options)
+  def announce_followup({:resumed, _resumed}, _options), do: :ok
 
   # The frozen Event's head: its open or replaying held record with the
   # lowest position. Only the head is ever replayed or dismissed; the
