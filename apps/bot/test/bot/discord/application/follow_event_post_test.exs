@@ -551,6 +551,32 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
            ) == {:error, :no_time_to_follow}
   end
 
+  # A retry that could not finish by the deadline is not started, so the
+  # failure logged says what stopped the follow rather than that it was
+  # killed.
+  test "does not run again when too little time is left before its deadline for another attempt" do
+    unavailable = {:discord_unavailable, :timeout}
+    attempt_time = 1_000
+    retry_delay = 1_000
+    deadline = System.monotonic_time(:millisecond) + attempt_time + 500
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+      {:error, unavailable}
+    end)
+
+    assert FollowEventPost.run(
+             ports(%{deadline: deadline, attempt_time: attempt_time, retry_delay: retry_delay}),
+             @event_id,
+             @person_id
+           ) == {:error, {:no_time_to_retry, {:mention, unavailable}}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
