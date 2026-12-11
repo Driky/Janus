@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.FailingEventRepository
+  alias Server.EventPlanning.LateEventRepository
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
@@ -82,6 +83,24 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
 
     assert {outcome.marked, Enum.map(outcome.failed, & &1.event_id), stored_status(failing),
             stored_status(other)} == {1, [failing.id.value], :scheduled, :took_place}
+  end
+
+  # An organizer cancels the event between the run's read of it, ended
+  # and scheduled, and its mark: the cancel took the row first, so the
+  # event stays cancelled, as its post says, and never took place.
+  test "skips an event a cancel overtook between the run's read and its mark, recording no EventTookPlace" do
+    event = publish!()
+    after_its_end = DateTime.add(@ends_at, 1, :second)
+    cancel = %{event_id: event.id.value, acting_person_id: @organizer_id}
+
+    LateEventRepository.compete_before_mark(fn ->
+      CancelEvent.run(EctoEventRepository, cancel)
+    end)
+
+    outcome = MarkEventsTookPlace.run(LateEventRepository, after_its_end, @batch_size)
+
+    assert {outcome, stored_status(event), recorded("EventTookPlace")} ==
+             {%{marked: 0, failed: []}, :cancelled, []}
   end
 
   # Only a scheduled event is marked, once its end has passed: one under
