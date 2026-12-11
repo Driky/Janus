@@ -40,6 +40,7 @@ defmodule Server.EventPlanning.Domain.Event do
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.EventScheduled
   alias Server.EventPlanning.Domain.EventStatus
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
@@ -295,6 +296,17 @@ defmodule Server.EventPlanning.Domain.Event do
         {:ok, %{event | place: place},
          [%PlaceSet{event_id: event.id, person_id: acting_person_id, place: place}]}
     end
+  end
+
+  @doc """
+  Sets the date of `event` to `schedule` for `acting_person_id`, fixing it
+  for good, and the `EventScheduled` it records: the event is scheduled
+  with that schedule, whatever tentative date it had.
+  """
+  @spec set_date(t(), Schedule.t(), PersonId.t()) :: {:ok, t(), [EventScheduled.t()]}
+  def set_date(%__MODULE__{} = event, %Schedule{} = schedule, %PersonId{} = acting_person_id) do
+    {:ok, %{event | status: :scheduled, schedule: schedule},
+     [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
   end
 
   @doc """
