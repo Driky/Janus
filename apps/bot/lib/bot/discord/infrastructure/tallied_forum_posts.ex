@@ -45,6 +45,9 @@ defmodule Bot.Discord.Infrastructure.TalliedForumPosts do
   def reopen_closed_post(post_id), do: RedrawTally.request(posts().reopen_closed_post(post_id))
 
   @impl true
+  def close_and_lock_post(post_id), do: RedrawTally.request(posts().close_and_lock_post(post_id))
+
+  @impl true
   def edit_post(post_id, title, tag_ids),
     do: RedrawTally.request(posts().edit_post(post_id, title, tag_ids))
 

@@ -147,6 +147,9 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   def reopen_closed_post(post_id), do: modify(post_id, %{archived: false})
 
   @impl true
+  def close_and_lock_post(post_id), do: modify(post_id, %{archived: true, locked: true})
+
+  @impl true
   def set_post_flags(post_id, flags), do: modify(post_id, %{flags: flags})
 
   defp modify(post_id, changes),
