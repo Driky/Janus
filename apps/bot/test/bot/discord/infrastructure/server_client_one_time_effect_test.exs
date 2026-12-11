@@ -14,6 +14,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
   # The bot's stream reads under the consumer bot (config/config.exs), so
   # its effects are claimed under that consumer.
   @claims_path "/api/domain-events/consumers/bot/one-time-effects/claims"
+  @completions_path "/api/domain-events/consumers/bot/one-time-effects/completions"
 
   setup do
     bypass = Bypass.open()
@@ -77,6 +78,25 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
 
       assert {result, log =~ expected_start} == {{:error, unquote(reason)}, true}
     end
+  end
+
+  test "completes the effect under the bot's consumer", %{bypass: bypass} do
+    test_process = self()
+
+    expected_body = %{
+      "effect" => "confirm_request",
+      "event_id" => @event_id,
+      "event_version" => @event_version
+    }
+
+    Bypass.expect_once(bypass, "POST", @completions_path, fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:completed, JSON.decode!(body)})
+      Plug.Conn.resp(conn, 204, "")
+    end)
+
+    assert ServerClient.complete_one_time_effect(effect()) == :ok
+    assert_received {:completed, ^expected_body}
   end
 
   defp effect,
