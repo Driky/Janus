@@ -14,6 +14,7 @@ defmodule Bot.Discord.Infrastructure.EventsCommand do
   alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.EventListMessage
 
   require Logger
@@ -40,8 +41,7 @@ defmodule Bot.Discord.Infrastructure.EventsCommand do
 
     case shown(interaction, server_id, person) do
       {:ok, edit} ->
-        {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-        :done
+        edit_reply(interaction, edit, :done)
 
       {:error, reason} ->
         say_not_shown(interaction, reason)
@@ -71,13 +71,31 @@ defmodule Bot.Discord.Infrastructure.EventsCommand do
       {:error, :crashed}
   end
 
-  defp say_not_shown(interaction, reason) do
-    {:ok, _message} =
-      discord_api().edit_interaction_response(interaction, %{
-        content: EventList.not_shown(reason)
-      })
+  defp say_not_shown(interaction, reason),
+    do: edit_reply(interaction, %{content: EventList.not_shown(reason)}, {:refused, reason})
 
-    {:refused, reason}
+  defp edit_reply(interaction, edit, answer) do
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
+      {:ok, _message} ->
+        answer
+
+      {:error, why} ->
+        Logger.error(
+          "Could not edit the private reply of the /events interaction #{interaction.id} " <>
+            "with the event list: #{inspect(why)}"
+        )
+
+        {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that edits the private reply of the /events interaction " <>
+            "#{interaction.id} with the event list crashed, so whether Discord got it is " <>
+            "unknown: " <> crash
+        )
+
+        {:answer_unknown, answer}
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
