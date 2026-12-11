@@ -27,6 +27,7 @@ defmodule ServerWeb.EventControllerTest do
   @declare_interest_operation_id "declareInterest"
   @confirm_attendance_operation_id "confirmAttendance"
   @decline_participation_operation_id "declineParticipation"
+  @withdraw_participation_operation_id "withdrawParticipation"
   @cancel_operation_id "cancelEvent"
   @set_place_operation_id "setPlace"
   @post_id "1578694137836732500"
@@ -1741,6 +1742,35 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # Both clients may withdraw: the web app for the Person of its session,
+  # the bot for the Person its interaction resolved, from the Overview
+  # tab.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+    test "POST /api/events/:event_id/withdraw makes a participant Withdrawn for #{label}, answering their participation, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
+      declare_interest!(conn, published["event_id"], person_id)
+
+      expected_body = %{
+        "event_id" => published["event_id"],
+        "person_id" => person_id,
+        "status" => "withdrawn"
+      }
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(
+          ~p"/api/events/#{published["event_id"]}/withdraw",
+          withdraw_participation_request(person_id)
+        )
+
+      assert json_response(conn, 200) == expected_body
+      assert_operation_response(conn, @withdraw_participation_operation_id)
+    end
+  end
+
   defp arrange_going(:own_draft, conn, discord_server_id) do
     organizer_id = register_person!()
 
@@ -2329,6 +2359,9 @@ defmodule ServerWeb.EventControllerTest do
     do: %{"acting_person_id" => acting_person_id}
 
   defp decline_participation_request(acting_person_id),
+    do: %{"acting_person_id" => acting_person_id}
+
+  defp withdraw_participation_request(acting_person_id),
     do: %{"acting_person_id" => acting_person_id}
 
   # The Person Declined, as the API answers a click on Can't make it.
