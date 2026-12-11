@@ -228,7 +228,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
         case Repo.update_all(query,
                set:
-                 [status: event.status, updated_at: DateTime.utc_now()] ++
+                 [status: event.status, date_set: event.date_set, updated_at: DateTime.utc_now()] ++
                    schedule_columns(event.schedule),
                inc: [version: EventVersions.advance_by(events)]
              ) do
@@ -588,7 +588,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       schedule: schedule(record),
       place: record.place && Place.new!(record.place),
       organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1),
-      forum_post: forum_post(record)
+      forum_post: forum_post(record),
+      date_set: record.date_set
     }
   end
 
@@ -639,7 +640,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
         description: event.description.value,
         mode: event.mode,
         place: event.place && event.place.value,
-        organizer_ids: Enum.map(event.organizer_ids, & &1.value)
+        organizer_ids: Enum.map(event.organizer_ids, & &1.value),
+        date_set: event.date_set
       },
       schedule_columns(event.schedule)
     )
