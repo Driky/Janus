@@ -180,8 +180,9 @@ defmodule Bot.Discord.Application.Server do
   (`:not_published`); it took place, is settling up, done or cancelled
   (`:no_longer_open`); the server could not be reached, timed out,
   failed, gave up waiting for the request or limited the bot's rate
-  (`:unavailable`), even after one more try; or it refused the request
-  otherwise (`:rejected`).
+  (`:unavailable`), the call never being tried again, since a retry of one
+  the server committed could undo a newer answer; or it refused the
+  request otherwise (`:rejected`).
   """
   @type declare_interest_failure ::
           :not_found | :not_published | :no_longer_open | :unavailable | :rejected

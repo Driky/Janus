@@ -51,10 +51,12 @@ defmodule Bot.Discord.Domain.AttendanceReply do
   What a member is told, privately, when Janus could not confirm their
   attendance: the server could not be reached or failed, the acting
   Person could not be resolved, or the bot failed. Going may or may not
-  have been recorded: a confirmation whose attempts both timed out may
-  have committed after all, and a crash may have come after the call
-  reached the server. Clicking again is safe either way, since the server
-  answers a repeat confirmation the same and records nothing more.
+  have been recorded: a confirmation that timed out may have committed
+  after all, and a crash may have come after the call reached the server.
+  Clicking again is safe either way: the click is the member's latest
+  answer, and the server records it only when it changes their status, a
+  participant already Going being answered the same with nothing
+  recorded.
   """
   @spec not_confirmed() :: String.t()
   def not_confirmed,
