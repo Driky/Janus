@@ -4,7 +4,8 @@ defmodule Server.EventPlanning.Domain.Place do
   whitespace around it, at most 1024 characters as people see them
   (graphemes), Discord's limit on an embed field's value, where the place
   is shown. Text that is empty or only whitespace once trimmed is no
-  place: `new/1` answers nil for it, so setting it clears the place.
+  place: `new/1` answers nil for it, so setting it clears the place. A
+  place holds no U+0000 character, which Postgres text cannot store.
   """
 
   alias Server.EventPlanning.Domain.DomainError
@@ -18,7 +19,8 @@ defmodule Server.EventPlanning.Domain.Place do
 
   @doc """
   The place `value` stands for, or nil when it is blank, no place. A
-  place over the bound, or anything that is not a string, is refused.
+  place over the bound, one holding U+0000, which Postgres text cannot
+  store, or anything that is not a string, is refused.
   """
   # The messages never repeat the place: they reach logs and API answers.
   @spec new(term()) :: {:ok, t() | nil} | {:error, DomainError.reason()}
@@ -26,9 +28,17 @@ defmodule Server.EventPlanning.Domain.Place do
     trimmed = String.trim(value)
 
     cond do
-      trimmed == "" -> {:ok, nil}
-      String.length(trimmed) > @max_length -> {:error, {:invalid, too_long()}}
-      true -> {:ok, %__MODULE__{value: trimmed}}
+      trimmed == "" ->
+        {:ok, nil}
+
+      String.contains?(trimmed, <<0>>) ->
+        {:error, {:invalid, "a place holds no U+0000 character"}}
+
+      String.length(trimmed) > @max_length ->
+        {:error, {:invalid, too_long()}}
+
+      true ->
+        {:ok, %__MODULE__{value: trimmed}}
     end
   end
 
