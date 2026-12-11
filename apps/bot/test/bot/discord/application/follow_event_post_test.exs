@@ -1,0 +1,93 @@
+defmodule Bot.Discord.Application.FollowEventPostTest do
+  use ExUnit.Case, async: true
+
+  import Bot.Test.Mailbox
+  import Mox
+
+  alias Bot.Discord.Application.FollowEventPost
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventOrganizer
+  alias Bot.Discord.Domain.EventSchedule
+
+  setup :set_mox_private
+  setup :verify_on_exit!
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
+  @discord_user_id "80351110224678913"
+  @guild_id "1100000000000000001"
+  @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
+
+  # The follow-system-line spike's finding: a resolved mention in a message
+  # the bot edits makes the person follow the post, and they still follow
+  # it once the mention is edited away; no message is added, the post is
+  # not bumped, and an edit notifies nobody. Only the status card's text is
+  # edited, never its embed or buttons. Any other Discord call fails the
+  # test, since the mocks have no other expectation.
+  test "makes the Person follow the post by mentioning them in the status card's text, then editing the mention away" do
+    mention = %{content: "<@#{@discord_user_id}>", mentions: [@discord_user_id]}
+    cleared = %{content: "", mentions: []}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->
+      send(test_pid, {:text_edited, text})
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
+    assert received_in_order(2) == [{:text_edited, mention}, {:text_edited, cleared}]
+  end
+
+  # The ports of a run: the mocks, a retry at once, and an attempt given
+  # no time, with a deadline a minute away, with `changes`.
+  defp ports(changes \\ %{}) do
+    Map.merge(
+      %{
+        server: Bot.ServerMock,
+        forums: Bot.ForumsMock,
+        posts: Bot.ForumPostsMock,
+        retry_delay: 0,
+        deadline: System.monotonic_time(:millisecond) + 60_000,
+        attempt_time: 0
+      },
+      changes
+    )
+  end
+
+  # A scheduled event whose post is recorded, with `changes`.
+  defp event(changes) do
+    struct!(
+      %Event{
+        event_id: @event_id,
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        status: "scheduled",
+        mode: :fixed_date,
+        schedule: %EventSchedule{
+          starts_at: ~U[2026-12-12 18:00:00Z],
+          ends_at: ~U[2026-12-12 21:00:00Z],
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        },
+        discord_server_id: @guild_id,
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
+        organizers: [
+          %EventOrganizer{
+            person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f",
+            display_name: "Ada",
+            discord_user_id: "80351110224678912"
+          }
+        ]
+      },
+      changes
+    )
+  end
+end
