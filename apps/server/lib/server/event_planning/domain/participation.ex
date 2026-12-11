@@ -224,7 +224,7 @@ defmodule Server.EventPlanning.Domain.Participation do
   """
   @spec withdraw_participation(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [ParticipantWithdrew.t() | RosterChanged.t()]}
-          | {:error, :not_published | :not_on_roster}
+          | {:error, :not_published | :no_longer_open | :not_on_roster}
   def withdraw_participation(%Event{} = event, %PersonId{} = person_id, participation) do
     with :ok <- Event.takes_withdrawal(event),
          do: withdrawn(event.id, person_id, participation)
