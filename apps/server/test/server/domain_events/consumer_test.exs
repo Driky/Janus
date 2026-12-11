@@ -50,6 +50,20 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       assert handled() == expected
     end
+
+    # A consumer deployed after domain events were recorded deals with
+    # those the outbox still holds, and replaying beats losing them.
+    test "reads from the start of the outbox while it has no checkpoint" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["Bring the tent", "Bring the stove"]
+      {:ok, _note_ids, published} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+      expected = Enum.map(published, & &1.event_id)
+
+      _outcome = Consumer.catch_up(consumer, ConsumerSpy)
+
+      assert handled() == expected
+    end
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
