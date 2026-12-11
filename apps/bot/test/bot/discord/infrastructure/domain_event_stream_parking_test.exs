@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
   use ExUnit.Case, async: false
 
   import Bot.Test.DomainEvents
+  import Bot.Test.WholeResponse
   import Mox
 
   alias Bot.Discord.Infrastructure.DomainEventStreamSupervisor
@@ -127,46 +128,66 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
     initial = %{checkpoint: nil, crash: nil, events: events}
     server = start_supervised!({Agent, fn -> initial end})
 
-    Bypass.stub(context.bypass, "GET", "/api/domain-events/consumers/bot/position", fn conn ->
-      body = checkpoint_body(Agent.get(server, & &1.checkpoint))
-      json(conn, 200, body)
-    end)
+    Bypass.stub(
+      context.bypass,
+      "GET",
+      "/api/domain-events/consumers/bot/position",
+      whole(fn conn ->
+        body = checkpoint_body(Agent.get(server, & &1.checkpoint))
+        json(conn, 200, body)
+      end)
+    )
 
-    Bypass.stub(context.bypass, "PUT", "/api/domain-events/consumers/bot/position", fn conn ->
-      {:ok, body, conn} = Plug.Conn.read_body(conn)
-      %{"position" => position} = JSON.decode!(body)
-      Agent.update(server, &%{&1 | checkpoint: position})
-      json(conn, 200, %{"consumer" => "bot", "position" => position})
-    end)
+    Bypass.stub(
+      context.bypass,
+      "PUT",
+      "/api/domain-events/consumers/bot/position",
+      whole(fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        %{"position" => position} = JSON.decode!(body)
+        Agent.update(server, &%{&1 | checkpoint: position})
+        json(conn, 200, %{"consumer" => "bot", "position" => position})
+      end)
+    )
 
-    Bypass.stub(context.bypass, "POST", "/api/domain-events/consumers/bot/crashes", fn conn ->
-      {:ok, body, conn} = Plug.Conn.read_body(conn)
-      %{"position" => position} = JSON.decode!(body)
-      send(test_process, {:crash_reported, position})
-      crashes = Agent.get_and_update(server, &count_crash(&1, position))
-      parked = crashes >= @park_after_crashes
-      if parked, do: send(test_process, {:parked, position})
+    Bypass.stub(
+      context.bypass,
+      "POST",
+      "/api/domain-events/consumers/bot/crashes",
+      whole(fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        %{"position" => position} = JSON.decode!(body)
+        send(test_process, {:crash_reported, position})
+        crashes = Agent.get_and_update(server, &count_crash(&1, position))
+        parked = crashes >= @park_after_crashes
+        if parked, do: send(test_process, {:parked, position})
 
-      json(conn, 200, %{
-        "consumer" => "bot",
-        "position" => position,
-        "crashes" => crashes,
-        "parked" => parked
-      })
-    end)
+        json(conn, 200, %{
+          "consumer" => "bot",
+          "position" => position,
+          "crashes" => crashes,
+          "parked" => parked
+        })
+      end)
+    )
 
-    Bypass.stub(context.bypass, "GET", "/api/domain-events", fn conn ->
-      last_event_id = List.first(Plug.Conn.get_req_header(conn, "last-event-id"))
-      past = events_past(Agent.get(server, & &1.events), last_event_id)
+    Bypass.stub(
+      context.bypass,
+      "GET",
+      "/api/domain-events",
+      whole(fn conn ->
+        last_event_id = List.first(Plug.Conn.get_req_header(conn, "last-event-id"))
+        past = events_past(Agent.get(server, & &1.events), last_event_id)
 
-      chunks =
-        for {position, event} <- past,
-            do: "id: #{position}\ndata: #{roster_changed_json(event.id)}\n\n"
+        chunks =
+          for {position, event} <- past,
+              do: "id: #{position}\ndata: #{roster_changed_json(event.id)}\n\n"
 
-      conn = write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
-      send(test_process, {:stream_served, last_event_id})
-      conn
-    end)
+        conn = write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
+        send(test_process, {:stream_served, last_event_id})
+        conn
+      end)
+    )
 
     server
   end
@@ -203,16 +224,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
     |> Plug.Conn.send_resp(status, JSON.encode!(body))
   end
 
+  # Writes the chunks in one write: the stream may crash on what one of
+  # them holds, and a write after that would wait for Cowboy forever (see
+  # Bot.Test.WholeResponse).
   defp write_chunks(conn, chunks) do
     conn =
       conn
       |> Plug.Conn.put_resp_content_type("text/event-stream", nil)
       |> Plug.Conn.send_chunked(200)
 
-    Enum.reduce(chunks, conn, fn chunk, conn ->
-      {:ok, conn} = Plug.Conn.chunk(conn, chunk)
-      conn
-    end)
+    {:ok, conn} = Plug.Conn.chunk(conn, chunks)
+    conn
   end
 
   # The positions of the crashes reported so far, in order.

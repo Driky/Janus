@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   import ExUnit.CaptureLog
   import Bot.Test.Interactions
   import Bot.Test.Mailbox
+  import Bot.Test.ProcessLog
   import Mox
 
   alias Bot.Discord.Domain.DiscordMember
@@ -1276,14 +1277,15 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
-  # The bot posts no select menu yet, but the design plans some, and only a
-  # button's custom ID is a button ID. No mock expects a call, so any call
-  # to Discord or the server fails the test.
-  describe "a message component other than a button" do
-    test "is ignored: a choice in a string select menu" do
+  # A pick in a dropdown goes through the select router, which answers a
+  # dropdown it has no route for, such as one an older version posted.
+  describe "a pick in a dropdown" do
+    @tag :capture_log
+    test "answers privately that a dropdown with no route no longer works" do
       custom_id = "event_dates"
       string_select = 3
       chosen_values = ["2026-12-12"]
+      test_pid = self()
 
       interaction = %{
         button_interaction(custom_id)
@@ -1294,7 +1296,47 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
           }
       }
 
+      expected_response = %{
+        type: 4,
+        data: %{content: "This dropdown no longer works.", flags: 64}
+      }
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+        send(test_pid, {:answered, received, response})
+        {:ok}
+      end)
+
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+      assert_received {:answered, ^interaction, ^expected_response}
+    end
+  end
+
+  # The bot posts buttons and string selects only, so another component,
+  # such as a user select, is no interaction it handles. No mock expects a
+  # call, and a call the consumer makes for an interaction is guarded and
+  # logged, not raised, so the test process must log nothing at all.
+  describe "a message component other than a button or a string select" do
+    test "is ignored: a choice in a user select menu" do
+      custom_id = "event_organizers"
+      user_select = 5
+      chosen_values = ["80351110224678912"]
+
+      interaction = %{
+        button_interaction(custom_id)
+        | data: %ApplicationCommandInteractionData{
+            custom_id: custom_id,
+            component_type: user_select,
+            values: chosen_values
+          }
+      }
+
+      {_handled, log} =
+        with_log_of([self()], fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log == ""
     end
   end
 

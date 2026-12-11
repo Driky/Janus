@@ -259,7 +259,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
 
     expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event ->
-      spawn_link(fn -> exit(:linked_process_broke) end)
+      link_exiting_process(:linked_process_broke)
       Process.sleep(:infinity)
     end)
 
@@ -295,7 +295,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     expected_shape = "it exited: {:bad_event, a binary}"
 
     expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event ->
-      spawn_link(fn -> exit({:bad_event, payload_text}) end)
+      link_exiting_process({:bad_event, payload_text})
       Process.sleep(:infinity)
     end)
 
@@ -322,7 +322,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     expected_why = "(position #{position}): it exited: :timeout"
 
     expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event ->
-      spawn_link(fn -> exit(:timeout) end)
+      link_exiting_process(:timeout)
       Process.sleep(:infinity)
     end)
 
@@ -369,6 +369,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
   test "names the telemetry event of a handler failure" do
     assert DomainEventDispatcher.failure_telemetry_event() ==
              [:bot, :domain_events, :handler, :failure]
+  end
+
+  # Links the calling process, a handler's task, to a process that exits
+  # with `reason`. It exits once told to, after the link is set: a process
+  # that exited at once could be gone before the link was, and the task be
+  # taken down with :noproc instead of `reason`.
+  defp link_exiting_process(reason) do
+    linked = spawn_link(fn -> receive do: (:exit -> exit(reason)) end)
+    send(linked, :exit)
   end
 
   defp attach_telemetry(telemetry_event) do
