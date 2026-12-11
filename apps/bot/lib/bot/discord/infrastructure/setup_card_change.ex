@@ -9,7 +9,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   left as it was, still true as of its last draw, and a private message
   beside it says why, the interaction ending refused with the reason.
 
-  The change is a risky step: a crash still gets the member an answer, and
+  The change, reading the form included, is a risky step: a crash still
+  gets the member an answer, and
   is logged without the arguments its stack frames carry, which hold what
   the member typed. Drawing the card is one too, apart from the change: a
   crash drawing it once the server made the change says the change is
@@ -28,8 +29,9 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
 
   @typedoc """
   The change a form makes: `what` it changes, in words for the log and the
-  answers (`"place"`, `"date"`); `make`, which asks the server for it for
-  the Person, and answers the event as stored or why not; `failure`, what
+  answers (`"place"`, `"date"`); `make`, which reads what the member typed
+  in the form and asks the server for it for the Person, and answers the
+  event as stored or why not; `failure`, what
   the member is told when it was not made; and `card_not_redrawn`, what
   they are told when it was made but the card could not be drawn.
   """
