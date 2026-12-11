@@ -3714,6 +3714,16 @@
               }
             }
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No Person has this PersonId: a merge of two Persons will leave one gone, while the domain events recorded before it keep its PersonId"
+          },
           "406": {
             "content": {
               "application/json": {

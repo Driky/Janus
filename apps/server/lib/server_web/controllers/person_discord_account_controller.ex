@@ -3,6 +3,7 @@ defmodule ServerWeb.PersonDiscordAccountController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
+  alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.PersonDiscordAccount
 
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
@@ -21,14 +22,25 @@ defmodule ServerWeb.PersonDiscordAccountController do
       ]
     ],
     responses: [
-      ok: {"The Person's Discord account", "application/json", PersonDiscordAccount}
+      ok: {"The Person's Discord account", "application/json", PersonDiscordAccount},
+      not_found:
+        {"No Person has this PersonId: a merge of two Persons will leave one gone, while the domain events recorded before it keep its PersonId",
+         "application/json", ErrorResponse}
     ]
 
   # CastAndValidate leaves the parameters, cast by the spec, in
   # conn.private.open_api_spex.params under atom keys.
   def show(conn, _params) do
     %{person_id: person_id} = conn.private.open_api_spex.params
-    {:ok, discord_user_id} = Server.Identity.discord_account_of_person(person_id)
-    json(conn, %{discord_user_id: discord_user_id})
+
+    case Server.Identity.discord_account_of_person(person_id) do
+      {:ok, discord_user_id} ->
+        json(conn, %{discord_user_id: discord_user_id})
+
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+    end
   end
 end
