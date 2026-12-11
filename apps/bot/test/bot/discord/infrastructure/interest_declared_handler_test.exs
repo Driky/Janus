@@ -92,6 +92,34 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
     assert {result, log =~ expected_line} == {expected_failure, true}
   end
 
+  # The Person follows already, so the Event is not frozen over a mention
+  # Discord would not edit away; the redraw of the card on the
+  # RosterChanged that follows clears it. The warning names the event and
+  # the post, never the member.
+  test "succeeds, warning of the mention left on the status card, when Discord refuses to edit it away" do
+    refusal = {:discord_unavailable, :timeout}
+
+    expected_line =
+      "[warning] The mention that made a Person follow the forum post #{@post_id} of event " <>
+        "#{@event_id} is left on its status card: "
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _mention -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _cleared ->
+      {:error, refusal}
+    end)
+
+    {result, log} = with_log(fn -> InterestDeclaredHandler.handle_event(interest_declared()) end)
+
+    assert {result, log =~ expected_line, log =~ @discord_user_id} == {:ok, true, false}
+  end
+
   defp interest_declared do
     %InterestDeclared{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
