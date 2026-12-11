@@ -29,6 +29,18 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.Repo
 
+  # An event's end in UTC, with no time zone: the expression of the index
+  # events_scheduled_by_end_index.
+  defmacrop ends_at(record) do
+    quote do
+      fragment(
+        "(? AT TIME ZONE 'UTC') + make_interval(mins => ?)",
+        unquote(record).starts_at,
+        unquote(record).duration_minutes
+      )
+    end
+  end
+
   # The statuses an event is cancelled from: every one before Took place.
   @cancellable [:draft, :gauging_interest, :picking_a_date, :scheduled]
 
@@ -130,6 +142,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # The partial index events_scheduled_by_end_index serves it: the
+  # expression of the end is the index's, word for word.
   @impl true
   @spec ended_scheduled(DateTime.t(), pos_integer()) :: [Event.t()]
   def ended_scheduled(%DateTime{} = now, limit) do
@@ -137,12 +151,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
     from(record in EventRecord,
       where:
-        record.status == ^:scheduled and
-          fragment(
-            "(? AT TIME ZONE 'UTC') + make_interval(mins => ?)",
-            record.starts_at,
-            record.duration_minutes
-          ) < type(^naive_now, :naive_datetime_usec),
+        record.status == ^:scheduled and ends_at(record) < type(^naive_now, :naive_datetime_usec),
+      order_by: [ends_at(record), record.id],
       limit: ^limit
     )
     |> Repo.all()
