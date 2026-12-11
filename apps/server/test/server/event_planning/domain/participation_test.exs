@@ -116,6 +116,17 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # A draft is seen by its organizers only, and has no post to click on:
+  # only the API lets an organizer ask.
+  test "refuses Going in a draft as not published" do
+    draft = event(:draft)
+    interested = participation(:interested)
+
+    result = Participation.confirm_attendance(draft, @person, interested)
+
+    assert result == {:error, :not_published}
+  end
+
   # An event as Event Planning would hold it in each status: a draft has no
   # forum channel, every later status has one.
   defp event(status) do
