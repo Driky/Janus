@@ -128,6 +128,9 @@ defmodule Bot.Discord.Domain.StatusCard do
   defp description(%Event{status: "cancelled", description: description}),
     do: EventCard.description("Cancelled: this event is off.", description)
 
+  defp description(%Event{status: "done", description: description}),
+    do: EventCard.description("Done: this event took place.", description)
+
   defp description(%Event{description: description}), do: EventCard.description(description)
 
   defp control(label, action, event_id) do
