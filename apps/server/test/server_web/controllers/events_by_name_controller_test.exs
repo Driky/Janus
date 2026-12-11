@@ -1,0 +1,106 @@
+defmodule ServerWeb.EventsByNameControllerTest do
+  use ServerWeb.ConnCase, async: true
+
+  import OpenApiSpex.TestAssertions
+  import Server.SnowflakeFixture
+
+  # The member who types and the Discord server they type in, both fresh,
+  # so no other test writes their rows.
+  setup %{conn: conn} do
+    {:ok,
+     conn: put_api_token(conn, :bot),
+     discord_user_id: unique_snowflake(),
+     discord_server_id: unique_snowflake()}
+  end
+
+  @operation_id "findEventsByName"
+  @now ~U[2026-12-06 12:00:00Z]
+
+  # The bot suggests them as a member types an event's name in
+  # /event view, each with the member's own status in it.
+  test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events answers the events whose title contains the name, with the member's status in each",
+       %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
+    name = "games"
+    member_id = register_person!(discord_user_id)
+    board_games = publish!(discord_server_id, "Board games night")
+    _picnic = publish!(discord_server_id, "Picnic by the lake")
+    {:ok, _interest} = declare!(board_games.id.value, member_id)
+
+    expected_entries = [
+      %{
+        "event_id" => board_games.id.value,
+        "title" => "Board games night",
+        "status" => "scheduled",
+        "mode" => "fixed_date",
+        "schedule" => %{
+          "starts_at" => "2027-06-12T16:00:00Z",
+          "ends_at" => "2027-06-12T19:00:00Z",
+          "time_zone" => "Europe/Paris",
+          "duration_minutes" => 180
+        },
+        "participation_status" => "interested"
+      }
+    ]
+
+    conn = get(conn, events_path(discord_user_id, discord_server_id, name: name))
+
+    assert json_response(conn, 200) == expected_entries
+    assert_operation_response(conn, @operation_id)
+  end
+
+  defp events_path(discord_user_id, discord_server_id, query),
+    do:
+      ~p"/api/persons/discord/#{discord_user_id}/discord-servers/#{discord_server_id}/events?#{query}"
+
+  defp register_person!(discord_user_id) do
+    {:ok, %{person: person}} =
+      Server.Identity.resolve_discord_person(%{
+        discord_user_id: discord_user_id,
+        display_name: "Ada"
+      })
+
+    person.id.value
+  end
+
+  defp declare!(event_id, person_id),
+    do: Server.EventPlanning.declare_interest(%{event_id: event_id, acting_person_id: person_id})
+
+  # A draft by an organizer new to the bot, published in its Discord
+  # server's forum channel: Scheduled.
+  defp publish!(discord_server_id, title) do
+    organizer_id = register_person!(unique_snowflake())
+    draft = draft!(discord_server_id, organizer_id, title)
+
+    {:ok, published} =
+      Server.EventPlanning.publish_event(
+        %{event_id: draft.id.value, acting_person_id: organizer_id},
+        Server.EventPlanning.ForumChannelsStubs.WithForum,
+        @now
+      )
+
+    published
+  end
+
+  defp draft!(discord_server_id, organizer_id, title) do
+    {:ok, draft, :drafted} =
+      Server.EventPlanning.draft_event(
+        %{
+          acting_person_id: organizer_id,
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
+          discord_server_id: discord_server_id,
+          title: title,
+          description: "",
+          mode: "fixed_date",
+          schedule: %{
+            starts_at_local: "2027-06-12T18:00",
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          }
+        },
+        Server.EventPlanning.ForumChannelsStubs.WithForum,
+        @now
+      )
+
+    draft
+  end
+end
