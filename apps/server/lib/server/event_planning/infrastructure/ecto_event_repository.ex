@@ -309,15 +309,18 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   @impl true
   @spec list_page(DiscordServerId.t(), PersonId.t(), EventRepository.page(), pos_integer()) ::
           EventRepository.event_page()
-  def list_page(discord_server_id, reader, :first, _limit) do
-    events =
+  def list_page(discord_server_id, reader, :first, limit) do
+    # One more than the limit says whether older events lie beyond it.
+    {events, beyond} =
       discord_server_id
       |> visible_in(reader, dynamic(true))
       |> order_by([event], desc: event.id)
+      |> limit(^(limit + 1))
       |> Repo.all()
       |> Enum.map(&to_domain/1)
+      |> Enum.split(limit)
 
-    %{events: events, has_older: false, has_newer: false}
+    %{events: events, has_older: beyond != [], has_newer: false}
   end
 
   # The events of the Discord server the reader may see that meet
