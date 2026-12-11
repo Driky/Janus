@@ -34,5 +34,14 @@ defmodule Server.EventPlanning.Domain.Place do
 
   def new(_value), do: {:error, {:invalid, "a place is a string"}}
 
+  @doc "Like `new/1`, for trusted input: raises `DomainError` when the value breaks the rule."
+  @spec new!(String.t()) :: t() | nil
+  def new!(value) do
+    case new(value) do
+      {:ok, valid} -> valid
+      {:error, reason} -> raise DomainError, reason
+    end
+  end
+
   defp too_long, do: "a place has at most #{@max_length} characters"
 end

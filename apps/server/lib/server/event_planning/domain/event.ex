@@ -34,6 +34,8 @@ defmodule Server.EventPlanning.Domain.Event do
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
+  alias Server.EventPlanning.Domain.PlaceSet
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.Title
 
@@ -63,7 +65,7 @@ defmodule Server.EventPlanning.Domain.Event do
           description: Description.t(),
           mode: mode(),
           schedule: Schedule.t() | nil,
-          place: String.t() | nil,
+          place: Place.t() | nil,
           organizer_ids: [PersonId.t(), ...],
           forum_post: ForumPostReference.t() | nil
         }
@@ -189,6 +191,16 @@ defmodule Server.EventPlanning.Domain.Event do
         {:ok, %{event | status: :cancelled},
          [%EventCancelled{event_id: event.id, person_id: acting_person_id}]}
     end
+  end
+
+  @doc """
+  Sets the place of `event` to `place`, nil to clear it, for
+  `acting_person_id`, and the `PlaceSet` it records.
+  """
+  @spec set_place(t(), Place.t() | nil, PersonId.t()) :: {:ok, t(), [PlaceSet.t()]}
+  def set_place(%__MODULE__{} = event, place, %PersonId{} = acting_person_id) do
+    {:ok, %{event | place: place},
+     [%PlaceSet{event_id: event.id, person_id: acting_person_id, place: place}]}
   end
 
   @doc """
