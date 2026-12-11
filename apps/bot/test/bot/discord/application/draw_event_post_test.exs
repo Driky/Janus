@@ -589,6 +589,43 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert received_in_order(3) == [:reopened, :card_redrawn, :closed_and_locked]
   end
 
+  # A moderator deleted the status card of a cancelled event's post, which
+  # the run reopened to redraw it: the card can never be edited again, but
+  # the post is still there, and must not stay open.
+  test "closes and locks a cancelled event's post it reopened when Discord no longer has its status card" do
+    cancelled =
+      event(%{
+        status: "cancelled",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+    closed = %{
+      post(@post_id, @bot_user_id, cancelled.title)
+      | applied_tag_ids: [@cancelled_tag_id],
+        archived?: true,
+        locked?: true
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, :unknown_message}
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, {:post_gone, @post_id}}
+    assert_received :closed_and_locked
+  end
+
   # An event retitled, or whose status moved on, since the post was drawn.
   for {label, post_title, post_tag_ids} <- [
         {"a title that changed", "Picnic", ["1578694137836731003"]},
