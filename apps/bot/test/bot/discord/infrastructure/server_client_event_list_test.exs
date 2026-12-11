@@ -78,6 +78,28 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventListTest do
     assert result == {:ok, expected_page}
   end
 
+  # The Older button carries the oldest event of the page it sits under,
+  # the Newer button its newest.
+  for {page, parameter} <- [{:older_than, "older_than"}, {:newer_than, "newer_than"}] do
+    test "list_events reads the page #{parameter} an event", %{bypass: bypass} do
+      expected_query = %{"acting_person_id" => @person_id, unquote(parameter) => @event_id}
+      body = JSON.encode!(%{"events" => [], "has_older" => false, "has_newer" => true})
+      expected_page = %EventListPage{entries: [], has_older: false, has_newer: true}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "GET", "/api/discord-servers/#{@server_id}/events", fn conn ->
+        conn = Plug.Conn.fetch_query_params(conn)
+        send(test_process, {:query, conn.query_params})
+        respond(conn, 200, body)
+      end)
+
+      result = ServerClient.list_events(@server_id, @person_id, {unquote(page), @event_id})
+
+      assert_received {:query, ^expected_query}
+      assert result == {:ok, expected_page}
+    end
+  end
+
   defp respond(conn, status, body) do
     conn
     |> Plug.Conn.put_resp_content_type("application/json")
