@@ -164,15 +164,27 @@ defmodule Server.EventPlanning.Domain.Event do
 
   @doc """
   Whether `event` takes a confirmation of Going, as far as the event
-  itself says: only a scheduled one does, its date fixed for good; a
-  draft does not, since it is not published (`:not_published`), nor one
-  gauging interest or picking a date, not scheduled yet
-  (`:not_scheduled`).
+  itself says: only a scheduled one does, its date fixed for good. Refused
+  in this order: a draft, since it is not published (`:not_published`);
+  one that took place, is settling up, done or cancelled
+  (`:no_longer_open`); one gauging interest or picking a date, not
+  scheduled yet (`:not_scheduled`).
+
+  Whether the event accepts new attendees, and its maximum headcount,
+  will refuse Going too, but no event holds those settings yet: every
+  event accepts new attendees and has no maximum headcount, so neither
+  refuses anything now. The story that adds them adds their check here.
   """
-  @spec takes_going(t()) :: :ok | {:error, :not_published | :not_scheduled}
+  @spec takes_going(t()) :: :ok | {:error, :not_published | :no_longer_open | :not_scheduled}
   def takes_going(%__MODULE__{status: :draft}), do: {:error, :not_published}
-  def takes_going(%__MODULE__{status: :scheduled}), do: :ok
-  def takes_going(%__MODULE__{}), do: {:error, :not_scheduled}
+
+  def takes_going(%__MODULE__{status: status}) do
+    cond do
+      status in EventStatus.taking_going() -> :ok
+      status in EventStatus.taking_interest() -> {:error, :not_scheduled}
+      true -> {:error, :no_longer_open}
+    end
+  end
 
   @doc """
   Cancels `event` for `acting_person_id`, and the `EventCancelled` it
