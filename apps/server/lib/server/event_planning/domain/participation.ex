@@ -39,7 +39,10 @@ defmodule Server.EventPlanning.Domain.Participation do
   Where the participant stands: so far Interested or Going, both on the
   roster, or Declined, off it.
   """
-  @type status :: :interested | :going | :declined
+  @type status :: roster_status() | :declined
+
+  @typedoc "The statuses that put a participant on the roster: Interested and Going."
+  @type roster_status :: :interested | :going
 
   @enforce_keys [:event_id, :person_id, :status]
   defstruct @enforce_keys
@@ -51,7 +54,7 @@ defmodule Server.EventPlanning.Domain.Participation do
   @roster_statuses [:interested, :going]
 
   @doc "The statuses that put a participant on the roster: Interested and Going."
-  @spec roster_statuses() :: [status(), ...]
+  @spec roster_statuses() :: [roster_status(), ...]
   def roster_statuses, do: @roster_statuses
 
   @doc "Whether `participation` puts its participant on the roster."
