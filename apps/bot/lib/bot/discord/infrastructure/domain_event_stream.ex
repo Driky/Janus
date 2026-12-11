@@ -1090,31 +1090,52 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # A domain event whose Event version is at or below the last one this
   # process dispatched for its Event comes late: its successors ran
   # already, and skipping it would lose its effect, so it is dispatched
-  # all the same, with a warning. A domain event about no Event, or of an
-  # Event the process does not remember, has nothing to compare with.
+  # all the same, with a warning. One past the next version expected
+  # follows a gap, expected whenever the versions between were held back,
+  # parked, or handled before a restart: logged at debug. A domain event
+  # about no Event, or of an Event the process does not remember, has
+  # nothing to compare with.
   defp check_version(event, position, state) do
     with event_id when event_id != nil <- about_event(event),
          event_version when event_version != nil <- Map.get(event, :event_version),
-         last when last != nil <- RecentEventVersions.last(state.dispatched_versions, event_id),
-         true <- event_version <= last do
-      Logger.warning(
-        "Dispatched the domain event #{event.id} (#{event.type}, position #{position}) late: " <>
-          "it carries Event version #{event_version} of Event #{event_id}, which this bot " <>
-          "dispatched up to version #{last} already. Its successors ran before it."
-      )
-
-      :telemetry.execute(@late_event, %{count: 1}, %{
-        consumer: state.consumer,
-        event_id: event_id,
-        event_version: event_version,
-        last_version: last,
-        type: event.type,
-        envelope_id: event.id,
-        position: position
-      })
+         last when last != nil <- RecentEventVersions.last(state.dispatched_versions, event_id) do
+      cond do
+        event_version <= last -> warn_late(event, event_id, last, position, state)
+        event_version > last + 1 -> log_gap(event, event_id, last, position)
+        true -> :ok
+      end
     else
-      _in_order -> :ok
+      _nothing_to_compare -> :ok
     end
+  end
+
+  defp warn_late(event, event_id, last, position, state) do
+    Logger.warning(
+      "Dispatched the domain event #{event.id} (#{event.type}, position #{position}) late: " <>
+        "it carries Event version #{event.event_version} of Event #{event_id}, which this bot " <>
+        "dispatched up to version #{last} already. Its successors ran before it."
+    )
+
+    :telemetry.execute(@late_event, %{count: 1}, %{
+      consumer: state.consumer,
+      event_id: event_id,
+      event_version: event.event_version,
+      last_version: last,
+      type: event.type,
+      envelope_id: event.id,
+      position: position
+    })
+  end
+
+  defp log_gap(event, event_id, last, position) do
+    expected = last + 1
+
+    Logger.debug(
+      "Dispatched the domain event #{event.id} (#{event.type}, position #{position}) after a " <>
+        "gap: it carries Event version #{event.event_version} of Event #{event_id}, past " <>
+        "version #{expected}, the next after the last this bot dispatched. The versions " <>
+        "between were held back, parked, or handled before a restart."
+    )
   end
 
   # Only a domain event handled counts as dispatched: one a critical
