@@ -22,7 +22,7 @@ defmodule Server.EventPlanning.Infrastructure.PlaceSetContractTest do
       place_set = %PlaceSet{
         event_id: EventId.new!(@event_id),
         person_id: PersonId.new!(@person_id),
-        place: place && Place.new!(place)
+        place: domain_place(place)
       }
 
       expected_type = "PlaceSet"
@@ -38,4 +38,8 @@ defmodule Server.EventPlanning.Infrastructure.PlaceSetContractTest do
                 {:ok, %{event_id: @event_id, person_id: @person_id, place: place}}}
     end
   end
+
+  # The place as the domain keeps it: none, or the value object.
+  defp domain_place(nil), do: nil
+  defp domain_place(place), do: Place.new!(place)
 end
