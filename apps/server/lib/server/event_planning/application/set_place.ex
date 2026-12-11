@@ -15,8 +15,8 @@ defmodule Server.EventPlanning.Application.SetPlace do
   server; an event that took place, is settling up or done is refused
   (`:already_took_place`); and a cancelled event is refused
   (`:already_cancelled`). The place the event already has, none
-  included, is answered with the event as it is, and nothing is recorded,
-  so a retried submission is harmless.
+  included, stores nothing and records nothing, so a retried submission
+  is harmless, and is answered with the event as stored, read again.
 
   Only an organizer of the event sets its place, so this context asks the
   Identity and Access context nothing, not even whether the acting Person
@@ -26,12 +26,17 @@ defmodule Server.EventPlanning.Application.SetPlace do
   takes one, before Took place and not cancelled, in one conditional
   statement: a cancel or the marking as took place that commits between
   the read of the event and the write refuses the set, as one made after
-  it would be, rather than overwriting the event it changed. Two sets at
-  once both store, the last one to commit winning, each recording its
-  `PlaceSet`. A set racing a publish of the same draft stores either way,
-  and is answered with the event as stored: when the publish commits in
-  between, a published event with the forum channel the publish fixed,
-  never the draft as it read it.
+  it would be, rather than overwriting the event it changed. Two sets of
+  different places at once both store, the last one to commit winning,
+  each recording its `PlaceSet`; a set of the place the event already
+  had when it read it stores nothing, so it is ordered before any set
+  that changes it. A set racing a publish of the same draft, whether it
+  stores or not, is answered with the event as stored: when the publish
+  commits in between, a published event with the forum channel the
+  publish fixed, never the draft as it read it. For the same reason, a
+  set of the place the event already has that a cancel or the marking as
+  took place overtook is answered with the event as stored, cancelled or
+  took place: nothing it would have written was lost.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -67,8 +72,11 @@ defmodule Server.EventPlanning.Application.SetPlace do
     end
   end
 
-  # The place it already has records nothing, and nothing changes.
-  defp store(_events, as_it_is, [], _acting_person_id), do: {:ok, as_it_is}
+  # The place it already has records nothing, and nothing changes. A
+  # write may have committed since the read above, such as a publish
+  # fixing its forum channel: read again, so the answer is never older
+  # than the store. Events are never deleted, so it is found.
+  defp store(events, as_it_is, [], _acting_person_id), do: events.fetch(as_it_is.id)
 
   defp store(events, with_place, recorded, acting_person_id) do
     case events.set_place(with_place, recorded) do
