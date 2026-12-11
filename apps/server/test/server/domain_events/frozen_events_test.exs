@@ -13,6 +13,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     FrozenEvents,
     Outbox,
     ParkedStreamMessageRow,
+    ParkedStreamMessages,
     Position
   }
 
@@ -22,6 +23,11 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   # tests use FrozenEvents.automatic_retry/0.
   test "names the automatic retry as who asks for its replays" do
     assert FrozenEvents.automatic_retry() == "automatic retry"
+  end
+
+  # The marker of the resume's replays, pinned once here.
+  test "names the resume as who asks for the replays of the held records after the head" do
+    assert FrozenEvents.resume() == "resume"
   end
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
@@ -232,6 +238,31 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       _requested = FrozenEvents.retry_due(before_due)
 
       assert Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).status == "open"
+    end
+  end
+
+  describe "the outcome handled of a held record's replay" do
+    # The Event resumes in order: the next held stream message is handed
+    # on at once, with no delay, and its retries start over.
+    test "asks at once for the replay of the next held record, as the resume, its retries starting over" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      next = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      {:ok, :held} = FrozenEvents.hold(consumer, next, gathering_id)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 1, :handled)
+
+      next_record =
+        Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: next.sequence)
+
+      resuming = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {next_record.status, next_record.replay_requested_by, resuming.status,
+              resuming.retries, resuming.next_retry_at} ==
+               {"replaying", FrozenEvents.resume(), "frozen", 0, nil}
     end
   end
 
