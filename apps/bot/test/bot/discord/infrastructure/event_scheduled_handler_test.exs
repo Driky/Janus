@@ -73,6 +73,24 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     assert EventScheduledHandler.critical?()
   end
 
+  # The failure goes back to the dispatcher, which freezes the Event since
+  # the handler is critical: its retry asks once Discord takes the
+  # request. The log says why.
+  test "returns and logs why asking to confirm failed" do
+    stub_draw()
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> {:error, :missing_access} end)
+
+    expected_line =
+      "[error] Asking those Interested in event #{@event_id} to confirm its date failed: " <>
+        "Discord refused at post_request: :missing_access."
+
+    {result, log} = with_log(fn -> EventScheduledHandler.handle_event(event_scheduled()) end)
+
+    assert {result, log =~ expected_line} == {{:error, {:post_request, :missing_access}}, true}
+  end
+
   defp event_scheduled do
     %EventScheduled{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
