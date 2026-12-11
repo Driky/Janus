@@ -63,6 +63,27 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
 
       refute log =~ "as took place"
     end
+
+    # The marking of one event fails, from a trigger created in the test's
+    # transaction, which rolls back with the test: it is logged, as an
+    # error, naming the event, and the others are marked all the same.
+    test "logs an error naming each event it could not mark, and marks the others" do
+      failing = publish!()
+      _other = publish!()
+      :ok = fail_marking!(failing.id.value, "raise_exception")
+
+      expected_line =
+        "[error] marking event #{failing.id.value} as took place failed; the next run " <>
+          "tries it again:"
+
+      log =
+        capture_log(fn ->
+          assert %{marked: 1} =
+                   TookPlaceScheduler.mark(now: @after_their_end, batch_size: @batch_size)
+        end)
+
+      assert log =~ expected_line
+    end
   end
 
   defp publish! do
@@ -95,5 +116,28 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       )
 
     published
+  end
+
+  # Makes the update of the event with the ID raise the Postgres error
+  # `error_code` (a condition name, such as connection_failure), from a
+  # trigger created in the test's transaction, which rolls back with it.
+  defp fail_marking!(event_id, error_code) do
+    _created =
+      Repo.query!("""
+      CREATE FUNCTION event_planning.fail_marking() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'the update of the event failed' USING ERRCODE = '#{error_code}';
+      END
+      $$
+      """)
+
+    _created =
+      Repo.query!(
+        "CREATE TRIGGER fail_marking BEFORE UPDATE ON event_planning.events " <>
+          "FOR EACH ROW WHEN (OLD.id = '#{event_id}') " <>
+          "EXECUTE FUNCTION event_planning.fail_marking()"
+      )
+
+    :ok
   end
 end
