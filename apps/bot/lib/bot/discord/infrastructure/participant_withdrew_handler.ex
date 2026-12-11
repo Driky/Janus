@@ -27,7 +27,11 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandler do
   info; an organizer with no Discord account, whom only email, not built
   yet, would reach, is logged at info by PersonId; a post a moderator
   deleted, in which nobody can read a notice, now or on a retry, is
-  logged as a warning naming the event and the post; and a cancelled
+  logged as a warning naming the event and the post; a duplicate notice
+  Discord refused to delete, or a sweep for duplicates that stopped, is
+  logged as a warning naming the post and the message, through
+  `Bot.Discord.Infrastructure.EventPosts`, since the notice is posted;
+  and a cancelled
   event's post that an earlier run left open and this run could not read
   or close is logged as a warning, since closing it is the
   `EventCancelled` handler's job. Every line names Persons by PersonId
@@ -36,8 +40,12 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandler do
 
   It is safe to replay as a whole domain event: the notice looks in the
   post for the bot's notice of this envelope ID before it posts, so a
-  second delivery, a replay, a retry or a second bot during a deploy
-  posts nothing more.
+  second delivery, a replay or a retry, each after the first run, posts
+  nothing more. That marker deduplicates runs one after another: two
+  bots of an overlapping deploy may both post, and the sweep after
+  posting then leaves one notice, the oldest, though both may have
+  notified the organizers once each before it (a mention's notification
+  may outlive the deleted message).
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

@@ -43,10 +43,22 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
      `Bot.Discord.Domain.WithdrawalNotice.search_from/1`), a page of at
      most 100 at a time, paging forward from the newest of each full page
      until a shorter one: found, the notice was posted already, by an
-     earlier delivery, a replay or another bot, and nothing is posted
-     again. Each page is read only with an attempt's time left before the
-     deadline (`:out_of_time` otherwise): a run the stream kills between
-     its search and its post could post twice.
+     earlier delivery, a replay or a retry, and nothing is posted again.
+     The marker deduplicates runs one after another, not runs at the same
+     time: two bots of an overlapping deploy may both search before
+     either posts, and both post (see 7). Each page is read only with an
+     attempt's time left before the deadline (`{:search_out_of_time,
+     pages_read}` otherwise, saying how many pages it read): a run the
+     stream kills between its search and its post could post twice. So
+     each run covers about the messages it can page through while an
+     attempt's time is still left, some ten seconds: a post with more
+     messages since the withdrawal than that, which only a long freeze on
+     a very busy post gathers, ends every run out of time, and the Event
+     stays frozen until a Janus admin dismisses the held domain event.
+     Discord lists a post's messages as none, not refused, to a bot
+     without Read Message History there, which the bot gives itself on
+     the forum (see `Bot.Discord.Domain.ForumLock.bot_permissions/0`):
+     without it every replay would post again.
   7. It posts the notice. A post Discord closed for quiet, or that a
      moderator locked, is not read first to find it closed: Discord
      refuses the message (`:post_closed`), and on that refusal the post is
@@ -55,7 +67,19 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
      again. A post a moderator deleted, found by the search or the post,
      is reported, not failed: the reference is first writer wins, so no
      other post can be recorded, and nobody can read a notice in this one,
-     now or on a retry.
+     now or on a retry. Once it posted the notice, or found one, it
+     searches the post again, by the same rules, for every notice of the
+     domain event the bot posted, and deletes all but the oldest (the
+     lowest snowflake), so every run that ends leaves the same one notice:
+     of two overlapping runs, the last to post sees both, since its search
+     follows its own post, which follows the other's. Both may have
+     notified the organizers once each before the sweep, and a mention's
+     notification may outlive the deleted message. A duplicate another
+     run deleted first counts as deleted. A delete Discord refuses, or a
+     sweep it refuses to list for or that runs out of time, does not fail
+     the run: the notice is posted, and failing would freeze the Event
+     for a retry that posts nothing new. It goes to the ports' `swept`,
+     for the caller to warn of, naming the post and the message.
   8. The run may have read the event before it was cancelled or archived:
      the post it reopened may be the one the cancel's run closed and
      locked, and its notice may have landed on the open post after that
@@ -401,8 +425,9 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   end
 
   # The notice is posted only when the post holds none of this domain
-  # event yet: a replay, the retry of a frozen Event or a second bot
-  # during a deploy finds the one posted.
+  # event yet: a replay or the retry of a frozen Event finds the one
+  # posted. Two bots of an overlapping deploy may both post; the sweep
+  # that follows leaves one.
   defp post_once(ports, post_id, bot_user_id, envelope_id, drawn) do
     {notice, unmentionable} = drawn
     search_from = WithdrawalNotice.search_from(envelope_id)
