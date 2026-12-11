@@ -278,7 +278,9 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   end
 
   # Discord refuses a message whose embed holds more than 6000 characters
-  # in its title, description, field names and values, and footer.
+  # in its title, description, field names and values, and footer: with
+  # the place and the organizers at a field's longest, the description
+  # gives way.
   test "stays within the 6000 characters Discord takes in an embed with every part at its longest" do
     max_embed = 6000
 
@@ -296,6 +298,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
         event(%{
           title: String.duplicate("e\u0301\u0302\u0303", 100),
           description: String.duplicate("e\u0301", 4000),
+          place: String.duplicate("e\u0301", 1024),
           organizers: organizers
         })
       )
