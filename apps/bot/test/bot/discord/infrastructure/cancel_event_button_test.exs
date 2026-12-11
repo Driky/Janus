@@ -1,0 +1,87 @@
+defmodule Bot.Discord.Infrastructure.CancelEventButtonTest do
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
+  use ExUnit.Case, async: false
+
+  import Bot.Test.Interactions
+  import Mox
+
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Infrastructure.ButtonRouter
+
+  setup :set_mox_private
+  setup :verify_on_exit!
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @custom_id "cancel_event:#{@event_id}"
+
+  setup do
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    stub_guild_without_admin_rights()
+  end
+
+  # Cancelling is public and cannot be undone, so the click cancels
+  # nothing: it is answered privately (a deferred private reply, type 5,
+  # flag 64), then the reply asks to confirm, naming the event as the
+  # Person who clicked may see it.
+  test "answers privately with a confirmation naming the event, cancelling nothing, and ends done" do
+    interaction = button_interaction(@custom_id)
+    expected_acknowledgement = %{type: 5, data: %{flags: 64}}
+
+    expected_edit = %{
+      content:
+        "Cancel Picnic by the lake? Everyone will see it is off, and this cannot be undone.",
+      components: [
+        %{
+          type: 1,
+          components: [
+            %{
+              type: 2,
+              style: 4,
+              label: "Yes, cancel it",
+              custom_id: "confirm_cancel_event:#{@event_id}"
+            },
+            %{type: 2, style: 2, label: "Keep it", custom_id: "keep_event:#{@event_id}"}
+          ]
+        }
+      ]
+    }
+
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:acknowledged, response})
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, scheduled()} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:acknowledged, ^expected_acknowledgement}
+    assert_received {:edited, ^expected_edit}
+    assert ended == :done
+  end
+
+  defp scheduled do
+    %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      status: "scheduled",
+      mode: :call_for_interest,
+      schedule: nil
+    }
+  end
+end
