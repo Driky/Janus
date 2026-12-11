@@ -28,6 +28,8 @@ defmodule Server.DomainEvents.Consumer do
 
   @default_batch_size 100
   @default_poll_interval 5_000
+  @default_failure_backoff 1_000
+  @default_max_failure_backoff 60_000
 
   # Emitted once per crash of a handler; ServerWeb.Telemetry counts it.
   @crash_event [:server, :domain_events, :consumer, :crash]
@@ -51,6 +53,10 @@ defmodule Server.DomainEvents.Consumer do
       consumer: Keyword.fetch!(options, :consumer),
       handler: Keyword.fetch!(options, :handler),
       poll_interval: Keyword.get(options, :poll_interval, @default_poll_interval),
+      failure_backoff: Keyword.get(options, :failure_backoff, @default_failure_backoff),
+      max_failure_backoff:
+        Keyword.get(options, :max_failure_backoff, @default_max_failure_backoff),
+      backoff: nil,
       timer: nil
     }
 
@@ -72,8 +78,20 @@ defmodule Server.DomainEvents.Consumer do
   def handle_info({:read, _stale_timer}, state), do: {:noreply, state}
 
   defp read(state) do
-    _outcome = catch_up(state.consumer, state.handler)
-    {:noreply, read_again_in(state, state.poll_interval)}
+    case catch_up(state.consumer, state.handler) do
+      :caught_up -> {:noreply, read_again_in(%{state | backoff: nil}, state.poll_interval)}
+      _stopped -> {:noreply, back_off(state)}
+    end
+  end
+
+  # A catch-up that stopped (the database away, a crash of the handler)
+  # tries again soon, then twice as late each time it stops again, up to
+  # the longest backoff, so a database that stays down is not read in a
+  # tight loop, and a crash reaches its third in a row, which parks it.
+  defp back_off(state) do
+    delay = state.backoff || state.failure_backoff
+    backoff = min(delay * 2, state.max_failure_backoff)
+    read_again_in(%{state | backoff: backoff}, min(delay, state.max_failure_backoff))
   end
 
   # One timer at a time: a read by a wake-up replaces the one pending.
