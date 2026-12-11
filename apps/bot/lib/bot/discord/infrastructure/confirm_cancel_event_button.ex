@@ -34,8 +34,28 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
           %{content: SetupCard.no_longer_available(), components: []},
           {:refused, :not_found}
         )
+
+      {:error, reason}
+      when reason in [:not_an_organizer, :already_took_place, :unavailable, :rejected] ->
+        say_not_cancelled(interaction, reason)
     end
   end
+
+  # Without the Person, the event cannot be cancelled for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: say_not_cancelled(interaction, :unavailable)
+
+  def handle(interaction, _button_id, :error), do: say_not_cancelled(interaction, :crashed)
+
+  defp say_not_cancelled(interaction, reason),
+    do:
+      edit_reply(
+        interaction,
+        %{content: SetupCard.cancel_failure(reason), components: []},
+        {:refused, reason}
+      )
 
   defp edit_reply(interaction, edit, answer) do
     {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
