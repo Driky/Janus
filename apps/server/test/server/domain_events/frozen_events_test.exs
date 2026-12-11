@@ -222,6 +222,17 @@ defmodule Server.DomainEvents.FrozenEventsTest do
               retried.next_retry_at} ==
                {"replaying", FrozenEvents.automatic_retry(), 1, 1, nil}
     end
+
+    test "asks for no replay of a head whose retry is not due yet" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      before_due = DateTime.add(frozen.next_retry_at, -1, :second)
+
+      _requested = FrozenEvents.retry_due(before_due)
+
+      assert Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).status == "open"
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
