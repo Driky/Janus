@@ -140,6 +140,30 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
     end
   end
 
+  # No event the Person may see once read again: there is nothing to ask
+  # about any more, so no button is left.
+  test "says the event is no longer available, with no button left, when the event a draft's yes found published since is not found again" do
+    interaction = button_interaction(@custom_id)
+    expected_edit = %{content: SetupCard.no_longer_available(), components: []}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :cancel_event, fn @event_id, _request ->
+      {:error, :no_longer_a_draft}
+    end)
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:error, :not_found} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :not_found}
+  end
+
   # Published, then cancelled or marked as took place before the event is
   # read again: there is nothing left to confirm, so no button is offered.
   for {label, status, reason} <- [
