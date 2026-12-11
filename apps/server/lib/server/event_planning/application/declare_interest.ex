@@ -32,8 +32,17 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   Interested only from Going, the status it was read in: of two changes
   of the same participation racing, the second stores nothing, and its
   declaration is decided again from the participation stored, which
-  answers one Interested already with it, recording nothing, so no domain
-  event is ever recorded for a change that did not happen.
+  answers one Interested already with it, recording nothing, or records
+  Interested from the Going another request left, so no domain event is
+  ever recorded for a change that did not happen.
+
+  The decision is made again as often as the write loses, with no cap: a
+  cap would have to answer with a status this request did not produce.
+  The loop ends because each new decision follows a change another
+  request committed to the same participation between this request's read
+  and its write. It goes round only while other requests keep committing
+  changes to that participation, and each round makes progress for one
+  of them: the request that won stored its change.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -112,8 +121,8 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   # Another change of the same Person's participation stored first,
   # between the read above and this write, and recorded its own domain
   # events: another declaration that stored theirs, or changed it from
-  # Going. The declaration is decided again from the participation stored,
-  # which answers one Interested already with it, recording nothing.
+  # Going. The declaration is decided again from the participation stored
+  # (see the moduledoc for why this ends).
   defp stored({:error, reason}, participations, event, participation)
        when reason in [:participation_exists, :status_changed],
        do: declare(participations, event, participation.person_id)

@@ -34,8 +34,17 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
   change is stored only from the status it was read in, Interested: of two
   changes of the same participation racing, the second stores nothing,
   and its confirmation is decided again from the participation stored,
-  which answers one Going already with it, recording nothing, so no
-  domain event is ever recorded for a change that did not happen.
+  which answers one Going already with it, recording nothing, or records
+  Going from the status another request left, so no domain event is ever
+  recorded for a change that did not happen.
+
+  The decision is made again as often as the write loses, with no cap: a
+  cap would have to answer with a status this request did not produce.
+  The loop ends because each new decision follows a change another
+  request committed to the same participation between this request's read
+  and its write. It goes round only while other requests keep committing
+  changes to that participation, and each round makes progress for one
+  of them: the request that won stored its change.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -82,8 +91,8 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
 
       # Another change of the same participation stored first, between the
       # read above and this write, and recorded its own domain events: the
-      # confirmation is decided again from the participation stored, which
-      # answers one Going already with it, recording nothing.
+      # confirmation is decided again from the participation stored (see
+      # the moduledoc for why this ends).
       {:error, :status_changed} ->
         confirm(participations, event, participation.person_id)
 
