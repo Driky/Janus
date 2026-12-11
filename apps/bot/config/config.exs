@@ -211,7 +211,8 @@ config :bot,
     Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
     Bot.Discord.Infrastructure.EventCancelledHandler,
     Bot.Discord.Infrastructure.PlaceSetHandler,
-    Bot.Discord.Infrastructure.EventArchivedHandler
+    Bot.Discord.Infrastructure.EventArchivedHandler,
+    Bot.Discord.Infrastructure.ParticipantWithdrewHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the
