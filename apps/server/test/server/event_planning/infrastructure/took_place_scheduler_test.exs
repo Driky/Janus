@@ -123,6 +123,38 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       assert_receive {@marked_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
     end
 
+    # The run's read raises the error Postgres gives for a lost connection
+    # (SQLSTATE 08006), as when the database is away: the events' table is
+    # put behind a view that calls a function raising it, in the test's
+    # transaction, which the process shares and which rolls back with the
+    # test. Replacing the function brings the database back. The warning
+    # is waited for, not a fixed time.
+    test "logs a warning when the database is away, and marks at the next interval" do
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [@marked_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      :ok = LogForwarder.forward_to_self()
+      wait = 2_000
+      interval = 10
+
+      expected_line =
+        "marking events as took place could not run, the database is away; it tries " <>
+          "again in #{interval} ms:"
+
+      _event = publish!(@ended_long_ago)
+      :ok = make_database_away!()
+
+      capture_log(fn ->
+        scheduler =
+          start_supervised!(
+            {TookPlaceScheduler, interval: interval, first_run: 0, batch_size: @batch_size}
+          )
+
+        assert_receive {:log, :warning, ^expected_line <> _cause, ^scheduler}, wait
+        :ok = bring_database_back!()
+        assert_receive {@marked_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+      end)
+    end
+
     # A failure the database will give again, such as a missing table or
     # grant, is no reason to restart the process, which would run again at
     # once and crash the same way: it waits for the next interval, logging
@@ -203,6 +235,40 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
           "FOR EACH ROW WHEN (OLD.id = '#{event_id}') " <>
           "EXECUTE FUNCTION event_planning.fail_marking()"
       )
+
+    :ok
+  end
+
+  defp make_database_away! do
+    _renamed = Repo.query!("ALTER TABLE event_planning.events RENAME TO events_behind")
+
+    :ok =
+      set_database_away!(
+        "RAISE EXCEPTION 'the connection to the database was lost' " <>
+          "USING ERRCODE = 'connection_failure';"
+      )
+
+    _created =
+      Repo.query!(
+        "CREATE VIEW event_planning.events AS SELECT * FROM event_planning.events_behind " <>
+          "WHERE event_planning.database_away()"
+      )
+
+    :ok
+  end
+
+  defp bring_database_back!, do: set_database_away!("RETURN true;")
+
+  defp set_database_away!(body) do
+    _created =
+      Repo.query!("""
+      CREATE OR REPLACE FUNCTION event_planning.database_away() RETURNS boolean
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        #{body}
+      END
+      $$
+      """)
 
     :ok
   end
