@@ -597,4 +597,45 @@ defmodule Janus.Client.Operations do
       opts: opts
     })
   end
+
+  @doc """
+  Set the place of an event, change it or clear it, so that participants know where it happens
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its place: being Discord server admin of its Discord server makes nobody an organizer. The place can be set, changed or cleared (null, or a blank string) on a draft, an event gauging interest, picking a date or scheduled. It records PlaceSet, from which the bot redraws the event's status card. The place the event already has, once trimmed, none included, is answered with the event as it is, and nothing more is recorded, so a retried request reads as the first one did.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person setting the place, and the place
+  """
+  @spec set_place(
+          event_id :: String.t(),
+          body :: Janus.Client.SetPlaceRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def set_place(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :set_place},
+      url: "/api/events/#{event_id}/place",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.SetPlaceRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Event, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.SetPlaceConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
 end

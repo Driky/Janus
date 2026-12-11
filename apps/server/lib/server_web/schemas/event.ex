@@ -58,7 +58,7 @@ defmodule ServerWeb.Schemas.Event do
           type: :string,
           nullable: true,
           description:
-            "Where the event takes place, as its organizers write it, or null while none is set. No operation sets it yet."
+            "Where the event takes place, as its organizers write it, trimmed of the whitespace around it, at most 1024 characters as people see them (graphemes), or null while none is set. Its organizers set it, change it or clear it with setPlace."
         },
         forum_post: ServerWeb.Schemas.EventForumPost,
         organizer_ids: %Schema{

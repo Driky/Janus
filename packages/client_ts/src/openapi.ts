@@ -223,6 +223,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/place": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set the place of an event, change it or clear it, so that participants know where it happens
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its place: being Discord server admin of its Discord server makes nobody an organizer. The place can be set, changed or cleared (null, or a blank string) on a draft, an event gauging interest, picking a date or scheduled. It records PlaceSet, from which the bot redraws the event's status card. The place the event already has, once trimmed, none included, is answered with the event as it is, and nothing more is recorded, so a retried request reads as the first one did.
+     */
+    put: operations["setPlace"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/publish": {
     parameters: {
       query?: never;
@@ -418,7 +438,8 @@ export interface components {
       | components["schemas"]["EventDrafted"]
       | components["schemas"]["EventPublished"]
       | components["schemas"]["EventTookPlace"]
-      | components["schemas"]["InterestDeclared"];
+      | components["schemas"]["InterestDeclared"]
+      | components["schemas"]["PlaceSet"];
     /**
      * DraftAgainDefaults
      * @description What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, mode, duration and time zone. The mode says which form to open, a fixed date's or a call for interest's, so the new draft keeps the draft's mode. There is no start: the draft's has passed, and the organizer types a new one.
@@ -544,7 +565,7 @@ export interface components {
         /** @description How many participants are Interested. A draft has none. */
         interested: number;
       };
-      /** @description Where the event takes place, as its organizers write it, or null while none is set. No operation sets it yet. */
+      /** @description Where the event takes place, as its organizers write it, trimmed of the whitespace around it, at most 1024 characters as people see them (graphemes), or null while none is set. Its organizers set it, change it or clear it with setPlace. */
       place: string | null;
       schedule: components["schemas"]["EventSchedule"];
       /**
@@ -866,6 +887,46 @@ export interface components {
       message: "pong";
     };
     /**
+     * PlaceSet
+     * @description An organizer set the place of an event, changed it or cleared it.
+     */
+    PlaceSet: {
+      data: components["schemas"]["PlaceSetData"];
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always PlaceSet for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "PlaceSet";
+    };
+    /**
+     * PlaceSetData
+     * @description The payload of a PlaceSet domain event.
+     */
+    PlaceSetData: {
+      /**
+       * Format: uuid
+       * @description The event whose place was set.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the organizer who set the place.
+       */
+      person_id: string;
+      /** @description The place as the server keeps it, trimmed of the whitespace around it, or null when it was cleared. */
+      place: string | null;
+    };
+    /**
      * PublishEventConflict
      * @description Why the event could not be published, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
      */
@@ -1008,6 +1069,34 @@ export interface components {
       /** @description The forum channel's Discord channel ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
       forum_channel_id: string;
       server: components["schemas"]["DiscordServerContext"];
+    };
+    /**
+     * SetPlaceConflict
+     * @description Why the place of the event could not be set, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    SetPlaceConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. The place is set only before Took place, and not once the event is off.
+         * @enum {string}
+         */
+        reason: "already_took_place" | "already_cancelled";
+      };
+    };
+    /**
+     * SetPlaceRequest
+     * @description The Person setting the place of an event, and the place. It states no Discord server: only the event's organizers set its place, whatever their role in its Discord server.
+     */
+    SetPlaceRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person setting the place (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      /** @description Where the event takes place, as its organizers write it. The server trims the whitespace around it and keeps at most 1024 characters as people see them (graphemes), Discord's limit on an embed field's value, where the place is shown; a longer one is refused with a 422 naming /place. Null, or a string that is empty or only whitespace, clears the place. */
+      place: string | null;
     };
     /**
      * StreamCrashResponse
@@ -2082,6 +2171,108 @@ export interface operations {
         };
       };
       /** @description The event ID or the acting Person ID is not a UUID, the acting Person ID is missing, or the acting Person does not exist */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  setPlace: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person setting the place, and the place */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetPlaceRequest"];
+      };
+    };
+    responses: {
+      /** @description The event, with its place as kept, trimmed, or null once cleared: newly, or as it was already */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The acting Person does not organize the event, which they may see since it is published: only its organizers set its place, whatever their role in its Discord server. Nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The place cannot be set, and nothing is recorded: the event took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SetPlaceConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the place is over 1024 characters once trimmed (/place). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded */
       422: {
         headers: {
           [name: string]: unknown;

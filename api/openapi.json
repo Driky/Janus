@@ -177,6 +177,7 @@
             "EventPublished": "#/components/schemas/EventPublished",
             "EventTookPlace": "#/components/schemas/EventTookPlace",
             "InterestDeclared": "#/components/schemas/InterestDeclared",
+            "PlaceSet": "#/components/schemas/PlaceSet",
             "RosterChanged": "#/components/schemas/RosterChanged"
           },
           "propertyName": "type"
@@ -199,6 +200,9 @@
           },
           {
             "$ref": "#/components/schemas/InterestDeclared"
+          },
+          {
+            "$ref": "#/components/schemas/PlaceSet"
           }
         ],
         "title": "DomainEvent",
@@ -486,7 +490,7 @@
             "type": "object"
           },
           "place": {
-            "description": "Where the event takes place, as its organizers write it, or null while none is set. No operation sets it yet.",
+            "description": "Where the event takes place, as its organizers write it, trimmed of the whitespace around it, at most 1024 characters as people see them (graphemes), or null while none is set. Its organizers set it, change it or clear it with setPlace.",
             "nullable": true,
             "type": "string"
           },
@@ -1033,6 +1037,68 @@
         "title": "PingResponse",
         "type": "object"
       },
+      "PlaceSet": {
+        "additionalProperties": false,
+        "description": "An organizer set the place of an event, changed it or cleared it.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlaceSetData"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always PlaceSet for this one.",
+            "enum": [
+              "PlaceSet"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "PlaceSet",
+        "type": "object"
+      },
+      "PlaceSetData": {
+        "additionalProperties": false,
+        "description": "The payload of a PlaceSet domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event whose place was set.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the organizer who set the place.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "place": {
+            "description": "The place as the server keeps it, trimmed of the whitespace around it, or null when it was cleared.",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "person_id",
+          "place"
+        ],
+        "title": "PlaceSetData",
+        "type": "object"
+      },
       "PublishEventConflict": {
         "additionalProperties": false,
         "description": "Why the event could not be published, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
@@ -1312,6 +1378,61 @@
           "server"
         ],
         "title": "SetForumChannelRequest",
+        "type": "object"
+      },
+      "SetPlaceConflict": {
+        "additionalProperties": false,
+        "description": "Why the place of the event could not be set, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. The place is set only before Took place, and not once the event is off.",
+                "enum": [
+                  "already_took_place",
+                  "already_cancelled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "SetPlaceConflict",
+        "type": "object"
+      },
+      "SetPlaceRequest": {
+        "additionalProperties": false,
+        "description": "The Person setting the place of an event, and the place. It states no Discord server: only the event's organizers set its place, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person setting the place (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "place": {
+            "description": "Where the event takes place, as its organizers write it. The server trims the whitespace around it and keeps at most 1024 characters as people see them (graphemes), Discord's limit on an embed field's value, where the place is shown; a longer one is refused with a 422 naming /place. Null, or a string that is empty or only whitespace, clears the place.",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id",
+          "place"
+        ],
+        "title": "SetPlaceRequest",
         "type": "object"
       },
       "StreamCrashResponse": {
@@ -2790,6 +2911,139 @@
           }
         },
         "summary": "Read the personal event view of the acting Person for an event",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/place": {
+      "put": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its place: being Discord server admin of its Discord server makes nobody an organizer. The place can be set, changed or cleared (null, or a blank string) on a draft, an event gauging interest, picking a date or scheduled. It records PlaceSet, from which the bot redraws the event's status card. The place the event already has, once trimmed, none included, is answered with the event as it is, and nothing more is recorded, so a retried request reads as the first one did.",
+        "operationId": "setPlace",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPlaceRequest"
+              }
+            }
+          },
+          "description": "The Person setting the place, and the place",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "The event, with its place as kept, trimmed, or null once cleared: newly, or as it was already"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The acting Person does not organize the event, which they may see since it is published: only its organizers set its place, whatever their role in its Discord server. Nothing is recorded"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetPlaceConflict"
+                }
+              }
+            },
+            "description": "The place cannot be set, and nothing is recorded: the event took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the place is over 1024 characters once trimmed (/place). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded"
+          }
+        },
+        "summary": "Set the place of an event, change it or clear it, so that participants know where it happens",
         "tags": []
       }
     },
