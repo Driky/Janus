@@ -64,6 +64,9 @@ defmodule Server.DomainEvents.Consumer do
   (`ParkedStreamMessages.report_replay/4`). A replay the database being
   away kept it from handling is given back unsent
   (`ParkedStreamMessages.give_back_replays/3`), for the next catch-up.
+  Should the give back fail too, they stay claimed, which nothing hands
+  on again until a Janus admin asks for them again, and the log names
+  them.
 
   ## Options
 
@@ -344,26 +347,33 @@ defmodule Server.DomainEvents.Consumer do
 
   # The database away is no outcome of a replay: the replays claimed and
   # not handled yet go back unsent, so the next catch-up claims them again.
-  # Should the give back fail too, they stay claimed, which nothing hands
-  # on again, so the warning names them for a Janus admin to ask again.
+  # Should the give back fail too, the database away (raised, or an exit
+  # from DBConnection's checkout, a warning) or anything else (an error),
+  # they stay claimed, which nothing hands on again until a Janus admin
+  # asks for them again, so the log names them, and the catch-up stops.
   defp give_back(consumer, unhandled, replays, cause) do
     tokens = Enum.map_join(unhandled, ", ", &Position.to_string(Position.of(&1.event)))
 
-    Logger.warning(
-      "consumer #{consumer} could not handle the replays at positions #{tokens}, the " <>
-        "database is away; they are given back and handed on again later: " <> cause
-    )
-
     try do
       :ok = replays.parked.give_back_replays(consumer, unhandled, replays.claimed_at)
-    rescue
-      error ->
-        if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+    catch
+      kind, reason ->
+        {level, failure} =
+          if database_away?(kind, reason),
+            do: {:warning, cause(kind, reason)},
+            else: {:error, Exception.format(kind, reason, without_arguments(__STACKTRACE__))}
 
-        Logger.warning(
+        Logger.log(
+          level,
           "consumer #{consumer} could not give back the replays at positions #{tokens}, so " <>
-            "they stay claimed and nothing hands them on again: a Janus admin can ask for " <>
-            "them again. " <> Exception.message(error)
+            "they stay claimed and nothing hands them on again until a Janus admin asks for " <>
+            "them again: " <> failure
+        )
+    else
+      :ok ->
+        Logger.warning(
+          "consumer #{consumer} could not handle the replays at positions #{tokens}, the " <>
+            "database is away; they are given back and handed on again later: " <> cause
         )
     end
 
