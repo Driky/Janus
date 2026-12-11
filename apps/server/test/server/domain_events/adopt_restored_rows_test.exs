@@ -10,6 +10,7 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
 
   alias Server.DomainEvents.{
     ConsumerPositions,
+    FrozenEvents,
     ParkedStreamMessages,
     Position,
     StreamCrashes,
@@ -72,6 +73,28 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
 
       assert Enum.map(ParkedStreamMessages.list(consumer: consumer), &Position.of/1) ==
                [%Position{transaction_id: 0, sequence: restored_sequence}]
+    end
+
+    # A held record is a parked stream message: it moves with its row and
+    # stays tied to its frozen Event, which is keyed by Event, not by
+    # position, so the fold leaves it as it is.
+    @tag :capture_log
+    test "moves the positions of held records into transaction 0 with their rows, tied to their frozen Event" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      gathering_id = Ecto.UUID.generate()
+      restored_sequence = insert_restored_row!(notebook)
+      restored = %Position{transaction_id: 1_000_000_000_000, sequence: restored_sequence}
+      error = "The domain event handler Bot.Notify failed: it returned :error"
+      {:ok, frozen} = FrozenEvents.freeze(consumer, restored, gathering_id, error)
+
+      _moved = DomainEvents.adopt_restored_rows()
+
+      [held] = ParkedStreamMessages.list(consumer: consumer)
+
+      assert {Position.of(held), held.frozen_event_id, FrozenEvents.frozen_event_ids(consumer)} ==
+               {%Position{transaction_id: 0, sequence: restored_sequence}, frozen.id,
+                MapSet.new([gathering_id])}
     end
 
     # Two records of one consumer at one sequence in two transactions of the
