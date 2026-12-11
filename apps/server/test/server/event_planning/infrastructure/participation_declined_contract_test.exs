@@ -3,8 +3,8 @@ defmodule Server.EventPlanning.Infrastructure.ParticipationDeclinedContractTest 
 
   alias OpenApiSpex.Reference
   alias Server.DomainEvents.Contract
-  alias Server.EventPlanning.Domain.ParticipationDeclined
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.ParticipationDeclined
   alias Server.EventPlanning.Domain.PersonId
   alias ServerWeb.ApiSpec
 
