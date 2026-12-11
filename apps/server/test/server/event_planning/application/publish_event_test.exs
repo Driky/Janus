@@ -3,6 +3,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
 
   import Server.SnowflakeFixture
 
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Domain.ChannelId
@@ -52,6 +53,30 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
       )
 
     assert {result, EctoEventRepository.fetch(draft.id)} == {{:error, :not_found}, {:ok, draft}}
+  end
+
+  # A draft cancelled before it was published stays private to its
+  # organizers: telling anyone else it is no longer a draft would reveal
+  # it.
+  test "finds no event for a Person who does not organize a draft cancelled before it was published" do
+    draft = draft!()
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    {:ok, _cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: draft.id.value,
+        acting_person_id: @organizer_id
+      })
+
+    result =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: draft.id.value, acting_person_id: other_person_id},
+        @now
+      )
+
+    assert result == {:error, :not_found}
   end
 
   # The API spec takes any UUID, and EventIds are UUIDv7s only.
