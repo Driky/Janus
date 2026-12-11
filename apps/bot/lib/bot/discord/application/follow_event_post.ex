@@ -30,7 +30,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   def run(ports, event_id, person_id) do
     case follow_with_retry(ports, event_id, person_id) do
       :draw_post -> draw_then_follow(ports, event_id, person_id)
-      result -> result
+      result -> cancelled_since(result, ports, event_id)
     end
   end
 
@@ -39,8 +39,21 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # it and records it, before the Person follows it.
   defp draw_then_follow(ports, event_id, person_id) do
     {:ok, _drawn} = DrawEventPost.run(ports, event_id)
-    follow_with_retry(ports, event_id, person_id)
+
+    ports
+    |> follow_with_retry(event_id, person_id)
+    |> cancelled_since(ports, event_id)
   end
+
+  # The event read again once the edits were done says it was cancelled
+  # since the follow first read it: its whole post is drawn, which closes
+  # and locks it.
+  defp cancelled_since({:cancelled_since, followed}, ports, event_id) do
+    {:ok, _drawn} = DrawEventPost.run(ports, event_id)
+    followed
+  end
+
+  defp cancelled_since(result, _ports, _event_id), do: result
 
   # A failure that may pass runs the follow once more, whole: every step
   # is idempotent.
@@ -72,17 +85,34 @@ defmodule Bot.Discord.Application.FollowEventPost do
     do: :draw_post
 
   defp mention(
-         %{posts: posts},
-         %Event{forum_post: %EventForumPost{post_id: post_id}},
+         %{posts: posts} = ports,
+         %Event{forum_post: %EventForumPost{post_id: post_id}} = event,
          discord_user_id
        ) do
     with :ok <- mentioned(posts, post_id, Following.mention(discord_user_id)) do
-      case posts.edit_first_message_text(post_id, Following.cleared()) do
-        :ok -> {:ok, :followed}
-        # The Person follows already, and the redraw of the card on the
-        # RosterChanged recorded after InterestDeclared clears the text.
-        {:error, reason} -> {:ok, {:mention_left, post_id, reason}}
-      end
+      followed =
+        case posts.edit_first_message_text(post_id, Following.cleared()) do
+          :ok -> {:ok, :followed}
+          # The Person follows already, and the redraw of the card on the
+          # RosterChanged recorded after InterestDeclared clears the text.
+          {:error, reason} -> {:ok, {:mention_left, post_id, reason}}
+        end
+
+      read_again(ports, event, followed)
+    end
+  end
+
+  # The follow may have read the event before it was cancelled, and the
+  # post it reopened be the one the cancel's run had closed and locked, or
+  # its edits of the open post have landed after the cancel's run drew it
+  # and before that run closed it: the event is read again once the edits
+  # are done, whatever the clearing answered.
+  defp read_again(%{server: server}, %Event{event_id: event_id}, followed) do
+    {:ok, event} = server.get_event(event_id, nil)
+
+    case event do
+      %Event{status: "cancelled"} -> {:cancelled_since, followed}
+      %Event{} -> followed
     end
   end
 
