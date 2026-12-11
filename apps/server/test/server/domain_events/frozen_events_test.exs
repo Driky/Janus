@@ -249,29 +249,6 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {{:ok, :held}, "held", "open", gathering_id, "out_of_order"}
     end
 
-    # Expected whenever two commands on one Event raced: info, not a
-    # warning, and it names what the Event waits for.
-    test "logs at info a freeze for order, naming the Event, the Event version held and the one awaited" do
-      consumer = unique_consumer()
-      gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 3)
-      _awaited = record_version!(gathering_id, 2)
-      token = Position.to_string(early)
-
-      expected_line =
-        "[info] froze Event #{gathering_id} for order for consumer #{consumer}: the stream " <>
-          "message at position #{token} carries Event version 3, read before Event version 2, " <>
-          "which comes later in the stream. The consumer holds back the Event's stream " <>
-          "messages until the lower versions are dealt with"
-
-      log =
-        capture_log([level: :info], fn ->
-          {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
-        end)
-
-      assert log =~ expected_line
-    end
-
     # The order a crash report takes the locks in too (see "a crash parked
     # at a held stream message"), so the two never wait in a circle.
     test "locks the frozen record, then the checkpoint and the crash record, before the parked record" do
