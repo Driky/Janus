@@ -22,6 +22,9 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
 
   @intro "The date is set. Are you coming? Click Going, or Can't make it."
 
+  # Discord's limit on a message's text.
+  @max_content 2000
+
   @typedoc """
   One message of a confirm request: its text, which mentions those it
   asks, the Discord user IDs those mentions resolve for, its embed (a
@@ -40,22 +43,44 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   domain event of Event version `event_version`.
   """
   @spec messages(String.t(), EventSchedule.t(), pos_integer(), [String.t(), ...]) :: [message()]
-  def messages(event_id, %EventSchedule{} = schedule, event_version, user_ids) do
-    [
-      %{
-        content: @intro <> "\n" <> Enum.map_join(user_ids, " ", &"<@#{&1}>"),
-        mentions: user_ids,
-        embed: %{
-          title: "The date is set",
-          fields: EventCard.schedule_fields(schedule),
-          footer: marker(event_version)
-        },
-        buttons: [
-          button("Going", StatusCard.confirm_attendance_action(), event_id),
-          button("Can't make it", StatusCard.decline_participation_action(), event_id)
-        ]
-      }
+  def messages(event_id, %EventSchedule{} = schedule, event_version, [_ | _] = user_ids) do
+    embed = %{
+      title: "The date is set",
+      fields: EventCard.schedule_fields(schedule),
+      footer: marker(event_version)
+    }
+
+    buttons = [
+      button("Going", StatusCard.confirm_attendance_action(), event_id),
+      button("Can't make it", StatusCard.decline_participation_action(), event_id)
     ]
+
+    for mentions <- split(user_ids) do
+      %{content: content(mentions), mentions: mentions, embed: embed, buttons: buttons}
+    end
+  end
+
+  defp content(user_ids), do: @intro <> "\n" <> Enum.map_join(user_ids, " ", &mention/1)
+
+  defp mention(user_id), do: "<@#{user_id}>"
+
+  # The mentions in order, in as few messages as Discord's 2000
+  # characters of text allow: each message takes mentions while its text
+  # still fits. A snowflake has at most 20 digits, so a mention and its
+  # space take at most 24 characters, and a message holds at least 80 of
+  # them, under the 100 users Discord's allowed mentions take: the
+  # characters always bind first.
+  defp split(user_ids) do
+    user_ids
+    |> Enum.chunk_while(
+      [],
+      fn user_id, taken ->
+        if taken != [] and String.length(content(Enum.reverse([user_id | taken]))) > @max_content,
+          do: {:cont, Enum.reverse(taken), [user_id]},
+          else: {:cont, [user_id | taken]}
+      end,
+      fn taken -> {:cont, Enum.reverse(taken), []} end
+    )
   end
 
   @doc """
