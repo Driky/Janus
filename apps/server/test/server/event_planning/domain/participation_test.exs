@@ -374,6 +374,17 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:error, :not_on_roster}
   end
 
+  # A participant who declined already left the roster: withdrawing would
+  # turn Can't make it into a withdrawal, which keeps expense shares.
+  test "refuses a withdrawal to a Declined participant as not on the roster" do
+    event = event(:scheduled)
+    declined = participation(:declined)
+
+    result = Participation.withdraw_participation(event, @person, declined)
+
+    assert result == {:error, :not_on_roster}
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
