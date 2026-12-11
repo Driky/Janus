@@ -70,7 +70,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   def card(%Event{} = event) do
     %{
       title: EventCard.title(event.title),
-      description: EventCard.description(event.description),
+      description: description(event),
       fields:
         schedule_fields(event.mode, event.schedule) ++
           [
@@ -100,6 +100,11 @@ defmodule Bot.Discord.Domain.StatusCard do
   """
   @spec post_marker(String.t()) :: String.t()
   def post_marker(event_id), do: "Event ID " <> event_id
+
+  defp description(%Event{status: "cancelled", description: description}),
+    do: "Cancelled: this event is off.\n\n" <> EventCard.description(description)
+
+  defp description(%Event{description: description}), do: EventCard.description(description)
 
   defp control(label, action, event_id) do
     {:ok, button_id} = ButtonId.new(action, event_id)
