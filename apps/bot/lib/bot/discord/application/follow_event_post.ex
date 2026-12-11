@@ -231,7 +231,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # Draws the whole post, handing how the drawing ended to the ports'
   # `drawn`, for the caller to log what only the log can say.
   defp draw(%{drawn: drawn} = ports, event_id) do
-    with {:ok, outcome} = drawn_post <- DrawEventPost.run(ports, event_id) do
+    with {:ok, outcome} = drawn_post <- DrawEventPost.run(Map.delete(ports, :drawn), event_id) do
       drawn.(outcome)
       drawn_post
     end
