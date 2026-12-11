@@ -24,7 +24,10 @@ defmodule Server.DomainEvents.Feed do
   about an Event carries: a row read before a row of the same Event with a
   lower version is early, which each read says, and the domain event
   stream holds it back so the server restores the Event's order (see
-  `Server.DomainEvents.FrozenEvents`).
+  `Server.DomainEvents.FrozenEvents`). Telling whether a row is early
+  walks the index entries of every lower version of its Event, from the
+  outbox's index alone (an index-only scan): its cost grows with the
+  Event's version, not with the size of the outbox.
 
   A reader only gets rows past the visibility horizon: rows whose
   transaction ID is below the `xmin` of the reading statement's own
@@ -75,7 +78,13 @@ defmodule Server.DomainEvents.Feed do
   # Once `candidate` is visible that is fixed: every lower version of its
   # Event committed before its transaction advanced the version, so it is
   # visible too, to every reader alike. The outbox's index on the Event
-  # and its version (outbox_event_version_index) serves it.
+  # and its version (outbox_event_version_index) serves it, with an
+  # index-only scan: the index holds each row's position, so the check
+  # compares it there. For a row that is not early, nearly every row, the
+  # scan walks the index entries of every lower version of the Event, so
+  # its cost grows with the Event's version (a few hundred entries to an
+  # index page). It reads no table row, except for entries on table pages
+  # vacuum has not yet marked all visible, the most recent ones.
   @lower_later """
   SELECT lower.event_version FROM domain_events.outbox AS lower
   WHERE lower.payload_event_id = candidate.payload_event_id
@@ -103,8 +112,11 @@ defmodule Server.DomainEvents.Feed do
   # sequence is cast in the CASE, its first use in the statement: bare,
   # Postgres would type it as an integer, too small for a bigint.
   #
-  # Each row comes with whether it is early (@lower_later), one more
-  # probe of the outbox's index on the Event and its version.
+  # Each row comes with whether it is early (@lower_later), a walk of
+  # the outbox's index on the Event and its version over every lower
+  # version of the row's Event: a page of n rows about an Event of
+  # version v walks about n times v index entries, and a read from the
+  # start of the outbox about v squared over two for each Event.
   #
   # The page joins the one row of the horizon, so a read that finds
   # nothing still returns the horizon. The horizon's column is not named
@@ -174,7 +186,9 @@ defmodule Server.DomainEvents.Feed do
   the moduledoc), with what the read says of the horizon
   (`t:horizon/0`). Each says whether it is early (`StoredEvent`'s
   `early`): a domain event of the same Event with a lower Event version
-  comes after it in this order.
+  comes after it in this order. Telling that walks, for each domain event
+  about an Event, the outbox index's entries of every lower version of
+  its Event (see the moduledoc).
 
   A reader that resumes from the position of the last domain event it
   handled never misses one. Sequences can be missing (a rolled-back append),

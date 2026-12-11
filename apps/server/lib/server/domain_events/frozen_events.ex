@@ -732,6 +732,11 @@ defmodule Server.DomainEvents.FrozenEvents do
   # The lowest Event version of the outbox rows of the Event of `frozen`
   # below the version of `head` that lie past the consumer's checkpoint,
   # the one the consumer is to reach next, or nil once there is none.
+  # Read from the outbox's index on the Event and its version alone,
+  # which holds each row's position (an index-only scan): it stops at
+  # the first lower version past the checkpoint, and walks every lower
+  # version once the consumer has reached them all, unless the planner
+  # walks the rows past the checkpoint instead, when those are fewer.
   defp awaited_version(_frozen, %ParkedStreamMessageRow{event_version: nil}), do: nil
 
   defp awaited_version(frozen, %ParkedStreamMessageRow{event_version: event_version}) do
