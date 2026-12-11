@@ -43,6 +43,18 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp ask(_ports, _event, _request, []), do: {:ok, :nobody_to_ask}
 
   defp ask(ports, event, request, user_ids) do
+    post_id = event.forum_post.post_id
+    after_id = ConfirmRequest.lookup_after(request.occurred_at)
+    {:ok, posted} = ports.posts.list_messages_after(post_id, after_id)
+    asked = ConfirmRequest.asked(posted, request.event_version)
+
+    case Enum.reject(user_ids, &MapSet.member?(asked, &1)) do
+      [] -> {:ok, :asked_already}
+      to_ask -> post(ports, event, request, to_ask)
+    end
+  end
+
+  defp post(ports, event, request, user_ids) do
     messages =
       ConfirmRequest.messages(event.event_id, event.schedule, request.event_version, user_ids)
 
