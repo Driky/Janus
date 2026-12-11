@@ -41,6 +41,22 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert card == expected_card
   end
 
+  # A call for interest's date is tentative, marked as the setup card and
+  # the status card mark it, its values those of a fixed date.
+  test "marks a call for interest's date and duration as tentative" do
+    fixed = OverviewTab.card(view(%{}))
+
+    expected_fields = [
+      %{Enum.at(fixed.fields, 0) | name: "When (tentative)"},
+      %{Enum.at(fixed.fields, 1) | name: "Duration (tentative)"}
+    ]
+
+    tentative = %{event() | status: "gauging_interest", mode: :call_for_interest}
+    card = OverviewTab.card(view(%{event: tentative}))
+
+    assert Enum.take(card.fields, 2) == expected_fields
+  end
+
   # A call for interest has no start yet, so nothing to show in either
   # zone, nor a duration.
   test "says an event with no schedule has no date yet" do
