@@ -17,10 +17,22 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
   @impl Bot.Discord.Infrastructure.ModalHandler
   def handle(interaction, form_id, {:resolved, _member, person}) do
     request = %{person_id: person.person_id, place: PlaceForm.read(submitted(interaction))}
-    {:ok, event} = server().set_place(ButtonId.event_id(form_id), request)
-    edit = event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()
-    {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-    :done
+
+    case server().set_place(ButtonId.event_id(form_id), request) do
+      {:ok, event} ->
+        edit = event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()
+        {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
+        :done
+
+      {:error, reason} ->
+        say_not_set(interaction, reason)
+    end
+  end
+
+  defp say_not_set(interaction, reason) do
+    message = %{content: PlaceForm.failure(reason), flags: 64}
+    {:ok, _message} = discord_api().create_followup_message(interaction, message)
+    {:refused, reason}
   end
 
   # What the member typed, by each text input's custom ID: Discord hands a
