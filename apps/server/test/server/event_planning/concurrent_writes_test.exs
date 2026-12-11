@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.ForumChannelsStubs
@@ -207,6 +208,49 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       )
 
     assert {tally, recorded} == {expected_results, expected_recorded}
+  end
+
+  # Two servers side by side, as a rolling deploy runs the old and the
+  # new one together: every run reads the event scheduled and ended, but
+  # the stored event becomes took place once only, so one run marks it,
+  # the others skip it, none failing, and one EventTookPlace is recorded.
+  test "runs of the marking at once mark an ended event once and record one EventTookPlace" do
+    runs = 10
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+    # The draft starts at 18:00 in Paris, 16:00 UTC, for 60 minutes.
+    after_its_end = ~U[2999-06-12 17:00:01Z]
+    batch_size = 100
+    expected_recorded = [{"EventTookPlace", %{"event_id" => event_id}}]
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    outcomes =
+      1..runs
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          MarkEventsTookPlace.run(EctoEventRepository, after_its_end, batch_size)
+        end)
+      end)
+      |> Task.await_many()
+
+    failed = for outcome <- outcomes, failure <- outcome.failed, do: failure.event_id
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type == "EventTookPlace" and fragment("?->>'event_id'", row.payload) == ^event_id,
+          select: {row.type, row.payload}
+      )
+
+    assert {Enum.sum_by(outcomes, & &1.marked), failed, recorded} == {1, [], expected_recorded}
   end
 
   defp draft! do
