@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.CancelEventButtonTest do
   import Mox
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRouter
 
   setup :set_mox_private
@@ -93,6 +94,75 @@ defmodule Bot.Discord.Infrastructure.CancelEventButtonTest do
     assert_received {:edited, ^expected_edit}
     assert ended == {:refused, :not_found}
   end
+
+  # Nothing is cancelled, and the member may click again: the reply says
+  # what may fix it, as a refused cancel does.
+  for {label, arrangement, reason} <- [
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the server refuses", :server_rejects, :rejected},
+        {"the Person could not be resolved", :person_unresolved, :unavailable},
+        {"resolving the Person crashed", :resolution_crashed, :crashed}
+      ] do
+    test "says privately that it could not cancel the event, and ends refused, when #{label}" do
+      interaction = button_interaction(@custom_id)
+      reason = unquote(reason)
+      expected_edit = %{content: SetupCard.cancel_failure(reason)}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, reason}
+    end
+  end
+
+  # A bug in the bot is logged without the arguments its stack frames
+  # carry, and the member still gets an answer.
+  test "says privately that it could not cancel the event, logs the crash and ends refused as crashed, when reading crashes" do
+    interaction = button_interaction(@custom_id)
+    expected_edit = %{content: SetupCard.cancel_failure(:crashed)}
+
+    expected_line =
+      "[error] Asking to confirm the cancel of the button interaction " <>
+        "1300000000000000002 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn _event_id, _person_id ->
+      raise ArgumentError, "bad port"
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert log =~ expected_line
+    refute log =~ "bad port"
+    assert ended == {:refused, :crashed}
+  end
+
+  defp arrange(:server_unavailable),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :unavailable} end)
+
+  defp arrange(:server_rejects),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :rejected} end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
 
   defp scheduled do
     %Event{
