@@ -150,9 +150,14 @@ defmodule Bot.Discord.Application.Server do
   @typedoc """
   Who cancels: the acting Person. Only the event's organizers cancel it,
   whatever their role in its Discord server, so the Discord server the
-  member acts in does not go with it.
+  member acts in does not go with it. With `only_while_draft: true`, the
+  cancel an organizer confirmed while the event was a draft, the server
+  cancels it only while it still is one.
   """
-  @type cancel_request :: %{person_id: String.t()}
+  @type cancel_request :: %{
+          required(:person_id) => String.t(),
+          optional(:only_while_draft) => boolean()
+        }
 
   @typedoc """
   Why the server did not cancel: no event the Person may see

@@ -397,7 +397,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           {:ok, Event.t()} | {:error, Server.cancel_failure()}
   def cancel_event(event_id, request, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
-    body = %CancelEventRequest{acting_person_id: request.person_id}
+
+    body = %CancelEventRequest{
+      acting_person_id: request.person_id,
+      only_while_draft: Map.get(request, :only_while_draft)
+    }
 
     case Operations.cancel_event(event_id, body, options) do
       {:ok, event} ->
