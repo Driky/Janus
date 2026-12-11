@@ -121,6 +121,31 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       assert log =~ expected_line
     end
 
+    # Only a repository that reads past the run's instant, as this one
+    # does, hands the run an event under way, which the domain refuses to
+    # mark: the refusal is logged as an error naming the event, with its
+    # reason, and no stacktrace, since nothing raised.
+    test "logs an error naming an event the domain refused to mark, with the refusal's reason" do
+      event = publish!()
+      under_way = ~U[2027-06-12 18:59:59Z]
+      :ok = FailingEventRepository.read_at(@after_their_end)
+
+      expected_line =
+        "[error] marking event #{event.id.value} as took place failed; the next run " <>
+          "tries it again: the domain refused it, not_ended\n"
+
+      log =
+        capture_log(fn ->
+          TookPlaceScheduler.mark(
+            now: under_way,
+            batch_size: @batch_size,
+            events: FailingEventRepository
+          )
+        end)
+
+      assert log =~ expected_line
+    end
+
     # The database away for a moment (SQLSTATE 08006, as for a lost
     # connection) is routine: a warning, not an error.
     test "logs a warning naming the event when the database is away as it marks it" do
