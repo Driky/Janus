@@ -23,6 +23,7 @@ defmodule ServerWeb.EventControllerTest do
   @record_post_operation_id "recordEventForumPost"
   @declare_interest_operation_id "declareInterest"
   @cancel_operation_id "cancelEvent"
+  @set_place_operation_id "setPlace"
   @post_id "1578694137836732500"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -1582,6 +1583,29 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # Both clients may set the place, neither stating a Discord server: the
+  # web app for the Person of its session, the bot for the Person its
+  # interaction resolved.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+    test "PUT /api/events/:event_id/place sets the place of an organizer's published event for #{label} and answers it, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      [organizer_id] = published["organizer_ids"]
+      expected_place = "The lakeside pavilion"
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> put_json(
+          ~p"/api/events/#{published["event_id"]}/place",
+          set_place_request(organizer_id, "  The lakeside pavilion ")
+        )
+
+      assert json_response(conn, 200)["place"] == expected_place
+      assert_operation_response(conn, @set_place_operation_id)
+    end
+  end
+
   defp put_json(conn, path, request) do
     conn
     |> put_req_header("content-type", "application/json")
@@ -1641,6 +1665,11 @@ defmodule ServerWeb.EventControllerTest do
 
   # What a client sends to cancel: the acting Person alone.
   defp cancel_request(acting_person_id), do: %{"acting_person_id" => acting_person_id}
+
+  # What a client sends to set the place: the acting Person and the place,
+  # null or blank to clear it.
+  defp set_place_request(acting_person_id, place),
+    do: %{"acting_person_id" => acting_person_id, "place" => place}
 
   # What a client sends to declare interest: the acting Person alone.
   defp declare_interest_request(acting_person_id),
