@@ -1214,7 +1214,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         "type" => "EventDrafted",
         "id" => envelope_id,
         "occurred_at" => "2026-12-01T18:30:00Z",
-        "data" => %{"event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef"}
+        "data" => %{
+          "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+          "mode" => "fixed_date"
+        }
       })
 
     Bypass.expect_once(

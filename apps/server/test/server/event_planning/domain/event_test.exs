@@ -49,8 +49,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert event == expected_event
   end
 
-  test "records that the event was drafted, naming it by its ID" do
-    expected_event_drafted = %EventDrafted{event_id: @event_id}
+  test "records that the event was drafted, naming it by its ID and its mode" do
+    expected_event_drafted = %EventDrafted{event_id: @event_id, mode: :fixed_date}
 
     {_event, event_drafted} = draft()
 

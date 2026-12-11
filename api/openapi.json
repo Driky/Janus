@@ -561,10 +561,19 @@
             "description": "The event that was drafted.",
             "format": "uuid",
             "type": "string"
+          },
+          "mode": {
+            "description": "The mode the event was drafted in: fixed_date, or call_for_interest, with a tentative date or none, as the Event's mode.",
+            "enum": [
+              "fixed_date",
+              "call_for_interest"
+            ],
+            "type": "string"
           }
         },
         "required": [
-          "event_id"
+          "event_id",
+          "mode"
         ],
         "title": "EventDraftedData",
         "type": "object"

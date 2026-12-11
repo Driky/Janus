@@ -67,7 +67,7 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
       id: "0193f1a2-7b3c-7def-8123-000000000002",
       type: "EventDrafted",
       occurred_at: ~U[2026-12-06 10:00:00Z],
-      data: %Janus.Client.EventDraftedData{event_id: @event_id}
+      data: %Janus.Client.EventDraftedData{event_id: @event_id, mode: "fixed_date"}
     }
 
     assert EventPublishedHandler.handle_event(drafted) == :ok

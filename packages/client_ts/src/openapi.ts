@@ -576,6 +576,11 @@ export interface components {
        * @description The event that was drafted.
        */
       event_id: string;
+      /**
+       * @description The mode the event was drafted in: fixed_date, or call_for_interest, with a tentative date or none, as the Event's mode.
+       * @enum {string}
+       */
+      mode: "fixed_date" | "call_for_interest";
     };
     /**
      * EventForumPost

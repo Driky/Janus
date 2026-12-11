@@ -100,7 +100,7 @@ defmodule Server.EventPlanning.Domain.Event do
       organizer_ids: [drafter]
     }
 
-    {event, %EventDrafted{event_id: id}}
+    {event, %EventDrafted{event_id: id, mode: mode}}
   end
 
   @doc """

@@ -204,7 +204,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {published, event_published} = published!(event_id)
 
     expected_rows = [
-      {"EventDrafted", %{"event_id" => event_id}},
+      {"EventDrafted", %{"event_id" => event_id, "mode" => "fixed_date"}},
       {"EventPublished", %{"event_id" => event_id}}
     ]
 
