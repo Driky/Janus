@@ -45,6 +45,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisorTest do
          checkpoints: Bot.StreamCheckpointsMock,
          checkpoint_retry: @never,
          parked_stream_messages: Bot.ParkedStreamMessagesMock,
+         frozen_events: Bot.FrozenEventsMock,
          crash_restart_delay: 0}
       )
 

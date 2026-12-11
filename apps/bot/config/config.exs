@@ -68,6 +68,9 @@ config :bot,
 #   bot saves its position again, should no message have saved a newer one;
 # - parked_stream_messages: where a crash of the stream on a stream message
 #   is reported, and a replay's outcome, the server;
+# - frozen_events: where an Event is frozen once a critical handler failed
+#   on a domain event about it, and its later stream messages held back,
+#   the server;
 # - crash_restart_delay: how long the stream waits after such a crash
 #   before it crashes for good and its supervisor restarts it, so the
 #   supervisor never gives up while the server parks stream messages; it
@@ -77,6 +80,7 @@ config :bot, :domain_event_stream,
   checkpoints: Bot.Discord.Infrastructure.ServerClient,
   checkpoint_retry: :timer.seconds(5),
   parked_stream_messages: Bot.Discord.Infrastructure.ServerClient,
+  frozen_events: Bot.Discord.Infrastructure.ServerClient,
   crash_restart_delay: :timer.seconds(2),
   retry: :timer.seconds(3),
   min_delay: :timer.seconds(1),

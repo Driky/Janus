@@ -107,6 +107,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
        checkpoints: ServerClient,
        checkpoint_retry: @never,
        parked_stream_messages: ServerClient,
+       frozen_events: ServerClient,
        crash_restart_delay: DomainEventStreamSupervisor.min_crash_restart_delay(),
        dispatcher: CrashingDispatcher}
     )

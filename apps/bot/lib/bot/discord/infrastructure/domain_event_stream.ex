@@ -289,6 +289,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     position again, should no message have saved a newer one, in ms.
   - `:parked_stream_messages`: the `ParkedStreamMessages` crashes and
     replays are reported to.
+  - `:frozen_events`: the `FrozenEvents` an Event is frozen through, and its
+    stream messages held back.
   - `:crash_restart_delay`: how long the process waits after a crash on a
     stream message before it crashes for good, in ms.
   - `:dispatcher`: a test seam, which only tests set: the module whose
@@ -314,6 +316,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           | {:checkpoints, module()}
           | {:checkpoint_retry, pos_integer()}
           | {:parked_stream_messages, module()}
+          | {:frozen_events, module()}
           | {:crash_restart_delay, non_neg_integer()}
           | {:dispatcher, module()}
 
@@ -327,6 +330,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :checkpoint_retry,
     :checkpoint_timer,
     :parked_stream_messages,
+    :frozen_events,
     :crash_restart_delay,
     :dispatch_options,
     :dispatcher,
@@ -361,6 +365,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       checkpoints: Keyword.fetch!(options, :checkpoints),
       checkpoint_retry: Keyword.fetch!(options, :checkpoint_retry),
       parked_stream_messages: Keyword.fetch!(options, :parked_stream_messages),
+      frozen_events: Keyword.fetch!(options, :frozen_events),
       crash_restart_delay: Keyword.fetch!(options, :crash_restart_delay),
       dispatcher: Keyword.get(options, :dispatcher, DomainEventDispatcher),
       dispatch_options: [
@@ -659,11 +664,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   defp deal_with(decoded, position, state) do
-    state =
-      case decoded do
-        {:ok, event} ->
-          handle_event(event, position, state)
+    case decoded do
+      {:ok, event} ->
+        handle_event(event, position, state)
 
+      skipped ->
+        skip(skipped, position, state)
+    end
+  end
+
+  defp skip(skipped, position, state) do
+    state =
+      case skipped do
         {:unknown_type, envelope_id, type} ->
           Logger.info(
             "Skipped the domain event #{envelope_id} (position #{position}) of type " <>
@@ -899,6 +911,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp envelope_id(%{"id" => id}) when is_binary(id), do: id
   defp envelope_id(envelope), do: inspect(envelope["id"])
 
+  # Moves the position itself: by a save, or, once the server saved the
+  # checkpoint itself (a freeze), in memory only.
   defp handle_event(event, position, state) do
     if RecentEventIds.member?(state.handled, event.id) do
       Logger.debug(
@@ -906,12 +920,67 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           "which this bot handled already."
       )
 
-      state
+      move_position(state, position)
     else
-      :ok = state.dispatcher.dispatch(event, position, state.dispatch_options)
-      %{state | handled: RecentEventIds.put(state.handled, event.id)}
+      dispatch_event(event, position, state)
     end
   end
+
+  defp dispatch_event(event, position, state) do
+    case state.dispatcher.dispatch(event, position, state.dispatch_options) do
+      :ok ->
+        state |> remember(event) |> move_position(position)
+
+      {:critical_failure, error} ->
+        freeze(event, position, error, state)
+    end
+  end
+
+  defp remember(state, event), do: %{state | handled: RecentEventIds.put(state.handled, event.id)}
+
+  # The server freezes the Event, holding back this stream message and
+  # every later one about it, and saves the checkpoint at it. A failed call
+  # raises, inside the stream message's catch: the stream must never move
+  # past a stream message the server did not record.
+  defp freeze(event, position, error, state),
+    do: freeze(event, about_event(event), position, error, state)
+
+  # Only a domain event about an Event can hold back what follows: one about
+  # no Event (no variant is, so far) is moved past, as any failure was
+  # before critical handlers.
+  defp freeze(event, nil = _event_id, position, _error, state) do
+    Logger.error(
+      "A critical handler failed on #{event.type} #{event.id} (position #{position}), which " <>
+        "is about no Event, so no Event can be frozen: the stream moves past it, and the " <>
+        "handler's effect is lost."
+    )
+
+    state |> remember(event) |> move_position(position)
+  end
+
+  defp freeze(_event, event_id, position, error, state) do
+    case state.frozen_events.freeze_event(
+           state.consumer,
+           position,
+           event_id,
+           error,
+           connection(state)
+         ) do
+      :ok ->
+        moved_by_server(state, position)
+
+      {:error, reason} ->
+        raise "the server did not freeze Event #{event_id}: #{inspect(reason)}"
+    end
+  end
+
+  # The Event a domain event is about, named at envelope level.
+  defp about_event(event), do: Map.get(event, :event_id)
+
+  # The server saved the checkpoint at the position itself: it moves in
+  # memory, and a save that failed before is no longer worth trying.
+  defp moved_by_server(state, position),
+    do: %{cancel_checkpoint_retry(state) | position: position, unsaved?: false}
 
   # The server refused the position the bot sent: sending it again would be
   # refused again, so the next connect reads from the start of the outbox,
