@@ -1,0 +1,71 @@
+defmodule Server.EventVersionGuardTest do
+  # Each test breaks the Event version on purpose, which the guard every
+  # DataCase test ends with would report: it opts out, and checks itself.
+  use Server.DataCase, async: true
+
+  import Server.SnowflakeFixture
+
+  alias Server.DomainEvents
+  alias Server.DomainEvents.VersionedDomainEvent
+  alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.RosterChanged
+  alias Server.EventPlanning.Domain.Title
+  alias Server.EventPlanning.Domain.Description
+  alias Server.EventPlanning.Domain.DraftRequest
+  alias Server.EventPlanning.Domain.IdempotencyKey
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventVersionGuard
+
+  @moduletag :writes_past_the_event_version
+
+  @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
+
+  # A later command that records a domain event about an Event and hands
+  # it a version without advancing the Event's row: the outbox takes it,
+  # and only the guard sees the Event left behind.
+  test "reports an Event whose row was not advanced with the domain event recorded about it" do
+    event = drafted!()
+    recorded_version = 2
+    expected = ~r/#{event.id.value}: version 1 on its row, 2 the highest of its outbox rows/
+
+    {:ok, :recorded, _published} =
+      DomainEvents.transact(fn ->
+        {:ok, :recorded,
+         [VersionedDomainEvent.new(%RosterChanged{event_id: event.id}, recorded_version)]}
+      end)
+
+    assert_raise ExUnit.AssertionError, expected, &EventVersionGuard.check!/0
+  end
+
+  defp drafted! do
+    {event, event_drafted} =
+      Event.draft(
+        EventId.new!(Uniq.UUID.uuid7()),
+        DiscordServerId.new!("1100000000000000001"),
+        @drafter,
+        Title.new!("Picnic by the lake"),
+        Description.new!(""),
+        :call_for_interest,
+        nil
+      )
+
+    request = %DraftRequest{
+      acting_person_id: @drafter,
+      idempotency_key: IdempotencyKey.new!("discord-interaction:" <> unique_snowflake()),
+      event_id: event.id,
+      discord_server_id: event.discord_server_id.value,
+      title: event.title.value,
+      description: event.description.value,
+      mode: "call_for_interest",
+      starts_at: nil,
+      time_zone: nil,
+      duration_minutes: nil
+    }
+
+    :ok = EctoEventRepository.add_draft(event, request, [event_drafted])
+    event
+  end
+end
