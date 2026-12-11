@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -111,6 +112,21 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
     result = CancelEvent.run(LateEventRepository, publish)
 
     assert result == EctoEventRepository.fetch(draft.id)
+  end
+
+  # The scheduler marked the event first: cancelling goes by its status,
+  # and an event that took place is no longer off-able.
+  test "refuses to cancel an event the scheduler marked as took place, recording nothing" do
+    event = publish!()
+    # The draft starts at 18:00 in Paris, 16:00 UTC, for 180 minutes.
+    after_its_end = ~U[2027-06-12 19:00:01Z]
+    batch_size = 100
+    %{marked: 1} = MarkEventsTookPlace.run(EctoEventRepository, after_its_end, batch_size)
+
+    result = cancel(event.id.value, @organizer_id)
+
+    assert {result, stored_status(event), recorded("EventCancelled")} ==
+             {{:error, :already_took_place}, :took_place, []}
   end
 
   # The API spec takes any UUID, and EventIds are UUIDv7s only.
