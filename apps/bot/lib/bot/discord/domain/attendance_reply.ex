@@ -5,6 +5,10 @@ defmodule Bot.Discord.Domain.AttendanceReply do
   attendance could not be recorded or confirmed.
   """
 
+  @doc "What a member whose attendance the server recorded is told, privately."
+  @spec going() :: String.t()
+  def going, do: "You are Going to this event."
+
   @doc """
   What a member is told, privately, when they have no participation in
   the event: anyone joins its roster with Interested, then confirms Going.

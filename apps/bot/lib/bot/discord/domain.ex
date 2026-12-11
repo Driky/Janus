@@ -9,6 +9,7 @@ defmodule Bot.Discord.Domain do
     type: :strict,
     deps: [],
     exports: [
+      AttendanceReply,
       ButtonId,
       DiscordMember,
       DraftEventForm,

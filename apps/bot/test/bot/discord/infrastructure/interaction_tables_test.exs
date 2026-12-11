@@ -79,6 +79,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :cancel_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :declare_interest, fn _event_id, _person_id -> :ok end)
+    stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id -> :ok end)
 
     stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
       {:ok, %PersonalEventView{event: event(), participation_status: nil, roster: []}}
