@@ -278,7 +278,8 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
         {:read_roster, :roster},
         {:claim_request, :claim},
         {:read_messages, :messages},
-        {:post_request, :post}
+        {:post_request, :post},
+        {:complete_request, :complete}
       ] do
     test "fails with #{step} when that step is refused" do
       stub_draw(event(%{}))
@@ -536,6 +537,9 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
 
   defp refuse(:messages),
     do: stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _ -> {:error, :rejected} end)
+
+  defp refuse(:complete),
+    do: stub(Bot.ServerMock, :complete_one_time_effect, fn @effect -> {:error, :rejected} end)
 
   defp refuse(:post),
     do: stub(Bot.ForumPostsMock, :post_message, fn @post_id, _ -> {:error, :rejected} end)
