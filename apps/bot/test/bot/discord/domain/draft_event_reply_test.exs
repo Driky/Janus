@@ -78,11 +78,12 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
   end
 
   # Discord cannot open a form in answer to a form: the button opens the
-  # form submitted again, through the action of the button that opened it.
-  # The Draft again form's is the Draft again button of its draft, which
-  # reads the draft again to prefill it.
+  # form submitted again, through the action of the button that opened it,
+  # the button of its mode, not the choice. The Draft again form's is the
+  # Draft again button of its draft, which reads the draft again to
+  # prefill it.
   for {form, custom_id, expected_try_again} <- [
-        {"New event", "draft_event", "new_event"},
+        {"New event", "draft_event", "draft_event"},
         {"Draft again", "draft_again:0193f1a2-0000-7def-8123-456789abcdef",
          "draft_again:0193f1a2-0000-7def-8123-456789abcdef"}
       ] do

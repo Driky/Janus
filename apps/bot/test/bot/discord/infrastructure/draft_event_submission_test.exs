@@ -35,7 +35,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # from. Each row: the form, its custom ID, and the custom ID of the Try
   # again on a reply for an event it did not draft, which opens it again.
   @forms [
-    {"New event", "draft_event", "new_event"},
+    {"New event", "draft_event", "draft_event"},
     {"Draft again", "draft_again:#{@draft_id}", "draft_again:#{@draft_id}"}
   ]
 
