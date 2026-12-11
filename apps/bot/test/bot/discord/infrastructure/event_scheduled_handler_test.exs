@@ -120,6 +120,26 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # A post a moderator deleted can never be asked in, now or on a retry,
+  # so the Event is not frozen over it: the warning names the event and
+  # the post.
+  test "succeeds, warning that nobody can be asked, when a moderator deleted the post" do
+    stub_draw()
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message ->
+      {:error, :unknown_channel}
+    end)
+
+    expected_line =
+      "[warning] Asked nobody in event #{@event_id} to confirm its date: its forum post " <>
+        "#{@post_id} is gone from Discord"
+
+    {result, log} = with_log(fn -> EventScheduledHandler.handle_event(event_scheduled()) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   defp event_scheduled do
     %EventScheduled{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
