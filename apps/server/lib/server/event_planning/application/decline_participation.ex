@@ -51,11 +51,14 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
 
   defp stored(:ok, _participations, _event, participation), do: {:ok, participation}
 
-  # Another change of the same participation stored first, between the read
-  # above and this write, and recorded its own domain events: the decline
-  # is decided again from the participation stored.
-  defp stored({:error, :status_changed}, participations, event, participation),
-    do: decline(participations, event, participation.person_id)
+  # Another change of the same Person's participation stored first,
+  # between the read above and this write, and recorded its own domain
+  # events: another answer that stored their first participation, or
+  # changed the one read. The decline is decided again from the
+  # participation stored (see the moduledoc for why this ends).
+  defp stored({:error, reason}, participations, event, participation)
+       when reason in [:participation_exists, :status_changed],
+       do: decline(participations, event, participation.person_id)
 
   # The event was cancelled, or took place, since it was read.
   defp stored({:error, :no_longer_open}, _participations, _event, _participation),
