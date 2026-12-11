@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.Participation
@@ -171,6 +172,24 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
             EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
             declined()} ==
              {{:error, :no_longer_open}, {:error, :not_found}, expected_declined}
+  end
+
+  # The scheduler marking the event took place, committed between the
+  # decline's read of the event and its write, is caught the same way.
+  test "refuses a decline in an event marked took place between its read and the write as no longer open, recording no ParticipationDeclined" do
+    event_id = publish!()
+    answer!([DeclareInterest], event_id, @person_id)
+    after_its_end = ~U[2027-06-12 22:00:00Z]
+    batch_size = 10
+    expected_declined = []
+
+    LateParticipationRepository.compete_before_update(fn ->
+      %{marked: 1} = MarkEventsTookPlace.run(EctoEventRepository, after_its_end, batch_size)
+    end)
+
+    result = decline_late(event_id, @person_id)
+
+    assert {result, declined()} == {{:error, :no_longer_open}, expected_declined}
   end
 
   # Two declines of one participant race: the other stores Declined
