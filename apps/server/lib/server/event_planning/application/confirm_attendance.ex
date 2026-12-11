@@ -1,9 +1,41 @@
 defmodule Server.EventPlanning.Application.ConfirmAttendance do
   @moduledoc """
   Confirms the acting Person's attendance at an event: a participant on
-  its roster, Interested, becomes Going. It records `AttendanceConfirmed`,
-  then `RosterChanged`, in the same transaction, as every change to the
-  roster does (see `Server.EventPlanning.Domain.Participation`).
+  its roster, Interested, becomes Going, an attendee counted in its
+  headcount and its cost splits. It records `AttendanceConfirmed`, then
+  `RosterChanged`, in the same transaction, as every change to the
+  roster does (see `Server.EventPlanning.Domain.Participation`); the bot
+  reads `RosterChanged` from the domain event stream to redraw the
+  event's status card.
+
+  It is refused, recording nothing, in this order: an event the acting
+  Person may not see, or an ID that is no EventId, is not found
+  (`:not_found`), as for declaring interest, a draft being private to its
+  organizers; a draft its organizer sees is not published
+  (`:not_published`); an event that took place, is settling up, done or
+  cancelled is no longer open (`:no_longer_open`); one gauging interest
+  or picking a date is not scheduled yet (`:not_scheduled`); and a Person
+  with no participation is not on the roster (`:not_on_roster`): anyone
+  joins as Interested first. A participant already Going is answered with
+  their participation, and nothing is recorded, so a repeat click reads as
+  the first one did. No event holds the settings for accepting new
+  attendees or a maximum headcount yet, so neither refuses Going now (see
+  `Server.EventPlanning.Domain.Event.takes_going/1`).
+
+  Whether the acting Person exists is not checked here: the web layer asks
+  the Identity and Access context before it calls this use case, so the
+  acting Person's ID is trusted to be a PersonId.
+
+  The event's status is read, and checked, before the participation
+  repository's transaction opens, and checked again inside it, under a
+  lock on the event's row: a cancel, or the event taking place, committed
+  in between refuses the confirmation as no longer open, so Going and its
+  domain events never land on an event that no longer takes it. The
+  change is stored only from the status it was read in, Interested: of two
+  changes of the same participation racing, the second stores nothing,
+  and its confirmation is decided again from the participation stored,
+  which answers one Going already with it, recording nothing, so no
+  domain event is ever recorded for a change that did not happen.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -14,12 +46,15 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
   @typedoc "The event to confirm attendance at, and the acting Person."
   @type input :: %{event_id: String.t(), acting_person_id: String.t()}
 
+  @typedoc "Why a confirmation of attendance was refused, nothing being recorded."
+  @type error :: :not_found | :not_published | :no_longer_open | :not_scheduled | :not_on_roster
+
   @doc """
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`, and `participations`,
   one of `Server.EventPlanning.Domain.ParticipationRepository`.
   """
-  @spec run(module(), module(), input()) :: {:ok, Participation.t()} | {:error, term()}
+  @spec run(module(), module(), input()) :: {:ok, Participation.t()} | {:error, error()}
   def run(events, participations, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
