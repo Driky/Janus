@@ -61,6 +61,13 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
     assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Gauging interest"}}, true}
   end
 
+  # Skipping a failed draw loses the post for good in practice: no later
+  # domain event of the Event comes without it, since a RosterChanged
+  # needs a click on its Interested button.
+  test "is critical, so its failure freezes the Event" do
+    assert EventPublishedHandler.critical?()
+  end
+
   # The stream hands every domain event to every handler.
   test "leaves every other domain event alone" do
     drafted = %Janus.Client.EventDrafted{
