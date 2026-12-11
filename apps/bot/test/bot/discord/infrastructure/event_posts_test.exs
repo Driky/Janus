@@ -365,7 +365,11 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
         {:out_of_time,
          "too little time was left before the handler timeout to start, or to go on looking for the post and create it; the next run for the event, or a Refresh of its setup card, draws it"},
         {{:no_time_to_retry, {:read_event, :unavailable}},
-         "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"}
+         "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"},
+        {{:read_discord_account, :rejected},
+         "the server failed at read_discord_account: :rejected"},
+        {{:post_gone, "1578694137836750001"},
+         "the forum post 1578694137836750001 is gone from Discord (a moderator deleted it or its status card), and no other post can be recorded for the event, so nobody can follow it: a Janus admin dismisses the held stream message to resume the event"}
       ] do
     test "says why a run failed: #{inspect(failure)}" do
       assert EventPosts.describe(unquote(Macro.escape(failure))) == unquote(expected)
