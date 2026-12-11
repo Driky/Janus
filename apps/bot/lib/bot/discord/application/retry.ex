@@ -29,6 +29,7 @@ defmodule Bot.Discord.Application.Retry do
           required(:retry_delay) => non_neg_integer(),
           required(:deadline) => integer(),
           required(:attempt_time) => non_neg_integer(),
+          optional(:clock) => (-> integer()),
           optional(atom()) => term()
         }
 
@@ -56,10 +57,17 @@ defmodule Bot.Discord.Application.Retry do
 
   def once(_ports, result, _retry), do: result
 
-  @doc "The time left before the run's deadline, in milliseconds."
+  @doc """
+  The time left before the run's deadline, in milliseconds, by the run's
+  `clock`, a function giving the current instant on the deadline's
+  scale, or by `System.monotonic_time(:millisecond)` for a run with none.
+  """
   @spec time_left(ports()) :: integer()
-  def time_left(%{deadline: deadline}) when is_integer(deadline),
-    do: deadline - System.monotonic_time(:millisecond)
+  def time_left(%{deadline: deadline} = ports) when is_integer(deadline),
+    do: deadline - now(ports)
+
+  defp now(%{clock: clock}) when is_function(clock, 0), do: clock.()
+  defp now(_ports), do: System.monotonic_time(:millisecond)
 
   # A failure a moment later may not meet: the server away, timing out,
   # failing or limiting the bot's rate, Discord failing for a moment, or

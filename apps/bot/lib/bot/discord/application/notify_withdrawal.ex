@@ -82,25 +82,14 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   end
 
   defp post(
-         %{forums: forums, messages: messages},
+         %{forums: forums} = ports,
          envelope_id,
          %Event{forum_post: %EventForumPost{post_id: post_id}},
          notice,
          unmentionable
        ) do
-    search_from = WithdrawalNotice.search_from(envelope_id)
-
     with {:ok, bot_user_id} <- bot_user(forums),
-         do:
-           post_once(
-             messages,
-             post_id,
-             bot_user_id,
-             envelope_id,
-             search_from,
-             notice,
-             unmentionable
-           )
+         do: post_once(ports, post_id, bot_user_id, envelope_id, {notice, unmentionable})
   end
 
   defp bot_user(forums) do
@@ -110,10 +99,17 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
     end
   end
 
-  defp post_once(messages, post_id, bot_user_id, envelope_id, search_from, notice, unmentionable) do
-    case posted?(messages, post_id, bot_user_id, envelope_id, search_from) do
+  # The notice is posted only when the post holds none of this domain
+  # event yet: a replay, the retry of a frozen Event or a second bot
+  # during a deploy finds the one posted.
+  defp post_once(%{messages: messages} = ports, post_id, bot_user_id, envelope_id, drawn) do
+    {notice, unmentionable} = drawn
+    search_from = WithdrawalNotice.search_from(envelope_id)
+
+    case posted?(ports, post_id, bot_user_id, envelope_id, search_from) do
       {:ok, true} -> {:ok, {:already_posted, unmentionable}}
       {:ok, false} -> posted(messages.create_message(post_id, notice), post_id, unmentionable)
+      :out_of_time -> {:error, :out_of_time}
       {:error, refusal} -> refused(:read_messages, refusal, post_id)
     end
   end
@@ -133,13 +129,22 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # Whether the post holds the bot's notice of the domain event among the
   # messages after `after_id`, paging forward from the newest of each full
   # page.
-  defp posted?(messages, post_id, bot_user_id, envelope_id, after_id) do
-    with {:ok, page} <- messages.list_messages_after(post_id, after_id) do
+  # Each page is read only with an attempt's time left, so a run slowed
+  # while it looks for the notice posts none, as a drawing of the post
+  # creates none: the stream would kill it before the post, or between
+  # the post and the end of the run.
+  defp posted?(%{messages: messages} = ports, post_id, bot_user_id, envelope_id, after_id) do
+    with :ok <- time_for_a_page(ports),
+         {:ok, page} <- messages.list_messages_after(post_id, after_id) do
       cond do
         Enum.any?(page, &WithdrawalNotice.posted?(&1, bot_user_id, envelope_id)) -> {:ok, true}
         length(page) < @page_size -> {:ok, false}
-        true -> posted?(messages, post_id, bot_user_id, envelope_id, List.last(page).id)
+        true -> posted?(ports, post_id, bot_user_id, envelope_id, List.last(page).id)
       end
     end
+  end
+
+  defp time_for_a_page(ports) do
+    if Retry.time_left(ports) >= ports.attempt_time, do: :ok, else: :out_of_time
   end
 end
