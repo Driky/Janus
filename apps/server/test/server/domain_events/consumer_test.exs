@@ -159,6 +159,23 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       assert log =~ expected_line
     end
+
+    test "logs a warning naming the domain event the database being away kept it from handling" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["database away"]
+      :ok = ConsumerPositions.save(consumer, Feed.last_position())
+      {:ok, _note_ids, [kept]} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      expected_line =
+        "[warning] consumer #{consumer} could not handle the domain event at position " <>
+          "#{Position.to_string(Position.of(kept))}, the database is away; it tries again " <>
+          "later: the connection to Postgres was lost"
+
+      {_outcome, log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
+
+      assert log =~ expected_line
+    end
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
