@@ -393,6 +393,24 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
              received_in_order(4)
   end
 
+  # The read once the edits are done is what tells the follow the event
+  # was cancelled since it first read it: refused for good, the follow
+  # fails with it rather than leave a post the follow may have reopened.
+  test "fails with the read's step when the server refuses the read once the Person follows" do
+    reason = :rejected
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, reason} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, _text -> :ok end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:error, {:read_event, reason}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
