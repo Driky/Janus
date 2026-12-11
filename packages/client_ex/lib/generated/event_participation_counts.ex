@@ -3,16 +3,16 @@ defmodule Janus.Client.EventParticipationCounts do
   Provides struct and type for a EventParticipationCounts
   """
 
-  @type t :: %__MODULE__{interested: integer}
+  @type t :: %__MODULE__{going: integer, interested: integer}
 
-  defstruct [:interested]
+  defstruct [:going, :interested]
 
   @doc false
   @spec __fields__(atom) :: keyword
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [interested: :integer]
+    [going: :integer, interested: :integer]
   end
 
   @doc false
@@ -20,6 +20,6 @@ defmodule Janus.Client.EventParticipationCounts do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:interested]
+    [:going, :interested]
   end
 end

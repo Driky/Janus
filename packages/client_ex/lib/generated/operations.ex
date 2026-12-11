@@ -47,6 +47,46 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Confirm attendance at a scheduled event, a participant on its roster becoming Going
+
+  Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The participant confirming attendance
+  """
+  @spec confirm_attendance(
+          event_id :: String.t(),
+          body :: Janus.Client.ConfirmAttendanceRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Participation.t()} | {:error, Janus.Client.Error.t()}
+  def confirm_attendance(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :confirm_attendance},
+      url: "/api/events/#{event_id}/confirm-attendance",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.ConfirmAttendanceRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Participation, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.ConfirmAttendanceConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Declare interest in a published event, joining its roster as Interested
 
   Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.

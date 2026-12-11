@@ -39,7 +39,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
                     "discord_user_id" => "80351110224678912"
                   }
                 ],
-                "participation_counts" => %{"interested" => 0}
+                "participation_counts" => %{"interested" => 0, "going" => 0}
               })
 
   @expected_event %Event{
@@ -338,7 +338,10 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     counted_body =
       @event_body
       |> JSON.decode!()
-      |> Map.put("participation_counts", %{"interested" => expected_interested_count})
+      |> Map.put("participation_counts", %{
+        "interested" => expected_interested_count,
+        "going" => 0
+      })
       |> JSON.encode!()
 
     Bypass.expect_once(

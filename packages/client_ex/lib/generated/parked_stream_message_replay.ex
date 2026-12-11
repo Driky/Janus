@@ -5,7 +5,8 @@ defmodule Janus.Client.ParkedStreamMessageReplay do
 
   @type t :: %__MODULE__{
           domain_event:
-            Janus.Client.EventCancelled.t()
+            Janus.Client.AttendanceConfirmed.t()
+            | Janus.Client.EventCancelled.t()
             | Janus.Client.EventDrafted.t()
             | Janus.Client.EventPublished.t()
             | Janus.Client.EventTookPlace.t()
@@ -26,6 +27,7 @@ defmodule Janus.Client.ParkedStreamMessageReplay do
       domain_event:
         {:union,
          [
+           {Janus.Client.AttendanceConfirmed, :t},
            {Janus.Client.EventCancelled, :t},
            {Janus.Client.EventDrafted, :t},
            {Janus.Client.EventPublished, :t},

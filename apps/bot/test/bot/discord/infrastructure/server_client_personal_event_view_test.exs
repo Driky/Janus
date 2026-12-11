@@ -27,7 +27,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonalEventViewTest do
     "forum_post" => nil,
     "organizer_ids" => [@person_id],
     "organizers" => [],
-    "participation_counts" => %{"interested" => 2}
+    "participation_counts" => %{"interested" => 2, "going" => 0}
   }
 
   setup do
@@ -135,12 +135,13 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonalEventViewTest do
     end
 
     # The generated client decodes the participation statuses as the API
-    # lists them, so far `interested` alone. A server deployed ahead of
-    # the bot with a status the bot does not know yet, such as Going, is
-    # refused until the bot is redeployed with the contract that adds it.
+    # lists them, so far `interested` and `going`. A server deployed ahead
+    # of the bot with a status the bot does not know yet, such as
+    # Declined, is refused until the bot is redeployed with the contract
+    # that adds it.
     for {label, participation_status, roster_status} <- [
-          {"the Person's own status", "going", "interested"},
-          {"a participant's status on the roster", "interested", "going"}
+          {"the Person's own status", "declined", "interested"},
+          {"a participant's status on the roster", "interested", "declined"}
         ] do
       test "when the server gives a participation status the API does not list yet as #{label}",
            %{bypass: bypass, base_url: base_url} do

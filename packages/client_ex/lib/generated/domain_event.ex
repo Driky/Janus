@@ -4,7 +4,8 @@ defmodule Janus.Client.DomainEvent do
   """
 
   @type t ::
-          Janus.Client.EventCancelled.t()
+          Janus.Client.AttendanceConfirmed.t()
+          | Janus.Client.EventCancelled.t()
           | Janus.Client.EventDrafted.t()
           | Janus.Client.EventPublished.t()
           | Janus.Client.EventTookPlace.t()
@@ -19,6 +20,7 @@ defmodule Janus.Client.DomainEvent do
   @spec __variants__() :: %{String.t() => module()}
   def __variants__,
     do: %{
+      "AttendanceConfirmed" => Janus.Client.AttendanceConfirmed,
       "EventCancelled" => Janus.Client.EventCancelled,
       "EventDrafted" => Janus.Client.EventDrafted,
       "EventPublished" => Janus.Client.EventPublished,

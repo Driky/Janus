@@ -12,7 +12,11 @@ defmodule Janus.Client.Participation do
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [event_id: {:string, "uuid"}, person_id: {:string, "uuid"}, status: {:const, "interested"}]
+    [
+      event_id: {:string, "uuid"},
+      person_id: {:string, "uuid"},
+      status: {:enum, ["interested", "going"]}
+    ]
   end
 
   @doc false
