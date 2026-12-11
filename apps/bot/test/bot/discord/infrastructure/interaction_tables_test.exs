@@ -1,7 +1,8 @@
 defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
-  # Every handler the button router and the consumer register is built on
-  # the enforced path: it implements its table's behaviour, and the click
-  # or command, fed to the consumer as Nostrum delivers it, reaches its
+  # Every handler the button, form and dropdown routers and the consumer
+  # register is built on the enforced path: it implements its table's
+  # behaviour, and the click, submission, pick or command, fed to the
+  # consumer as Nostrum delivers it, reaches its
   # work only once acknowledged and once the acting Person is resolved; a
   # handler whose acknowledgement is the whole answer has no work, and the
   # Person is resolved all the same. An autocomplete, answered with its
@@ -25,6 +26,8 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   alias Bot.Discord.Infrastructure.Consumer
   alias Bot.Discord.Infrastructure.ModalHandler
   alias Bot.Discord.Infrastructure.ModalRouter
+  alias Bot.Discord.Infrastructure.SelectHandler
+  alias Bot.Discord.Infrastructure.SelectRouter
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
   alias Nostrum.Struct.ApplicationCommandInteractionDataResolved
   alias Nostrum.Struct.Channel
@@ -144,6 +147,42 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
       interaction = %{
         modal_submit_interaction(unquote(custom_id), submitted_fields(unquote(action)))
+        | id: @interaction_id
+      }
+
+      expected_calls =
+        [
+          {Bot.DiscordApiMock, :create_interaction_response},
+          {Bot.ServerMock, :resolve_person}
+        ] ++ work(handler)
+
+      calls =
+        traced_calls(handler, fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert calls == expected_calls
+    end
+  end
+
+  for {action, {handler, event_tie}} <- SelectRouter.routes() do
+    # A pick carries the event ID in its custom ID exactly when its action
+    # is tied to an event, and the value of an option the bot posted, an
+    # event's ID.
+    event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+    custom_id = if event_tie == :event, do: "#{action}:#{event_id}", else: action
+
+    test "the handler of the #{action} dropdown, #{inspect(handler)}, is a SelectHandler" do
+      handler = unquote(handler)
+
+      assert SelectHandler in behaviours(handler)
+    end
+
+    test "a #{action} pick is acknowledged, then resolves the acting Person, then reaches its handler" do
+      handler = unquote(handler)
+
+      interaction = %{
+        select_interaction(unquote(custom_id), [unquote(event_id)])
         | id: @interaction_id
       }
 

@@ -28,6 +28,7 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.ModalRouter
   alias Bot.Discord.Infrastructure.NostrumApi
+  alias Bot.Discord.Infrastructure.SelectRouter
 
   setup_all do
     %{calls: bot_calls()}
@@ -63,8 +64,9 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   end
 
   # The interaction handling sends every handler's acknowledgement, and the
-  # routing the button and form routers share answers a click or a
-  # submission it cannot route that the button or form no longer works.
+  # routing the button, form and dropdown routers share answers a click,
+  # a submission or a pick it cannot route that the button, form or
+  # dropdown no longer works.
   # Nostrum's own call is made by the adapter the Discord API is wired to
   # in production, and by nothing else.
   test "only the interaction handling and the custom ID routing send an interaction response",
@@ -76,7 +78,7 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
 
   # The interaction handling calls them through the handler module it is
   # given, which leaves no module to read, so any call naming a handler of
-  # any table (buttons, forms, commands) is a step around it.
+  # any table (buttons, forms, dropdowns, commands) is a step around it.
   test "no module calls a table handler's acknowledgement, work or autocomplete by name",
        %{calls: calls} do
     handlers = table_handlers()
@@ -107,7 +109,8 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   defp table_handlers do
     button_handlers = for {_action, {handler, _event_tie}} <- ButtonRouter.routes(), do: handler
     modal_handlers = for {_action, {handler, _event_tie}} <- ModalRouter.routes(), do: handler
-    Enum.uniq(button_handlers ++ modal_handlers ++ Consumer.commands())
+    select_handlers = for {_action, {handler, _event_tie}} <- SelectRouter.routes(), do: handler
+    Enum.uniq(button_handlers ++ modal_handlers ++ select_handlers ++ Consumer.commands())
   end
 
   # The modules, sorted, that make a call `called?` picks.
