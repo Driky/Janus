@@ -1625,6 +1625,33 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # Anyone who may see the event may decline, whatever their role in its
+  # Discord server, so the request takes no Discord server context: it is
+  # a field the spec does not describe, from the bot as from any client.
+  for client <- [:bot, :web] do
+    test "POST /api/events/:event_id/decline-participation answers the 422 the API spec describes, naming /server, to a Discord server the #{client} client states, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
+      server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+      request = Map.put(decline_participation_request(person_id), "server", server)
+      expected_pointers = ["/server"]
+      expected_declined_count = 0
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(~p"/api/events/#{published["event_id"]}/decline-participation", request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+
+      assert {Enum.map(fields, & &1["pointer"]), declined_count()} ==
+               {expected_pointers, expected_declined_count}
+
+      assert_operation_response(conn, @decline_participation_operation_id)
+    end
+  end
+
   defp arrange_going(:own_draft, conn, discord_server_id) do
     organizer_id = register_person!()
 
