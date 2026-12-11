@@ -90,6 +90,15 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
         )
 
         {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that edits the confirmation of the button interaction " <>
+            "#{interaction.id} after cancelling crashed, so whether Discord got it is unknown: " <>
+            crash
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
