@@ -1750,6 +1750,14 @@ defmodule ServerWeb.EventControllerTest do
            {409, "ConfirmAttendanceConflict"},
            {422, "ValidationErrorResponse"}
          ]},
+        {"declineParticipation", :post, "/api/events/{event_id}/decline-participation",
+         [
+           {200, "Participation"},
+           {400, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "DeclineParticipationConflict"},
+           {422, "ValidationErrorResponse"}
+         ]},
         {"recordEventForumPost", :put, "/api/events/{event_id}/forum-post",
          [
            {200, "Event"},
