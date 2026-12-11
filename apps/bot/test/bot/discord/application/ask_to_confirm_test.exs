@@ -382,6 +382,21 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, {:post_gone, @post_id}}
   end
 
+  # A moderator deleted the post between its drawing and the lookup of a
+  # resumed request: nobody can be asked in it, now or on a retry, so the
+  # run does not fail, as when the posting meets it gone.
+  test "asks nobody, failing nothing, when a moderator deleted the post before the lookup" do
+    stub_draw(event(%{}))
+    stub_claim(:resumed)
+    stub_roster([@interested_user_id])
+
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after ->
+      {:error, :unknown_channel}
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:post_gone, @post_id}}
+  end
+
   # A cancel racing the request: its run closed and locked the post
   # between this run's reads and its posting, which reopened it to post,
   # or will draw it after. The event is read again once the request is
