@@ -4,6 +4,9 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.ConfirmAttendance
+  alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
@@ -42,11 +45,57 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
              {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
   end
 
+  # A participant on the roster who says they are not coming leaves it: the
+  # status change and its domain events commit together, so the bot
+  # redraws the status card from a roster without them.
+  for {label, answers} <- [
+        {"an Interested participant", [DeclareInterest]},
+        {"a Going participant", [DeclareInterest, ConfirmAttendance]}
+      ] do
+    test "stores #{label} Declined and records ParticipationDeclined, then RosterChanged" do
+      event_id = publish!()
+      answer!(unquote(answers), event_id, @person_id)
+
+      expected_participation = %Participation{
+        event_id: EventId.new!(event_id),
+        person_id: PersonId.new!(@person_id),
+        status: :declined
+      }
+
+      expected_recorded = [
+        {"ParticipationDeclined", %{"event_id" => event_id, "person_id" => @person_id}},
+        {"RosterChanged", %{"event_id" => event_id}}
+      ]
+
+      already_recorded = length(recorded())
+
+      result = decline(event_id, @person_id)
+
+      assert {result,
+              EctoParticipationRepository.fetch(
+                EventId.new!(event_id),
+                PersonId.new!(@person_id)
+              ), Enum.drop(recorded(), already_recorded)} ==
+               {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
+    end
+  end
+
   defp decline(event_id, person_id) do
     DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
       event_id: event_id,
       acting_person_id: person_id
     })
+  end
+
+  # The Person's RSVP answers before the decline, each through its use case.
+  defp answer!(use_cases, event_id, person_id) do
+    for use_case <- use_cases do
+      {:ok, _participation} =
+        use_case.run(EctoEventRepository, EctoParticipationRepository, %{
+          event_id: event_id,
+          acting_person_id: person_id
+        })
+    end
   end
 
   # The domain events an RSVP answer records, in the outbox, oldest first;
