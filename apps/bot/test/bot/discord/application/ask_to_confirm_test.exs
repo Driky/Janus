@@ -1,0 +1,181 @@
+defmodule Bot.Discord.Application.AskToConfirmTest do
+  use ExUnit.Case, async: true
+
+  import Bot.Test.Mailbox
+  import Mox
+
+  alias Bot.Discord.Application.AskToConfirm
+  alias Bot.Discord.Domain.ConfirmRequest
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.ForumTag
+  alias Bot.Discord.Domain.RosterParticipant
+
+  setup :set_mox_private
+  setup :verify_on_exit!
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @event_version 7
+  @guild_id "1100000000000000001"
+  @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
+  @bot_user_id "1578564390074974320"
+  @scheduled_tag_id "1578694137836731003"
+  @cancelled_tag_id "1578694137836731006"
+  @occurred_at ~U[2026-12-01 18:30:00Z]
+  # A minute before the domain event occurred, as a message ID.
+  @lookup_after "1577391080079360000"
+  @interested_user_id "80351110224678913"
+
+  # The domain event's schedule, the one the event still has unless a
+  # test says otherwise.
+  @schedule %EventSchedule{
+    starts_at: ~U[2026-12-12 18:00:00Z],
+    ends_at: ~U[2026-12-12 21:00:00Z],
+    time_zone: "Europe/Paris",
+    duration_minutes: 180,
+    tentative: false
+  }
+
+  # The post is drawn first, as for every handler of an event, which
+  # makes it Scheduled, then the request is posted in it, asking those
+  # Interested with a Discord account, never one Going, nor a web-only
+  # Person, whom email will reach once it exists.
+  test "draws the post, then asks those Interested with a Discord account to confirm in a reply" do
+    test_pid = self()
+    stub_draw(event(%{}))
+
+    stub(Bot.ServerMock, :get_event_roster, fn @event_id ->
+      {:ok,
+       [
+         participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", @interested_user_id, "interested"),
+         participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e11", "80351110224678914", "going"),
+         participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e12", nil, "interested")
+       ]}
+    end)
+
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
+      send(test_pid, {:posted, message})
+      :ok
+    end)
+
+    expected =
+      ConfirmRequest.messages(@event_id, @schedule, @event_version, [@interested_user_id])
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
+    assert received_in_order(1) == Enum.map(expected, &{:posted, &1})
+  end
+
+  # What the handler hands the use case of its EventScheduled.
+  defp request do
+    %{
+      event_id: @event_id,
+      event_version: @event_version,
+      occurred_at: @occurred_at,
+      schedule: %{
+        starts_at: @schedule.starts_at,
+        time_zone: @schedule.time_zone,
+        duration_minutes: @schedule.duration_minutes
+      }
+    }
+  end
+
+  defp participant(person_id, discord_user_id, status),
+    do: %RosterParticipant{
+      person_id: person_id,
+      display_name: "Bea",
+      discord_user_id: discord_user_id,
+      status: status
+    }
+
+  # Every read of the event gives `event`, and the drawing of its recorded
+  # post, open and already titled and tagged, goes through.
+  defp stub_draw(event) do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post()} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, [post()]} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+  end
+
+  # The ports of a run: the mocks, a retry at once, and an attempt given
+  # no time, with a deadline a minute away, with `changes`.
+  defp ports(changes \\ %{}) do
+    Map.merge(
+      %{
+        server: Bot.ServerMock,
+        forums: Bot.ForumsMock,
+        posts: Bot.ForumPostsMock,
+        retry_delay: 0,
+        deadline: System.monotonic_time(:millisecond) + 60_000,
+        attempt_time: 0,
+        drawn: fn _outcome -> :ok end
+      },
+      changes
+    )
+  end
+
+  # A scheduled event whose date was set, with its post recorded, with
+  # `changes`.
+  defp event(changes) do
+    struct!(
+      %Event{
+        event_id: @event_id,
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        status: "scheduled",
+        mode: :call_for_interest,
+        schedule: @schedule,
+        discord_server_id: @guild_id,
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
+        organizers: []
+      },
+      changes
+    )
+  end
+
+  defp forum do
+    %Forum{
+      id: @forum_id,
+      guild_id: @guild_id,
+      permission_overwrites: [],
+      available_tags: [
+        %ForumTag{
+          id: @scheduled_tag_id,
+          name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
+        %ForumTag{
+          id: @cancelled_tag_id,
+          name: "Cancelled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        }
+      ],
+      flags: 16
+    }
+  end
+
+  # The event's post, open, titled and tagged as the event is.
+  defp post do
+    %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: "Picnic by the lake",
+      applied_tag_ids: [@scheduled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+  end
+end
