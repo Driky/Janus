@@ -625,6 +625,25 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # The status card shows the Declined count, redrawn from this read: a
+  # Person who never was on the roster counts as one who left it.
+  test "GET /api/events/:event_id counts the participants Declined apart from those Interested and Going, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    expected_counts = %{"interested" => 0, "going" => 0, "declined" => 2}
+    published = publish!(conn, discord_server_id)
+    left_the_roster = register_person!()
+    never_on_the_roster = register_person!()
+    declare_interest!(conn, published["event_id"], left_the_roster)
+
+    decline_participation!(conn, published["event_id"], left_the_roster)
+    decline_participation!(conn, published["event_id"], never_on_the_roster)
+
+    conn = get(conn, ~p"/api/events/#{published["event_id"]}")
+
+    assert json_response(conn, 200)["participation_counts"] == expected_counts
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   test "GET /api/events/:event_id gives the mode the event was drafted in, as the API spec describes",
        %{conn: conn, discord_server_id: discord_server_id} do
     expected_mode = "fixed_date"
@@ -2002,6 +2021,16 @@ defmodule ServerWeb.EventControllerTest do
 
   defp decline_participation_request(acting_person_id),
     do: %{"acting_person_id" => acting_person_id}
+
+  # The Person Declined, as the API answers a click on Can't make it.
+  defp decline_participation!(conn, event_id, person_id) do
+    conn
+    |> post_json(
+      ~p"/api/events/#{event_id}/decline-participation",
+      decline_participation_request(person_id)
+    )
+    |> json_response(200)
+  end
 
   # The Person on the event's roster, Interested, as the API answers a
   # click on Interested.
