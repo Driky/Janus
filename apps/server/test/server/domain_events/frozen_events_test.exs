@@ -230,6 +230,21 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {{:ok, :not_frozen}, [], :none}
     end
 
+    # The order a crash report takes the locks in too (see "a crash parked
+    # at a held stream message"), so the two never wait in a circle.
+    test "locks the frozen record, then the checkpoint and the crash record, before the parked record" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      later = record!(gathering_id)
+      expected_order = [:frozen_record, :checkpoint, :crash_record, :parked_record]
+
+      queries = record_queries(fn -> FrozenEvents.hold(consumer, later, gathering_id) end)
+
+      assert queries |> Enum.map(&lock_taken/1) |> Enum.reject(&is_nil/1) |> Enum.dedup() ==
+               expected_order
+    end
+
     # Two bots of a deploy hold the same stream message, and the replay of
     # a held record must not be dropped by the second hold.
     test "leaves a stream message held for the frozen Event already as it is" do
