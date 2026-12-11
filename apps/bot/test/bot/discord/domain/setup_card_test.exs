@@ -384,6 +384,26 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert SetupCard.cancelled(event(%{status: "cancelled", forum_post: forum_post})) == expected
   end
 
+  # The answer is message content, which Discord reads as markdown, and
+  # the title starts its line: a title with markup characters shows them
+  # as typed, not as a heading or bold.
+  test "names the cancelled event with its title's markdown escaped" do
+    title = "# **Big** night"
+
+    expected =
+      "\\# \\*\\*Big\\*\\* night is cancelled: everyone will see it is off. " <>
+        "Refresh the setup card to see it."
+
+    forum_post = %EventForumPost{
+      forum_channel_id: "1578694137836732426",
+      post_id: "1578694137836732500"
+    }
+
+    cancelled = event(%{title: title, status: "cancelled", forum_post: forum_post})
+
+    assert SetupCard.cancelled(cancelled) == expected
+  end
+
   # A draft cancelled before it was published keeps no forum post
   # reference, and stays private to its organizers.
   test "says a draft is cancelled and seen by nobody but its organizers" do
