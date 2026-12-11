@@ -21,8 +21,8 @@ defmodule Bot.Discord.Domain.OverviewTab do
   alias Bot.Discord.Domain.RosterParticipant
 
   # The participation statuses on the roster, each a group of its own, in
-  # this order. Going joins them with the story that adds it.
-  @roster_statuses ["interested"]
+  # this order: the attendees first.
+  @roster_statuses ["going", "interested"]
 
   @typedoc "The tab as an embed's parts: title, fields and footer."
   @type t :: %{title: String.t(), fields: [EventCard.field()], footer: String.t()}
