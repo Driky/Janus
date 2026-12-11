@@ -5,8 +5,8 @@ defmodule Server.EventPlanningTest do
 
   alias Server.EventPlanning
   alias Server.EventPlanning.Application.MarkEventsTookPlace
-  alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.ForumChannelsStubs.WithForum
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
 

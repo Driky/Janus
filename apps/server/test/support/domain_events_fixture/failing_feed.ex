@@ -1,8 +1,9 @@
 defmodule Server.DomainEventsFixture.FailingFeed do
   @moduledoc """
-  A read side of the outbox whose reads raise the exception the calling
-  process gave `fail_with/1`, as a read meeting the database away, or a
-  missing table or grant, would.
+  The read side of the outbox as `Server.DomainEvents.Feed` gives it,
+  except that once the calling process gave `fail_with/1` an exception,
+  its reads raise it, as a read meeting the database away, or a missing
+  table or grant, would.
   """
 
   # Test support, outside the boundaries, like the other fixtures.
@@ -18,5 +19,10 @@ defmodule Server.DomainEventsFixture.FailingFeed do
   end
 
   @spec list_after(Position.t(), pos_integer()) :: {[StoredEvent.t()], Feed.horizon()}
-  def list_after(_position, _limit), do: raise(Process.get({__MODULE__, :exception}))
+  def list_after(position, limit) do
+    case Process.get({__MODULE__, :exception}) do
+      nil -> Feed.list_after(position, limit)
+      exception -> raise exception
+    end
+  end
 end

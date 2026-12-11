@@ -3,8 +3,8 @@ defmodule Server.EventPlanning.Infrastructure.EventArchivedContractTest do
 
   alias OpenApiSpex.Reference
   alias Server.DomainEvents.Contract
-  alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventArchived
+  alias Server.EventPlanning.Domain.EventId
   alias ServerWeb.ApiSpec
 
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"

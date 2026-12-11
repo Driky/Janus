@@ -119,7 +119,7 @@ defmodule Server.DomainEvents.Consumer do
 
   # One timer at a time: a read by a wake-up replaces the one pending.
   defp read_again_in(state, delay) do
-    if state.timer, do: Process.cancel_timer(state.timer.ref)
+    _cancelled = state.timer && Process.cancel_timer(state.timer.ref)
     token = make_ref()
     timer = %{token: token, ref: Process.send_after(self(), {:read, token}, delay)}
     %{state | timer: timer}
