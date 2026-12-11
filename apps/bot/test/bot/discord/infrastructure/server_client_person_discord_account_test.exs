@@ -35,8 +35,13 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonDiscordAccountTest do
 
   describe "get_person_discord_account gives a coarse reason and logs why it failed" do
     for {label, status, body, expected_reason} <- [
-          {"no Person under the PersonId", 404, ~s({"errors":{"detail":"Not Found"}}),
-           :not_found},
+          {"no Person under the PersonId", 404,
+           ~s({"errors":{"detail":"Not Found","reason":"person_not_found"}}), :not_found},
+          # A server older than the operation answers a 404 without the
+          # reason: not a Person gone, so the follow fails and is retried
+          # once the server is current.
+          {"a 404 that does not say the Person is gone", 404,
+           ~s({"errors":{"detail":"Not Found"}}), :rejected},
           {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
           {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
           {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected}
