@@ -19,15 +19,22 @@ defmodule Server.EventPlanning.Application.ArchiveEvent do
   @typedoc "The event to archive."
   @type input :: %{event_id: String.t()}
 
+  @typedoc """
+  Why an archiving was refused: no event has the ID (`:not_found`), or
+  the event did not take place (`:not_took_place`).
+  """
+  @type error :: :not_found | :not_took_place
+
   @doc """
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`.
   """
-  @spec run(module(), input()) :: {:ok, :archived | :already_done}
+  @spec run(module(), input()) :: {:ok, :archived | :already_done} | {:error, error()}
   def run(events, input) do
-    {:ok, event} = events.fetch(EventId.new!(input.event_id))
-    {:ok, archived, recorded} = Event.archive(event)
-    store(events, archived, recorded)
+    with {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
+         {:ok, archived, recorded} <- Event.archive(event) do
+      store(events, archived, recorded)
+    end
   end
 
   # An event done already records nothing, and nothing changes.
