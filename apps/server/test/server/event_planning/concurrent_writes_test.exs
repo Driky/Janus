@@ -236,6 +236,70 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     assert {tally, recorded} == {expected_results, expected_recorded}
   end
 
+  # A Going participant clicking Interested twice at once, or the bot and
+  # the web app: each declaration reads the participation Going, but the
+  # stored one changes from Going once only, so one InterestDeclared and
+  # one RosterChanged are recorded, in that order, and every declaration
+  # is answered with the participant Interested.
+  test "declarations of interest of one Going participant at once store Interested once and record one InterestDeclared and one RosterChanged" do
+    declarations = 10
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a96"
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    input = %{event_id: event_id, acting_person_id: person_id}
+
+    {:ok, _interested} =
+      DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+    {:ok, _going} =
+      ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, input)
+
+    expected_results = %{interested: declarations}
+
+    expected_recorded = [
+      {"InterestDeclared", %{"event_id" => event_id, "person_id" => person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
+    ]
+
+    results =
+      1..declarations
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+        end)
+      end)
+      |> Task.await_many()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, participation} -> participation.status
+        {:error, reason} -> reason
+      end)
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type in ["InterestDeclared", "RosterChanged"] and
+              fragment("?->>'event_id'", row.payload) == ^event_id,
+          order_by: [row.transaction_id, row.sequence],
+          select: {row.type, row.payload}
+      )
+      # The first declaration and the confirmation recorded these.
+      |> Enum.drop(3)
+
+    assert {tally, recorded} == {expected_results, expected_recorded}
+  end
+
   # Two clicks on Yes, cancel it at once, or two organizers, or the bot and
   # the web app: every cancel reads the event before it took place, but the
   # stored event becomes cancelled once only, so one EventCancelled is
