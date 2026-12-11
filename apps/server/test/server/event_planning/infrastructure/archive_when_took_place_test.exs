@@ -29,6 +29,16 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
     assert stored.status == :done
   end
 
+  # Delivery is at least once: a crash before the checkpoint's save, a
+  # replay or a cleared checkpoint hands the same EventTookPlace on again.
+  test "deals with an EventTookPlace whose event is done already, archiving nothing more" do
+    event = publish!()
+    event_took_place = mark_took_place!(event)
+    :ok = ArchiveWhenTookPlace.handle(event_took_place)
+
+    assert ArchiveWhenTookPlace.handle(event_took_place) == :ok
+  end
+
   # The consumer hands the policy every domain event of the outbox.
   test "leaves every other domain event alone" do
     event = publish!()
