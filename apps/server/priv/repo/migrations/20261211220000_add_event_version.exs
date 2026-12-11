@@ -57,14 +57,15 @@ defmodule Server.Repo.Migrations.AddEventVersion do
     # Why an Event is frozen for a consumer: a critical handler failed
     # (every Event frozen so far), or the consumer met an early stream
     # message of it and the server holds it back to restore the Event's
-    # order (see Server.DomainEvents.FrozenEvents).
+    # order (see Server.DomainEvents.FrozenEvents). The default stays: during
+    # the forward deploy the older server still serves until the new one is
+    # healthy, and its freeze, which writes no cause and knows only critical
+    # failures, must still be recorded.
     execute """
     ALTER TABLE domain_events.frozen_events
       ADD COLUMN cause text NOT NULL DEFAULT 'critical_failure'
         CHECK (cause IN ('critical_failure', 'out_of_order'))
     """
-
-    execute "ALTER TABLE domain_events.frozen_events ALTER COLUMN cause DROP DEFAULT"
 
     # A parked stream message copies its outbox row's Event version, as it
     # copies the rest of the row: the head of a frozen Event is its held
