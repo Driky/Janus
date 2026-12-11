@@ -89,6 +89,34 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
     assert ended == {:refused, :not_found}
   end
 
+  # The list holds the events of the Discord server it was run in, so an
+  # event of another is no event it listed.
+  test "answers privately that the event is no longer available, and ends refused, for an event of another Discord server" do
+    other_discord_server_id = "1100000000000000099"
+    interaction = select_interaction(@custom_id, [@event_id])
+    expected_edit = %{content: OverviewTab.no_longer_available()}
+    test_pid = self()
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, view(other_discord_server_id)}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :not_found}
+  end
+
   defp view(discord_server_id) do
     %PersonalEventView{
       event: %Event{
