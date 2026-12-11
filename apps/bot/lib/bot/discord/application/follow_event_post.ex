@@ -74,28 +74,27 @@ defmodule Bot.Discord.Application.FollowEventPost do
   @typedoc """
   How a follow ended: the Person follows the post; or follows it, but
   the mention was left on the status card of the post named, since
-  Discord refused to edit it away, with why; or there was nothing to
-  follow: the event is not one a reader acting for no Person sees (a
-  draft, or gone), it is cancelled, no Person has the PersonId, or the
-  Person has no Discord account.
+  Discord refused to edit it away, with why; the post recorded is gone
+  from Discord (a moderator deleted it, or its status card), so nobody
+  can follow it; or there was nothing to follow: the event is not one a
+  reader acting for no Person sees (a draft, or gone), it is cancelled,
+  no Person has the PersonId, or the Person has no Discord account.
   """
   @type outcome ::
           :followed
           | {:mention_left, post_id :: String.t(), reason :: term()}
+          | {:post_gone, post_id :: String.t()}
           | :not_published
           | :cancelled
           | :no_person
           | :no_discord_account
 
   @typedoc """
-  Why a follow failed: the post recorded is gone from Discord (a
-  moderator deleted it, or its status card); the step the server or
-  Discord refused, and why; a failure that may pass with no time left to
+  Why a follow failed: the step the server or Discord refused, and why; a failure that may pass with no time left to
   retry; or why the drawing of the post it handed over failed.
   """
   @type failure ::
-          {:post_gone, post_id :: String.t()}
-          | {:read_event | :read_discord_account | :mention | :reopen_post, reason :: term()}
+          {:read_event | :read_discord_account | :mention | :reopen_post, reason :: term()}
           | {:no_time_to_retry, failure()}
           | DrawEventPost.failure()
 

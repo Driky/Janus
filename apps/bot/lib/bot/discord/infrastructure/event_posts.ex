@@ -144,12 +144,6 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def describe({:no_status_tag, status}),
     do: "the event has no post yet and its status, #{status}, has no tag to create one with"
 
-  def describe({:post_gone, post_id}),
-    do:
-      "the forum post #{post_id} is gone from Discord (a moderator deleted it or its status " <>
-        "card), and no other post can be recorded for the event, so nobody can follow it: " <>
-        "a Janus admin dismisses the held stream message to resume the event"
-
   def describe({step, reason}) when step in [:read_event, :read_discord_account, :record_post],
     do: "the server failed at #{step}: #{inspect(reason)}"
 
