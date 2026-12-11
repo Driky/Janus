@@ -94,8 +94,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
   @typedoc """
   The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
   which it hands an event with no post recorded or cancelled since, with
-  a server that also reads the Person's Discord account
-  (`Bot.Discord.Application.FollowServer`), and posts that also edit a
+  a server that also reads the Person's Discord account and their
+  participation status (`Bot.Discord.Application.FollowServer`), and posts that also edit a
   first message's text alone
   (`c:Bot.Discord.Application.ForumPosts.edit_first_message_text/2`).
   """

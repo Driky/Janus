@@ -14,7 +14,7 @@ The `Event` schema every event operation answers carries `forum_post`, the event
 
 `getPersonalEventView` (`GET /api/events/{event_id}/personal-view`, its `acting_person_id` required) answers the `PersonalEventView` of a Person: the `Event`, their own `participation_status`, null while they have no participation, and the `roster`, `RosterParticipant`s (`person_id`, `display_name`, `discord_user_id`, null for a Person with no Discord account, and `status`), in the order they joined the event, a participant whose Person is gone left out, which the server logs.
 
-`getPersonDiscordAccount` (`GET /api/persons/{person_id}/discord-account`) answers the `PersonDiscordAccount` of a Person: `discord_user_id`, null for a Person with no Discord account. Domain events name Persons by PersonId alone, so a client that mentions one in Discord reads it here; `404` means no Person has the PersonId any more.
+`getPersonDiscordAccount` (`GET /api/persons/{person_id}/discord-account`) answers the `PersonDiscordAccount` of a Person: `discord_user_id`, null for a Person with no Discord account. Domain events name Persons by PersonId alone, so a client that mentions one in Discord reads it here; its `404` (`PersonDiscordAccountNotFound`, `errors.reason` `person_not_found`) means no Person has the PersonId any more, and a `404` without that reason, such as one from a server older than the operation, means nothing about the Person.
 
 ## Domain events
 

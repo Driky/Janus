@@ -45,8 +45,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   card), is not critical: it leaves `critical?/0` out, and its failure is
   logged and moved past, the next domain event about the same thing
   repairing what it missed. A critical handler fails only when its effect
-  could still be had on a retry, or only a Janus admin can settle it, and
-  succeeds when there is nothing to do, since its failure holds back the
+  could still be had on a retry, and succeeds when there is nothing to
+  do, or nothing a retry could do, since its failure holds back the
   Event.
   """
 
