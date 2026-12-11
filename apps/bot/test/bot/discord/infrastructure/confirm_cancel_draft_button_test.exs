@@ -68,6 +68,34 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
     assert ended == :done
   end
 
+  # Someone published the draft and someone cancelled it before this
+  # click: the server answers the event as it is, cancelled, recording
+  # nothing, so this click made no public cancel and must not read as one.
+  test "says nothing was cancelled by this click and the event was cancelled already, when the draft was published and cancelled since" do
+    interaction = button_interaction(@custom_id)
+
+    expected_edit = %{
+      content: "Nothing was cancelled by this click: the event was cancelled already.",
+      components: []
+    }
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :cancel_event, fn @event_id, _request ->
+      {:ok, %{published() | status: "cancelled"}}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :already_cancelled}
+  end
+
   # The draft was published between the confirmation and the click:
   # cancelling it now would be public, which the organizer never agreed
   # to. Nothing is cancelled, and the confirmation becomes the one for a
