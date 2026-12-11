@@ -227,6 +227,16 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert rows == expected_rows
   end
 
+  test "advances the Event version by one with the EventPublished of a publish" do
+    event_id = Uniq.UUID.uuid7()
+    {published, event_published} = published!(event_id)
+    expected_versions = {2, [1, 2]}
+
+    :ok = EctoEventRepository.publish(published, [event_published])
+
+    assert versions(event_id) == expected_versions
+  end
+
   test "fetches a published event equal to the one it stored, with its forum post reference" do
     {published, event_published} = published!(Uniq.UUID.uuid7())
 
