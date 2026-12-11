@@ -110,8 +110,8 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
   end
 
   # The repair path: the EventPublished handler could not draw the post
-  # (it failed for good, or the bot was down past the event), so the
-  # organizer's Refresh draws it, then the card names it.
+  # (the server is still retrying it, or a Janus admin dismissed it), so
+  # the organizer's Refresh draws it, then the card names it.
   test "draws the forum post of a published event that has none, then names it on the card" do
     interaction = button_interaction(@custom_id)
     forum_id = "1578694137836732426"

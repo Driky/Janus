@@ -9,12 +9,11 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   (`Bot.Discord.Infrastructure.EventPosts.draw/1`, which races safely
   with the domain event handlers and the status card edits).
 
-  With no post recorded, as when the `EventPublished` handler failed for
-  good, the draw finds or creates the post, then the event is read again,
-  so the card names the post. Until the event is cancelled, whose handler
-  draws the whole post too, this is how a post the handler could not
-  draw gets drawn. A draw that fails
-  does not fail the card: it shows the event as read, its post on its
+  With no post recorded, as when the `EventPublished` handler failed and
+  the server is still retrying it, the Event frozen meanwhile, the draw
+  finds or creates the post, then the event is read again, so the card
+  names the post: the post is drawn without waiting for the server's
+  next retry. A draw that fails does not fail the card: it shows the event as read, its post on its
   way, and the failure is logged.
 
   With a post recorded, the draw reopens it when it is closed (its lock

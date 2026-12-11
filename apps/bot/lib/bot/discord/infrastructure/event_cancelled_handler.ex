@@ -10,8 +10,9 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
 
   A draft cancelled before it was published has no post: a reader acting
   for no Person does not see it, and nothing is drawn. A published event
-  whose post was never recorded (its `EventPublished` handler failed)
-  gets one: the draw finds it by its post marker or creates it, records
+  whose post was never recorded (its `EventPublished` handler failed
+  and a Janus admin dismissed that domain event, or it failed before that
+  handler was critical) gets one: the draw finds it by its post marker or creates it, records
   it, then closes and locks it.
 
   A run converges, so the handler is idempotent: a second delivery, or a

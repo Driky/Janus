@@ -195,8 +195,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   ## Frozen Events
 
   A critical handler (see `Bot.Discord.Infrastructure.DomainEventHandler`)
-  has a one-time effect that later handlers depend on, so a failure of one
-  must not be moved past: when the dispatcher returns
+  has a one-time effect that later handlers depend on, or one that no
+  later domain event of the Event would repair, so a failure of one must
+  not be moved past: when the dispatcher returns
   `{:critical_failure, error}` for a domain event about an Event (its
   envelope's `event_id`), the process asks the server to freeze that Event
   through `:frozen_events` (`Bot.Discord.Infrastructure.FrozenEvents`,
