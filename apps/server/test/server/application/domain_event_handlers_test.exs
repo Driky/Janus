@@ -12,4 +12,17 @@ defmodule Server.Application.DomainEventHandlersTest do
 
     assert DomainEventHandlers.durable_consumers() == expected
   end
+
+  # A checkpoint, crash record and parked stream messages are kept per
+  # consumer name, and an API client moves its own: a consumer that runs in
+  # the server must never share its name with one.
+  test "names every durable consumer that runs in the server apart from every API client" do
+    api_clients =
+      for {client, _token} <- Application.fetch_env!(:janus_server, :api_tokens),
+          do: Atom.to_string(client)
+
+    names = for {name, :durable, _handler} <- DomainEventHandlers.durable_consumers(), do: name
+
+    assert {names != [], Enum.filter(names, &(&1 in api_clients))} == {true, []}
+  end
 end
