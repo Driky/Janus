@@ -129,6 +129,30 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
              {{:error, :already_took_place}, :took_place, []}
   end
 
+  # The scheduler marks the event between this cancel's read of it,
+  # scheduled, and its write, which the repository then refuses: the
+  # event read again took place, so the cancel is refused as one made
+  # after the marking would be, and the event never reads as off.
+  test "refuses a cancel the scheduler's marking overtook, recording no EventCancelled" do
+    event = publish!()
+    # The draft starts at 18:00 in Paris, 16:00 UTC, for 180 minutes.
+    after_its_end = ~U[2027-06-12 19:00:01Z]
+    batch_size = 100
+
+    LateEventRepository.compete_before_cancel(fn ->
+      MarkEventsTookPlace.run(EctoEventRepository, after_its_end, batch_size)
+    end)
+
+    result =
+      CancelEvent.run(LateEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id
+      })
+
+    assert {result, stored_status(event), recorded("EventCancelled")} ==
+             {{:error, :already_took_place}, :took_place, []}
+  end
+
   # The API spec takes any UUID, and EventIds are UUIDv7s only.
   for {label, event_id} <- [
         {"no event has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"},
