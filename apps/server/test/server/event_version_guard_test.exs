@@ -62,6 +62,7 @@ defmodule Server.EventVersionGuardTest do
         Title.new!("Picnic by the lake"),
         Description.new!(""),
         :call_for_interest,
+        nil,
         nil
       )
 
@@ -75,7 +76,8 @@ defmodule Server.EventVersionGuardTest do
       mode: "call_for_interest",
       starts_at: nil,
       time_zone: nil,
-      duration_minutes: nil
+      duration_minutes: nil,
+      drafted_again_from: nil
     }
 
     :ok = EctoEventRepository.add_draft(event, request, [event_drafted])

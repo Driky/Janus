@@ -106,6 +106,7 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
       transaction_id: 742,
       sequence: 18,
       event_id: envelope_id,
+      event_version: nil,
       type: "EventTookPlace",
       occurred_at: @now,
       payload: %{}
@@ -195,6 +196,7 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
       transaction_id: 742,
       sequence: 18,
       event_id: "0193f1a2-7b3c-7def-8123-000000000001",
+      event_version: 2,
       type: "EventPublished",
       occurred_at: @now,
       payload: %{"event_id" => event.id.value}
@@ -211,6 +213,7 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
       transaction_id: 742,
       sequence: 18,
       event_id: "0193f1a2-7b3c-7def-8123-000000000002",
+      event_version: 3,
       type: "EventTookPlace",
       occurred_at: @now,
       payload: %{"event_id" => event_id}
