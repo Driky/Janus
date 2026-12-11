@@ -29,7 +29,8 @@ defmodule Server.EventPlanning.Application.SetDate do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
     with {:ok, schedule} <- StatedSchedule.parse(input.schedule, now),
-         {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
+         {:ok, event_id} <- event_id(input.event_id),
+         {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
          {:ok, scheduled, recorded} <- Event.set_date(event, schedule, acting_person_id) do
       events.set_date(scheduled, recorded)
@@ -40,5 +41,13 @@ defmodule Server.EventPlanning.Application.SetDate do
   # telling them apart would reveal it.
   defp may_see(event, acting_person_id) do
     if Event.visible_to?(event, acting_person_id), do: :ok, else: {:error, :not_found}
+  end
+
+  # No event has an ID that is no EventId.
+  defp event_id(event_id) do
+    case EventId.new(event_id) do
+      {:ok, event_id} -> {:ok, event_id}
+      {:error, {:invalid, _message}} -> {:error, :not_found}
+    end
   end
 end
