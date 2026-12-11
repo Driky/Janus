@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.EventArchivedHandlerTest do
   use ExUnit.Case, async: true
 
   import Bot.Test.Mailbox
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Domain.Event
@@ -60,6 +61,26 @@ defmodule Bot.Discord.Infrastructure.EventArchivedHandlerTest do
 
     assert EventArchivedHandler.handle_event(event_archived()) == :ok
     assert received_in_order(3) == expected_steps
+  end
+
+  # The dispatcher logs only the shape of what a handler returns, so the
+  # handler logs why, with what fixes it, as an error.
+  test "logs why it could not draw the post, with what fixes it, and returns the failure" do
+    untagged_forum = %{forum() | available_tags: []}
+
+    expected_line =
+      "[error] Drawing the forum post of done event #{@event_id} failed: the forum has no " <>
+        "Done tag (someone renamed or deleted it): run /setup again, which puts the tags " <>
+        "back. The organizer's Refresh on the setup card draws it again."
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open_post()} end)
+    stub(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id -> :ok end)
+
+    {result, log} = with_log(fn -> EventArchivedHandler.handle_event(event_archived()) end)
+
+    assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Done"}}, true}
   end
 
   # The stream hands every domain event to every handler.
