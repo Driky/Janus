@@ -283,15 +283,28 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
   @impl true
   @spec find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t()) :: [Event.t()]
-  def find_by_title(%DiscordServerId{value: discord_server_id}, _reader, name) do
-    Repo.all(
-      from event in EventRecord,
-        where:
-          event.discord_server_id == ^discord_server_id and not is_nil(event.forum_channel_id) and
-            like(event.title, ^"%#{name}%")
+  def find_by_title(%DiscordServerId{value: discord_server_id}, reader, name) do
+    from(event in EventRecord,
+      where: event.discord_server_id == ^discord_server_id and like(event.title, ^"%#{name}%")
     )
+    |> where(^visible_to(reader))
+    |> Repo.all()
     |> Enum.map(&to_domain/1)
   end
+
+  # Event.visible_to?/2 in SQL: an event was published exactly when it has
+  # a forum channel, which every reader sees, while a draft, cancelled or
+  # not, is seen by its organizers only, and by no reader acting for no
+  # Person.
+  defp visible_to(nil = _reader), do: dynamic([event], not is_nil(event.forum_channel_id))
+
+  defp visible_to(%PersonId{value: person_id}),
+    do:
+      dynamic(
+        [event],
+        not is_nil(event.forum_channel_id) or
+          type(^person_id, :binary_id) in event.organizer_ids
+      )
 
   @impl true
   @spec find_draft_request(PersonId.t(), IdempotencyKey.t()) ::
