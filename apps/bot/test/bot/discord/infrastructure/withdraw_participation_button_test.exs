@@ -197,6 +197,51 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButtonTest do
     assert ended == {:refused, :crashed}
   end
 
+  # The server recorded the withdrawal, but the view could not be read
+  # again for the tab, or the tab could not be drawn: the tab stays as it
+  # was, now out of date, and a private message says the member withdrew
+  # and that Refresh shows where they stand. The click did what it was
+  # for, so it ends done.
+  for {label, arrangement} <- [
+        {"the server is unavailable", :read_unavailable},
+        {"the server refuses", :read_rejected},
+        {"the event is no longer available", :read_not_found},
+        {"reading it crashes", :read_crashed}
+      ] do
+    test "says privately the member withdrew and the tab could not be redrawn, and ends done, when reading the view again fails because #{label}" do
+      interaction = button_interaction(@custom_id)
+      expected_message = %{content: WithdrawReply.withdrawn_tab_not_redrawn(), flags: 64}
+      test_pid = self()
+
+      stub(Bot.ServerMock, :withdraw_participation, fn _event_id, _person_id -> :ok end)
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+        {:ok, %{}}
+      end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+      assert ended == :done
+    end
+  end
+
+  defp arrange(:read_unavailable), do: read_view_answers({:error, :unavailable})
+  defp arrange(:read_rejected), do: read_view_answers({:error, :rejected})
+  defp arrange(:read_not_found), do: read_view_answers({:error, :not_found})
+
+  defp arrange(:read_crashed),
+    do:
+      stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
+        raise ArgumentError, "bad port"
+      end)
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :withdraw_participation, fn _event_id, _person_id ->
@@ -208,6 +253,9 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButtonTest do
 
   defp arrange(:resolution_crashed),
     do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
+  defp read_view_answers(answer),
+    do: stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id -> answer end)
 
   defp view do
     %PersonalEventView{
