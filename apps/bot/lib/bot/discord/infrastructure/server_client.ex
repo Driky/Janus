@@ -434,26 +434,18 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     do: declare_interest(event_id, person_id, @timeout_ms)
 
   @doc """
-  Declares a Person's interest like `declare_interest/2`, giving up on an
-  attempt after `timeout_ms` milliseconds, with `client_options` as for
-  `ping/2`. An attempt that timed out, could not reach the server, or got
-  a 5xx, a 408 or a 429 is tried once more, as for `draft_event/3`: the
-  server answers a repeat declaration the same and records nothing more,
-  so a first attempt that committed after all is not told as a failure.
-  Each failed attempt is logged.
+  Declares a Person's interest like `declare_interest/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. A
+  failure is logged. Unlike drafting, whose idempotency key makes a
+  repeat draft nothing, the call is never tried again: a timeout, a lost
+  connection or a 5xx may come after the server committed it, and a retry
+  could then land after a newer answer of the same member, a click on
+  Going, and take them back to Interested. Such a failure is
+  `:unavailable`, and the member's next click is their latest answer.
   """
   @spec declare_interest(String.t(), String.t(), pos_integer(), keyword()) ::
           :ok | {:error, Server.declare_interest_failure()}
   def declare_interest(event_id, person_id, timeout_ms, client_options \\ []) do
-    attempt = fn -> attempt_declare_interest(event_id, person_id, timeout_ms, client_options) end
-
-    # As for draft_event/3.
-    with {:error, {:retry, _reason}} <- attempt.(),
-         {:error, {:retry, _reason}} <- attempt.(),
-         do: {:error, :unavailable}
-  end
-
-  defp attempt_declare_interest(event_id, person_id, timeout_ms, client_options) do
     options = operation_options(timeout_ms, client_options)
     body = %DeclareInterestRequest{acting_person_id: person_id}
 
@@ -468,13 +460,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-
-        failure =
-          if may_pass?(reason),
-            do: {:retry, reason},
-            else: declare_interest_failure(reason, details)
-
-        {:error, failure}
+        {:error, declare_interest_failure(reason, details)}
     end
   end
 
