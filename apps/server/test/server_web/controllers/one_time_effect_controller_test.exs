@@ -40,6 +40,24 @@ defmodule ServerWeb.OneTimeEffectControllerTest do
       assert_operation_response(refused, "claimOneTimeEffect")
       assert json_response(claimed, 200) == %{"claim" => "first"}
     end
+
+    test "answers the 422 the API spec describes to a body that is not a claim, naming each field",
+         %{conn: conn} do
+      expected_pointers = ["/event_id", "/event_version", "/lease_seconds"]
+
+      conn =
+        post_json(conn, ~p"/api/domain-events/consumers/#{@consumer}/one-time-effects/claims", %{
+          "effect" => @effect,
+          "event_id" => "picnic",
+          "event_version" => 0,
+          "claimant" => Ecto.UUID.generate(),
+          "lease_seconds" => 0
+        })
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert fields |> Enum.map(& &1["pointer"]) |> Enum.sort() == expected_pointers
+      assert_operation_response(conn, "claimOneTimeEffect")
+    end
   end
 
   defp claim(conn, consumer, event_id, claimant),
