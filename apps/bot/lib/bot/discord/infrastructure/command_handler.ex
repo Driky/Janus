@@ -49,7 +49,16 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
   @doc "The command's work, once it is acknowledged and the acting Person resolved."
   @callback handle(Interaction.t(), ActingPerson.resolution()) :: InteractionOutcome.work()
 
-  @optional_callbacks handle: 2
+  @doc """
+  The answer to an autocomplete of one of the command's options, which
+  Discord sends on each keystroke: the response that suggests choices,
+  sent as the interaction's one response, its whole answer, and how it
+  ended. No Person is resolved for it, and no work follows.
+  """
+  @callback autocomplete(Interaction.t()) ::
+              {:answered, map(), InteractionOutcome.answer()}
+
+  @optional_callbacks handle: 2, autocomplete: 1
 
   @doc """
   Returns `handlers` when no two of them define a command of the same

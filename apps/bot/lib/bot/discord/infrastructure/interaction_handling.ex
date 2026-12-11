@@ -138,6 +138,27 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   end
 
   @doc """
+  Answers the autocomplete `interaction`, of an option of the command
+  `name`, with the choices its `handler` suggests
+  (`c:Bot.Discord.Infrastructure.CommandHandler.autocomplete/1`), sent as
+  the interaction's one response, its acknowledgement and whole answer.
+  Discord sends one on each keystroke, so the acting Person is not
+  resolved: resolving would register Persons and write to the server per
+  key, and the command's own run resolves the Person anyway. No work
+  follows.
+  """
+  @spec run_autocomplete(module(), Interaction.t(), String.t()) :: InteractionOutcome.t()
+  def run_autocomplete(handler, interaction, name) do
+    subject = "autocomplete of the /#{name} interaction #{interaction.id}"
+
+    with {:ok, {:answered, response, answer}} <-
+           call_handler(subject, :acknowledgement, fn -> handler.autocomplete(interaction) end),
+         :ok <- acknowledge(interaction, subject, response) do
+      answer
+    end
+  end
+
+  @doc """
   Returns `handler` when it implements `behaviour`, and raises an
   `ArgumentError` naming it otherwise. The button and form routers and the consumer
   call it on each handler of their tables once they are compiled (in
