@@ -118,6 +118,45 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
              {{:ok, :held}, {:ok, %{crashes: 1, parked: false}}}
   end
 
+  # A consumer with no checkpoint row yet: the crash report that parks a
+  # stream message has counted the crash, so it holds the crash record,
+  # when the first freeze, on a connection of its own, saves the
+  # checkpoint and goes to clear the crashes it passed. The checkpoint's
+  # lock, which does not need its row, makes the freeze wait for the
+  # report, rather than both wait on each other over the checkpoint row
+  # the report then saves, which Postgres would abort as a deadlock.
+  test "a first freeze waits for a crash report that parks, though the consumer has no checkpoint" do
+    consumer = "consumer_#{System.unique_integer([:positive])}"
+    gathering_id = Ecto.UUID.generate()
+    on_exit(fn -> delete_stored(consumer, gathering_id) end)
+    crashed = record!(gathering_id)
+    failed = record!(gathering_id)
+    crash_error = "** (RuntimeError) boom"
+    park_after_crashes = 3
+
+    for _crash <- 1..(park_after_crashes - 1),
+        do: {:ok, %{parked: false}} = StreamCrashes.report(consumer, crashed, crash_error)
+
+    report =
+      Task.async(fn ->
+        pause_once_after(~r/INSERT INTO domain_events\.stream_crashes/)
+        outcome_of(fn -> StreamCrashes.report(consumer, crashed, crash_error) end)
+      end)
+
+    assert_receive {:locked, report_pid}, 5_000
+
+    freeze =
+      Task.async(fn ->
+        outcome_of(fn -> FrozenEvents.freeze(consumer, failed, gathering_id, @error) end)
+      end)
+
+    :ok = wait_until_a_lock_is_waited_for()
+    send(report_pid, :go)
+
+    assert {Task.await(report), Task.await(freeze)} ==
+             {{:ok, %{crashes: park_after_crashes, parked: true}}, :frozen}
+  end
+
   # A frozen Event whose head's retry is replaying, the replay number 1:
   # its outcome handled is the last, with nothing else held back.
   defp frozen! do
@@ -154,6 +193,44 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
         end,
         nil
       )
+  end
+
+  # Once the calling process ran a query matching `pattern`, it tells the
+  # test and waits, holding what the query locked, until the test lets it
+  # go on.
+  defp pause_once_after(pattern) do
+    test_process = Process.get(:"$callers") |> List.first()
+    task = self()
+    handler_id = {:pause_once_after, task}
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:server, :repo, :query],
+        fn _event, _measurements, metadata, _config ->
+          if self() == task and metadata.query =~ pattern do
+            :telemetry.detach(handler_id)
+            send(test_process, {:locked, task})
+
+            receive do
+              :go -> :ok
+            end
+          end
+        end,
+        nil
+      )
+  end
+
+  # What `fun` answered, `:frozen` for a freeze, or the Postgres error it
+  # raised, so a deadlock shows in the assertion rather than crash the
+  # test.
+  defp outcome_of(fun) do
+    case fun.() do
+      {:ok, %FrozenEventRow{}} -> :frozen
+      answer -> answer
+    end
+  rescue
+    error in Postgrex.Error -> {:raised, error.postgres.code}
   end
 
   # Until a backend waits for a lock, which is the other task waiting for
