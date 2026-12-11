@@ -5,6 +5,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
@@ -83,6 +84,57 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
             stored_status(other)} == {1, [failing.id.value], :scheduled, :took_place}
   end
 
+  # Only a scheduled event is marked, once its end has passed: one under
+  # way has not taken place yet, a tentative date says nothing, a draft
+  # was never published and a cancelled event is off.
+  for {label, setup, now, expected_status} <- [
+        {"a scheduled event under way", :scheduled, ~U[2027-06-12 18:59:59Z], :scheduled},
+        {"a scheduled event at its end", :scheduled, ~U[2027-06-12 19:00:00Z], :scheduled},
+        {"an event gauging interest whose tentative date ended", :gauging_interest,
+         ~U[2027-06-12 19:00:01Z], :gauging_interest},
+        {"a draft whose date ended", :draft, ~U[2027-06-12 19:00:01Z], :draft},
+        {"a cancelled event whose date ended", :cancelled, ~U[2027-06-12 19:00:01Z], :cancelled}
+      ] do
+    test "leaves #{label} as it is, recording nothing" do
+      event = given(unquote(setup))
+
+      outcome =
+        MarkEventsTookPlace.run(EctoEventRepository, unquote(Macro.escape(now)), @batch_size)
+
+      assert {outcome, stored_status(event), recorded("EventTookPlace")} ==
+               {%{marked: 0, failed: []}, unquote(expected_status), []}
+    end
+  end
+
+  defp given(:scheduled), do: publish!()
+  defp given(:draft), do: draft!(@starts_at_local)
+
+  defp given(:gauging_interest) do
+    draft = draft!(@starts_at_local, "call_for_interest")
+
+    {:ok, published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: draft.id.value, acting_person_id: @organizer_id},
+        @now
+      )
+
+    published
+  end
+
+  defp given(:cancelled) do
+    event = publish!()
+
+    {:ok, cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id
+      })
+
+    cancelled
+  end
+
   defp stored_status(event) do
     {:ok, stored} = EctoEventRepository.fetch(event.id)
     stored.status
@@ -111,7 +163,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
     published
   end
 
-  defp draft!(starts_at_local) do
+  defp draft!(starts_at_local, mode \\ "fixed_date") do
     {:ok, event, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
@@ -122,7 +174,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
           discord_server_id: @discord_server_id,
           title: "Picnic by the lake",
           description: "Bring something to share.",
-          mode: "fixed_date",
+          mode: mode,
           schedule: %{
             starts_at_local: starts_at_local,
             time_zone: "Europe/Paris",
