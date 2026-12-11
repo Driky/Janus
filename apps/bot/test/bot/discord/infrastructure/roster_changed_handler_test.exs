@@ -68,6 +68,17 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
     assert expected_field in fields
   end
 
+  # The redraw runs after the handler returned, so its failures are the
+  # status card edits' own and marking the handler critical could not
+  # catch them; the next roster change, a Refresh or a cancel redraws the
+  # counts. The dispatcher reads a handler that leaves the optional
+  # critical?/0 out as not critical.
+  test "is not critical, so a failure is moved past rather than freezing the Event" do
+    Code.ensure_loaded!(RosterChangedHandler)
+
+    refute function_exported?(RosterChangedHandler, :critical?, 0)
+  end
+
   # The stream hands every domain event to every handler. InterestDeclared
   # is followed by a RosterChanged in the same transaction, so redrawing
   # on both would cost a click two edits of the post: the card is redrawn
