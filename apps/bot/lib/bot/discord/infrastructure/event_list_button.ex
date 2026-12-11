@@ -1,0 +1,35 @@
+defmodule Bot.Discord.Infrastructure.EventListButton do
+  @moduledoc """
+  The handler of the buttons under the event list (see
+  `Bot.Discord.Domain.EventList`): Older (`list_older_events:<event_id>`),
+  which shows the events drafted right before the oldest event of the
+  page it sits under. The list is a private card, a snapshot, so a click
+  reads the page from the server at click time, for the Person who
+  clicked, and redraws the list in place: it is acknowledged with a
+  deferred update (type 6) of the message the button sits on.
+  """
+
+  @behaviour Bot.Discord.Infrastructure.ButtonHandler
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.EventList
+  alias Bot.Discord.Infrastructure.ActingMember
+  alias Bot.Discord.Infrastructure.EventListMessage
+
+  @impl Bot.Discord.Infrastructure.ButtonHandler
+  def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
+
+  @impl Bot.Discord.Infrastructure.ButtonHandler
+  def handle(interaction, button_id, {:resolved, _member, person}) do
+    %{server_id: server_id} = ActingMember.ids(interaction)
+    which = {:older_than, ButtonId.event_id(button_id)}
+    {:ok, page} = server().list_events(server_id, person.person_id, which)
+    edit = page |> EventList.card(:paged) |> EventListMessage.edit()
+    {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
+    :done
+  end
+
+  defp server, do: Application.fetch_env!(:bot, :server)
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+end

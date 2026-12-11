@@ -19,6 +19,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   whose call crashes, is logged as an error.
   """
 
+  alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Domain.ModeChoice
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Domain.SetupCard
@@ -30,6 +31,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.DeclareInterestButton
   alias Bot.Discord.Infrastructure.DraftAgainButton
+  alias Bot.Discord.Infrastructure.EventListButton
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.KeepEventButton
@@ -75,7 +77,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.keep_action() => {KeepEventButton, :event},
     StatusCard.declare_interest_action() => {DeclareInterestButton, :event},
     StatusCard.open_event_view_action() => {OpenEventViewButton, :event},
-    OverviewTab.refresh_action() => {RefreshEventViewButton, :event}
+    OverviewTab.refresh_action() => {RefreshEventViewButton, :event},
+    EventList.older_action() => {EventListButton, :event}
   }
 
   # Every handler is a ButtonHandler, which the router runs through
