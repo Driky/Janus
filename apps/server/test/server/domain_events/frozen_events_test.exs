@@ -313,6 +313,27 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "freeze/4, of an Event frozen for order" do
+    # An overlapping bot that read its batch before the Event froze
+    # dispatches a later stream message of it live, and a critical handler
+    # fails on it: a critical failure from then on, whose first retry
+    # waits the first delay, as any critical failure's does.
+    test "sets the next retry the first delay after the critical failure" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      _awaited = record_version!(gathering_id, 1)
+      failed = record_version!(gathering_id, 3)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      first_retry_delay = 30_000
+
+      {:ok, frozen} = FrozenEvents.freeze(consumer, failed, gathering_id, @error)
+
+      assert {frozen.cause, DateTime.diff(frozen.next_retry_at, frozen.updated_at, :millisecond)} ==
+               {"critical_failure", first_retry_delay}
+    end
+  end
+
   describe "the head of a frozen Event" do
     # The Event's order is its versions', not the stream's: a lower version
     # held after a higher one is handled first.
