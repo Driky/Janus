@@ -29,8 +29,12 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
 
     {:ok, bot_user_id} = forums.bot_user_id()
     {:ok, page} = messages.list_messages_after(post_id, WithdrawalNotice.search_from(envelope_id))
-    false = Enum.any?(page, &WithdrawalNotice.posted?(&1, bot_user_id, envelope_id))
-    :ok = messages.create_message(post_id, notice)
-    {:ok, {:posted, unmentionable}}
+
+    if Enum.any?(page, &WithdrawalNotice.posted?(&1, bot_user_id, envelope_id)) do
+      {:ok, {:already_posted, unmentionable}}
+    else
+      :ok = messages.create_message(post_id, notice)
+      {:ok, {:posted, unmentionable}}
+    end
   end
 end
