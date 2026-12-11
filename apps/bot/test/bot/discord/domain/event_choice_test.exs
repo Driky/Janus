@@ -59,6 +59,23 @@ defmodule Bot.Discord.Domain.EventChoiceTest do
     end
   end
 
+  # Discord refuses a choice whose name is over 100 characters, counted
+  # in code points, and the server caps a title at 100 graphemes, which
+  # can be more: an accented letter written as a letter and a combining
+  # accent is one grapheme and two characters. The title is cut on whole
+  # graphemes, ending in an ellipsis, so its date and status still show.
+  test "cuts a title too long for the 100 characters of a choice's name on whole graphemes, keeping its date and status" do
+    accented = "e\u0301"
+    title = String.duplicate(accented, 100)
+    suffix = " · no date · Cancelled"
+    kept_graphemes = div(100 - String.length(suffix) - 1, 2)
+    expected_name = String.duplicate(accented, kept_graphemes) <> "…" <> suffix
+
+    name = EventChoice.choice(entry(%{title: title, status: "cancelled"})).name
+
+    assert name == expected_name
+  end
+
   defp entry(fields) do
     struct!(
       %EventListEntry{
