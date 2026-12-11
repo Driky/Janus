@@ -138,6 +138,16 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert List.last(card.fields) == expected_status_field
   end
 
+  # A Declined viewer is off the roster, which the groups list, so the tab
+  # says in words that they answered Can't make it.
+  test "says a Declined viewer can't make it" do
+    expected_status_field = %{name: "Your status", value: "You can't make it."}
+
+    card = OverviewTab.card(view(%{participation_status: "declined", roster: []}))
+
+    assert List.last(card.fields) == expected_status_field
+  end
+
   # A web-only Person has no Discord account to mention.
   test "names a participant with no Discord account by their display name" do
     roster = [
