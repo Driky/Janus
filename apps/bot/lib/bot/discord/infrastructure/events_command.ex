@@ -34,10 +34,21 @@ defmodule Bot.Discord.Infrastructure.EventsCommand do
   @impl CommandHandler
   def handle(interaction, {:resolved, _member, person}) do
     %{server_id: server_id} = ActingMember.ids(interaction)
-    {:ok, page} = server().list_events(server_id, person.person_id, :first)
-    edit = page |> EventList.card(:first) |> EventListMessage.edit()
-    {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-    :done
+
+    case server().list_events(server_id, person.person_id, :first) do
+      {:ok, page} ->
+        edit = page |> EventList.card(:first) |> EventListMessage.edit()
+        {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
+        :done
+
+      {:error, reason} ->
+        {:ok, _message} =
+          discord_api().edit_interaction_response(interaction, %{
+            content: EventList.not_shown(reason)
+          })
+
+        {:refused, reason}
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)

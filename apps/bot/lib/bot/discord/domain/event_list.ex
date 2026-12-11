@@ -106,6 +106,28 @@ defmodule Bot.Discord.Domain.EventList do
   def refresh_action, do: @refresh
 
   @doc """
+  What the member is told, privately, when the list could not be shown:
+  the server could not be reached or failed, or could not say who acts
+  (`:unavailable`), refused (`:rejected`), or the bot failed
+  (`:crashed`). Running `/events` again is safe, since it only reads.
+  """
+  @spec not_shown(:unavailable | :rejected | :crashed) :: String.t()
+  def not_shown(:unavailable),
+    do:
+      "Could not show the events: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def not_shown(:rejected),
+    do:
+      "Could not show the events: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def not_shown(:crashed),
+    do:
+      "Could not show the events: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
+  @doc """
   The card of `page`, the first page of the list (`:first`) or one paged
   to (`:paged`).
   """
