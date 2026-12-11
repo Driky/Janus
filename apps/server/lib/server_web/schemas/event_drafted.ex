@@ -10,7 +10,8 @@ defmodule ServerWeb.Schemas.EventDrafted do
     DomainEvent.variant_schema(
       "EventDrafted",
       "An organizer drafted an event, private to its organizers until it is published.",
-      EventDraftedData
+      EventDraftedData,
+      :event
     ),
     derive?: false
   )

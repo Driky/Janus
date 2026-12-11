@@ -10,7 +10,8 @@ defmodule ServerWeb.Schemas.EventCancelled do
     DomainEvent.variant_schema(
       "EventCancelled",
       "An organizer cancelled an event.",
-      EventCancelledData
+      EventCancelledData,
+      :event
     ),
     derive?: false
   )

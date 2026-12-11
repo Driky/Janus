@@ -10,7 +10,8 @@ defmodule ServerWeb.Schemas.EventTookPlace do
     DomainEvent.variant_schema(
       "EventTookPlace",
       "A scheduled event took place: its end, its start plus its duration, has passed, and the server's scheduler marked it, so the follow-ups it unlocks, such as remaining expenses, can start. No Person acts.",
-      EventTookPlaceData
+      EventTookPlaceData,
+      :event
     ),
     derive?: false
   )

@@ -10,7 +10,8 @@ defmodule ServerWeb.Schemas.EventPublished do
     DomainEvent.variant_schema(
       "EventPublished",
       "An organizer published an event: it is no longer private to its organizers, and the bot posts it in the Discord server's forum.",
-      EventPublishedData
+      EventPublishedData,
+      :event
     ),
     derive?: false
   )

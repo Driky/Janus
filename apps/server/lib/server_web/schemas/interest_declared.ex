@@ -10,7 +10,8 @@ defmodule ServerWeb.Schemas.InterestDeclared do
     DomainEvent.variant_schema(
       "InterestDeclared",
       "A Person declared interest in a published event: they are on its roster, Interested. A RosterChanged follows it, in the same transaction.",
-      InterestDeclaredData
+      InterestDeclaredData,
+      :event
     ),
     derive?: false
   )

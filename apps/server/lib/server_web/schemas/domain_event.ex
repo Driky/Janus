@@ -55,42 +55,61 @@ defmodule ServerWeb.Schemas.DomainEvent do
   every domain event carries, with `type` fixed to the variant's `title`
   (the discriminator value equals the schema's name), and `data`, the
   variant's own payload, a schema module built with `data_schema/3`.
+
+  `about` says whether the domain event is about an Event (`:event`), as
+  every one is so far, or about none (`:no_event`). A variant about an
+  Event also requires `event_id`, the Event's ID at envelope level; one
+  about none has no such property at all, so the contract says exactly
+  what each variant carries.
   """
-  @spec variant_schema(String.t(), String.t(), module()) :: map()
-  def variant_schema(title, description, data_module) do
+  @spec variant_schema(String.t(), String.t(), module(), :event | :no_event) :: map()
+  def variant_schema(title, description, data_module, about) do
+    {about_properties, about_required} = about_event(about)
+
     %{
       title: title,
       description: description,
       type: :object,
-      properties: %{
-        type: %Schema{
-          type: :string,
-          enum: [title],
-          description: "Which domain event this is; always #{title} for this one."
-        },
-        id: %Schema{
-          type: :string,
-          format: :uuid,
-          description:
-            "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`."
-        },
-        event_id: %Schema{
-          type: :string,
-          format: :uuid,
-          description:
-            "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload."
-        },
-        occurred_at: %Schema{
-          type: :string,
-          format: :"date-time",
-          description: "When the change happened, in RFC 3339."
-        },
-        data: data_module
-      },
-      required: [:type, :id, :event_id, :occurred_at, :data],
+      properties:
+        Map.merge(
+          %{
+            type: %Schema{
+              type: :string,
+              enum: [title],
+              description: "Which domain event this is; always #{title} for this one."
+            },
+            id: %Schema{
+              type: :string,
+              format: :uuid,
+              description:
+                "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`."
+            },
+            occurred_at: %Schema{
+              type: :string,
+              format: :"date-time",
+              description: "When the change happened, in RFC 3339."
+            },
+            data: data_module
+          },
+          about_properties
+        ),
+      required: [:type, :id] ++ about_required ++ [:occurred_at, :data],
       additionalProperties: false
     }
   end
+
+  defp about_event(:event) do
+    event_id = %Schema{
+      type: :string,
+      format: :uuid,
+      description:
+        "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload."
+    }
+
+    {%{event_id: event_id}, [:event_id]}
+  end
+
+  defp about_event(:no_event), do: {%{}, []}
 
   @doc """
   The schema of a variant's `data`, as `OpenApiSpex.schema/2` takes it,
