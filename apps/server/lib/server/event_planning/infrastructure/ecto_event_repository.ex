@@ -343,6 +343,28 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     %{events: events, has_older: beyond != [], has_newer: has_newer}
   end
 
+  # Read oldest first from the cursor, so the page is the events right
+  # before it, then turned newest first; nothing the reader may see lies
+  # between the page and the cursor, so the events older than the page
+  # are those up to the cursor.
+  def list_page(discord_server_id, reader, {:newer_than, %EventId{value: cursor}}, limit) do
+    {events, beyond} =
+      discord_server_id
+      |> visible_in(reader, dynamic([event], event.id > ^cursor))
+      |> order_by([event], asc: event.id)
+      |> limit(^(limit + 1))
+      |> Repo.all()
+      |> Enum.map(&to_domain/1)
+      |> Enum.split(limit)
+
+    has_older =
+      discord_server_id
+      |> visible_in(reader, dynamic([event], event.id <= ^cursor))
+      |> Repo.exists?()
+
+    %{events: Enum.reverse(events), has_older: has_older, has_newer: beyond != []}
+  end
+
   # The events of the Discord server the reader may see that meet
   # `condition`, which every read of a Discord server's events starts
   # from, so they all apply one rule. The visibility comes last, after

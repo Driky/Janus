@@ -63,4 +63,5 @@ defmodule Server.EventPlanning.Application.ListEvents do
 
   defp page(:first), do: :first
   defp page({:older_than, event_id}), do: {:older_than, EventId.new!(event_id)}
+  defp page({:newer_than, event_id}), do: {:newer_than, EventId.new!(event_id)}
 end
