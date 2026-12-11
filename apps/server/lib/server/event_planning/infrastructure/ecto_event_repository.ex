@@ -311,7 +311,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # may see lies between a cursor and the page read from it, so what lies
   # beyond on the cursor's side is whatever the reader may see from the
   # cursor on. The index of the events by Discord server and ID serves
-  # both reads, in either direction.
+  # both reads, in either direction. The first page is one statement, so
+  # one snapshot; a page from a cursor makes two reads, run in one
+  # read-only transaction at REPEATABLE READ so they share one snapshot
+  # too, and what the page says lies beyond it is what lay beyond it when
+  # it was read.
   @impl true
   @spec list_page(DiscordServerId.t(), PersonId.t(), EventRepository.page(), pos_integer()) ::
           EventRepository.event_page()
@@ -321,21 +325,38 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   def list_page(discord_server_id, reader, {:older_than, %EventId{value: cursor}}, limit) do
-    {events, has_older} =
-      read_page(discord_server_id, reader, dynamic([event], event.id < ^cursor), :desc, limit)
+    in_one_snapshot(fn ->
+      {events, has_older} =
+        read_page(discord_server_id, reader, dynamic([event], event.id < ^cursor), :desc, limit)
 
-    has_newer = any_visible?(discord_server_id, reader, dynamic([event], event.id >= ^cursor))
-    %{events: events, has_older: has_older, has_newer: has_newer}
+      has_newer = any_visible?(discord_server_id, reader, dynamic([event], event.id >= ^cursor))
+      %{events: events, has_older: has_older, has_newer: has_newer}
+    end)
   end
 
   # Read oldest first from the cursor, so the page is the events right
   # before it, then turned newest first.
   def list_page(discord_server_id, reader, {:newer_than, %EventId{value: cursor}}, limit) do
-    {events, has_newer} =
-      read_page(discord_server_id, reader, dynamic([event], event.id > ^cursor), :asc, limit)
+    in_one_snapshot(fn ->
+      {events, has_newer} =
+        read_page(discord_server_id, reader, dynamic([event], event.id > ^cursor), :asc, limit)
 
-    has_older = any_visible?(discord_server_id, reader, dynamic([event], event.id <= ^cursor))
-    %{events: Enum.reverse(events), has_older: has_older, has_newer: has_newer}
+      has_older = any_visible?(discord_server_id, reader, dynamic([event], event.id <= ^cursor))
+      %{events: Enum.reverse(events), has_older: has_older, has_newer: has_newer}
+    end)
+  end
+
+  # Postgres takes a transaction's level only before its first query, and
+  # refuses another level in a savepoint: called inside a transaction at a
+  # lower level, this raises rather than read two snapshots.
+  defp in_one_snapshot(reads) do
+    {:ok, result} =
+      Repo.transaction(fn ->
+        _set = Repo.query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        reads.()
+      end)
+
+    result
   end
 
   # At most `limit` events in the ID's `direction`, and whether more lie

@@ -126,7 +126,8 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   @doc """
   The page `page` of at most `limit` of the events of the Discord server
   that `reader`, a Person, may see, newest drafted first (by EventId, a
-  UUIDv7).
+  UUIDv7). Whether events lie beyond it is read from the same snapshot
+  as the page.
   """
   @callback list_page(DiscordServerId.t(), PersonId.t(), page(), pos_integer()) :: event_page()
 

@@ -464,7 +464,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
         )
 
       # The page's read comes first, before the check of what lies beyond.
-      assert_received {:query, sql, params}
+      [{sql, params} | _beyond] = Enum.filter(received_queries(), &read?/1)
       _set = Repo.query!("SET LOCAL enable_seqscan = off")
       _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
       _set = Repo.query!("SET LOCAL enable_sort = off")
@@ -521,7 +521,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   defp received_queries do
     receive do
-      {:query, sql, _params} -> [sql | received_queries()]
+      {:query, sql, params} -> [{sql, params} | received_queries()]
     after
       0 -> []
     end
@@ -529,8 +529,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   # A read is told apart from the transaction's own statements by its
   # verb alone.
-  defp statement("SELECT " <> _read), do: "SELECT"
-  defp statement(sql), do: sql
+  defp statement({"SELECT " <> _read, _params}), do: "SELECT"
+  defp statement({sql, _params}), do: sql
+
+  defp read?(query), do: statement(query) == "SELECT"
 
   defp page(:first, _cursor), do: :first
   defp page(towards, cursor), do: {towards, cursor}
