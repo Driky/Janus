@@ -65,9 +65,24 @@ defmodule Server.Repo.Migrations.AddEventVersion do
     """
 
     execute "ALTER TABLE domain_events.frozen_events ALTER COLUMN cause DROP DEFAULT"
+
+    # A parked stream message copies its outbox row's Event version, as it
+    # copies the rest of the row: the head of a frozen Event is its held
+    # stream message with the lowest Event version. Those parked before
+    # take it from their row where it is still in the outbox.
+    execute "ALTER TABLE domain_events.parked_stream_messages ADD COLUMN event_version bigint"
+
+    execute """
+    UPDATE domain_events.parked_stream_messages AS parked
+    SET event_version = outbox.event_version
+    FROM domain_events.outbox AS outbox
+    WHERE (outbox.transaction_id, outbox.sequence) = (parked.transaction_id, parked.sequence)
+      AND outbox.event_version IS NOT NULL
+    """
   end
 
   def down do
+    execute "ALTER TABLE domain_events.parked_stream_messages DROP COLUMN event_version"
     execute "ALTER TABLE domain_events.frozen_events DROP COLUMN cause"
     execute "DROP INDEX domain_events.outbox_event_version_index"
     execute "ALTER TABLE domain_events.outbox DROP COLUMN event_version"

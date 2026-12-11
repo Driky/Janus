@@ -2,7 +2,8 @@ defmodule Server.DomainEvents.ParkedStreamMessageRow do
   @moduledoc """
   A row of `domain_events.parked_stream_messages`: a stream message one
   consumer moved past without handling it, with what the outbox row said
-  at park time and what the Janus admin did with it since. Read and
+  at park time (its type, envelope ID, the Event it is about and its Event
+  version) and what the Janus admin did with it since. Read and
   written through `Server.DomainEvents.ParkedStreamMessages` only.
 
   `reason` says why: `"crash"`, the consumer's stream process crashed on
@@ -33,6 +34,7 @@ defmodule Server.DomainEvents.ParkedStreamMessageRow do
     field :envelope_id, Ecto.UUID
     field :type, :string
     field :event_id, Ecto.UUID
+    field :event_version, :integer
     field :reason, :string, default: "crash"
     field :frozen_event_id, :integer
     field :error, :string

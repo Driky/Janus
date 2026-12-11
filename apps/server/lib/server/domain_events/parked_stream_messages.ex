@@ -151,6 +151,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       type: copied.type,
       envelope_id: copied.envelope_id,
       event_id: copied.event_id,
+      event_version: copied.event_version,
       error: error,
       crashes: crashes,
       parked_at: now,
@@ -201,6 +202,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
           type: copied.type,
           envelope_id: copied.envelope_id,
           event_id: copied.event_id,
+          event_version: copied.event_version,
           reason: "held",
           frozen_event_id: frozen_event_id,
           error: error,
@@ -335,11 +337,12 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         {%{
            type: row.type,
            envelope_id: row.event_id,
-           event_id: StoredEvent.about_event(row.payload)
+           event_id: StoredEvent.about_event(row.payload),
+           event_version: row.event_version
          }, []}
 
       nil ->
-        {%{type: nil, envelope_id: nil, event_id: nil}, [:no_outbox_row]}
+        {%{type: nil, envelope_id: nil, event_id: nil, event_version: nil}, [:no_outbox_row]}
     end
   end
 
