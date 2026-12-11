@@ -29,6 +29,14 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
     end
   end
 
+  # Without the Person, the place cannot be set for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _form_id, {:unresolved, _member}),
+    do: say_not_set(interaction, :unavailable)
+
+  def handle(interaction, _form_id, :error), do: say_not_set(interaction, :crashed)
+
   defp say_not_set(interaction, reason) do
     message = %{content: PlaceForm.failure(reason), flags: 64}
     {:ok, _message} = discord_api().create_followup_message(interaction, message)
