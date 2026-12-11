@@ -494,6 +494,26 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert event.place == expected_place
   end
 
+  # The cards mark a date tentative as the server says it is: a call for
+  # interest's until one of its organizers sets the date.
+  for tentative? <- [true, false] do
+    test "get_event gives whether the event's date is tentative, #{tentative?}", %{bypass: bypass} do
+      tentative? = unquote(tentative?)
+
+      body =
+        @event_body
+        |> JSON.decode!()
+        |> put_in(["schedule", "tentative"], tentative?)
+        |> JSON.encode!()
+
+      Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}", &respond(&1, 200, body))
+
+      {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+      assert event.schedule.tentative == tentative?
+    end
+  end
+
   # The cards mark the date of a call for interest as tentative.
   for {mode, expected_mode} <- [
         {"fixed_date", :fixed_date},
