@@ -1667,7 +1667,9 @@ defmodule ServerWeb.EventControllerTest do
         {"a draft's organizer", :own_draft, "not_published",
          "The event is not published: it takes no decline while it is a draft."},
         {"a participant of an event that took place", :took_place, "no_longer_open",
-         "The event no longer takes a decline: it took place, is settling up, done or cancelled."}
+         "The event no longer takes a decline: it took place, is settling up, done or cancelled."},
+        {"a participant who withdrew", :withdrawn, "withdrawn",
+         "The Person withdrew from the event: they come back by declaring interest, while the event accepts new attendees, and cannot decline instead."}
       ] do
     test "POST /api/events/:event_id/decline-participation answers the 409 the API spec describes to #{label}, saying #{reason}, recording nothing",
          %{conn: conn, discord_server_id: discord_server_id} do
@@ -1912,6 +1914,21 @@ defmodule ServerWeb.EventControllerTest do
     person_id = register_person!()
     declare_interest!(conn, drafted["event_id"], person_id)
     {drafted["event_id"], person_id}
+  end
+
+  defp arrange_going(:withdrawn, conn, discord_server_id) do
+    published = publish!(conn, discord_server_id)
+    person_id = register_person!()
+    declare_interest!(conn, published["event_id"], person_id)
+
+    conn
+    |> post_json(
+      ~p"/api/events/#{published["event_id"]}/withdraw",
+      withdraw_participation_request(person_id)
+    )
+    |> json_response(200)
+
+    {published["event_id"], person_id}
   end
 
   defp arrange_going(:not_on_roster, conn, discord_server_id),
