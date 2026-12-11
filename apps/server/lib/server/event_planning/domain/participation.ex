@@ -95,7 +95,7 @@ defmodule Server.EventPlanning.Domain.Participation do
   """
   @spec confirm_attendance(Event.t(), PersonId.t(), t()) ::
           {:ok, t(), [AttendanceConfirmed.t() | RosterChanged.t()]}
-          | {:error, :not_scheduled}
+          | {:error, :not_published | :not_scheduled}
   def confirm_attendance(%Event{} = event, %PersonId{} = person_id, participation) do
     with :ok <- Event.takes_going(event),
          do: going(event.id, person_id, participation)

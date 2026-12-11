@@ -164,11 +164,13 @@ defmodule Server.EventPlanning.Domain.Event do
 
   @doc """
   Whether `event` takes a confirmation of Going, as far as the event
-  itself says: only a scheduled one does, its date fixed for good; one
-  gauging interest or picking a date is not scheduled yet
+  itself says: only a scheduled one does, its date fixed for good; a
+  draft does not, since it is not published (`:not_published`), nor one
+  gauging interest or picking a date, not scheduled yet
   (`:not_scheduled`).
   """
-  @spec takes_going(t()) :: :ok | {:error, :not_scheduled}
+  @spec takes_going(t()) :: :ok | {:error, :not_published | :not_scheduled}
+  def takes_going(%__MODULE__{status: :draft}), do: {:error, :not_published}
   def takes_going(%__MODULE__{status: :scheduled}), do: :ok
   def takes_going(%__MODULE__{}), do: {:error, :not_scheduled}
 
