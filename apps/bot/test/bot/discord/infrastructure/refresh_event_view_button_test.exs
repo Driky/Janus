@@ -63,6 +63,28 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButtonTest do
     assert ended == :done
   end
 
+  # The event was deleted, or the Person may no longer see it: the tab
+  # says so, with nothing left to click.
+  test "redraws the tab into a line saying the event is no longer available, and ends refused as not found" do
+    interaction = button_interaction(@custom_id)
+    expected_edit = %{content: OverviewTab.no_longer_available(), embeds: [], components: []}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:error, :not_found}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :not_found}
+  end
+
   defp view do
     %PersonalEventView{
       event: %Event{
