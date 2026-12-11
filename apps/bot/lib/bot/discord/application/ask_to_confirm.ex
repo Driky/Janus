@@ -18,6 +18,12 @@ defmodule Bot.Discord.Application.AskToConfirm do
           user_id != nil,
           do: user_id
 
+    ask(ports, event, request, user_ids)
+  end
+
+  defp ask(_ports, _event, _request, []), do: {:ok, :nobody_to_ask}
+
+  defp ask(ports, event, request, user_ids) do
     messages =
       ConfirmRequest.messages(event.event_id, event.schedule, request.event_version, user_ids)
 
