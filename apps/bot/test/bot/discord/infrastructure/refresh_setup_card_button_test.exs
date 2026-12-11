@@ -73,7 +73,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
         }
     }
 
-    expected_labels = ["Draft again", "Refresh", "Cancel event"]
+    expected_labels = ["Draft again", "Refresh", "Set place", "Cancel event"]
     test_pid = self()
 
     stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, passed} end)

@@ -159,6 +159,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     expected_controls = [
       {"Publish", "publish_event:#{@event_id}"},
       {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Set place", "set_place:#{@event_id}"},
       {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
@@ -183,6 +184,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
       expected_controls = [
         {unquote(expected_label), "#{unquote(expected_action)}:#{@event_id}"},
         {"Refresh", "refresh_setup_card:#{@event_id}"},
+        {"Set place", "set_place:#{@event_id}"},
         {"Cancel event", "cancel_event:#{@event_id}"}
       ]
 
@@ -201,6 +203,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     expected_controls = [
       {"Draft again", "draft_again:#{@event_id}"},
       {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Set place", "set_place:#{@event_id}"},
       {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
@@ -220,6 +223,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     expected_controls = [
       {"Publish", "publish_event:#{@event_id}"},
       {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Set place", "set_place:#{@event_id}"},
       {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
@@ -264,6 +268,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   test "has Refresh and Cancel event once the event is published" do
     expected_controls = [
       {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Set place", "set_place:#{@event_id}"},
       {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
