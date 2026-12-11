@@ -49,15 +49,23 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
     error -> report_run_failure(error, __STACKTRACE__, interval)
   end
 
-  # A failure the database would give again (a missing table or grant, a
-  # bug) is no reason to crash: a restart would only run again at once and
-  # fail the same way, so it is logged as an error and tried again at the
-  # next interval, where it stays visible.
+  # The database away for a moment (Postgres restarting, the pool out of
+  # connections) is routine. Any other failure (a missing table or grant,
+  # a bug) would fail the same way again: a crash would only restart the
+  # process, and its first run, so it is logged as an error and tried
+  # again at the next interval, where it stays visible.
   defp report_run_failure(error, stacktrace, interval) do
-    Logger.error(
-      "marking events as took place failed; it tries again in #{interval} ms: " <>
-        Exception.format(:error, error, stacktrace)
-    )
+    if Feed.retryable?(error) do
+      Logger.warning(
+        "marking events as took place could not run, the database is away; it tries " <>
+          "again in #{interval} ms: " <> Exception.message(error)
+      )
+    else
+      Logger.error(
+        "marking events as took place failed; it tries again in #{interval} ms: " <>
+          Exception.format(:error, error, stacktrace)
+      )
+    end
   end
 
   @doc """
