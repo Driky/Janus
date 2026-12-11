@@ -278,9 +278,11 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   defp read_current(drawn, ports, event) do
     case ports.server.get_event(event.event_id, nil) do
-      {:ok, %Event{status: "cancelled"} = current} -> {:closed_since, current}
-      {:ok, %Event{}} -> drawn
-      {:error, reason} -> {:error, {:read_event, reason}}
+      {:ok, %Event{} = current} ->
+        if Event.post_closed_for_good?(current), do: {:closed_since, current}, else: drawn
+
+      {:error, reason} ->
+        {:error, {:read_event, reason}}
     end
   end
 
