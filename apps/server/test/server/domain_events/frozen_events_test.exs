@@ -950,26 +950,29 @@ defmodule Server.DomainEvents.FrozenEventsTest do
         handler_id,
         [:server, :repo, :query],
         fn _event, _measurements, metadata, _config ->
-          if self() == test_process and String.starts_with?(metadata.query, prefix) do
-            :counters.add(seen, 1, 1)
-
-            case {:counters.get(seen, 1), repeat} do
-              {^nth, :once} ->
-                :telemetry.detach(handler_id)
-                change.()
-
-              {count, :again} when count >= nth ->
-                change.()
-
-              _before ->
-                :ok
-            end
-          end
+          if self() == test_process and String.starts_with?(metadata.query, prefix),
+            do: run_at_count(seen, nth, repeat, handler_id, change)
         end,
         nil
       )
 
     on_exit(fn -> :telemetry.detach(handler_id) end)
+  end
+
+  defp run_at_count(seen, nth, repeat, handler_id, change) do
+    :counters.add(seen, 1, 1)
+
+    case {:counters.get(seen, 1), repeat} do
+      {^nth, :once} ->
+        :telemetry.detach(handler_id)
+        change.()
+
+      {count, :again} when count >= nth ->
+        change.()
+
+      _before ->
+        :ok
+    end
   end
 
   # The SQL of every query `fun` runs in the test's process, in order.
@@ -1007,22 +1010,16 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   # Which row a query locks or writes first, of the ones a crash report and
   # a freeze or a hold take in turn, or nil for any other query.
   defp lock_taken(query) do
-    cond do
-      query =~ ~s|FROM "domain_events"."frozen_events"| and query =~ "FOR UPDATE" ->
-        :frozen_record
+    Enum.find_value(locks(), fn {lock, pattern} -> if query =~ pattern, do: lock end)
+  end
 
-      query =~ ~s|"domain_events"."consumer_positions"| ->
-        :checkpoint
-
-      query =~ "domain_events.stream_crashes" or query =~ ~s|"domain_events"."stream_crashes"| ->
-        :crash_record
-
-      query =~ ~s|"domain_events"."parked_stream_messages"| and
-          (query =~ "FOR UPDATE" or query =~ "INSERT") ->
-        :parked_record
-
-      true ->
-        nil
-    end
+  defp locks do
+    [
+      frozen_record: ~r/FROM "domain_events"\."frozen_events".*FOR UPDATE/s,
+      checkpoint: ~r/"domain_events"\."consumer_positions"/,
+      crash_record: ~r/domain_events"?\."?stream_crashes/,
+      parked_record:
+        ~r/INSERT INTO "domain_events"\."parked_stream_messages"|"domain_events"\."parked_stream_messages".*FOR UPDATE/s
+    ]
   end
 end

@@ -215,18 +215,7 @@ defmodule Server.DomainEvents.FrozenEvents do
           {:ok, :held | :not_frozen} | {:error, other_event()}
   def hold(consumer, %Position{} = position, event_id) when is_binary(consumer) do
     with :ok <- require_about(position, event_id) do
-      {:ok, answer} =
-        Repo.transact(fn ->
-          case lock_frozen(consumer, event_id) do
-            nil ->
-              {:ok, :not_frozen}
-
-            %FrozenEventRow{} = frozen ->
-              :ok = ConsumerPositions.save(consumer, position)
-              {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
-              {:ok, {:held, held, notices}}
-          end
-        end)
+      {:ok, answer} = Repo.transact(fn -> hold_if_frozen(consumer, position, event_id) end)
 
       case answer do
         {:held, held, notices} ->
@@ -236,6 +225,18 @@ defmodule Server.DomainEvents.FrozenEvents do
         :not_frozen ->
           {:ok, :not_frozen}
       end
+    end
+  end
+
+  defp hold_if_frozen(consumer, position, event_id) do
+    case lock_frozen(consumer, event_id) do
+      nil ->
+        {:ok, :not_frozen}
+
+      %FrozenEventRow{} = frozen ->
+        :ok = ConsumerPositions.save(consumer, position)
+        {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
+        {:ok, {:held, held, notices}}
     end
   end
 
