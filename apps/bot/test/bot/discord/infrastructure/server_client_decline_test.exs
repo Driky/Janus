@@ -159,14 +159,6 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
     end
   end
 
-  defp wait_for_the_test_to_end(conn, test_pid) do
-    test_ref = Process.monitor(test_pid)
-
-    receive do
-      {:DOWN, ^test_ref, :process, ^test_pid, _reason} -> conn
-    end
-  end
-
   defp participation_body do
     JSON.encode!(%{"event_id" => @event_id, "person_id" => @person_id, "status" => "declined"})
   end

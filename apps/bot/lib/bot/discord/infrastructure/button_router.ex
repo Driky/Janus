@@ -26,10 +26,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.CancelEventButton
   alias Bot.Discord.Infrastructure.ConfirmAttendanceButton
-  alias Bot.Discord.Infrastructure.DeclineParticipationButton
   alias Bot.Discord.Infrastructure.ConfirmCancelEventButton
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.DeclareInterestButton
+  alias Bot.Discord.Infrastructure.DeclineParticipationButton
   alias Bot.Discord.Infrastructure.DraftAgainButton
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionOutcome

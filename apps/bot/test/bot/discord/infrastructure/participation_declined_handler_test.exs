@@ -44,8 +44,9 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
   # the event as the server counts it now, its Declined count included,
   # with one Discord request, the edit. A Person who had no participation
   # was never on the roster, so no RosterChanged follows their decline,
-  # and this is the only domain event that has the card redrawn. Any other Discord call fails the redraw, since the mocks have no
-  # other expectation, and the card is never edited.
+  # and this is the only domain event that has the card redrawn. Any
+  # other Discord call fails the redraw, since the mocks have no other
+  # expectation, and the card is never edited.
   test "has the status card of the event's post redrawn with the count the server gives, by its edit alone" do
     expected_field = %{name: "Declined", value: "1"}
     test_pid = self()
