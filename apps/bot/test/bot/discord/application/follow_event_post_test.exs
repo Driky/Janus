@@ -75,13 +75,42 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   # A cancelled event's post is closed and locked; reopening it so someone
   # follows an event that is off would be wrong. Interest declared before
   # the cancel is handled after it when its stream message is retried, as
-  # the head of a frozen Event, or replayed.
-  test "follows nothing, touching no post, for a cancelled event" do
+  # the head of a frozen Event, or replayed. The post is read, one Discord
+  # request, to check it is closed and locked, and nothing else is done.
+  test "follows nothing, writing to no post, for a cancelled event whose post is closed and locked" do
     expect(Bot.ServerMock, :get_event, fn @event_id, nil ->
       {:ok, event(%{status: "cancelled"})}
     end)
 
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post(%{archived?: true})} end)
+
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :cancelled}
+  end
+
+  # An earlier run of the follow may have reopened the post the cancel's
+  # run closed and locked, and failed before it could read the event
+  # again (with a second bot of an overlapping deploy having handled the
+  # cancel already): the post found open has its whole post drawn, which
+  # closes and locks it again.
+  test "closes and locks the post of a cancelled event when it finds it open" do
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post(%{archived?: false})} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :cancelled}
+    assert_received :closed_and_locked
   end
 
   # A merge of two Persons will leave one gone, while the domain events
@@ -818,5 +847,21 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
       ],
       flags: 16
     }
+  end
+
+  # The post of a cancelled event, locked, with `changes`.
+  defp post(changes) do
+    struct!(
+      %ForumPost{
+        id: @post_id,
+        owner_id: @bot_user_id,
+        name: "Picnic by the lake",
+        applied_tag_ids: [@cancelled_tag_id],
+        flags: 0,
+        archived?: true,
+        locked?: true
+      },
+      changes
+    )
   end
 end

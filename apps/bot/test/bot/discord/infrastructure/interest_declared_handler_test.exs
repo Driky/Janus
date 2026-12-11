@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Infrastructure.InterestDeclaredHandler
   alias Janus.Client.InterestDeclared
@@ -189,11 +190,26 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
          }}
       end)
 
+      # A cancelled event's post, closed and locked, is left as it is.
+      stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed_post()} end)
+
       {result, log} =
         with_log(fn -> InterestDeclaredHandler.handle_event(interest_declared()) end)
 
       assert {result, log =~ expected_line} == {:ok, true}
     end
+  end
+
+  defp closed_post do
+    %ForumPost{
+      id: @post_id,
+      owner_id: "1578564390074974320",
+      name: "Picnic by the lake",
+      applied_tag_ids: [],
+      flags: 0,
+      archived?: true,
+      locked?: true
+    }
   end
 
   # The event as the server answers a reader acting for no Person.
