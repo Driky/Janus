@@ -1,10 +1,34 @@
 defmodule Bot.Discord.Domain.EventList do
   @moduledoc """
   The event list `/events` shows: a private card listing one page of the
-  events of a Discord server as the viewer may see them, newest drafted
-  first, each in a field of its own, named by its title, with when it
-  starts in the viewer's own zone (Discord timestamp markup), its status
-  in words and the viewer's own status.
+  events of a Discord server as the viewer may see them, at most 25,
+  newest drafted first, as the server pages them
+  (`Bot.Discord.Domain.EventListPage`).
+
+  Each event is a field of its own, named by its title, its markdown
+  escaped so it shows as typed, with when it starts in the viewer's own
+  zone (Discord timestamp markup), marked tentative for a call for
+  interest as every card marks it (`EventCard.marking/1`), or that it has
+  no date yet; its status in words; and the viewer's own status in it,
+  or that they are not on the roster.
+
+  Under it, a dropdown (`open_listed_event`, tied to no event) opens the
+  viewer's personal event view of the event picked, each option the
+  event's title, its date in its own zone (an option renders no
+  timestamp markup) and its status, its value the event's ID. Then
+  Newer (`list_newer_events:<event_id>`, the page's newest event) when
+  newer events lie beyond the page, Older
+  (`list_older_events:<event_id>`, its oldest) when older ones do, and
+  Refresh (`refresh_event_list`, tied to no event), which shows the first
+  page again. The list is a private card, a snapshot, so every click
+  reads the server again.
+
+  A first page with no event says the Discord server has none yet, with
+  nothing to click; a page paged to that holds none says there are no
+  more events this way, with Refresh alone.
+
+  The web app has no event pages yet, so the list carries no link to the
+  same view there.
   """
 
   alias Bot.Discord.Domain.ButtonId
@@ -85,6 +109,21 @@ defmodule Bot.Discord.Domain.EventList do
   The card of `page`, the first page of the list (`:first`) or one paged
   to (`:paged`).
   """
+  #
+  # Discord refuses an embed whose title, description, field names and
+  # values add up to more than 6000 characters, and nothing here checks
+  # the total: each part is bounded instead. A page holds at most 25
+  # events, a field each, within Discord's 25 fields. Worst cases: the
+  # title 6; a field's name 100 (the escaped title, cut); its value about
+  # 105 (the viewer's timestamps of a start in year 9999, 39, with
+  # " (tentative)", 12, then the status, at most 16, and the viewer's,
+  # at most 30, with their separators); so about 5,140 in all, well
+  # within 6000. An empty page's description is under 40. A participation
+  # status the stories to come add (Going, Declined, Withdrawn, Removed)
+  # is shorter than "Not on the roster", so it keeps within this budget.
+  # An option's label is the title cut to 100; its description, a plain
+  # date (at most 31, in UTC with " (tentative)") and a status, is under
+  # 55, so it needs no cut. A property test checks these limits.
   @spec card(EventListPage.t(), :first | :paged) :: t()
   # Discord refuses a dropdown with no option, and an empty first page
   # has nothing to page to.
