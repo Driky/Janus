@@ -113,6 +113,9 @@ defmodule Janus.Client.DomainEventsTest do
     {[value], [decoded]}
   end
 
+  # A nullable field, such as PlaceSet's place: a value of its first type.
+  defp sample({:union, [type | _others]}), do: sample(type)
+
   defp sample({:const, value}), do: {value, value}
   defp sample({:enum, [value | _others]}), do: {value, value}
   defp sample({:string, "date-time"}), do: {@occurred_at, @decoded_occurred_at}
