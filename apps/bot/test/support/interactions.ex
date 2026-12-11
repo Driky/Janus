@@ -22,11 +22,12 @@ defmodule Bot.Test.Interactions do
 
   # Discord's interaction types for a slash command and for a click on a
   # message component, the data type of a slash command, and the component
-  # type of a button.
+  # type of a button and of a string select.
   @application_command 2
   @slash_command 1
   @message_component 3
   @button 2
+  @string_select 3
   @modal_submit 5
   @application_command_autocomplete 4
   @string_option 3
@@ -56,6 +57,30 @@ defmodule Bot.Test.Interactions do
       token: "button-interaction-token",
       guild_id: @guild_id,
       data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: @button},
+      member: member(),
+      user: %User{id: @user_id, username: "ada", global_name: "Ada"}
+    }
+  end
+
+  @doc """
+  A pick in a dropdown whose custom ID is `custom_id`: a message
+  component interaction (type 3) on a string select (component type 3),
+  by the member Ada, with the values of the options she picked, `values`.
+  The custom ID and the values are all the pick says about the dropdown,
+  as after a restart.
+  """
+  def select_interaction(custom_id, values) do
+    %Interaction{
+      id: 1_300_000_000_000_000_012,
+      application_id: 1_200_000_000_000_000_001,
+      type: @message_component,
+      token: "select-interaction-token",
+      guild_id: @guild_id,
+      data: %ApplicationCommandInteractionData{
+        custom_id: custom_id,
+        component_type: @string_select,
+        values: values
+      },
       member: member(),
       user: %User{id: @user_id, username: "ada", global_name: "Ada"}
     }
