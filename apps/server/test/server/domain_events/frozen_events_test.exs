@@ -162,6 +162,22 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert ConsumerPositions.fetch(consumer) == {:ok, later}
     end
+
+    # The Event resumed after the consumer learnt it was frozen: the
+    # consumer handles the stream message as any other.
+    test "answers not_frozen and changes nothing for an Event not frozen for the consumer" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      position = record!(gathering_id)
+
+      answer = FrozenEvents.hold(consumer, position, gathering_id)
+
+      parked =
+        Repo.all(from parked in ParkedStreamMessageRow, where: parked.consumer == ^consumer)
+
+      assert {answer, parked, ConsumerPositions.fetch(consumer)} ==
+               {{:ok, :not_frozen}, [], :none}
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
