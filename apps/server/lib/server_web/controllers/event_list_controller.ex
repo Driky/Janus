@@ -60,21 +60,31 @@ defmodule ServerWeb.EventListController do
   def index(conn, _params) do
     params = conn.private.open_api_spex.params
 
-    {:ok, page} =
-      Server.EventPlanning.list_events(%{
-        discord_server_id: params.discord_server_id,
-        acting_person_id: params.acting_person_id,
-        page: page(params)
-      })
+    with {:ok, page} <- page(params) do
+      {:ok, page} =
+        Server.EventPlanning.list_events(%{
+          discord_server_id: params.discord_server_id,
+          acting_person_id: params.acting_person_id,
+          page: page
+        })
 
-    json(conn, %{
-      events: Enum.map(page.entries, &EventBody.event_list_entry/1),
-      has_older: page.has_older,
-      has_newer: page.has_newer
-    })
+      json(conn, %{
+        events: Enum.map(page.entries, &EventBody.event_list_entry/1),
+        has_older: page.has_older,
+        has_newer: page.has_newer
+      })
+    else
+      {:error, {:invalid, field, message}} ->
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/#{field}", message: message}])
+    end
   end
 
-  defp page(%{older_than: event_id}), do: {:older_than, event_id}
-  defp page(%{newer_than: event_id}), do: {:newer_than, event_id}
-  defp page(_params), do: :first
+  # A page lies on one side of one event, so a request that names both
+  # sides says nothing a page could answer.
+  defp page(%{older_than: _older_than, newer_than: _newer_than}),
+    do: {:error, {:invalid, :newer_than, "cannot be given with older_than"}}
+
+  defp page(%{older_than: event_id}), do: {:ok, {:older_than, event_id}}
+  defp page(%{newer_than: event_id}), do: {:ok, {:newer_than, event_id}}
+  defp page(_params), do: {:ok, :first}
 end
