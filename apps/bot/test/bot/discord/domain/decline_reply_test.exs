@@ -12,4 +12,12 @@ defmodule Bot.Discord.Domain.DeclineReplyTest do
 
     assert DeclineReply.declined() == expected
   end
+
+  # The card offers Can't make it until the event took place or was
+  # cancelled, but a card drawn before can still be clicked.
+  test "says an event that took place or was cancelled takes no more answers" do
+    expected = "This event took place or was cancelled: it takes no more answers."
+
+    assert DeclineReply.no_longer_open() == expected
+  end
 end

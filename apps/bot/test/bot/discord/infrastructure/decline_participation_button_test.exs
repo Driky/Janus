@@ -58,4 +58,36 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
     assert_received {:declined_for, @person_id}
     assert_received {:edited, ^expected_edit}
   end
+
+  # Each refusal of the server is told apart, so the member learns why: an
+  # event deleted or one they may not see; a draft, which has no post, so
+  # no click reaches here today, though the server still answers so for
+  # one; and an event that took place, is settling up, done or cancelled,
+  # from a card drawn before it moved on.
+  for {label, refusal, reply} <- [
+        {"the event is no longer available", :not_found, :no_longer_available},
+        {"the event is not published yet", :not_published, :not_published},
+        {"the event took place or was cancelled", :no_longer_open, :no_longer_open}
+      ] do
+    test "says privately that #{label}, and ends refused as #{refusal}" do
+      interaction = button_interaction(@custom_id)
+      refusal = unquote(refusal)
+      expected_edit = %{content: apply(DeclineReply, unquote(reply), [])}
+      test_pid = self()
+
+      stub(Bot.ServerMock, :decline_participation, fn @event_id, @person_id ->
+        {:error, refusal}
+      end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, refusal}
+    end
+  end
 end
