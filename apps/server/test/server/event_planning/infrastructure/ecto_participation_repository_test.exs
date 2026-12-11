@@ -4,6 +4,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
@@ -46,6 +47,49 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
             Repo.all(from row in OutboxRow, order_by: row.sequence, select: row.type)} ==
              {{:error, :no_longer_open}, {:error, :not_found}, expected_outbox_types}
   end
+
+  # A confirmation of attendance reads the event before it stores the
+  # change: a cancel committed in between must not let Going and its
+  # domain events land on an event that is off.
+  test "refuses to update a participation to Going in an event cancelled since it was read, storing and recording nothing" do
+    event = publish!()
+    interested = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+
+    :ok =
+      EctoParticipationRepository.add(interested, [
+        %InterestDeclared{event_id: event.id, person_id: @person_id},
+        %RosterChanged{event_id: event.id}
+      ])
+
+    {:ok, _cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id
+      })
+
+    going = %{interested | status: :going}
+
+    recorded = [
+      %AttendanceConfirmed{event_id: event.id, person_id: @person_id},
+      %RosterChanged{event_id: event.id}
+    ]
+
+    expected_outbox_types = [
+      "EventDrafted",
+      "EventPublished",
+      "InterestDeclared",
+      "RosterChanged",
+      "EventCancelled"
+    ]
+
+    result = EctoParticipationRepository.update(going, :interested, recorded)
+
+    assert {result, EctoParticipationRepository.fetch(event.id, @person_id), outbox_types()} ==
+             {{:error, :no_longer_open}, {:ok, interested}, expected_outbox_types}
+  end
+
+  defp outbox_types,
+    do: Repo.all(from row in OutboxRow, order_by: row.sequence, select: row.type)
 
   defp publish! do
     {:ok, draft, :drafted} =
