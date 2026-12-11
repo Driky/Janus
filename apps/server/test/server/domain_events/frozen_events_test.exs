@@ -436,6 +436,39 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert log =~ expected_line
     end
 
+    # A lagging overlapping bot held a stream message below the stuck one:
+    # the Janus admin hears the one that cannot be replayed is not the
+    # head, which is retried first, and is not told to dismiss the head,
+    # which may be handled well.
+    test "warns that the held stream message it cannot replay is not the head, naming the head" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      below = record!(gathering_id)
+      stuck = record!(gathering_id)
+      token = Position.to_string(stuck)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, stuck, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      sent_at = DateTime.add(frozen.next_retry_at, 1, :second)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer, sent_at)
+      {:ok, :held} = FrozenEvents.hold(consumer, below, gathering_id)
+      :ok = delete_outbox_row!(stuck)
+      stuck_at = DateTime.add(sent_at, 10 * 60 + 1, :second)
+
+      expected_line =
+        "[warning] cannot replay the held stream message at position #{token} of Event " <>
+          "#{gathering_id} of consumer #{consumer}: its outbox row is gone, so there is " <>
+          "nothing to hand on. It is open again, and the Event stays frozen, retried on the " <>
+          "schedule. It is not the head: the head is the stream message at position " <>
+          "#{Position.to_string(below)}, which is retried first. Once this one is the head, " <>
+          "dismiss it with bin/server eval " <>
+          ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>", "<reason>")'|
+
+      log = capture_log(fn -> 0 = FrozenEvents.retry_due(stuck_at) end)
+
+      assert log =~ expected_line
+    end
+
     # A lagging overlapping bot held a stream message below the stuck one,
     # which cannot be replayed: once it opened again, the head below is
     # retried on the schedule, rather than starved by the stuck one.
