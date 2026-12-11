@@ -120,6 +120,9 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
     case post_each(ports, event.forum_post.post_id, messages) do
       :ok -> {:ok, {:asked, length(user_ids)}}
+      # A moderator deleted the post: nobody can be asked in it, now or on
+      # a retry.
+      {:error, {_step, :unknown_channel}} -> {:ok, {:post_gone, event.forum_post.post_id}}
       {:error, _failure} = failed -> failed
     end
   end
