@@ -324,6 +324,68 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     assert_received :retry_asked
   end
 
+  # Nothing is held back for an Event that is not frozen. The mock has no
+  # expectation for the call, so making it fails the test.
+  test "asks for no retry of an Event that is not frozen once its post is drawn" do
+    interaction = button_interaction(@custom_id)
+    not_frozen = %{recorded_event() | frozen: false}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, not_frozen} end)
+    stub_drawing(not_frozen)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      send(test_pid, :setup_card_edited)
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received :setup_card_edited
+  end
+
+  # The draw repaired nothing, so the scheduled retry is as good as any.
+  # The mock has no expectation for the call, so making it fails the test.
+  test "asks for no retry of a frozen Event when drawing its post fails" do
+    interaction = button_interaction(@custom_id)
+    frozen = %{recorded_event() | frozen: true}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, frozen} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      send(test_pid, :setup_card_edited)
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received :setup_card_edited
+  end
+
+  # The server retries on its schedule all the same, so the organizer sees
+  # the card as after any Refresh; the server client logged why.
+  test "redraws the card and ends done when asking for the frozen Event's retry fails" do
+    interaction = button_interaction(@custom_id)
+    frozen = %{recorded_event() | frozen: true}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, frozen} end)
+    stub_drawing(frozen)
+    expect(Bot.ServerMock, :retry_frozen_event, fn @event_id -> {:error, :unreachable} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      send(test_pid, :setup_card_edited)
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received :setup_card_edited
+    assert ended == :done
+  end
+
   # Drawing the post is a repair: when it fails, the card still redraws,
   # saying the post is on its way, and the log says why.
   test "redraws the card of a published event saying its post is on its way when drawing the post fails" do
