@@ -102,7 +102,8 @@ defmodule Bot.Discord.Application.DraftEventTest do
         person: @person,
         mode: :fixed_date,
         submitted: @submitted,
-        idempotency_key: @idempotency_key
+        idempotency_key: @idempotency_key,
+        drafted_again_from: nil
       },
       changes
     )
