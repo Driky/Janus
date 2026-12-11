@@ -92,6 +92,23 @@ defmodule Bot.Test.Interactions do
   end
 
   @doc """
+  The message `edit` draws, as Discord hands it back in an interaction on
+  it: as JSON, every embed given the type Discord gives an embed a bot
+  sends (`rich`), decoded with string keys, then turned into Nostrum's
+  structs as its gateway does (`Nostrum.Util.safe_atom_map/1`, then
+  `Nostrum.Struct.Message.to_struct/1`), every field Discord left out
+  nil.
+  """
+  def as_handed_back(edit) do
+    edit
+    |> Map.update!(:embeds, fn embeds -> Enum.map(embeds, &Map.put(&1, :type, "rich")) end)
+    |> JSON.encode!()
+    |> JSON.decode!()
+    |> Nostrum.Util.safe_atom_map()
+    |> Message.to_struct()
+  end
+
+  @doc """
   The event list as Discord hands it back with a pick in its dropdown,
   decoded by Nostrum into its structs, every field Discord left out nil:
   an embed of one event, the dropdown in an action row, then Refresh in

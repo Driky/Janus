@@ -1,7 +1,12 @@
 defmodule Bot.Discord.Infrastructure.EventListMessageTest do
   use ExUnit.Case, async: true
 
+  import Bot.Test.Interactions
+
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.EventList
+  alias Bot.Discord.Domain.EventListEntry
+  alias Bot.Discord.Domain.EventListPage
   alias Bot.Discord.Infrastructure.EventListMessage
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -80,5 +85,35 @@ defmodule Bot.Discord.Infrastructure.EventListMessageTest do
     }
 
     assert EventListMessage.edit(card) == expected_edit
+  end
+
+  # A pick hands back the message it came from, the list as Discord
+  # stored it, decoded into Nostrum's structs: drawn again, it is the
+  # list as the bot drew it, but for the embed type Discord adds.
+  test "draws again the list a pick handed back as the bot drew it, its dropdown, Newer, Older and Refresh included" do
+    page = %EventListPage{
+      entries: [
+        %EventListEntry{
+          event_id: @event_id,
+          title: "Picnic by the lake",
+          status: "scheduled",
+          mode: :fixed_date,
+          schedule: nil,
+          participation_status: nil
+        }
+      ],
+      has_older: true,
+      has_newer: true
+    }
+
+    drawn = page |> EventList.card(:paged) |> EventListMessage.edit()
+    embed_type = "rich"
+
+    expected_edit = %{
+      embeds: Enum.map(drawn.embeds, &Map.put(&1, :type, embed_type)),
+      components: drawn.components
+    }
+
+    assert EventListMessage.as_received(as_handed_back(drawn)) == expected_edit
   end
 end
