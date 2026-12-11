@@ -42,6 +42,23 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # Interested is an RSVP answer too: a Going participant who clicks it is
+  # Interested again, a change of their status on the roster.
+  test "makes a Going participant Interested again, recording InterestDeclared, then RosterChanged" do
+    event = event(:scheduled)
+    going = participation(:going)
+    expected_participation = participation(:interested)
+
+    expected_recorded = [
+      %InterestDeclared{event_id: @event_id, person_id: @person},
+      %RosterChanged{event_id: @event_id}
+    ]
+
+    result = Participation.declare_interest(event, @person, going)
+
+    assert result == {:ok, expected_participation, expected_recorded}
+  end
+
   # A draft is seen by its organizers only, and has no post to click on:
   # only the API lets an organizer ask.
   test "refuses interest in a draft as not published" do
