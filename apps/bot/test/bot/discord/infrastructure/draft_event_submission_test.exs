@@ -155,6 +155,37 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     assert ended == :done
   end
 
+  # A call for interest may carry a tentative date, which the server
+  # takes as a fixed date's schedule, the event staying a call for
+  # interest.
+  test "drafts a call for interest with its tentative date from a Call for interest submission with a start" do
+    interaction = modal_submit_interaction("draft_call_for_interest", @submitted)
+    test_pid = self()
+
+    expected_draft = %{
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      mode: :call_for_interest,
+      schedule: %{
+        starts_at_local: "2099-12-12T19:00",
+        duration_minutes: 180,
+        time_zone: "Europe/Paris"
+      }
+    }
+
+    expect(Bot.ServerMock, :draft_event, fn request ->
+      send(test_pid, {:drafted, request.draft})
+      {:ok, drafted_event()}
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:drafted, ^expected_draft}
+    assert ended == :done
+  end
+
   # Each failure edits the reply into what happened and what to do, with a
   # Try again button that opens the form submitted again: Discord cannot
   # open a form in answer to a form. A Draft again form's is the Draft
