@@ -124,6 +124,38 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, :asked_already}
   end
 
+  # Once its last message is posted, the request is completed on the
+  # server, so no later run, a replay or a second bot, posts any of it
+  # again; before the event is read again, so that read failing cannot
+  # leave it claimed.
+  test "completes the request once its last message is posted, before reading the event again" do
+    test_pid = self()
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message ->
+      send(test_pid, :posted)
+      :ok
+    end)
+
+    expect(Bot.ServerMock, :complete_one_time_effect, fn @effect ->
+      send(test_pid, :completed)
+      :ok
+    end)
+
+    # The drawing reads the event twice and the request once before it
+    # posts: the fourth read is the one after.
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      reads = Process.get(:event_reads, 0) + 1
+      Process.put(:event_reads, reads)
+      if reads > 3, do: send(test_pid, :read_again)
+      {:ok, event(%{})}
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
+    assert received_in_order(3) == [:posted, :completed, :read_again]
+  end
+
   # Nobody to ask: those on the roster are all Going already, or have no
   # Discord account. No message is read nor posted.
   test "asks nobody, posting nothing, when nobody Interested has a Discord account" do
