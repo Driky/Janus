@@ -3,17 +3,18 @@ defmodule Bot.ConfigTest do
 
   # The domain event stream hands every domain event to these handlers; an event
   # published is drawn as its forum post, a Person who declares interest
-  # follows it, a change to its roster redraws it, a decline redraws it
-  # too, since one by a Person who had no participation changes the
-  # Declined count and records no RosterChanged, an event cancelled has
-  # its post redrawn, closed and locked, a place set redraws its status
-  # card, and an event archived as done has its post redrawn, closed and
-  # locked. AttendanceConfirmed has no handler: the RosterChanged that
-  # follows it in its transaction redraws the post, once per click.
-  test "hands the domain events the server streams to the EventPublished, InterestDeclared, RosterChanged, ParticipationDeclined, EventCancelled, PlaceSet and EventArchived handlers" do
+  # or confirms Going follows it, a change to its roster redraws it, a
+  # decline redraws it too, since one by a Person who had no participation
+  # changes the Declined count and records no RosterChanged, an event
+  # cancelled has its post redrawn, closed and locked, a place set redraws
+  # its status card, and an event archived as done has its post redrawn,
+  # closed and locked. The RosterChanged that follows AttendanceConfirmed
+  # in its transaction redraws the post, once per click.
+  test "hands the domain events the server streams to the EventPublished, InterestDeclared, AttendanceConfirmed, RosterChanged, ParticipationDeclined, EventCancelled, PlaceSet and EventArchived handlers" do
     expected_handlers = [
       Bot.Discord.Infrastructure.EventPublishedHandler,
       Bot.Discord.Infrastructure.InterestDeclaredHandler,
+      Bot.Discord.Infrastructure.AttendanceConfirmedHandler,
       Bot.Discord.Infrastructure.RosterChangedHandler,
       Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
       Bot.Discord.Infrastructure.EventCancelledHandler,
