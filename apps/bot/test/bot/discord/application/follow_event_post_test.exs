@@ -298,6 +298,16 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:error, {:read_event, reason}}
   end
 
+  test "fails with the read's step when the server refuses to read the Person's Discord account" do
+    reason = :rejected
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    expect(Bot.ServerMock, :get_person_discord_account, fn @person_id -> {:error, reason} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+             {:error, {:read_discord_account, reason}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
