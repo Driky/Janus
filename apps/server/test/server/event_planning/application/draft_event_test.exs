@@ -242,7 +242,8 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
         {"another Discord server", %{discord_server_id: "1100000000000000002"}},
         {"another start", %{schedule: %{starts_at_local: "2027-06-12T19:00"}}},
         {"another zone", %{schedule: %{time_zone: "Europe/London"}}},
-        {"another duration", %{schedule: %{duration_minutes: 120}}}
+        {"another duration", %{schedule: %{duration_minutes: 120}}},
+        {"another mode, the same date tentative", %{mode: "call_for_interest"}}
       ] do
     test "refuses a request with #{label} under a key the acting Person already used", %{
       idempotency_key: idempotency_key
