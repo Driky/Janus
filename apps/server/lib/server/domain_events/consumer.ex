@@ -18,9 +18,9 @@ defmodule Server.DomainEvents.Consumer do
 
   @typedoc """
   How a catch-up ended: every domain event read, or stopped at a crash of
-  the handler, at its position.
+  the handler, at its position, or at the database away.
   """
-  @type outcome :: :caught_up | {:crashed, Position.t()}
+  @type outcome :: :caught_up | {:crashed, Position.t()} | :database_away
 
   @doc """
   Hands every domain event past the checkpoint of `consumer` to `handler`,
@@ -49,6 +49,7 @@ defmodule Server.DomainEvents.Consumer do
           # Parked, it is behind the checkpoint the parking saved.
           :parked -> {:cont, {:ok, Position.of(event)}}
           {:crashed, _position} = crashed -> {:halt, crashed}
+          :database_away -> {:halt, :database_away}
         end
       end)
 
@@ -61,6 +62,9 @@ defmodule Server.DomainEvents.Consumer do
 
       {:crashed, _position} = crashed ->
         crashed
+
+      :database_away ->
+        :database_away
     end
   end
 
@@ -71,14 +75,28 @@ defmodule Server.DomainEvents.Consumer do
       :ok = handler.handle(event)
     catch
       kind, reason ->
-        error = Exception.format(kind, reason, __STACKTRACE__)
-
-        case StreamCrashes.report(consumer, position, error) do
-          {:ok, %{parked: true}} -> :parked
-          {:ok, %{parked: false}} -> {:crashed, position}
-        end
+        if database_away?(kind, reason),
+          do: :database_away,
+          else: report_crash(consumer, position, kind, reason, __STACKTRACE__)
     else
       :ok -> ConsumerPositions.save(consumer, position)
     end
   end
+
+  defp report_crash(consumer, position, kind, reason, stacktrace) do
+    error = Exception.format(kind, reason, stacktrace)
+
+    case StreamCrashes.report(consumer, position, error) do
+      {:ok, %{parked: true}} -> :parked
+      {:ok, %{parked: false}} -> {:crashed, position}
+    end
+  end
+
+  # The database away for a moment (Postgres restarting, the pool out of
+  # connections) is no bug of the handler: it is tried again, never
+  # counted as a crash. DBConnection exits from a checkout, rather than
+  # raising, when the pool it checks out from is gone.
+  defp database_away?(:error, reason), do: is_exception(reason) and Feed.retryable?(reason)
+  defp database_away?(:exit, {_reason, {DBConnection.Holder, :checkout, _args}}), do: true
+  defp database_away?(_kind, _reason), do: false
 end
