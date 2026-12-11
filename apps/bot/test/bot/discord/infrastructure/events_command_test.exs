@@ -152,6 +152,45 @@ defmodule Bot.Discord.Infrastructure.EventsCommandTest do
     assert ended == {:refused, :crashed}
   end
 
+  # Discord refuses the edit once the interaction's token has expired, 15
+  # minutes after the command; a call that exits may still have landed.
+  for {label, edited, expected_line, expected_ending} <- [
+        {"Discord refuses", {:error, :token_expired},
+         "[error] Could not edit the private reply of the /events interaction " <>
+           "1300000000000000004 with the event list: ", {:answer_failed, :done}},
+        {"crashes", :exit,
+         "[error] The call to Discord that edits the private reply of the /events interaction " <>
+           "1300000000000000004 with the event list crashed, so whether Discord got it is " <>
+           "unknown: ** (exit) time out", {:answer_unknown, :done}}
+      ] do
+    test "/events logs a reply whose call #{label}, and ends with its answer failed or unknown" do
+      interaction = command_interaction("events")
+      edited = unquote(Macro.escape(edited))
+      expected_line = unquote(expected_line)
+      expected_ending = unquote(expected_ending)
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+      stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, :first ->
+        {:ok, page([entry()])}
+      end)
+
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+        edit_answer(edited)
+      end)
+
+      {ended, log} =
+        with_interaction_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert {log =~ expected_line, ended} == {true, expected_ending}
+    end
+  end
+
+  defp edit_answer(:exit), do: exit(:timeout)
+  defp edit_answer(refused), do: refused
+
   defp resolved(:crash), do: raise("the resolution crashed")
   defp resolved(failure), do: failure
 
