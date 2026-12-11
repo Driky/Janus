@@ -19,7 +19,8 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
     Outbox,
     ParkedStreamMessageRow,
     ParkedStreamMessages,
-    Position
+    Position,
+    StreamCrashes
   }
 
   alias Server.DomainEventsFixture.WireEvent
@@ -86,6 +87,35 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
     assert {hold_answer, outcome_answer, next.status, next.replay_requested_by,
             Repo.get!(FrozenEventRow, frozen.id).status} ==
              {{:ok, :held}, :ok, "replaying", FrozenEvents.resume(), "frozen"}
+  end
+
+  # The third crash at a held stream message and a hold of a later one of
+  # the same Event take their locks in one order, the frozen record first:
+  # the report waits for the hold, rather than hold the crash record the
+  # hold's checkpoint save needs while it waits for the frozen record,
+  # which Postgres would abort as a deadlock. The hold saved the checkpoint
+  # past the crashes, which clears their count, so the report counts one.
+  test "a third crash at a held stream message waits for a hold of the same Event, and counts afresh" do
+    %{consumer: consumer, gathering_id: gathering_id, head: head} = frozen!()
+    later = record!(gathering_id)
+    crash_error = "** (RuntimeError) boom"
+
+    for _crash <- 1..2,
+        do: {:ok, %{parked: false}} = StreamCrashes.report(consumer, head, crash_error)
+
+    hold =
+      Task.async(fn ->
+        pause_once_locked()
+        FrozenEvents.hold(consumer, later, gathering_id)
+      end)
+
+    assert_receive {:locked, hold_pid}, 5_000
+    report = Task.async(fn -> StreamCrashes.report(consumer, head, crash_error) end)
+    :ok = wait_until_a_lock_is_waited_for()
+    send(hold_pid, :go)
+
+    assert {Task.await(hold), Task.await(report)} ==
+             {{:ok, :held}, {:ok, %{crashes: 1, parked: false}}}
   end
 
   # A frozen Event whose head's retry is replaying, the replay number 1:
