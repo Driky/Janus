@@ -22,10 +22,24 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    {:ok, view} = ReadPersonalEventView.run(server(), ButtonId.event_id(button_id), person)
-    edit = view |> OverviewTab.card() |> OverviewTabMessage.edit()
+    case ReadPersonalEventView.run(server(), ButtonId.event_id(button_id), person) do
+      {:ok, view} ->
+        edit_tab(interaction, view |> OverviewTab.card() |> OverviewTabMessage.edit(), :done)
+
+      # No event the Person may see: the tab says so, with nothing left
+      # to click.
+      {:error, :not_found} ->
+        edit_tab(
+          interaction,
+          %{content: OverviewTab.no_longer_available(), embeds: [], components: []},
+          {:refused, :not_found}
+        )
+    end
+  end
+
+  defp edit_tab(interaction, edit, answer) do
     {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-    :done
+    answer
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
