@@ -227,11 +227,14 @@ defmodule Server.EventPlanning.Domain.Event do
   @doc """
   Whether `reader`, a Person or nil for a reader acting for no Person, may
   see `event`. A draft is private to its organizers until it is
-  published; once published, every reader sees it.
+  published; once published, every reader sees it. A draft cancelled
+  before it was published was never public, and stays private to its
+  organizers: an event was published exactly when it has a forum post
+  reference.
   """
   @spec visible_to?(t(), PersonId.t() | nil) :: boolean()
   # A reader acting for no Person organizes nothing.
-  def visible_to?(%__MODULE__{status: :draft}, nil = _reader), do: false
-  def visible_to?(%__MODULE__{status: :draft} = event, reader), do: organizer?(event, reader)
+  def visible_to?(%__MODULE__{forum_post: nil}, nil = _reader), do: false
+  def visible_to?(%__MODULE__{forum_post: nil} = event, reader), do: organizer?(event, reader)
   def visible_to?(%__MODULE__{}, _reader), do: true
 end
