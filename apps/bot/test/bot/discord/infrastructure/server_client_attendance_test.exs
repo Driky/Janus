@@ -3,6 +3,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientAttendanceTest do
   # environment, which the client reads.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Bot.Discord.Infrastructure.ServerClient
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -38,6 +40,49 @@ defmodule Bot.Discord.Infrastructure.ServerClientAttendanceTest do
 
       assert_received {:sent, ^expected_body}
       assert result == :ok
+    end
+  end
+
+  describe "confirm_attendance gives a coarse reason and logs why the server did not record it" do
+    for {label, status, body, expected_reason} <- [
+          {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+          {"a draft its organizer sees", 409,
+           ~s({"errors":{"detail":"Not published.","reason":"not_published"}}), :not_published},
+          {"an event that no longer takes Going", 409,
+           ~s({"errors":{"detail":"No longer open.","reason":"no_longer_open"}}),
+           :no_longer_open},
+          {"an event not scheduled yet", 409,
+           ~s({"errors":{"detail":"Not scheduled.","reason":"not_scheduled"}}), :not_scheduled},
+          {"a Person not on the roster", 409,
+           ~s({"errors":{"detail":"Not on the roster.","reason":"not_on_roster"}}),
+           :not_on_roster},
+          {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
+          {"a refusal of the bot's request", 422, ~s({"errors":{"detail":"x"}}), :rejected},
+          {"a conflict it does not describe", 409, ~s({"errors":{"detail":"Conflict"}}),
+           :rejected},
+          # A reason a newer server adds is outside the enum the client
+          # decodes, so the body is kept raw, as for any refusal.
+          {"a conflict reason it does not know", 409,
+           ~s({"errors":{"detail":"Full.","reason":"full"}}), :rejected}
+        ] do
+      test "when the server answers #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_reason = unquote(expected_reason)
+
+        expected_line =
+          "[warning] Confirming the attendance of Person #{@person_id} at event #{@event_id} at #{base_url} failed: "
+
+        Bypass.expect_once(
+          bypass,
+          "POST",
+          "/api/events/#{@event_id}/confirm-attendance",
+          &respond(&1, unquote(status), unquote(body))
+        )
+
+        {result, log} =
+          with_log(fn -> ServerClient.confirm_attendance(@event_id, @person_id) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
     end
   end
 
