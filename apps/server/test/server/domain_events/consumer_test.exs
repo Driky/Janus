@@ -389,6 +389,38 @@ defmodule Server.DomainEvents.ConsumerTest do
                {:database_away, "replaying", nil}
     end
 
+    # Its effect is applied, so the replay is not given back: it stays
+    # replaying with no outcome, which nothing settles until a Janus admin
+    # asks for it again, and the warning names it.
+    test "warns that a replay whose outcome it could not report stays replaying until a Janus admin asks for it again" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      payload = %{"notebook" => notebook, "body" => "Bring the tent"}
+      {:ok, :recorded, [parked]} = record_sent(payload)
+      position = Position.of(parked)
+      failure = %DBConnection.ConnectionError{message: "the connection to Postgres was lost"}
+      :ok = ReportReplayFails.fail_with(failure)
+
+      expected_line =
+        "[warning] consumer #{consumer} handed the replay at position " <>
+          "#{Position.to_string(position)} to its handler but could not report how it " <>
+          "went, the database is away, so it stays replaying with no outcome until a " <>
+          "Janus admin asks for it again: "
+
+      {_parked, _log} =
+        with_log(fn ->
+          for _crash <- 1..3, do: StreamCrashes.report(consumer, position, "an earlier crash")
+          ParkedStreamMessages.replay(consumer, position, "ada", wake: false)
+        end)
+
+      {outcome, log} =
+        with_log(fn ->
+          Consumer.catch_up(consumer, ConsumerSpy, parked_stream_messages: ReportReplayFails)
+        end)
+
+      assert {outcome, log =~ expected_line} == {:database_away, true}
+    end
+
     # A missing table or grant fails every read the same way: the consumer
     # says so as an error and lives on, rather than crash its process,
     # which would only restart it to fail the same way. Postgres's error
