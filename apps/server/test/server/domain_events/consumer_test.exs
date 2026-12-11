@@ -176,6 +176,31 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       assert log =~ expected_line
     end
+
+    # The telemetry event to alert on before a third crash parks it.
+    test "emits a telemetry event for each crash of its handler, with the crashes in a row" do
+      crash_event = [:server, :domain_events, :consumer, :crash]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [crash_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["crash"]
+      :ok = ConsumerPositions.save(consumer, Feed.last_position())
+
+      {:ok, _note_ids, [crashing]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      expected_metadata = %{
+        consumer: consumer,
+        position: Position.to_string(Position.of(crashing)),
+        type: "NoteWritten",
+        parked: false
+      }
+
+      {_outcome, _log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
+
+      assert_received {^crash_event, ^telemetry_ref, %{count: 1, crashes: 1}, ^expected_metadata}
+    end
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
