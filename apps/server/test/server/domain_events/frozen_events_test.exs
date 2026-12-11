@@ -260,6 +260,27 @@ defmodule Server.DomainEvents.FrozenEventsTest do
               replaying.replay_requested_by, Repo.get!(FrozenEventRow, frozen.id).retries} ==
                {1, "replaying", 2, nil, FrozenEvents.automatic_retry(), 2}
     end
+
+    test "warns that a head asked for again may be handled twice" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      sent_at = DateTime.add(frozen.next_retry_at, 1, :second)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer, sent_at)
+      stuck_at = DateTime.add(sent_at, 10 * 60 + 1, :second)
+
+      expected_line =
+        "[warning] asked again for the replay of the head of Event #{gathering_id} of consumer " <>
+          "#{consumer}, the stream message at position #{Position.to_string(head)}: its replay " <>
+          "was sent at #{DateTime.to_iso8601(sent_at)} and has no outcome yet, so the consumer " <>
+          "may have stopped while it handled it, and may handle it twice"
+
+      log = capture_log(fn -> 1 = FrozenEvents.retry_due(stuck_at) end)
+
+      assert log =~ expected_line
+    end
   end
 
   describe "the outcome handled of a held record's replay" do
