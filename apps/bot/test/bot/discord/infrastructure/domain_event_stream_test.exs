@@ -859,6 +859,36 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "a stream message of a frozen Event" do
+    # The log says where each stream message of a frozen Event went, so a
+    # gap in what the handlers logged reads as held back, not lost.
+    @tag :capture_log
+    test "is logged at info as held back behind the Event's head", context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000004602")
+      position = "7421-72"
+
+      expected_line =
+        "Held back the stream message at position #{position} (RosterChanged, envelope ID " <>
+          "#{event.id}) of frozen Event #{event.event_id}: the server hands it on once the " <>
+          "Event's earlier stream messages are handled."
+
+      stub(Bot.FrozenEventsMock, :hold_stream_message, fn "bot", _position, _id, _c ->
+        {:ok, :held}
+      end)
+
+      serve_script(context, [
+        {:last, ["event: held\n" <> message(position, roster_changed_json(event.id))]}
+      ])
+
+      LogForwarder.forward_to_self()
+
+      _stream = start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {:log, :info, ^expected_line}, @network_wait
+      finish(context)
+    end
+  end
+
   describe "an event: held message" do
     # The server marks the stream messages of an Event frozen for the bot,
     # which a restarted or an overlapping bot does not know is frozen.
