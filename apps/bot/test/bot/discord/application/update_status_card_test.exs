@@ -367,6 +367,51 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
   end
 
+  # The same race with the archiving: the update read the event took
+  # place and its edit of the open post landed after the archiving's run
+  # edited the card and before that run closed the post. The event read
+  # again is done: its whole post is drawn, closed and locked again.
+  test "draws the whole post of an event done since it read it once it edited the card of the open post" do
+    stale = event(%{status: "took_place"})
+    done = %{stale | status: "done"}
+
+    closed_by_archiving = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: stale.title,
+      applied_tag_ids: [@done_tag_id],
+      flags: 0,
+      archived?: true,
+      locked?: true
+    }
+
+    expected_last_card = %{embed: StatusCard.card(done)}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, done} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed_by_archiving} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:card_redrawn, message})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
+    assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
+  end
+
   # The read after the reopen is what tells the update the event was
   # cancelled since it first read it: refused for good, the update fails
   # with it, and the next change to the roster, or Refresh, repairs the
