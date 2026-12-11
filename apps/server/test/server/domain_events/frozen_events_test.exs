@@ -821,8 +821,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       end
 
       # After the read again that lock_of_held makes once it found nothing
-      # to lock.
-      run_after_query(~s|SELECT p0."frozen_event_id"|, 2, held_now)
+      # to lock, and from then on, as a committed hold stays.
+      run_after_query(~s|SELECT p0."frozen_event_id"|, 2, held_now, :again)
 
       {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, raced, @janus_admin, @reason)
 
@@ -934,10 +934,13 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   # never wait on each other's rows.
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
 
-  # Runs `change` once, in the test's process and so in its transaction,
-  # right after the `nth` query of the test's process whose SQL starts with
+  # Runs `change` in the test's process and so in its transaction, right
+  # after the `nth` query of the test's process whose SQL starts with
   # `prefix`: a change another transaction commits between two queries.
-  defp run_after_query(prefix, nth, change) do
+  # `:again` runs it after each later one too, so that a rollback of the
+  # transaction that ran it, which a committed change survives, does not
+  # undo it for the queries that come after.
+  defp run_after_query(prefix, nth, change, repeat \\ :once) do
     test_process = self()
     handler_id = {:run_after_query, test_process}
     seen = :counters.new(1, [])
@@ -950,9 +953,16 @@ defmodule Server.DomainEvents.FrozenEventsTest do
           if self() == test_process and String.starts_with?(metadata.query, prefix) do
             :counters.add(seen, 1, 1)
 
-            if :counters.get(seen, 1) == nth do
-              :telemetry.detach(handler_id)
-              change.()
+            case {:counters.get(seen, 1), repeat} do
+              {^nth, :once} ->
+                :telemetry.detach(handler_id)
+                change.()
+
+              {count, :again} when count >= nth ->
+                change.()
+
+              _before ->
+                :ok
             end
           end
         end,
