@@ -21,7 +21,7 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   def handle_event(%InterestDeclared{data: %{event_id: event_id, person_id: person_id}}) do
     case EventPosts.follow(event_id, person_id) do
       {:ok, outcome} ->
-        log_outcome(event_id, outcome)
+        log_outcome(event_id, person_id, outcome)
 
       {:error, failure} = failed ->
         Logger.error(
@@ -38,7 +38,7 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   # The Person follows already: the redraw of the card on the
   # RosterChanged recorded after InterestDeclared clears the text. The
   # line names the event and the post, never the member.
-  defp log_outcome(event_id, {:mention_left, post_id, reason}) do
+  defp log_outcome(event_id, _person_id, {:mention_left, post_id, reason}) do
     Logger.warning(
       "The mention that made a Person follow the forum post #{post_id} of event #{event_id} " <>
         "is left on its status card: Discord refused to edit it away (#{inspect(reason)}). " <>
@@ -46,5 +46,18 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
     )
   end
 
-  defp log_outcome(_event_id, _outcome), do: :ok
+  defp log_outcome(_event_id, _person_id, :followed), do: :ok
+
+  # Nothing to follow is no failure: the Event is not frozen over it.
+  defp log_outcome(event_id, person_id, nothing_to_follow) do
+    Logger.info(
+      "Person #{person_id}, who declared interest in event #{event_id}, follows nothing: " <>
+        "#{why_nothing(nothing_to_follow)}."
+    )
+  end
+
+  defp why_nothing(:no_discord_account), do: "the Person has no Discord account"
+  defp why_nothing(:no_person), do: "no Person has the PersonId any more"
+  defp why_nothing(:not_published), do: "the event is not published, or gone"
+  defp why_nothing(:cancelled), do: "the event is cancelled, its post closed"
 end
