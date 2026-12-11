@@ -156,11 +156,26 @@ defmodule Bot.Discord.Application.FollowEventPost do
   defp cancelled_result({:error, _failure}), do: {:ok, :cancelled}
 
   # A failure that may pass runs the follow once more, whole: every step
-  # is idempotent.
+  # is idempotent. The retry knows whether the first attempt reopened the
+  # post, so it closes and locks again that of an event it finds
+  # cancelled.
   defp follow_with_retry(ports, event_id, person_id) do
-    Retry.once(ports, follow(ports, event_id, person_id), fn ->
-      follow(ports, event_id, person_id)
+    {first, reopened?} = attempt(ports, event_id, person_id, false)
+
+    Retry.once(ports, first, fn ->
+      {retried, _reopened?} = attempt(ports, event_id, person_id, reopened?)
+      retried
     end)
+  end
+
+  # An attempt's result, and whether this attempt or an earlier one
+  # reopened the post.
+  defp attempt(ports, event_id, person_id, reopened_before?) do
+    case follow(ports, event_id, person_id) do
+      {:reopened, result} -> {result, true}
+      {:ok, :cancelled} when reopened_before? -> {{:cancelled_since, {:ok, :cancelled}}, true}
+      result -> {result, reopened_before?}
+    end
   end
 
   # The stream kills the handler at the deadline, maybe between the
@@ -230,7 +245,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
       # The post it reopened may be the one a cancel's run closed and
       # locked: whatever stopped the follow, the event is read again.
       {stopped, true = _reopened?} ->
-        read_again(ports, event, stopped)
+        {:reopened, read_again(ports, event, stopped)}
 
       {stopped, false = _reopened?} ->
         stopped
