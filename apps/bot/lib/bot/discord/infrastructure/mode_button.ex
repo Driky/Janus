@@ -2,7 +2,8 @@ defmodule Bot.Discord.Infrastructure.ModeButton do
   @moduledoc """
   The handler of the buttons that choose a new event's mode
   (`Bot.Discord.Domain.ModeChoice`): Fixed date (`draft_event`) opens the
-  New event form. It answers as `Bot.Discord.Infrastructure.NewEventForm`
+  New event form, and Call for interest (`draft_call_for_interest`) the
+  Call for interest form. It answers as `Bot.Discord.Infrastructure.NewEventForm`
   does for the mode of the button clicked.
   """
 

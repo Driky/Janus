@@ -12,6 +12,7 @@ defmodule Bot.Discord.Domain.ModeChoice do
   # README's "Buttons"). A button's actions are routed apart from a form's,
   # so each button shares the name of the form it opens.
   @fixed_date "draft_event"
+  @call_for_interest "draft_call_for_interest"
 
   @doc """
   The action of the button that opens the form of the mode `mode`. Never
@@ -19,8 +20,10 @@ defmodule Bot.Discord.Domain.ModeChoice do
   """
   @spec action(DraftEventForm.mode()) :: String.t()
   def action(:fixed_date), do: @fixed_date
+  def action(:call_for_interest), do: @call_for_interest
 
   @doc "The mode whose form the button of the action `action` opens."
   @spec mode(String.t()) :: DraftEventForm.mode()
   def mode(@fixed_date), do: :fixed_date
+  def mode(@call_for_interest), do: :call_for_interest
 end

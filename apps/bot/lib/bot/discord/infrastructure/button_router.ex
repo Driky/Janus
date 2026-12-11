@@ -59,6 +59,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     "ping" => {PingButton, :no_event},
     StartHere.new_event_action() => {NewEventButton, :no_event},
     ModeChoice.action(:fixed_date) => {ModeButton, :no_event},
+    ModeChoice.action(:call_for_interest) => {ModeButton, :no_event},
     StartHere.my_to_do_list_action() => {StartHereButtons, :no_event},
     SetupCard.refresh_action() => {RefreshSetupCardButton, :event},
     SetupCard.publish_action() => {PublishEventButton, :event},
