@@ -458,6 +458,18 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.create_message(@post_id, notice) == :ok
   end
 
+  # A duplicate withdrawal notice is deleted by its ID in its post; the
+  # bot deletes only its own messages, which takes no permission.
+  test "delete_message deletes the message in the post" do
+    message_id = "1320598918551044201"
+
+    expect(Bot.DiscordApiMock, :delete_message, fn
+      1_578_694_137_836_750_001, 1_320_598_918_551_044_201 -> {:ok}
+    end)
+
+    assert ForumThreads.delete_message(@post_id, message_id) == :ok
+  end
+
   # Closed posts come newest first. An event's post the bot created but
   # could not record is recent, so one page is all it reads; an unrecorded
   # post deep in the archive is not looked for.
