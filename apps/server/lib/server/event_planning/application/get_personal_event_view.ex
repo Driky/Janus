@@ -59,10 +59,10 @@ defmodule Server.EventPlanning.Application.GetPersonalEventView do
   # The two reads share no transaction, so a participation stored between
   # them would show the Person on the roster yet with none, or the other
   # way. The roster decides: a Person on it gets their participation from
-  # it, and one off it only a participation that keeps them off it (so
-  # far none does, so they get none). One read apart that would put them
-  # on it was stored after the roster was read, and the next view shows
-  # it.
+  # it, and one off it only a participation that keeps them off it, a
+  # Declined one, read apart. One read apart that would put them on it
+  # was stored after the roster was read: they get none, and the next
+  # view shows it.
   defp participation(participations, event, roster, person_id) do
     case Enum.find(roster, &(&1.person_id == person_id)) do
       %Participation{} = participation -> participation
