@@ -169,6 +169,20 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert card.controls == expected_controls
   end
 
+  for {label, beyond, expected_labels} <- [
+        {"nothing", %{}, ["Refresh"]},
+        {"older events only", %{has_older: true}, ["Older", "Refresh"]},
+        {"newer events only", %{has_newer: true}, ["Newer", "Refresh"]}
+      ] do
+    test "offers no way to a side of the page with no event beyond it, when #{label} lies beyond" do
+      expected_labels = unquote(expected_labels)
+
+      card = EventList.card(page([entry(%{})], unquote(Macro.escape(beyond))), :paged)
+
+      assert Enum.map(card.controls, & &1.label) == expected_labels
+    end
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
