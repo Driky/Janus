@@ -302,8 +302,20 @@ defmodule Server.DomainEvents.FrozenEvents do
     {:ok, answer} =
       Repo.transact(fn -> {:ok, retry_frozen_now(lock_frozen(consumer, event_id), now)} end)
 
+    :ok = announce_retry_now(answer, consumer, event_id, now)
     {:ok, answer}
   end
+
+  # After the commit, never inside the transaction.
+  defp announce_retry_now(:retry_due, consumer, event_id, now) do
+    Logger.info(
+      "asked for the next retry of Event #{event_id} of consumer #{consumer} now: it is due at " <>
+        "#{DateTime.to_iso8601(now)}, so the retry job asks for the replay of its head at its " <>
+        "next tick"
+    )
+  end
+
+  defp announce_retry_now(_nothing_to_do, _consumer, _event_id, _now), do: :ok
 
   defp retry_frozen_now(nil, _now), do: :not_frozen
 
