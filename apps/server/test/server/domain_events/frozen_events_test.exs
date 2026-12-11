@@ -657,6 +657,33 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert Repo.get!(FrozenEventRow, frozen.id).alerted_at == nil
     end
 
+    # The retry asked for now spent, the schedule goes on: the next
+    # automatic retry counts, and its failure reaches the threshold.
+    test "counts the automatic retry after its failed replay, alerting at the threshold" do
+      alert_event = [:server, :domain_events, :frozen_event, :alert]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries(consumer, head, frozen, 4)
+      now = DateTime.utc_now()
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+      1 = FrozenEvents.retry_due(now)
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, @error})
+      1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 6, {:failed, @error})
+
+      replayed = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      assert {replayed.replay_requested_by, Repo.get!(FrozenEventRow, frozen.id).retries} ==
+               {FrozenEvents.automatic_retry(), 5}
+
+      assert_received {^alert_event, ^telemetry_ref, %{retries: 5}, %{consumer: ^consumer}}
+    end
+
     # The retry job is the one path that asks for replays: it finds the
     # retry due at its next tick.
     test "has the retry job ask for the head's replay at its next tick" do
