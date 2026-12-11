@@ -661,13 +661,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   # The envelope IDs the process remembers do not skip a replay: it was
-  # asked for. A handler failure is caught by the dispatcher, as on the
-  # stream, so the replay is handled.
+  # asked for. A failure of a handler that is not critical is caught by the
+  # dispatcher, as on the stream, so the replay is handled; a critical
+  # one's makes it failed, so a frozen Event stays frozen and its head is
+  # retried.
   defp replay_outcome(envelope, position, state) do
     case decode_envelope(envelope) do
       {:ok, event} ->
-        :ok = state.dispatcher.dispatch(event, position, state.dispatch_options)
-        :handled
+        case state.dispatcher.dispatch(event, position, state.dispatch_options) do
+          :ok -> :handled
+          {:critical_failure, error} -> {:failed, error}
+        end
 
       {:unknown_type, _envelope_id, type} ->
         {:failed, "the replay is of type #{type}, which this bot does not know yet"}
