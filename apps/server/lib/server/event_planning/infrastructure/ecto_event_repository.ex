@@ -285,7 +285,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   @spec find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t()) :: [Event.t()]
   def find_by_title(%DiscordServerId{value: discord_server_id}, reader, name) do
     from(event in EventRecord,
-      where: event.discord_server_id == ^discord_server_id and like(event.title, ^"%#{name}%")
+      where: event.discord_server_id == ^discord_server_id and ilike(event.title, ^"%#{name}%")
     )
     |> where(^visible_to(reader))
     |> Repo.all()

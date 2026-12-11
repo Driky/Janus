@@ -2,7 +2,8 @@ defmodule Server.EventPlanning.Application.FindEventsByName do
   @moduledoc """
   Finds the events of a Discord server whose title contains a name, as a
   reader may see them: what the bot suggests as a member types an
-  event's name in `/event view`.
+  event's name in `/event view`. The name is matched whatever its case,
+  without the whitespace around it, which a member types as it comes.
 
   Whether the acting Person exists is not checked here: the web layer asks
   the Identity and Access context before it calls this use case, so the
@@ -37,7 +38,11 @@ defmodule Server.EventPlanning.Application.FindEventsByName do
     reader = if input.acting_person_id, do: PersonId.new!(input.acting_person_id)
 
     found =
-      events.find_by_title(DiscordServerId.new!(discord_server_id), reader, input.name)
+      events.find_by_title(
+        DiscordServerId.new!(discord_server_id),
+        reader,
+        String.trim(input.name)
+      )
 
     {:ok, Enum.map(found, &%{event: &1, participation: nil})}
   end

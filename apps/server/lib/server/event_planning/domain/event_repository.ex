@@ -103,7 +103,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
 
   @doc """
   The events of the Discord server that `reader`, a Person or nil for a
-  reader acting for no Person, may see, whose title contains `name`.
+  reader acting for no Person, may see, whose title contains `name`, whatever its case.
   """
   @callback find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t()) :: [Event.t()]
 
