@@ -122,6 +122,34 @@ defmodule ServerWeb.FrozenEventControllerTest do
         assert_operation_response(conn, unquote(operation))
       end
 
+      # A client that names the wrong Event would tie the stream message to
+      # another Event's frozen record: the outbox row at the position says
+      # which Event it is about.
+      test "answers the 422 the API spec describes to an Event the stream message is not about, saving nothing",
+           %{conn: conn} do
+        consumer = "bot"
+        token = Position.to_string(record!(Ecto.UUID.generate()))
+        other_event_id = Ecto.UUID.generate()
+
+        body =
+          Map.merge(
+            %{"position" => token, "event_id" => other_event_id},
+            unquote(Macro.escape(extra))
+          )
+
+        expected_status = 422
+
+        conn = post_json(conn, "/api/domain-events/consumers/#{consumer}/#{unquote(path)}", body)
+
+        assert %{"errors" => %{"fields" => [%{"pointer" => "/event_id"}]}} =
+                 json_response(conn, expected_status)
+
+        assert_operation_response(conn, unquote(operation))
+
+        assert {ConsumerPositions.fetch(consumer), Repo.all(ParkedStreamMessageRow)} ==
+                 {:none, []}
+      end
+
       test "answers the 400 the API spec describes to a position of another database, saving nothing",
            %{conn: conn} do
         consumer = "bot"
