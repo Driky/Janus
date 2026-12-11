@@ -62,7 +62,8 @@ defmodule ServerWeb.EventListController do
   def index(conn, _params) do
     params = conn.private.open_api_spex.params
 
-    with {:ok, page} <- page(params),
+    with :ok <- valid(:discord_server_id, DiscordServerId.new(params.discord_server_id)),
+         {:ok, page} <- page(params),
          :ok <- acting_person_exists(params.acting_person_id) do
       {:ok, page} =
         Server.EventPlanning.list_events(%{
@@ -81,6 +82,11 @@ defmodule ServerWeb.EventListController do
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/#{field}", message: message}])
     end
   end
+
+  # The spec's snowflake pattern ends with `$`, which lets one trailing
+  # newline through: the domain's rule refuses it.
+  defp valid(_field, {:ok, _valid}), do: :ok
+  defp valid(field, {:error, {:invalid, message}}), do: {:error, {:invalid, field, message}}
 
   defp acting_person_exists(acting_person_id) do
     if Server.Identity.person_exists?(acting_person_id),
