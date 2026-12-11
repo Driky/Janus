@@ -10,6 +10,8 @@ defmodule Bot.Discord.Domain.ButtonId do
   type is opaque: read it with `action/1` and `event_id/1`.
   """
 
+  alias Bot.Discord.Domain.EventId
+
   @enforce_keys [:action, :event_id]
   defstruct [:action, :event_id]
 
@@ -24,10 +26,6 @@ defmodule Bot.Discord.Domain.ButtonId do
   # it from the event ID, of at most 63 characters: with the colon and a
   # 36-character event ID, a custom ID stays within Discord's 100.
   @action_format ~r/\A[a-z][a-z0-9_]{0,62}\z/
-
-  # A UUID as the server writes it: lowercase hex in groups of 8, 4, 4, 4
-  # and 12. The server mints version 7, but the bot needs only the form.
-  @event_id_format ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/
 
   @doc "A button not tied to an event, such as the pinned post's."
   @spec new(String.t()) :: {:ok, t()} | {:error, error()}
@@ -80,12 +78,6 @@ defmodule Bot.Discord.Domain.ButtonId do
   end
 
   defp valid_event_id?(nil = _no_event), do: true
-  defp valid_event_id?(event_id), do: event_id?(event_id)
-
-  @doc """
-  Whether `value` is an event ID as the server writes it, the form a
-  button's event ID takes: a UUID, lowercase and hyphenated.
-  """
-  @spec event_id?(term()) :: boolean()
-  def event_id?(value), do: is_binary(value) and Regex.match?(@event_id_format, value)
+  # A UUID as the server writes it (`EventId`).
+  defp valid_event_id?(event_id), do: EventId.valid?(event_id)
 end

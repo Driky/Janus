@@ -14,9 +14,9 @@ defmodule Bot.Discord.Domain.EventChoice do
   it always show.
   """
 
-  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.EventCard
+  alias Bot.Discord.Domain.EventId
   alias Bot.Discord.Domain.EventListEntry
   alias Bot.Discord.Domain.EventTime
 
@@ -35,7 +35,7 @@ defmodule Bot.Discord.Domain.EventChoice do
   without picking one, `:none`, since it names no event.
   """
   @spec picked_event_id(term()) :: {:ok, String.t()} | :none
-  def picked_event_id(value), do: if(ButtonId.event_id?(value), do: {:ok, value}, else: :none)
+  def picked_event_id(value), do: if(EventId.valid?(value), do: {:ok, value}, else: :none)
 
   @doc """
   The private answer to `/event view` sent with no event the member may
