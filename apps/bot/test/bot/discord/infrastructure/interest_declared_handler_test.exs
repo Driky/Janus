@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
   use ExUnit.Case, async: true
 
   import Bot.Test.Mailbox
+  import Bot.Test.ProcessLog
   import ExUnit.CaptureLog
   import Mox
 
@@ -126,7 +127,11 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
       {:error, refusal}
     end)
 
-    {result, log} = with_log(fn -> InterestDeclaredHandler.handle_event(interest_declared()) end)
+    # The handler logs in the process that runs it, and the tests running
+    # alongside log too, some of them this Discord user ID: the test
+    # process's log alone tells that no line of this run names it.
+    {result, log} =
+      with_log_of([self()], fn -> InterestDeclaredHandler.handle_event(interest_declared()) end)
 
     assert {result, log =~ expected_line, log =~ @discord_user_id} == {:ok, true, false}
   end

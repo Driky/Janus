@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
   use ExUnit.Case, async: true
 
+  import Bot.Test.ProcessLog
   import ExUnit.CaptureLog
   import Mox
 
@@ -100,7 +101,11 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
       {:error, :missing_permissions}
     end)
 
-    {result, log} = with_log(fn -> ParticipantWithdrewHandler.handle_event(withdrew()) end)
+    # The handler logs in the process that runs it, and the tests running
+    # alongside log too: the test process's log alone tells that no line
+    # names the participant.
+    {result, log} =
+      with_log_of([self()], fn -> ParticipantWithdrewHandler.handle_event(withdrew()) end)
 
     assert {result, log =~ expected_line, log =~ "Bea"} ==
              {{:error, {:post_notice, :missing_permissions}}, true, false}
