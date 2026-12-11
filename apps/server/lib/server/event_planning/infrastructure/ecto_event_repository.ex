@@ -289,7 +289,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     from(event in EventRecord,
       where:
         event.discord_server_id == ^discord_server_id and
-          ilike(event.title, ^contains_name)
+          ilike(event.title, ^contains_name),
+      order_by: [desc: event.id]
     )
     |> where(^visible_to(reader))
     |> Repo.all()
