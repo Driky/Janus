@@ -5,6 +5,7 @@ defmodule ServerWeb.PersonDiscordAccountController do
   alias OpenApiSpex.Schema
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.PersonDiscordAccount
+  alias ServerWeb.Schemas.ValidationErrorResponse
 
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
@@ -25,7 +26,9 @@ defmodule ServerWeb.PersonDiscordAccountController do
       ok: {"The Person's Discord account", "application/json", PersonDiscordAccount},
       not_found:
         {"No Person has this PersonId: a merge of two Persons will leave one gone, while the domain events recorded before it keep its PersonId",
-         "application/json", ErrorResponse}
+         "application/json", ErrorResponse},
+      unprocessable_entity:
+        {"The PersonId is not a UUID", "application/json", ValidationErrorResponse}
     ]
 
   # CastAndValidate leaves the parameters, cast by the spec, in

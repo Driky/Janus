@@ -3733,6 +3733,16 @@
               }
             },
             "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The PersonId is not a UUID"
           }
         },
         "summary": "Read the Discord account linked to a Person",

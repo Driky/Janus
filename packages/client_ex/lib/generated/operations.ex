@@ -302,7 +302,8 @@ defmodule Janus.Client.Operations do
         {200, {Janus.Client.PersonDiscordAccount, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
         {404, {Janus.Client.ErrorResponse, :t}},
-        {406, {Janus.Client.ErrorResponse, :t}}
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
     })
