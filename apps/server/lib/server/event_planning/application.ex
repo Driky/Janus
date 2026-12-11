@@ -18,6 +18,7 @@ defmodule Server.EventPlanning.Application do
       GetDraftToDraftAgain,
       GetEvent,
       GetPersonalEventView,
+      GetRoster,
       LatestTimeZone,
       ListEvents,
       MarkEventsTookPlace,
