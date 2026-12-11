@@ -145,18 +145,40 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # The partial index events_scheduled_by_end_index serves it: the
   # expression of the end is the index's, word for word.
   @impl true
-  @spec ended_scheduled(DateTime.t(), pos_integer()) :: [Event.t()]
-  def ended_scheduled(%DateTime{} = now, limit) do
+  @spec ended_scheduled(DateTime.t(), Event.t() | nil, pos_integer()) :: [Event.t()]
+  def ended_scheduled(%DateTime{} = now, after_event, limit) do
     naive_now = DateTime.to_naive(now)
 
     from(record in EventRecord,
       where:
-        record.status == ^:scheduled and ends_at(record) < type(^naive_now, :naive_datetime_usec),
+        record.status == ^:scheduled and
+          ends_at(record) < type(^naive_now, :naive_datetime_usec),
       order_by: [ends_at(record), record.id],
       limit: ^limit
     )
+    |> after_event(after_event)
     |> Repo.all()
     |> Enum.map(&to_domain/1)
+  end
+
+  # The first batch starts from the oldest end; a later one goes on past
+  # the last event the run read, in the same order.
+  defp after_event(query, nil), do: query
+
+  defp after_event(query, %Event{id: %EventId{value: event_id}, schedule: schedule}) do
+    naive_end = schedule |> Schedule.ends_at() |> DateTime.to_naive()
+
+    where(
+      query,
+      [record],
+      fragment(
+        "(?, ?) > (?, ?)",
+        ends_at(record),
+        record.id,
+        type(^naive_end, :naive_datetime_usec),
+        type(^event_id, :binary_id)
+      )
+    )
   end
 
   @impl true

@@ -50,9 +50,13 @@ defmodule Server.EventPlanning.Domain.EventRepository do
               {:ok, Event.t()} | {:error, :not_cancellable}
 
   @doc """
-  The scheduled events whose end has passed at `now`, at most `limit`.
+  The scheduled events whose end has passed at `now`, at most `limit`,
+  oldest end first, then by ID: from the first, or past `after_event`, the
+  last one the caller read, in that order, so a caller that leaves one
+  scheduled still reads on past it.
   """
-  @callback ended_scheduled(DateTime.t(), pos_integer()) :: [Event.t()]
+  @callback ended_scheduled(DateTime.t(), after_event :: Event.t() | nil, pos_integer()) ::
+              [Event.t()]
 
   @doc """
   Stores the marking of an event as took place, its new status, and the
