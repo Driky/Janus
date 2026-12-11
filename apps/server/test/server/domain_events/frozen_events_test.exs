@@ -26,6 +26,12 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     assert FrozenEvents.automatic_retry() == "automatic retry"
   end
 
+  # The marker of the replay of a retry asked for now, pinned once here;
+  # the tests use FrozenEvents.retry_asked_for/0.
+  test "names a retry asked for now as who asks for its replay" do
+    assert FrozenEvents.retry_asked_for() == "retry asked for"
+  end
+
   # The marker of the resume's replays, pinned once here.
   test "names the resume as who asks for the replays of the held stream messages after the head" do
     assert FrozenEvents.resume() == "resume"
