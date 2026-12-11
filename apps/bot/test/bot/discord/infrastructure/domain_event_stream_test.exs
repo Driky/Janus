@@ -626,6 +626,43 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert log =~ expected_warning
       finish(context)
     end
+
+    @tag :capture_log
+    test "emits a telemetry event for a late domain event, naming its Event, both versions and the stream message",
+         context do
+      late_event = [:bot, :domain_event_stream, :late]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [late_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      later = roster_changed("0193f1a2-0000-7000-8000-000000003111", 5)
+      late = roster_changed("0193f1a2-0000-7000-8000-000000003112", 5)
+      late_position = "7431-12"
+      stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> :ok end)
+
+      expected_metadata = %{
+        consumer: "bot",
+        event_id: late.event_id,
+        event_version: 5,
+        last_version: 5,
+        type: "RosterChanged",
+        envelope_id: late.id,
+        position: late_position
+      }
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7431-11", roster_changed_json(later.id, later.event_version)),
+           message(late_position, roster_changed_json(late.id, late.event_version))
+         ]}
+      ])
+
+      start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {^late_event, ^telemetry_ref, %{count: 1}, ^expected_metadata},
+                     @network_wait
+
+      finish(context)
+    end
   end
 
   describe "a replay of a parked stream message" do
