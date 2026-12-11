@@ -54,6 +54,23 @@ defmodule Bot.Discord.Domain.WithdrawalNoticeTest do
     assert {notice.content, notice.mentions, unmentionable} == expected
   end
 
+  # An organizer who withdrew knows it: they are not told of their own
+  # withdrawal.
+  test "leaves out the organizer who is the participant who withdrew" do
+    organizers = [
+      organizer(@participant_id, "80351110224678912"),
+      organizer("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "80351110224678913")
+    ]
+
+    participant = %{discord_user_id: "80351110224678912", display_name: "Ada"}
+    expected = {"<@80351110224678913>", ["80351110224678913"], []}
+
+    {:ok, notice, unmentionable} =
+      WithdrawalNotice.notice(organizers, @participant_id, participant, @envelope_id)
+
+    assert {notice.content, notice.mentions, unmentionable} == expected
+  end
+
   defp organizer(person_id, discord_user_id),
     do: %EventOrganizer{
       person_id: person_id,
