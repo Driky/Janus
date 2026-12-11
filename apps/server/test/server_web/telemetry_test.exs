@@ -38,4 +38,16 @@ defmodule ServerWeb.TelemetryTest do
     assert %Telemetry.Metrics.Counter{description: ^expected_description, tags: [:consumer]} =
              Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
   end
+
+  # Summed: how many events that took place with no expenses the policy
+  # archived as done.
+  test "sums the events the archiving policy archived" do
+    metric_name = [:server, :event_planning, :archiving, :archived, :count]
+
+    expected_description =
+      "Events that took place with no expenses the archiving policy archived as done"
+
+    assert %Telemetry.Metrics.Sum{description: ^expected_description} =
+             Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
+  end
 end
