@@ -180,6 +180,52 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received {:deleted, ^newer_notice_id}
   end
 
+  # A duplicate exists only when two runs searched before either posted,
+  # and each run posts within its handler timeout of its start: a
+  # duplicate follows the oldest notice by less than the handler timeout.
+  # So the sweep ends at the first message created more than that after
+  # the oldest notice it saw, by snowflake time, and reads no further
+  # page, rather than read a busy post to its end.
+  test "ends the sweep at a message created more than the handler timeout after the oldest notice, reading no further page" do
+    handler_timeout = 15_000
+    notice_id = 1_320_598_918_551_044_100
+
+    notice = %{
+      id: Integer.to_string(notice_id),
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
+    within_window =
+      for n <- 1..98 do
+        %{id: Integer.to_string(notice_id + n), author_id: "901", footer: nil}
+      end
+
+    beyond_window = %{
+      id: Integer.to_string(notice_id + Bitwise.bsl(handler_timeout + 1, 22)),
+      author_id: "901",
+      footer: nil
+    }
+
+    full_page = [notice | within_window] ++ [beyond_window]
+    test_pid = self()
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      {:ok, full_page}
+    end)
+
+    swept = fn outcome -> send(test_pid, {:swept, outcome}) end
+    timed = ports(%{handler_timeout: handler_timeout, swept: swept})
+
+    assert NotifyWithdrawal.run(timed, @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received {:swept, :swept}
+  end
+
   # A run that finds a notice posted already may meet a second one, from
   # a bot of an overlapping deploy whose search came before either post:
   # it sweeps as a run that posted does, keeping the oldest.
