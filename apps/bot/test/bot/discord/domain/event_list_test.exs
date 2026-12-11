@@ -199,6 +199,24 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert card == expected_card
   end
 
+  # The events beyond the page clicked on may no longer be there for the
+  # viewer by the time they click: Refresh shows the first page again.
+  test "says a page paged to that holds no event that there are no more events this way, with Refresh" do
+    {:ok, refresh_id} = ButtonId.new(EventList.refresh_action())
+
+    expected_card = %{
+      title: "Events",
+      description: "No more events this way.",
+      fields: [],
+      picker: nil,
+      controls: [%{label: "Refresh", button_id: refresh_id}]
+    }
+
+    card = EventList.card(page([], %{has_newer: true}), :paged)
+
+    assert card == expected_card
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
