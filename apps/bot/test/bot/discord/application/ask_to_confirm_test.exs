@@ -294,6 +294,31 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert_received :closed_and_locked
   end
 
+  # A failure that may pass (the server away for a moment) runs the
+  # request once more, whole: it reads again whom it asked, so the retry
+  # posts only what the first attempt did not.
+  test "asks once more, whole, after a failure that may pass" do
+    stub_draw(event(%{}))
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
+
+    stub(Bot.ServerMock, :get_event_roster, fn @event_id ->
+      if Process.put(:roster_read, true),
+        do:
+          {:ok,
+           [
+             participant(
+               "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+               @interested_user_id,
+               "interested"
+             )
+           ]},
+        else: {:error, :unavailable}
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
