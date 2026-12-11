@@ -96,6 +96,19 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     assert found == expected_event_ids
   end
 
+  # The member has typed nothing yet when the command's option is focused.
+  test "finds every event the reader may see when no name is given",
+       %{discord_server_id: discord_server_id} do
+    name = nil
+    board_games = publish!(discord_server_id, "Board games night")
+    picnic = publish!(discord_server_id, "Picnic by the lake")
+    expected_event_ids = MapSet.new([board_games.id, picnic.id])
+
+    found = found_ids(discord_server_id, @reader_id, name)
+
+    assert MapSet.new(found) == expected_event_ids
+  end
+
   defp found_ids(discord_server_id, acting_person_id, name) do
     {:ok, found} = find(discord_server_id, acting_person_id, name)
     Enum.map(found, & &1.event.id)
