@@ -41,6 +41,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # Where a read of the ended scheduled events stopped: the end Postgres
+  # computed for the last event read, in UTC with no time zone, and its ID.
+  @typep cursor :: {NaiveDateTime.t(), String.t()}
+
   # The statuses an event is cancelled from: every one before Took place.
   @cancellable [:draft, :gauging_interest, :picking_a_date, :scheduled]
 
@@ -146,31 +150,36 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # expression of the end is the index's, word for word, and the status
   # is the literal of its predicate, not a parameter, so the planner can
   # prove the predicate under a generic plan too, which knows no
-  # parameter's value.
+  # parameter's value. Each row comes with the end Postgres computed for
+  # it, which the cursor keeps: EventRecord reads the start in whole
+  # seconds, so an end rebuilt from it could fall before the stored one,
+  # and the next read would find the same row again.
   @impl true
-  @spec ended_scheduled(DateTime.t(), Event.t() | nil, pos_integer()) :: [Event.t()]
-  def ended_scheduled(%DateTime{} = now, after_event, limit) do
+  @spec ended_scheduled(DateTime.t(), cursor() | nil, pos_integer()) ::
+          {[Event.t()], cursor() | nil}
+  def ended_scheduled(%DateTime{} = now, cursor, limit) do
     naive_now = DateTime.to_naive(now)
 
-    from(record in EventRecord,
-      where:
-        fragment("? = 'scheduled'", record.status) and
-          ends_at(record) < type(^naive_now, :naive_datetime_usec),
-      order_by: [ends_at(record), record.id],
-      limit: ^limit
-    )
-    |> after_event(after_event)
-    |> Repo.all()
-    |> Enum.map(&to_domain/1)
+    rows =
+      from(record in EventRecord,
+        where:
+          fragment("? = 'scheduled'", record.status) and
+            ends_at(record) < type(^naive_now, :naive_datetime_usec),
+        order_by: [ends_at(record), record.id],
+        limit: ^limit,
+        select: {record, ends_at(record)}
+      )
+      |> after_cursor(cursor)
+      |> Repo.all()
+
+    {Enum.map(rows, fn {record, _ends_at} -> to_domain(record) end), last_cursor(rows)}
   end
 
   # The first batch starts from the oldest end; a later one goes on past
   # the last event the run read, in the same order.
-  defp after_event(query, nil), do: query
+  defp after_cursor(query, nil), do: query
 
-  defp after_event(query, %Event{id: %EventId{value: event_id}, schedule: schedule}) do
-    naive_end = schedule |> Schedule.ends_at() |> DateTime.to_naive()
-
+  defp after_cursor(query, {last_end, event_id}) do
     where(
       query,
       [record],
@@ -178,10 +187,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
         "(?, ?) > (?, ?)",
         ends_at(record),
         record.id,
-        type(^naive_end, :naive_datetime_usec),
+        type(^last_end, :naive_datetime_usec),
         type(^event_id, :binary_id)
       )
     )
+  end
+
+  defp last_cursor([]), do: nil
+
+  defp last_cursor(rows) do
+    {record, last_end} = List.last(rows)
+    {last_end, record.id}
   end
 
   # The status changes only from scheduled, and only while the stored

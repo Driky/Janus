@@ -49,14 +49,24 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   @callback cancel(Event.t(), [EventCancelled.t()]) ::
               {:ok, Event.t()} | {:error, :not_cancellable}
 
+  @typedoc """
+  Where a read of the ended scheduled events stopped: the end and the ID
+  of the last event it read, as the store computed and ordered them, not
+  as rebuilt from the event read, which could differ from the stored one.
+  Only the repository looks inside it; the caller hands it back to read
+  on.
+  """
+  @type cursor :: term()
+
   @doc """
   The scheduled events whose end has passed at `now`, at most `limit`,
-  oldest end first, then by ID: from the first, or past `after_event`, the
-  last one the caller read, in that order, so a caller that leaves one
-  scheduled still reads on past it.
+  oldest end first, then by ID: from the first, or past `cursor`, where
+  the caller's last read stopped, in that order, so a caller that leaves
+  one scheduled still reads on past it. Answers the cursor of the last
+  event read with them, nil when it read none.
   """
-  @callback ended_scheduled(DateTime.t(), after_event :: Event.t() | nil, pos_integer()) ::
-              [Event.t()]
+  @callback ended_scheduled(DateTime.t(), cursor() | nil, pos_integer()) ::
+              {[Event.t()], cursor() | nil}
 
   @doc """
   Stores the marking of an event as took place, its new status, and the

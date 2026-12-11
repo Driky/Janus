@@ -51,13 +51,13 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   def run(events, %DateTime{} = now, batch_size),
     do: mark_batches(events, now, batch_size, nil, %{marked: 0, failed: []})
 
-  defp mark_batches(events, now, batch_size, after_event, outcome) do
-    batch = events.ended_scheduled(now, after_event, batch_size)
+  defp mark_batches(events, now, batch_size, cursor, outcome) do
+    {batch, cursor} = events.ended_scheduled(now, cursor, batch_size)
     outcome = Enum.reduce(batch, outcome, &tally(mark(events, &1, now), &2))
 
     if length(batch) < batch_size,
       do: %{outcome | failed: Enum.reverse(outcome.failed)},
-      else: mark_batches(events, now, batch_size, List.last(batch), outcome)
+      else: mark_batches(events, now, batch_size, cursor, outcome)
   end
 
   defp tally(:marked, outcome), do: %{outcome | marked: outcome.marked + 1}

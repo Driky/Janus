@@ -28,8 +28,8 @@ defmodule Server.EventPlanning.FailingEventRepository do
   end
 
   @impl true
-  def ended_scheduled(now, after_event, limit),
-    do: EctoEventRepository.ended_scheduled(now, after_event, limit)
+  def ended_scheduled(now, cursor, limit),
+    do: EctoEventRepository.ended_scheduled(now, cursor, limit)
 
   @impl true
   def next_id, do: EctoEventRepository.next_id()

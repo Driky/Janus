@@ -50,8 +50,8 @@ defmodule Server.EventPlanning.LateEventRepository do
   end
 
   @impl true
-  def ended_scheduled(now, after_event, limit),
-    do: EctoEventRepository.ended_scheduled(now, after_event, limit)
+  def ended_scheduled(now, cursor, limit),
+    do: EctoEventRepository.ended_scheduled(now, cursor, limit)
 
   @doc "Commits `write` before this process's next marking as took place, once."
   @spec compete_before_mark((-> term())) :: :ok
