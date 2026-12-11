@@ -37,7 +37,9 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
     viewer = register_person!(viewer_discord_user_id, "Ada")
     declare_interest!(conn, published["event_id"], first_to_join)
     declare_interest!(conn, published["event_id"], viewer)
-    expected_event = Map.put(published, "participation_counts", %{"interested" => 2})
+
+    expected_event =
+      Map.put(published, "participation_counts", %{"interested" => 2, "going" => 0})
 
     expected_body = %{
       "event" => expected_event,

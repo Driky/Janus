@@ -3,6 +3,7 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
 
   import Server.SnowflakeFixture
 
+  alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.CountParticipations
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
@@ -22,7 +23,21 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
     declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a51")
     declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
     declare!(other_event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a53")
-    expected_counts = %{interested: 2}
+    expected_counts = %{interested: 2, going: 0}
+
+    counts = CountParticipations.run(EctoParticipationRepository, event_id)
+
+    assert counts == expected_counts
+  end
+
+  # The status card shows the headcount, while plus-ones do not exist: the
+  # participants Going, apart from those only Interested.
+  test "counts the participants Going in the event apart from those Interested" do
+    event_id = publish!()
+    declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a51")
+    declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
+    confirm!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
+    expected_counts = %{interested: 1, going: 1}
 
     counts = CountParticipations.run(EctoParticipationRepository, event_id)
 
@@ -30,13 +45,21 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
   end
 
   # A draft takes no interest, and a published event starts with nobody.
-  test "counts nobody Interested in an event nobody declared interest in" do
+  test "counts nobody Interested or Going in an event nobody declared interest in" do
     event_id = publish!()
-    expected_counts = %{interested: 0}
+    expected_counts = %{interested: 0, going: 0}
 
     counts = CountParticipations.run(EctoParticipationRepository, event_id)
 
     assert counts == expected_counts
+  end
+
+  defp confirm!(event_id, person_id) do
+    {:ok, _participation} =
+      ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
+        event_id: event_id,
+        acting_person_id: person_id
+      })
   end
 
   defp declare!(event_id, person_id) do
