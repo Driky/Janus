@@ -45,6 +45,9 @@ defmodule Server.DomainEvents.Consumer do
     outbox or of the checkpoint, a save of it, a crash report) stops the
     catch-up too, logged as an error, rather than crash the process,
     which would only restart it to fail the same way.
+  - **A stray message** (a reply or `:DOWN` a library call in the handler
+    left behind) is ignored, logged as a warning naming its kind, never
+    its content.
 
   A catch-up that stopped tries again after `:failure_backoff`, twice as
   late each time it stops again, up to `:max_failure_backoff`. A wake-up
@@ -171,6 +174,19 @@ defmodule Server.DomainEvents.Consumer do
   # A timer a read by a wake-up replaced, whose message was already sent.
   def handle_info({:read, _stale_timer}, state), do: {:noreply, state}
 
+  # The handler runs in this process, so a stray reply or :DOWN a library
+  # call left behind can reach it: crashing would restart the consumer,
+  # counting toward the restart intensity of the supervisor it shares with
+  # the endpoint. The warning names the message's kind, never its content,
+  # which can hold what a domain event carried.
+  def handle_info(message, state) do
+    Logger.warning(
+      "consumer #{state.consumer} ignored a message it does not expect, " <> kind_of(message)
+    )
+
+    {:noreply, state}
+  end
+
   defp read(state) do
     case catch_up(state.consumer, state.handler, state.catch_up_options) do
       {:caught_up, horizon} -> {:noreply, state |> Map.put(:backoff, nil) |> next_read(horizon)}
@@ -211,6 +227,18 @@ defmodule Server.DomainEvents.Consumer do
     timer = %{token: token, ref: Process.send_after(self(), {:read, token}, delay)}
     %{state | timer: timer}
   end
+
+  defp kind_of(message)
+       when is_tuple(message) and tuple_size(message) > 0 and
+              is_atom(elem(message, 0)),
+       do: "a tuple tagged " <> inspect(elem(message, 0))
+
+  defp kind_of(message) when is_atom(message), do: inspect(message)
+  defp kind_of(message) when is_tuple(message), do: "a tuple of #{tuple_size(message)} elements"
+  defp kind_of(message) when is_map(message), do: "a map"
+  defp kind_of(message) when is_list(message), do: "a list"
+  defp kind_of(message) when is_binary(message), do: "a binary"
+  defp kind_of(_message), do: "a term of another type"
 
   # One catch-up reads everything committed so far, so the wake-ups queued
   # behind the one being handled have nothing left to announce.
