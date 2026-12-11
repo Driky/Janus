@@ -680,10 +680,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # A replay of a parked stream message, which a Janus admin asked for:
   # out of the stream's order, so it moves no position and saves no
   # checkpoint, and it never crashes the process.
-  defp handle_item({:message, "replay", _id, data}, state) when is_binary(data) do
-    :ok = replay(data, state)
-    state
-  end
+  defp handle_item({:message, "replay", _id, data}, state) when is_binary(data),
+    do: replay(data, state)
 
   # The server always sends a replay's position and envelope: without them
   # there is nothing to dispatch, nor a position to report an outcome at.
@@ -712,40 +710,47 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     case JSON.decode(data) do
       {:ok, %{"position" => position, "replay" => replay, "domain_event" => envelope}}
       when is_binary(position) and is_integer(replay) and replay > 0 ->
-        outcome = replay_outcome(envelope, position, state)
-        report_replay(position, replay, outcome, state)
+        {outcome, state} = replay_outcome(envelope, position, state)
+        :ok = report_replay(position, replay, outcome, state)
+        state
 
       _not_a_replay ->
         Logger.error(
           "Ignored a replay message of the domain event stream whose data is not a " <>
             "ParkedStreamMessageReplay, so its outcome cannot be reported."
         )
-    end
 
-    :ok
+        state
+    end
   end
 
   # The envelope IDs the process remembers do not skip a replay: it was
   # asked for. A failure of a handler that is not critical is caught by the
   # dispatcher, as on the stream, so the replay is handled; a critical
   # one's makes it failed, so a frozen Event stays frozen and its head is
-  # retried.
+  # retried. A replay handled counts as dispatched for its Event, and one
+  # at or below the last Event version dispatched for its Event (a parked
+  # stream message replayed after its successors) is late, as on the
+  # stream.
   defp replay_outcome(envelope, position, state) do
     case decode_envelope(envelope) do
       {:ok, event} ->
+        :ok = check_version(event, position, state)
+
         case state.dispatcher.dispatch(event, position, state.dispatch_options) do
-          :ok -> :handled
-          {:critical_failure, error} -> {:failed, error}
+          :ok -> {:handled, dispatched(state, event)}
+          {:critical_failure, error} -> {{:failed, error}, state}
         end
 
       {:unknown_type, _envelope_id, type} ->
-        {:failed, "the replay is of type #{type}, which this bot does not know yet"}
+        {{:failed, "the replay is of type #{type}, which this bot does not know yet"}, state}
 
       {:invalid, reason} ->
-        {:failed, "the replay is not a DomainEvent envelope: #{why_invalid(reason)}"}
+        {{:failed, "the replay is not a DomainEvent envelope: #{why_invalid(reason)}"}, state}
     end
   catch
-    kind, reason -> {:failed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
+    kind, reason ->
+      {{:failed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}, state}
   end
 
   defp report_replay(position, replay, {:failed, error} = outcome, state) do
