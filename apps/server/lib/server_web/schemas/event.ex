@@ -104,7 +104,7 @@ defmodule ServerWeb.Schemas.Event do
         frozen: %Schema{
           type: :boolean,
           description:
-            "Whether the event is frozen: a client (the bot) holds back the event's domain events because one of its critical handlers failed on one of them, until a retry or the Janus admin settles it. Its effects are delayed, never lost, so a client says that the event's updates are paused while a problem is fixed and that nothing anyone does is lost."
+            "Whether the event is frozen after a critical failure: a client (the bot) holds back the event's domain events because one of its critical handlers failed on one of them, until a retry or the Janus admin settles it. Its effects are delayed, never lost, so a client says that the event's updates are paused while a problem is fixed and that nothing anyone does is lost. An event held back only to restore the order of its domain events (frozen for order), which resumes as soon as the client reached the lower versions, is not frozen here."
         }
       },
       required: [

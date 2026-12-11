@@ -28,7 +28,7 @@ defmodule ServerWeb.Schemas.HoldStreamMessageResponse do
           type: :string,
           enum: ["held", "not_frozen"],
           description:
-            "held: the Event is frozen for the consumer, so the stream message is held back behind its head and the server saved the consumer's checkpoint at its position; the consumer does not handle it and does not save its position again. not_frozen: the Event is not frozen for the consumer (it resumed meanwhile), so nothing changed; the consumer handles the stream message as any other, and forgets the Event was frozen."
+            "held: the Event is frozen for the consumer, or the stream message is early and the server froze the Event for order, so the stream message is held back behind its head and the server saved the consumer's checkpoint at its position; the consumer does not handle it and does not save its position again. not_frozen: the Event is not frozen for the consumer (it resumed meanwhile) and the stream message is not early, so nothing changed; the consumer handles the stream message as any other, and forgets the Event was frozen."
         }
       },
       required: [:consumer, :event_id, :position, :outcome],

@@ -77,9 +77,9 @@ defmodule ServerWeb.FrozenEventController do
 
   operation :hold,
     operation_id: "holdStreamMessage",
-    summary: "Hold back a stream message about an Event frozen for the consumer",
+    summary: "Hold back a stream message about an Event frozen for the consumer, or an early one",
     description:
-      "The consumer holds back every stream message about an Event frozen for it, rather than handle it, so that the Event's domain events are handled once, in order, once its head is. It asks here for each such stream message: one about an Event it knows is frozen, or one the stream sent as `event: held` (see `streamDomainEvents`). The server, in one transaction with the Event's frozen record locked, parks it as a held parked stream message of the frozen Event (a position held for it already stays as it is) and saves the consumer's checkpoint at its position, answering held; or, when the Event is not frozen for the consumer any more, changes nothing and answers not_frozen.",
+      "The consumer holds back every stream message about an Event frozen for it, and every early one, rather than handle it, so that the Event's domain events are handled once, in the order the Event changed (their `event_version`), once its head is. It asks here for each such stream message: one about an Event it knows is frozen, or one the stream sent as `event: held` (see `streamDomainEvents`). The server, in one transaction with the Event's frozen record locked, parks it as a held parked stream message of the frozen Event (a position held for it already stays as it is) and saves the consumer's checkpoint at its position, answering held. When the Event is not frozen for the consumer, the server checks itself whether the stream message is early (a domain event of its Event with a lower `event_version` comes later in the stream), never taking the consumer's word for it: if so, it freezes the Event for order the same way and answers held, and the server replays the held stream messages in version order once the consumer reached the lower versions; if not, it changes nothing and answers not_frozen.",
     parameters: [consumer: @consumer_parameter],
     request_body:
       {"The stream message to hold back and its Event", "application/json",
