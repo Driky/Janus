@@ -17,15 +17,18 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.Crash
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case server().cancel_event(ButtonId.event_id(button_id), %{person_id: person.person_id}) do
-      {:ok, event} ->
-        edit_reply(interaction, %{content: SetupCard.cancelled(event), components: []}, :done)
+    case cancelled(interaction, ButtonId.event_id(button_id), person) do
+      {:ok, edit} ->
+        edit_reply(interaction, edit, :done)
 
       # A draft the Person no longer organizes, or an event gone.
       {:error, :not_found} ->
@@ -36,7 +39,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
         )
 
       {:error, reason}
-      when reason in [:not_an_organizer, :already_took_place, :unavailable, :rejected] ->
+      when reason in [:not_an_organizer, :already_took_place, :unavailable, :rejected, :crashed] ->
         say_not_cancelled(interaction, reason)
     end
   end
@@ -48,6 +51,23 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
     do: say_not_cancelled(interaction, :unavailable)
 
   def handle(interaction, _button_id, :error), do: say_not_cancelled(interaction, :crashed)
+
+  # Cancelling and drawing the line that says so are the risky steps: a
+  # crash of either still gets the member an answer, and is logged
+  # without the arguments its stack frames carry.
+  defp cancelled(interaction, event_id, person) do
+    with {:ok, event} <- server().cancel_event(event_id, %{person_id: person.person_id}),
+         do: {:ok, %{content: SetupCard.cancelled(event), components: []}}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Cancelling the event of the button interaction #{interaction.id} crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
 
   defp say_not_cancelled(interaction, reason),
     do:
