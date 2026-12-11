@@ -89,7 +89,8 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     expected_requests = 3
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    # Read again once the post is reopened, which is no Discord request.
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
       {:error, :post_closed}

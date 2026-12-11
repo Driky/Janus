@@ -162,7 +162,8 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   test "reopens a post Discord closed when the edit is refused for it, leaving its lock, and edits again" do
     test_pid = self()
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    # Read again once the post is reopened, still not cancelled.
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
       {:error, :post_closed}
@@ -185,7 +186,8 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   # or another writer: the update fails rather than reopen it in a loop,
   # and the next change to the roster tries again.
   test "fails with the edit's step when Discord refuses the edit again once the post is reopened" do
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    # Read again once the post is reopened, still not cancelled.
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, 2, fn @post_id, _message ->
       {:error, :post_closed}

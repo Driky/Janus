@@ -71,24 +71,45 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
     end
   end
 
-  defp edit(%{posts: posts}, %Event{forum_post: %{post_id: post_id}} = event) do
+  defp edit(%{posts: posts} = ports, %Event{forum_post: %{post_id: post_id}} = event) do
     message = %{embed: StatusCard.card(event)}
 
     case posts.edit_first_message(post_id, message) do
       # Discord closes a post that goes quiet, and refuses to edit a
       # message in it: reopened, its lock left as a moderator set it, then
       # edited once more. A cancelled event's post, closed for good, never
-      # gets here: its whole post is drawn instead.
+      # gets here when the update read it cancelled: its whole post is
+      # drawn instead.
       {:error, :post_closed} ->
         case posts.reopen_closed_post(post_id) do
-          :ok -> edited(post_id, posts.edit_first_message(post_id, message))
+          :ok ->
+            read_again(ports, event, edited(post_id, posts.edit_first_message(post_id, message)))
+
           # A moderator deleted it since the refused edit.
-          {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
-          {:error, reason} -> {:error, {:reopen_post, reason}}
+          {:error, :unknown_channel} ->
+            {:ok, {:post_gone, post_id}}
+
+          {:error, reason} ->
+            {:error, {:reopen_post, reason}}
         end
 
       answer ->
         edited(post_id, answer)
+    end
+  end
+
+  # The update may have read the event before it was cancelled, and the
+  # post it reopened be the one the cancel's run had closed and locked:
+  # whatever the edit after the reopen answered, the event is read again,
+  # and one cancelled since has its whole post drawn, which closes and
+  # locks it. A cancel's run that comes after the reopen closes the post
+  # itself. A read that fails fails the update, which runs again when the
+  # failure may pass.
+  defp read_again(%{server: server}, %Event{event_id: event_id}, edited) do
+    case server.get_event(event_id, nil) do
+      {:ok, %Event{status: "cancelled"}} -> :whole_post
+      {:ok, %Event{}} -> edited
+      {:error, reason} -> {:error, {:read_event, reason}}
     end
   end
 
