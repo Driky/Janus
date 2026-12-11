@@ -210,6 +210,17 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert controls == expected_controls
   end
 
+  # The server's scheduler marks a scheduled event as took place once its
+  # end has passed; a Refresh of the card then says so, and offers no
+  # Cancel event (see above).
+  test "says in its footer that an event the scheduler marked took place" do
+    expected_footer = "Status: took place."
+
+    card = SetupCard.card(event(%{status: "took_place"}), @drawn_at)
+
+    assert card.footer == expected_footer
+  end
+
   # Once a call for interest is published, the card still on screen says
   # its status in words.
   test "says a published call for interest is gauging interest" do
