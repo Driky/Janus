@@ -52,4 +52,9 @@ Mox.defmock(Bot.FrozenEventsMock, for: Bot.Discord.Infrastructure.FrozenEvents)
 # because Mox is in global mode. mox_mode_test.exs fails on a module that
 # does not.
 
-ExUnit.start()
+# An assert_receive waits for a message that must come, and returns as
+# soon as it does: its timeout only bounds how long a failing test
+# waits. ExUnit's 100 ms is shorter than a busy machine can stall a
+# process that is about to send, so a passing test failed now and then.
+# A refute_receive keeps its 100 ms: that wait is part of what it checks.
+ExUnit.start(assert_receive_timeout: 5_000)
