@@ -69,8 +69,11 @@ defmodule Server.EventPlanning.Domain.EventRepository do
 
   @doc """
   Stores the date set on an event, its new status and schedule, and the
-  domain events setting it recorded, all or nothing, and answers the
-  event as stored.
+  domain events setting it recorded, all or nothing, provided the stored
+  event still takes a date: gauging interest or picking a date, and
+  answers the event as stored. Refused when it does not, which happens
+  when another set date, a cancel or any other write that moved its
+  status on committed since the caller read it: nothing is stored then.
   """
   @callback set_date(Event.t(), [EventScheduled.t()]) ::
               {:ok, Event.t()} | {:error, :date_not_settable}

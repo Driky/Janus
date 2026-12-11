@@ -65,6 +65,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # cancelled excluded.
   @takes_a_place [:draft, :gauging_interest, :picking_a_date, :scheduled]
 
+  # The statuses an event takes a date in: published, its date not fixed
+  # yet.
+  @takes_a_date [:gauging_interest, :picking_a_date]
+
   # The one source of new EventIds: Postgres never makes one up.
   @impl true
   @spec next_id() :: EventId.t()
@@ -213,9 +217,15 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
-  # The status and the schedule change in one statement, which advances
-  # the Event version under the row's lock and returns the row it
-  # changed, so the event answered is the one stored.
+  # The status and the schedule change only while the stored event takes
+  # a date, gauging interest or picking a date, in one conditional
+  # statement: of two set dates of one event at once, the second waits for
+  # the first one's row lock, then finds the row scheduled, updates nothing
+  # and rolls back, so exactly one EventScheduled is recorded; a cancel or
+  # any other write that moved the status on since the caller read the
+  # event leaves the row out the same way, and is never overwritten. The
+  # statement returns the row it changed, so the event answered is the one
+  # stored, and the Event version it advanced to, under the row's lock.
   @impl true
   @spec set_date(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :date_not_settable}
   def set_date(%Event{} = event, events) do
@@ -223,7 +233,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       DomainEvents.transact(fn ->
         query =
           from record in EventRecord,
-            where: record.id == ^event.id.value,
+            where: record.id == ^event.id.value and record.status in ^@takes_a_date,
             select: record
 
         case Repo.update_all(query,
@@ -233,11 +243,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
                inc: [version: EventVersions.advance_by(events)]
              ) do
           {1, [stored]} -> {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
+          {0, []} -> {:error, :date_not_settable}
         end
       end)
 
     case result do
       {:ok, stored, _published} -> {:ok, stored}
+      {:error, :date_not_settable} -> {:error, :date_not_settable}
     end
   end
 
