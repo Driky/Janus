@@ -12,4 +12,12 @@ defmodule Bot.Discord.Domain.AttendanceReply do
   @spec not_on_roster() :: String.t()
   def not_on_roster,
     do: "You are not on this event's roster yet: click Interested first, then Going."
+
+  @doc """
+  What a member is told, privately, when the event gauges interest or
+  picks a date: its date may still move, so Going opens once it is
+  scheduled.
+  """
+  @spec not_scheduled() :: String.t()
+  def not_scheduled, do: "This event's date is not fixed yet: Going opens once it is scheduled."
 end
