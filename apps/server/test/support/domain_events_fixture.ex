@@ -105,26 +105,36 @@ defmodule Server.DomainEventsFixture do
   Event (its payload names an `event_id`) paired with the next Event
   version of that Event, after the highest its outbox rows carry, as a
   command that advanced the Event's version would pair it; the others as
-  they are. The fixture's Events have no row of their own, so their
-  version is the outbox's alone.
+  they are, as are those that come with their version already. The
+  fixture's Events have no row of their own, so their version is the
+  outbox's alone.
   """
   @spec versioned([struct()]) :: [struct()]
   def versioned(domain_events) do
     {versioned, _next} =
-      Enum.map_reduce(domain_events, %{}, fn domain_event, next ->
-        case about_event(domain_event) do
-          nil ->
-            {domain_event, next}
+      Enum.map_reduce(domain_events, %{}, fn
+        %VersionedDomainEvent{} = versioned, next ->
+          {versioned, next}
 
-          event_id ->
-            version = Map.get_lazy(next, event_id, fn -> highest_version(event_id) + 1 end)
-
-            {VersionedDomainEvent.new(domain_event, version),
-             Map.put(next, event_id, version + 1)}
-        end
+        domain_event, next ->
+          version_of(domain_event, next)
       end)
 
     versioned
+  end
+
+  # Version given already: the test chose it, such as to put a domain event
+  # before one of a lower version.
+  defp version_of(domain_event, next) do
+    case about_event(domain_event) do
+      nil ->
+        {domain_event, next}
+
+      event_id ->
+        version = Map.get_lazy(next, event_id, fn -> highest_version(event_id) + 1 end)
+
+        {VersionedDomainEvent.new(domain_event, version), Map.put(next, event_id, version + 1)}
+    end
   end
 
   defp about_event(domain_event) do

@@ -8,7 +8,16 @@ defmodule ServerWeb.DomainEventStreamTest do
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Announcer, FrozenEvents, Outbox, ParkedStreamMessages, Position}
+
+  alias Server.DomainEvents.{
+    Announcer,
+    FrozenEvents,
+    Outbox,
+    ParkedStreamMessages,
+    Position,
+    VersionedDomainEvent
+  }
+
   alias Server.DomainEventsFixture.WireEvent
   alias ServerWeb.{ChunkSpy, DomainEventStream, Sse, StreamPosition}
 
@@ -415,6 +424,36 @@ defmodule ServerWeb.DomainEventStreamTest do
       _stream = start_stream(tasks, Position.of(frozen_on), pubsub: pubsub, consumer: consumer)
 
       assert receive_events(1) == [expected]
+    end
+
+    # A domain event whose transaction took its ID before that of a domain
+    # event the Event recorded first reaches the stream first: the stream
+    # tells the consumer to hold it back, so the server restores the order.
+    test "sends a domain event about an Event that a lower Event version follows as an event: held message",
+         %{pubsub: pubsub, tasks: tasks} do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      later_version = 2
+      earlier_version = 1
+      payload = %{"event_id" => gathering_id}
+
+      {:ok, _result, [early, awaited]} =
+        record(
+          [
+            VersionedDomainEvent.new(
+              WireEvent.new("AttendanceConfirmed", payload),
+              later_version
+            ),
+            VersionedDomainEvent.new(WireEvent.new("RosterChanged", payload), earlier_version)
+          ],
+          pubsub
+        )
+
+      expected_kinds = [{id_of(early), "held"}, {id_of(awaited), nil}]
+
+      _stream = start_stream(tasks, just_before(early), pubsub: pubsub, consumer: consumer)
+
+      assert Enum.map(receive_events(2), &{&1["id"], &1["event"]}) == expected_kinds
     end
 
     # Nothing else would redraw the Event once it resumed: the stream tells
