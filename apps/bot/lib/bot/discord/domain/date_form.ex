@@ -74,4 +74,106 @@ defmodule Bot.Discord.Domain.DateForm do
     with {:ok, %{schedule: schedule}} <- DraftEventForm.read(:fixed_date, submitted),
          do: {:ok, schedule}
   end
+
+  @typedoc """
+  Why a submitted Set date form did not set the date: what keeps the bot
+  from reading it (`t:Bot.Discord.Domain.DraftEventForm.read_error/0`, all
+  of them but `:missing_start`, which only a call for interest's optional
+  start gives: an empty start here is one it cannot read), why
+  the server did not set it
+  (`t:Bot.Discord.Application.Server.set_date_failure/0`), or a crash in
+  the bot (`:crashed`).
+  """
+  @type failure ::
+          :invalid_start
+          | :invalid_duration
+          | :missing_duration
+          | :missing_time_zone
+          | :missing_duration_and_time_zone
+          | :not_found
+          | :not_an_organizer
+          | :not_published
+          | :already_scheduled
+          | :already_took_place
+          | :already_cancelled
+          | :unknown_time_zone
+          | {:refused_start, String.t()}
+          | :unavailable
+          | :rejected
+          | :crashed
+
+  @prefix "Could not set the date: "
+  @again "Click Set date again."
+
+  @doc """
+  What the member is told, privately, when the date was not set and the
+  setup card left as it was: why, and what may fix it. A form cannot be
+  reopened from its refusal, so what the member can put right says to
+  click Set date again.
+  """
+  @spec failure(failure()) :: String.t()
+  def failure(:not_found), do: @prefix <> "this event is no longer available to you."
+  def failure(:not_an_organizer), do: @prefix <> "only the event's organizers can set it."
+
+  def failure(:not_published),
+    do: @prefix <> "the event is a draft. Publish it with its date, or draft it again with one."
+
+  def failure(:already_scheduled),
+    do: @prefix <> "the event is scheduled already, its date fixed."
+
+  def failure(:already_took_place), do: @prefix <> "the event already took place."
+  def failure(:already_cancelled), do: @prefix <> "the event is cancelled."
+
+  def failure(:invalid_start),
+    do:
+      @prefix <>
+        "write the start as YYYY-MM-DD HH:MM on a 24-hour clock, such as 2027-03-14 19:30, " <>
+        "then click Set date again."
+
+  def failure(:invalid_duration),
+    do:
+      @prefix <>
+        "write the duration in days, hours and minutes, such as 2h30, 90m or 1d, from 1 " <>
+        "minute to 30 days, then click Set date again."
+
+  def failure(:missing_duration),
+    do: @prefix <> "a start needs a duration, such as 2h30, 90m or 1d. " <> @again
+
+  def failure(:missing_time_zone),
+    do: @prefix <> "a start needs a time zone, an IANA name such as Europe/Paris. " <> @again
+
+  def failure(:missing_duration_and_time_zone),
+    do:
+      @prefix <>
+        "a start needs a duration, such as 2h30, and a time zone, an IANA name such as " <>
+        "Europe/Paris. " <> @again
+
+  def failure(:unknown_time_zone),
+    do:
+      @prefix <>
+        "the server does not know that time zone. Use an IANA name, such as Europe/Paris or " <>
+        "America/New_York, then click Set date again."
+
+  def failure({:refused_start, why}), do: @prefix <> why <> ". " <> @again
+
+  def failure(:unavailable),
+    do: @prefix <> "the server could not be reached or failed. Try again in a moment."
+
+  def failure(:rejected),
+    do: @prefix <> "the server refused. Ask whoever runs the bot, whose log says why."
+
+  def failure(:crashed),
+    do:
+      @prefix <>
+        "something went wrong in the bot. Try again, and if it happens again, ask whoever " <>
+        "runs the bot."
+
+  @doc """
+  What the member is told, privately, when the date was set but drawing
+  the setup card again failed in the bot: the date is set, and Refresh
+  shows it, so they need not set it again.
+  """
+  @spec card_not_redrawn() :: String.t()
+  def card_not_redrawn,
+    do: "The date is set, but the bot could not redraw this card. Refresh it to see the date."
 end
