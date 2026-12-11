@@ -23,7 +23,7 @@ defmodule ServerWeb.EventBody do
       title: event.title.value,
       description: event.description.value,
       mode: Atom.to_string(event.mode),
-      schedule: schedule_body(event.schedule),
+      schedule: schedule(event.schedule),
       place: event.place,
       forum_post: forum_post_body(event.forum_post),
       organizer_ids: Enum.map(event.organizer_ids, & &1.value),
@@ -79,9 +79,14 @@ defmodule ServerWeb.EventBody do
     }
   end
 
-  defp schedule_body(nil), do: nil
+  @doc """
+  The `EventSchedule` body of `schedule`, null for an event with no start
+  yet.
+  """
+  @spec schedule(Schedule.t() | nil) :: map() | nil
+  def schedule(nil), do: nil
 
-  defp schedule_body(schedule) do
+  def schedule(schedule) do
     %{
       starts_at: DateTime.to_iso8601(schedule.starts_at),
       ends_at: DateTime.to_iso8601(Schedule.ends_at(schedule)),

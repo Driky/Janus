@@ -124,6 +124,42 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Find the events of a Discord server whose title contains a name, as a Discord member may see them
+
+  Only the bot may call it: it names Discord IDs. The bot suggests the events it answers as a member types an event's name in /event view, an autocomplete Discord sends on each keystroke and takes an answer to within 3 seconds, before and without the member's Person being resolved: it registers nobody. It answers at most 25 events, as Discord takes at most 25 suggestions, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the member's Person organizes; a Discord user with no Person yet sees published events only.
+
+  ## Options
+
+    * `name`: What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches.
+
+  """
+  @spec find_events_by_name(
+          discord_user_id :: String.t(),
+          discord_server_id :: String.t(),
+          opts :: keyword
+        ) :: {:ok, [Janus.Client.EventListEntry.t()]} | {:error, Janus.Client.Error.t()}
+  def find_events_by_name(discord_user_id, discord_server_id, opts \\ []) do
+    client = opts[:client] || @default_client
+    query = Keyword.take(opts, [:name])
+
+    client.request(%{
+      args: [discord_user_id: discord_user_id, discord_server_id: discord_server_id],
+      call: {Janus.Client.Operations, :find_events_by_name},
+      url: "/api/persons/discord/#{discord_user_id}/discord-servers/#{discord_server_id}/events",
+      method: :get,
+      query: query,
+      response: [
+        {200, [{Janus.Client.EventListEntry, :t}]},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Read the checkpoint a consumer of the domain event stream saved
   """
   @spec get_consumer_position(consumer :: String.t(), opts :: keyword) ::

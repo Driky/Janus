@@ -71,6 +71,10 @@ defmodule ServerWeb.Router do
         DraftAgainDefaultsController,
         :show
 
+    get "/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events",
+        EventsByNameController,
+        :index
+
     put "/discord-servers/:discord_server_id/forum-channel", ForumChannelController, :update
     post "/events", EventController, :draft
     get "/events/:event_id", EventController, :show

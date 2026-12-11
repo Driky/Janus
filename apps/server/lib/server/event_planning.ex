@@ -31,6 +31,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.CountParticipations
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.FindEventsByName
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
   alias Server.EventPlanning.Application.GetPersonalEventView
@@ -74,6 +75,16 @@ defmodule Server.EventPlanning do
           {:ok, GetPersonalEventView.view()} | {:error, :not_found}
   def get_personal_event_view(input),
     do: GetPersonalEventView.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  At most 25 events of a Discord server whose title contains a name, as
+  the acting Person, or a reader with no Person yet (nil), may see them,
+  newest drafted first, each with the Person's participation in it; see
+  `Server.EventPlanning.Application.FindEventsByName`.
+  """
+  @spec find_events_by_name(FindEventsByName.input()) :: {:ok, [FindEventsByName.entry()]}
+  def find_events_by_name(input),
+    do: FindEventsByName.run(EctoEventRepository, EctoParticipationRepository, input)
 
   @doc """
   The draft the acting Person drafts again from, as one of its organizers;

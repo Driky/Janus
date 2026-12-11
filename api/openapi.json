@@ -673,6 +673,65 @@
         "title": "EventForumPost",
         "type": "object"
       },
+      "EventListEntry": {
+        "additionalProperties": false,
+        "description": "One event of an event list, as the Person who reads the list may see it: what a client needs to name the event, place it in time and say where the Person stands in it, and to open it (getPersonalEventView, by its event_id). Lighter than the Event, it carries no organizers, roster or counts.",
+        "properties": {
+          "event_id": {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "mode": {
+            "description": "How the event starts, as the Event's mode says.",
+            "enum": [
+              "fixed_date",
+              "call_for_interest"
+            ],
+            "type": "string"
+          },
+          "participation_status": {
+            "description": "The reading Person's own Participation status in the event, or null while they have no participation in it, or no Person yet. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.",
+            "enum": [
+              "interested",
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/EventSchedule"
+          },
+          "status": {
+            "description": "Where the event is in its lifecycle, as the Event's status says.",
+            "enum": [
+              "draft",
+              "gauging_interest",
+              "picking_a_date",
+              "scheduled",
+              "took_place",
+              "settling_up",
+              "done",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "The event's title, also the title of its forum post.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "title",
+          "status",
+          "mode",
+          "schedule",
+          "participation_status"
+        ],
+        "title": "EventListEntry",
+        "type": "object"
+      },
       "EventOrganizer": {
         "additionalProperties": false,
         "description": "A Person who organizes an event, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.",
@@ -3029,6 +3088,111 @@
           }
         },
         "summary": "Resolve the Person behind a Discord account, creating it on first sight",
+        "tags": []
+      }
+    },
+    "/api/persons/discord/{discord_user_id}/discord-servers/{discord_server_id}/events": {
+      "get": {
+        "callbacks": {},
+        "description": "Only the bot may call it: it names Discord IDs. The bot suggests the events it answers as a member types an event's name in /event view, an autocomplete Discord sends on each keystroke and takes an answer to within 3 seconds, before and without the member's Person being resolved: it registers nobody. It answers at most 25 events, as Discord takes at most 25 suggestions, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the member's Person organizes; a Discord user with no Person yet sees published events only.",
+        "operationId": "findEventsByName",
+        "parameters": [
+          {
+            "description": "The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+            "in": "path",
+            "name": "discord_user_id",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Discord server the member types in, whose events are found: a snowflake, as its decimal string with no leading zero.",
+            "in": "path",
+            "name": "discord_server_id",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches.",
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EventListEntry"
+                  },
+                  "maxItems": 25,
+                  "type": "array"
+                }
+              }
+            },
+            "description": "At most 25 events, newest drafted first, each with the member's own status in it"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The client is not the bot, which alone may name Discord members"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The Discord user ID or the Discord server ID is not a snowflake"
+          }
+        },
+        "summary": "Find the events of a Discord server whose title contains a name, as a Discord member may see them",
         "tags": []
       }
     },

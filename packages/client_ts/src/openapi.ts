@@ -260,6 +260,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/persons/discord/{discord_user_id}/discord-servers/{discord_server_id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find the events of a Discord server whose title contains a name, as a Discord member may see them
+     * @description Only the bot may call it: it names Discord IDs. The bot suggests the events it answers as a member types an event's name in /event view, an autocomplete Discord sends on each keystroke and takes an answer to within 3 seconds, before and without the member's Person being resolved: it registers nobody. It answers at most 25 events, as Discord takes at most 25 suggestions, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the member's Person organizes; a Discord user with no Person yet sees published events only.
+     */
+    get: operations["findEventsByName"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/persons/discord/{discord_user_id}/events/{event_id}/draft-again-defaults": {
     parameters: {
       query?: never;
@@ -651,6 +671,43 @@ export interface components {
       /** @description The event's forum post, a thread of the forum channel, as a snowflake's decimal string, or null until the bot records the post it created. */
       post_id: string | null;
     } | null;
+    /**
+     * EventListEntry
+     * @description One event of an event list, as the Person who reads the list may see it: what a client needs to name the event, place it in time and say where the Person stands in it, and to open it (getPersonalEventView, by its event_id). Lighter than the Event, it carries no organizers, roster or counts.
+     */
+    EventListEntry: {
+      /**
+       * Format: uuid
+       * @description The event's internal ID (EventId), a UUIDv7.
+       */
+      event_id: string;
+      /**
+       * @description How the event starts, as the Event's mode says.
+       * @enum {string}
+       */
+      mode: "fixed_date" | "call_for_interest";
+      /**
+       * @description The reading Person's own Participation status in the event, or null while they have no participation in it, or no Person yet. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.
+       * @enum {string|null}
+       */
+      participation_status: "interested" | null;
+      schedule: components["schemas"]["EventSchedule"];
+      /**
+       * @description Where the event is in its lifecycle, as the Event's status says.
+       * @enum {string}
+       */
+      status:
+        | "draft"
+        | "gauging_interest"
+        | "picking_a_date"
+        | "scheduled"
+        | "took_place"
+        | "settling_up"
+        | "done"
+        | "cancelled";
+      /** @description The event's title, also the title of its forum post. */
+      title: string;
+    };
     /**
      * EventOrganizer
      * @description A Person who organizes an event, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.
@@ -2267,6 +2324,72 @@ export interface operations {
         };
       };
       /** @description The body is not the request described here */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  findEventsByName: {
+    parameters: {
+      query?: {
+        /** @description What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. */
+        name?: string;
+      };
+      header?: never;
+      path: {
+        /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+        discord_user_id: string;
+        /** @description The Discord server the member types in, whose events are found: a snowflake, as its decimal string with no leading zero. */
+        discord_server_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description At most 25 events, newest drafted first, each with the member's own status in it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EventListEntry"][];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The client is not the bot, which alone may name Discord members */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The Discord user ID or the Discord server ID is not a snowflake */
       422: {
         headers: {
           [name: string]: unknown;
