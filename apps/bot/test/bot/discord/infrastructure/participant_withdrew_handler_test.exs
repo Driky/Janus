@@ -120,7 +120,7 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
         {"a duplicate notice Discord refused to delete", :duplicate_left,
          "[warning] The forum post 1578694137836750001 of event 0193f1a2-7b3c-7def-8123-456789abcdef keeps a duplicate withdrawal notice, message 1320598918551044101, that Discord refused to delete: :missing_permissions. The notice is posted; the duplicate stays until a moderator deletes it."},
         {"a sweep for duplicate notices that stopped", :sweep_stopped,
-         "[warning] The sweep for duplicate withdrawal notices in the forum post 1578694137836750001 of event 0193f1a2-7b3c-7def-8123-456789abcdef stopped: Discord refused at read_messages: :missing_access. The notice is posted; a duplicate it left stays until a moderator deletes it."},
+         "[warning] The sweep for duplicate withdrawal notices in the forum post 1578694137836750001 of event 0193f1a2-7b3c-7def-8123-456789abcdef stopped: Discord refused at read_messages: :missing_access. The notice is posted; duplicates may remain until a moderator deletes them."},
         {"a post a moderator deleted", :post_gone,
          "[warning] Nobody is told that Person 01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10 withdrew from event 0193f1a2-7b3c-7def-8123-456789abcdef: its forum post 1578694137836750001 is gone from Discord (a moderator deleted it), and no other post can be recorded for the event."}
       ] do
