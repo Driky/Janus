@@ -603,7 +603,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     RETURNING transaction_id, sequence, replays
   )
   SELECT claimed.transaction_id, claimed.sequence, claimed.replays, outbox.event_id,
-    outbox.type, outbox.occurred_at, outbox.payload
+    outbox.event_version, outbox.type, outbox.occurred_at, outbox.payload
   FROM claimed LEFT JOIN domain_events.outbox
     ON (outbox.transaction_id, outbox.sequence) = (claimed.transaction_id, claimed.sequence)
   ORDER BY claimed.transaction_id, claimed.sequence
@@ -622,9 +622,18 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   def claim_replays(consumer, claimed_at \\ DateTime.utc_now()) when is_binary(consumer) do
     %{rows: rows} = Repo.query!(@claim_replays, [consumer, claimed_at])
 
-    for [transaction_id, sequence, replay, event_id, type, occurred_at, payload] <- rows,
+    for [transaction_id, sequence, replay, event_id, event_version, type, occurred_at, payload] <-
+          rows,
         stored =
-          stored_event(consumer, transaction_id, sequence, event_id, type, occurred_at, payload),
+          stored_event(
+            consumer,
+            %Position{transaction_id: transaction_id, sequence: sequence},
+            event_id,
+            event_version,
+            type,
+            occurred_at,
+            payload
+          ),
         stored != nil,
         do: %ClaimedReplay{event: stored, replay: replay}
   end
@@ -714,9 +723,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     given_back
   end
 
-  defp stored_event(consumer, transaction_id, sequence, nil = _event_id, _type, _at, _payload) do
-    position = %Position{transaction_id: transaction_id, sequence: sequence}
-
+  defp stored_event(consumer, position, nil = _event_id, _version, _type, _at, _payload) do
     Logger.warning(
       "claimed the replay of the parked stream message at position " <>
         "#{Position.to_string(position)} of consumer #{consumer}, but its outbox row is gone: " <>
@@ -726,11 +733,12 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     nil
   end
 
-  defp stored_event(_consumer, transaction_id, sequence, event_id, type, occurred_at, payload) do
+  defp stored_event(_consumer, position, event_id, event_version, type, occurred_at, payload) do
     %StoredEvent{
-      transaction_id: transaction_id,
-      sequence: sequence,
+      transaction_id: position.transaction_id,
+      sequence: position.sequence,
       event_id: Ecto.UUID.cast!(event_id),
+      event_version: event_version,
       type: type,
       occurred_at: occurred_at,
       payload: payload

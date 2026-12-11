@@ -118,7 +118,8 @@ defmodule Server.DomainEvents.Feed do
      LIMIT $3)
   )
   SELECT horizon.snapshot_xmin, horizon.held_back,
-    page.transaction_id, page.sequence, page.event_id, page.type, page.occurred_at, page.payload
+    page.transaction_id, page.sequence, page.event_id, page.event_version, page.type,
+    page.occurred_at, page.payload
   FROM horizon LEFT JOIN page ON true
   ORDER BY page.transaction_id, page.sequence
   LIMIT $3
@@ -261,6 +262,7 @@ defmodule Server.DomainEvents.Feed do
       transaction_id: row.transaction_id,
       sequence: row.sequence,
       event_id: row.event_id,
+      event_version: row.event_version,
       type: row.type,
       occurred_at: row.occurred_at,
       payload: row.payload

@@ -21,6 +21,7 @@ defmodule Server.DomainEvents.FeedTest do
             transaction_id: published.transaction_id,
             sequence: published.sequence,
             event_id: published.event_id,
+            event_version: nil,
             type: published.type,
             occurred_at: published.occurred_at,
             payload: %{
