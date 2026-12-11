@@ -182,6 +182,39 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received {:deleted, ^newer_notice_id}
   end
 
+  # The notice is posted: a duplicate Discord refuses to delete does not
+  # fail the run, which would freeze the Event for a retry that posts
+  # nothing new. It is handed to the ports' `swept`, for the caller to
+  # warn of, naming the post and the message.
+  test "reports a duplicate Discord refused to delete, without failing" do
+    older_notice = %{
+      id: "1320598918551044100",
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
+    newer_notice = %{older_notice | id: "1320598918551044101"}
+    expected_sweep = {:duplicates_left, @post_id, [{newer_notice.id, :missing_permissions}]}
+    test_pid = self()
+    swept = fn outcome -> send(test_pid, {:swept, outcome}) end
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      {:ok, [older_notice, newer_notice]}
+    end)
+
+    expect(Bot.PostMessagesMock, :delete_message, fn @post_id, _message_id ->
+      {:error, :missing_permissions}
+    end)
+
+    assert NotifyWithdrawal.run(ports(%{swept: swept}), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received {:swept, ^expected_sweep}
+  end
+
   # A busy post holds more messages since the domain event than a page
   # gives: a full page of 100 may not be the last, so the search pages on
   # from its newest message, until a page shorter than 100.
@@ -763,8 +796,9 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
         {:error, :not_found}
       end)
 
-  # The ports of a run: the mocks, a retry at once, and an attempt given
-  # no time, with a deadline a minute away, with `changes`.
+  # The ports of a run: the mocks, a retry at once, an attempt given no
+  # time, with a deadline a minute away, and `drawn` and `swept` that
+  # drop what they get, with `changes`.
   defp ports(changes \\ %{}) do
     Map.merge(
       %{
@@ -775,7 +809,8 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
         retry_delay: 0,
         deadline: System.monotonic_time(:millisecond) + 60_000,
         attempt_time: 0,
-        drawn: fn _outcome -> :ok end
+        drawn: fn _outcome -> :ok end,
+        swept: fn _outcome -> :ok end
       },
       changes
     )
