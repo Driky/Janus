@@ -112,6 +112,35 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
         assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
       end
     end
+
+    # What the member typed never reaches the log, whatever the server
+    # answered.
+    test "never logs the place", %{bypass: bypass} do
+      Bypass.expect_once(
+        bypass,
+        "PUT",
+        "/api/events/#{@event_id}/place",
+        &respond(&1, 503, ~s({"errors":{}}))
+      )
+
+      {_result, log} =
+        with_log(fn ->
+          ServerClient.set_place(@event_id, %{person_id: @person_id, place: @place})
+        end)
+
+      refute log =~ @place
+    end
+
+    test "when the server cannot be reached", %{bypass: bypass} do
+      Bypass.down(bypass)
+
+      {result, _log} =
+        with_log(fn ->
+          ServerClient.set_place(@event_id, %{person_id: @person_id, place: @place})
+        end)
+
+      assert result == {:error, :unavailable}
+    end
   end
 
   defp respond(conn, status, body) do
