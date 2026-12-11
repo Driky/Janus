@@ -808,9 +808,14 @@ defmodule Server.DomainEvents.FrozenEvents do
   # due retry a consumer asked for now (retry_now/3) is no automatic retry,
   # so repeated asks never grow the delay or reach the alert threshold.
   # A stuck replay asked for again is an automatic retry, whoever asked
-  # for the one stuck.
+  # for the one stuck. The replay of the head of an Event frozen for order
+  # is no retry either: nothing failed on it, so it hands it on as a
+  # resume does, and a failure of it starts the schedule of a critical
+  # failure from no retry.
   defp asker(%FrozenEventRow{retry_asked_at: %DateTime{}}, :requested),
     do: {@retry_asked_for, 0}
+
+  defp asker(%FrozenEventRow{cause: "out_of_order"}, :requested), do: {@resume, 0}
 
   defp asker(_frozen, _retried), do: {@automatic_retry, 1}
 
