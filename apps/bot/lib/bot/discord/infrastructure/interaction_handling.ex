@@ -17,10 +17,12 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   would register Persons and write to the server per key, while the
   command's own run resolves the Person anyway.
 
-  The button router (`run_button/3`), the form router (`run_modal/3`) and
-  the consumer (`run_command/3`, and `run_autocomplete/3`) call it, each with a handler from its
-  table: a `Bot.Discord.Infrastructure.ButtonHandler`, a
-  `Bot.Discord.Infrastructure.ModalHandler` or a
+  The button router (`run_button/3`), the form router (`run_modal/3`),
+  the dropdown router (`run_select/3`) and the consumer (`run_command/3`,
+  and `run_autocomplete/3`) call it, each with a handler from its table:
+  a `Bot.Discord.Infrastructure.ButtonHandler`, a
+  `Bot.Discord.Infrastructure.ModalHandler`, a
+  `Bot.Discord.Infrastructure.SelectHandler` or a
   `Bot.Discord.Infrastructure.CommandHandler`, which gives only its
   acknowledgement and its work. An acknowledgement may read what it needs
   to build itself, as the New event button reads the time zone that
@@ -35,9 +37,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
       `Bot.Discord.Infrastructure.CommandHandler.ensure_distinct_names!/1`),
       so a table naming a module without its behaviour, or two handlers
       of one command, fails `mix compile`;
-    * the table walk test feeds the consumer a click, a form submission
-      or a command for every handler of the three tables and traces that
-      it is acknowledged,
+    * the table walk test feeds the consumer a click, a form submission,
+      a pick in a dropdown or a command for every handler of the four
+      tables and traces that it is acknowledged,
       then resolves the Person, then reaches the handler, and an
       autocomplete of every option marked for one and traces that it is
       answered alone, so a consumer or router change that takes an
@@ -47,8 +49,8 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
       this one calls `ActingPerson.resolve/1`, any but `ActingPerson`
       runs the use case behind it, any but that use case calls the
       server port's `resolve_person`, any but this one and the custom ID
-      routing the button and form routers share (its "no longer works"
-      answer) sends an interaction response, Nostrum's own call being
+      routing the button, form and dropdown routers share (its "no
+      longer works" answer) sends an interaction response, Nostrum's own call being
       made by the Discord API's adapter alone, or any module calls a
       table handler's callbacks by name, its autocomplete included. A call to `resolve/1`,
       `resolve_person` or `create_interaction_response` through a module
@@ -183,7 +185,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
 
   @doc """
   Returns `handler` when it implements `behaviour`, and raises an
-  `ArgumentError` naming it otherwise. The button and form routers and the consumer
+  `ArgumentError` naming it otherwise. The button, form and dropdown routers and the consumer
   call it on each handler of their tables once they are compiled (in
   `@after_verify`), so a table that names a module built on no handler
   behaviour fails the build.

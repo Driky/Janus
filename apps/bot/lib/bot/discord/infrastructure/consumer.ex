@@ -17,8 +17,9 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   The command table holds one `Bot.Discord.Infrastructure.CommandHandler`
   per command, `Bot.Discord.Infrastructure.PingCommand` for `/ping`,
-  `Bot.Discord.Infrastructure.SetupCommand` for `/setup` and
-  `Bot.Discord.Infrastructure.EventCommand` for `/event`, checked once the
+  `Bot.Discord.Infrastructure.SetupCommand` for `/setup`,
+  `Bot.Discord.Infrastructure.EventCommand` for `/event` and
+  `Bot.Discord.Infrastructure.EventsCommand` for `/events`, checked once the
   consumer is compiled. A slash command is run through its handler, looked up
   by the command's name, and for a command with subcommands by a subcommand
   its definition declares too (`Bot.Discord.Infrastructure.CommandInvocation`),
@@ -39,10 +40,11 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its
   custom ID alone, and a form's submission to
   `Bot.Discord.Infrastructure.ModalRouter`, which routes it by the form's
-  custom ID the same way. Any other interaction, a select menu's included,
-  is ignored. A refused Discord call is logged, never raised.
+  custom ID the same way, and a pick in a dropdown (a string select) to
+  `Bot.Discord.Infrastructure.SelectRouter`, which routes it by the
+  dropdown's custom ID the same way. Any other interaction is ignored. A refused Discord call is logged, never raised.
 
-  Every command, autocomplete, click and form submission it hands on runs inside
+  Every command, autocomplete, click, form submission and pick it hands on runs inside
   `Bot.Discord.Infrastructure.InteractionLog`, which logs how it ended,
   an unhandled command included (`{:not_acknowledged, :no_handler}`).
 
@@ -71,9 +73,9 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Nostrum.Struct.User
 
   # Discord's interaction types for a slash command, a message component
-  # and a form's submission, and the component type of a button. Other
-  # components, such as select menus, are not routed yet, so they fall
-  # through to Nostrum's catch-all, which ignores them.
+  # and a form's submission, and the component types of a button and a
+  # string select. Other components are not routed, so they fall through
+  # to Nostrum's catch-all, which ignores them.
   @application_command 2
   @message_component 3
   @button 2
