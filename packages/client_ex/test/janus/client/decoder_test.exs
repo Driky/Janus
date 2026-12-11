@@ -7,6 +7,7 @@ defmodule Janus.Client.DecoderTest do
   alias Janus.Client.TestEvent
   alias Janus.Client.TestGuest
   alias Janus.Client.TestRsvp
+  alias Janus.Client.TestTicket
 
   @ping_response_type {PingResponse, :t}
 
@@ -52,6 +53,24 @@ defmodule Janus.Client.DecoderTest do
       expected_rsvp = %TestRsvp{answer: "yes", comment: nil}
 
       assert Decoder.decode(body, {TestRsvp, :t}) == {:ok, expected_rsvp}
+    end
+
+    # A required field is read as null when it is absent, so one whose type
+    # allows null may be left out: a body from a server older than the field
+    # still decodes, the field nil.
+    test "reads a required field whose type allows null as nil when it is absent" do
+      body = %{"seat" => "B12"}
+      expected_ticket = %TestTicket{seat: "B12", holder: nil}
+
+      assert Decoder.decode(body, {TestTicket, :t}) == {:ok, expected_ticket}
+    end
+
+    test "rejects a body that leaves out a required field whose type does not allow null" do
+      body = %{"holder" => "Ada"}
+      expected_details = %{path: ["seat"], expected: :string, got: nil}
+
+      assert {:error, %Error{reason: :invalid_body, details: ^expected_details}} =
+               Decoder.decode(body, {TestTicket, :t})
     end
 
     # Optional is not nullable: the field may be left out, but a value it

@@ -6,9 +6,13 @@ defmodule Janus.Client.Decoder do
   `__required__/1`, which the client's renderer adds (see
   `generator/renderer.ex`).
 
-  A required field must be present and match its type. An optional field
-  may be absent, and then stays nil in the struct; when present it must
-  match its type, so null is accepted only where the type allows it. Fields
+  A required field is read as null when it is absent, and must match its
+  type: one whose type does not allow null must be present, while one whose
+  type allows null may be left out and stays nil in the struct, so a body
+  from a server that does not have the field yet still decodes. An optional
+  field may be absent, and then stays nil in the struct; when present it
+  must match its type, so null is accepted only where the type allows it.
+  Fields
   the schema does not declare are ignored. A `{module, type}` pair whose
   module lacks either function is reported as an unsupported type.
   """
@@ -83,9 +87,11 @@ defmodule Janus.Client.Decoder do
 
   def decode(_value, type), do: unsupported(type)
 
-  # A required field must be present and match its type, null included. An
-  # optional field that is absent stays nil in the struct; present, it must
-  # match its type, so a null in a field that is not nullable is rejected.
+  # A required field is read as null when it is absent, so it must match its
+  # type with that null: absent, one that is not nullable is rejected and one
+  # that is nullable stays nil. An optional field that is absent stays nil in
+  # the struct; present, it must match its type, so a null in a field that is
+  # not nullable is rejected.
   defp decode_schema(body, {module, type}) when is_map(body) do
     required_names = module.__required__(type)
 
