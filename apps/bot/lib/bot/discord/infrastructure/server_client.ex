@@ -63,6 +63,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PersonDiscordAccount
+  alias Janus.Client.PersonDiscordAccountNotFound
   alias Janus.Client.PingResponse
   alias Janus.Client.PublishEventConflict
   alias Janus.Client.PublishEventRequest
@@ -367,16 +368,29 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       {:ok, %PersonDiscordAccount{discord_user_id: discord_user_id}} ->
         {:ok, discord_user_id}
 
-      {:error, %Error{reason: reason} = error} ->
+      {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
           action: "Reading the Discord account of Person #{person_id}",
           response: "PersonDiscordAccount"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, read_failure(reason)}
+        {:error, discord_account_failure(reason, details)}
     end
   end
+
+  # Only the operation's own 404 says the Person is gone: a server older
+  # than it answers a 404 without the reason, which is refused, so the
+  # follow fails and is retried once the server is current, rather than
+  # follow nobody.
+  defp discord_account_failure(
+         {:error_response, 404},
+         %PersonDiscordAccountNotFound{errors: %{reason: "person_not_found"}}
+       ),
+       do: :not_found
+
+  defp discord_account_failure({:error_response, 404}, _details), do: :rejected
+  defp discord_account_failure(reason, _details), do: read_failure(reason)
 
   defp reader(nil), do: "for a reader acting for no Person"
   defp reader(person_id), do: "for Person #{person_id}"
