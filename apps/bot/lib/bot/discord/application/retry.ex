@@ -66,8 +66,11 @@ defmodule Bot.Discord.Application.Retry do
   def time_left(%{deadline: deadline} = ports) when is_integer(deadline),
     do: deadline - now(ports)
 
-  defp now(%{clock: clock}) when is_function(clock, 0), do: clock.()
+  defp now(%{clock: clock}) when is_function(clock, 0), do: instant(clock.())
   defp now(_ports), do: System.monotonic_time(:millisecond)
+
+  # A clock gives an instant in whole milliseconds, as the monotonic one.
+  defp instant(instant) when is_integer(instant), do: instant
 
   # A failure a moment later may not meet: the server away, timing out,
   # failing or limiting the bot's rate, Discord failing for a moment, or
