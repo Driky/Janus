@@ -43,6 +43,15 @@ defmodule Server.EventPlanning.Domain.PlaceTest do
     end
   end
 
+  # Postgres text cannot hold U+0000, so the store would fail on it.
+  test "rejects a place holding U+0000, with a message that does not repeat it" do
+    place = "Hall\u0000B"
+
+    {:error, {:invalid, message}} = Place.new(place)
+
+    refute message =~ "Hall"
+  end
+
   # A place that neither starts nor ends with whitespace, of a length in
   # `lengths`, counted in characters as people see them (graphemes).
   defp place(lengths) do
