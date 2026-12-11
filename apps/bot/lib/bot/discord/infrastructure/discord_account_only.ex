@@ -22,18 +22,19 @@ defmodule Bot.Discord.Infrastructure.DiscordAccountOnly do
   defstruct [:discord_user_id]
 
   @doc false
-  @spec __fields__(atom()) :: keyword()
+  @spec __fields__(:t) :: [discord_user_id: {:union, [:string | :null]}]
   def __fields__(:t), do: [discord_user_id: {:union, [:string, :null]}]
 
   @doc false
-  @spec __required__(atom()) :: [atom()]
+  @spec __required__(:t) :: [:discord_user_id, ...]
   def __required__(:t), do: [:discord_user_id]
 
   @doc """
   Sends `request`, a generated operation's, through `Janus.Client.Client`,
   its `200` decoded as this schema.
   """
-  @spec request(map()) :: {:ok, term()} | {:error, Janus.Client.Error.t()}
+  @spec request(%{required(:response) => [tuple()], optional(atom()) => term()}) ::
+          {:ok, term()} | {:error, Janus.Client.Error.t()}
   def request(%{response: responses} = request) do
     narrowed = List.keyreplace(responses, 200, 0, {200, {__MODULE__, :t}})
     Client.request(%{request | response: narrowed})
