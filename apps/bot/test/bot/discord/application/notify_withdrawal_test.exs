@@ -93,6 +93,37 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
              {:ok, {:already_posted, []}}
   end
 
+  # A busy post holds more messages since the domain event than a page
+  # gives: a full page of 100 may not be the last, so the search pages on
+  # from its newest message, until a page shorter than 100.
+  test "pages forward from the newest message of a full page, finding the notice on a later page" do
+    full_page =
+      for n <- 1..100 do
+        %{id: Integer.to_string(1_320_598_918_551_044_100 + n), author_id: "901", footer: nil}
+      end
+
+    newest_of_full_page = "1320598918551044200"
+
+    notice = %{
+      id: "1320598918551044201",
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      {:ok, full_page}
+    end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, ^newest_of_full_page ->
+      {:ok, [notice]}
+    end)
+
+    expect(Bot.PostMessagesMock, :create_message, 0, fn _post_id, _notice -> :ok end)
+
+    assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:already_posted, []}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
