@@ -41,9 +41,13 @@ defmodule Server.DomainEvents.FrozenEvents do
     never both get it. A held stream message whose replay was sent more
     than `:stuck_replay_timeout` ago without an outcome is asked for again,
     with a warning that it may be handled twice, whether it is the head or
-    one a lagging overlapping bot held below it since. A frozen Event with
-    no next retry and no replay in flight gets its next retry scheduled,
-    with a warning, so none is left with nothing driving it.
+    one a lagging overlapping bot held below it since. A held stream
+    message whose replay cannot be asked for (its outbox row deleted by
+    hand) opens again with why, with a warning, and counts as a failed
+    retry: its next retry is due on the schedule, and it alerts as failed
+    retries do. A frozen Event with no next retry and no replay in flight
+    gets its next retry scheduled, with a warning, so none is left with
+    nothing driving it.
   - **Outcome** (`after_outcome/4`, from
     `Server.DomainEvents.ParkedStreamMessages.report_replay/5`): handled,
     the next held stream message is replayed at once, asked for by `resume/0`, its
@@ -422,7 +426,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   the replay's outcome sets again should it fail. It also asks again for
   the replay of any held stream message of a frozen Event sent more than
   `:stuck_replay_timeout` ago and still without an outcome: the consumer
-  that got it stopped before it reported it. A frozen Event with no next
+  that got it stopped before it reported it. A replay that cannot be asked
+  for (its outbox row is gone) counts as a failed one: the held stream
+  message opens again with why, and the next retry is set, as after a
+  failed one, alerting at the threshold. A frozen Event with no next
   retry and no replay in flight gets its next retry scheduled, as after a
   failed one. Each frozen Event is
   retried in a transaction of its own, with its frozen record locked, and
@@ -554,17 +561,22 @@ defmodule Server.DomainEvents.FrozenEvents do
 
         retried
 
-      # Its outbox row is gone (deleted by hand: retention keeps it): the
-      # retries go on, on the schedule, until a Janus admin dismisses it.
+      # Its outbox row is gone (deleted by hand: retention keeps it): it
+      # counts as a failed retry. It opens again with why, so a stuck
+      # replay is not found stuck again at the next tick, and the head and
+      # schedule rules take over; the retries go on, on the schedule, and
+      # alert the Janus admin as failed ones do, until they dismiss it.
       {:error, refusal} ->
-        frozen
-        |> Ecto.Changeset.change(
-          next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
-          updated_at: now
-        )
-        |> Repo.update!()
+        why = why_not_replayed(refusal)
+        reopened = ParkedStreamMessages.reopen_unreplayable(head, why, now)
 
-        {:unreplayable, head, frozen, refusal}
+        counted =
+          frozen
+          |> Ecto.Changeset.change(retries: frozen.retries + 1, updated_at: now)
+          |> Repo.update!()
+
+        followup = after_outcome(counted, reopened, {:failed, why}, now)
+        {:unreplayable, reopened, frozen, why, followup}
     end
   end
 
@@ -580,17 +592,19 @@ defmodule Server.DomainEvents.FrozenEvents do
     )
   end
 
-  defp warn_retried({:unreplayable, head, frozen, refusal}) do
+  defp warn_retried({:unreplayable, head, frozen, why, followup}) do
     token = Position.to_string(Position.of(head))
 
     Logger.warning(
       "cannot replay the head of Event #{frozen.event_id} of consumer #{frozen.consumer}, the " <>
         "stream message at position #{token}: " <>
-        "#{why_not_replayed(refusal)}. The Event stays frozen: dismiss the " <>
+        "#{why}. The Event stays frozen: dismiss the " <>
         "head with bin/server eval " <>
         ~s|'Server.Release.dismiss_parked_stream_message("#{frozen.consumer}", "#{token}", | <>
         ~s|"<Janus admin>", "<reason>")'|
     )
+
+    announce_followup(followup, [])
   end
 
   defp warn_retried({:scheduled, frozen}) do

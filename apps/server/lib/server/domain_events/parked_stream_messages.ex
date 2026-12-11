@@ -511,6 +511,36 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   @doc """
+  Opens the held stream message `parked` again, in the caller's
+  transaction, which has locked its frozen record, when its replay cannot
+  be asked for (`request_held_replay/3` refused it): `"open"`, with `why`
+  as its `last_replay_error`, as a failed replay leaves it, only while it
+  is still as `parked` has it (same status, same count of replays). Returns
+  it as it is now. It logs nothing: the caller does, once its transaction
+  committed.
+  """
+  @spec reopen_unreplayable(ParkedStreamMessageRow.t(), String.t(), DateTime.t()) ::
+          ParkedStreamMessageRow.t()
+  def reopen_unreplayable(%ParkedStreamMessageRow{} = parked, why, now) do
+    position = Position.of(parked)
+
+    still_as_read =
+      where(
+        at(parked.consumer, position),
+        [unchanged],
+        unchanged.status == ^parked.status and unchanged.replays == ^parked.replays
+      )
+      |> select([unchanged], unchanged)
+
+    case Repo.update_all(still_as_read,
+           set: [status: "open", last_replay_error: why, updated_at: now]
+         ) do
+      {1, [reopened]} -> reopened
+      {0, []} -> Repo.one!(at(parked.consumer, position))
+    end
+  end
+
+  @doc """
   Wakes the readers of the outbox once replays were asked for, so the
   consumers' streams send them at once rather than at their next poll.
   Best effort: a lost wake-up is logged, and only delays them. Takes
