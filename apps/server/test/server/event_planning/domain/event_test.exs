@@ -492,6 +492,15 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert {archived.status, recorded} == expected
   end
 
+  # Archiving runs again after a crash, a replay or a second server, so
+  # an event archived already is answered as it is.
+  test "answers the archiving of an event done already with the event as it is, recording nothing" do
+    {event, _event_drafted} = draft()
+    done = %{event | status: :done}
+
+    assert Event.archive(done) == {:ok, done, []}
+  end
+
   # The invariants the table's checks hold too: a forum post reference
   # exactly once the event was published, cancelled or not, and its first
   # post kept whatever is recorded after it. Each command answers as a
