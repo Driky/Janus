@@ -25,6 +25,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.PersonalEventView
@@ -33,6 +34,11 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # The participation statuses on the roster, each a group of its own, in
   # this order: the attendees first.
   @roster_statuses ["going", "interested"]
+
+  # The event statuses in which the server takes a withdrawal: published,
+  # and before it took place or was cancelled. A draft has no roster, so
+  # no viewer of one is on it.
+  @taking_withdrawal ["gauging_interest", "picking_a_date", "scheduled"]
 
   # Never renamed: the tabs already shown carry them (see the README's
   # "Buttons").
@@ -94,7 +100,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
           [EventCard.field("Your status", your_status(view.participation_status))],
       footer: "Overview",
       controls:
-        withdraw_controls(view.participation_status, event.event_id) ++
+        withdraw_controls(view.participation_status, event) ++
           [control("Refresh", @refresh, event.event_id)]
     }
   end
@@ -188,13 +194,17 @@ defmodule Bot.Discord.Domain.OverviewTab do
   defp your_status("declined"), do: "You can't make it."
   defp your_status(status), do: in_words(status)
 
-  # Withdraw is for a viewer on the roster: one who is not has nothing to
-  # withdraw from. The notice it posts in the event post is public and is
-  # not taken back, so it is drawn in the danger style.
-  defp withdraw_controls(status, event_id) when status in @roster_statuses,
-    do: [Map.put(control("Withdraw", @withdraw, event_id), :style, :danger)]
+  # Withdraw is for a viewer on the roster, of an event that still takes a
+  # withdrawal: one off the roster has nothing to withdraw from, and an
+  # event that took place, is settling up, done or cancelled keeps its
+  # roster as it was, which the server would refuse. The notice it posts
+  # in the event post is public and is not taken back, so it is drawn in
+  # the danger style.
+  defp withdraw_controls(viewer_status, %Event{status: event_status, event_id: event_id})
+       when viewer_status in @roster_statuses and event_status in @taking_withdrawal,
+       do: [Map.put(control("Withdraw", @withdraw, event_id), :style, :danger)]
 
-  defp withdraw_controls(_status, _event_id), do: []
+  defp withdraw_controls(_viewer_status, _event), do: []
 
   # Each button is tied to the event, so the click says which event it is
   # about.
