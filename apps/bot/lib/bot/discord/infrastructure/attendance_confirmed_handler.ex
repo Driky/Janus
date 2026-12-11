@@ -21,4 +21,6 @@ defmodule Bot.Discord.Infrastructure.AttendanceConfirmedHandler do
     |> EventPosts.follow(person_id)
     |> FollowLog.logged(event_id, person_id, "confirmed Going at")
   end
+
+  def handle_event(_domain_event), do: :ok
 end
