@@ -53,16 +53,20 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
     end
   end
 
-  defp notify(
+  defp notify(ports, envelope_id, event, person_id, naming) do
+    case WithdrawalNotice.notice(event.organizers, person_id, naming, envelope_id) do
+      {:ok, notice, unmentionable} -> post(ports, envelope_id, event, notice, unmentionable)
+      {:nobody_to_mention, unmentionable} -> {:ok, {:nobody_to_mention, unmentionable}}
+    end
+  end
+
+  defp post(
          %{forums: forums, messages: messages},
          envelope_id,
-         %Event{forum_post: %EventForumPost{post_id: post_id}} = event,
-         person_id,
-         naming
+         %Event{forum_post: %EventForumPost{post_id: post_id}},
+         notice,
+         unmentionable
        ) do
-    {:ok, notice, unmentionable} =
-      WithdrawalNotice.notice(event.organizers, person_id, naming, envelope_id)
-
     {:ok, bot_user_id} = forums.bot_user_id()
     search_from = WithdrawalNotice.search_from(envelope_id)
 
