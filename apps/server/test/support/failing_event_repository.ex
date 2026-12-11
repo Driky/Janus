@@ -90,6 +90,9 @@ defmodule Server.EventPlanning.FailingEventRepository do
   def publish(event, events), do: EctoEventRepository.publish(event, events)
 
   @impl true
+  def archive(event, events), do: EctoEventRepository.archive(event, events)
+
+  @impl true
   def cancel(event, events), do: EctoEventRepository.cancel(event, events)
 
   @impl true

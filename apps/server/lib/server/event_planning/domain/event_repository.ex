@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventArchived
   alias Server.EventPlanning.Domain.EventCancelled
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
@@ -101,6 +102,12 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   caller read it: nothing is stored then.
   """
   @callback mark_took_place(Event.t(), [EventTookPlace.t()]) :: :ok | {:error, :not_scheduled}
+
+  @doc """
+  Stores the archiving of an event, its new status, Done, and the domain
+  events archiving it recorded, all or nothing.
+  """
+  @callback archive(Event.t(), [EventArchived.t()]) :: :ok
 
   @doc """
   Stores `post_id` as the forum post of the published event with the ID,

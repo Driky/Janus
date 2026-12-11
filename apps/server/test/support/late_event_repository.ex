@@ -39,6 +39,9 @@ defmodule Server.EventPlanning.LateEventRepository do
   @impl true
   def publish(event, events), do: EctoEventRepository.publish(event, events)
 
+  @impl true
+  def archive(event, events), do: EctoEventRepository.archive(event, events)
+
   @doc "Commits `write` before this process's next cancel, once."
   @spec compete_before_cancel((-> term())) :: :ok
   def compete_before_cancel(write) do
