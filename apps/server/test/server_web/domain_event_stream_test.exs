@@ -410,6 +410,32 @@ defmodule ServerWeb.DomainEventStreamTest do
 
       assert receive_events(1) == [expected]
     end
+
+    # Nothing else would redraw the Event once it resumed: the stream tells
+    # the consumer, once, with no id, so no position moves.
+    @tag :capture_log
+    test "sends an event: resumed message with no id, naming the Event, once its frozen Event resumed",
+         %{pubsub: pubsub, tasks: tasks} do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      event = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
+      {:ok, _result, [frozen_on]} = record([event], pubsub)
+      position = Position.of(frozen_on)
+      error = "The domain event handler Bot.Notify failed: it returned :error"
+      spec = ServerWeb.ApiSpec.spec()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, position, gathering_id, error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at, pubsub: pubsub)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+      :ok = ParkedStreamMessages.report_replay(consumer, position, 1, :handled, pubsub: pubsub)
+      expected = %{"event" => "resumed", "data" => %{"event_id" => gathering_id}}
+
+      _stream = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+
+      [message] = receive_events(1)
+
+      assert message == expected
+      assert_schema(message["data"], "FrozenEventResumeNotice", spec)
+    end
   end
 
   describe "replays of parked stream messages" do
