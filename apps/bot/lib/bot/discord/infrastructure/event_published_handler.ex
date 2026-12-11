@@ -7,19 +7,25 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
 
   A run converges, so the handler is idempotent: a second delivery, or a
   second bot of an overlapping deploy, finds the post recorded, or by its
-  post marker, and redraws it. A failure is logged here, with what fixes
-  it, and returned, so the dispatcher logs and counts it and the stream
-  moves on (see the design's Handler failures). The organizer's Refresh
-  on the setup card is what draws a post this handler failed to draw,
-  whether the post was recorded or not: Refresh draws the whole post of
-  every published event. A `RosterChanged` edits the status card of a
-  post recorded and draws the whole post of an event with none, but so
-  far only a declaration of interest records one, which needs the
-  Interested button of a post already drawn, or a web client that
-  declares interest, which does not exist yet, so it does not repair a
-  post that was never drawn. An `EventCancelled` draws the whole post
-  too, finding or creating it, so a published event cancelled later gets
-  its post then (`Bot.Discord.Infrastructure.EventCancelledHandler`).
+  post marker, and redraws it. The draw's outcomes with nothing to draw
+  (the event is not published, or its post is gone) return `:ok`, so
+  they never freeze the Event.
+
+  It is critical (see `Bot.Discord.Infrastructure.DomainEventHandler`):
+  skipping a failed draw loses the post for good in practice. No later
+  domain event of the Event comes without the post, since a
+  `RosterChanged` needs a click on its Interested button (no web client
+  declares interest yet), so only the organizer's Refresh on the setup
+  card, while they still have that ephemeral card, or a cancel would
+  draw it. A failure is logged here, with what fixes it, and returned,
+  so the dispatcher logs and counts it and the stream freezes the Event:
+  it holds back the Event's later stream messages while the server
+  retries this domain event with a growing delay, and alerts the Janus
+  admin when the failure lasts (see the design's Holding back and
+  Handler failures). A lasting cause, such as a tag renamed or a
+  permission missing, heals on the next retry once `/setup` is run
+  again. The organizer's Refresh still draws the whole post of every
+  published event, recorded or not, in the meantime.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

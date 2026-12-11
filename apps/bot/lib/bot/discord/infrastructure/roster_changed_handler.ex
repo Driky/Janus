@@ -29,6 +29,12 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   redrawn until the next change to the event's roster or the organizer's
   Refresh on the setup card, which draws the whole post, since the
   stream's checkpoint has moved past it.
+
+  It is not critical (see `Bot.Discord.Infrastructure.DomainEventHandler`)
+  and leaves `critical?/0` out: it fails only when marking fails, and
+  the redraw's own failures come after it returned, so marking it
+  critical could not catch them. The counts converge: the next change to
+  the roster, a Refresh or a cancel redraws them.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

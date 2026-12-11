@@ -16,18 +16,27 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
 
   A run converges, so the handler is idempotent: a second delivery, or a
   second bot of an overlapping deploy, reopens the closed post (its lock
-  kept), redraws it and closes it again. A failure is logged here, with
-  what fixes it, and returned, so the dispatcher logs and counts it and
-  the stream moves on (see the design's Handler failures); the
-  organizer's Refresh on the setup card draws the whole post again, and
-  so closes it. The draw closes and locks the post on every way out once
-  it is open, its status card gone or a step refused included. A
-  `RosterChanged` handled after the cancel draws the whole post too, and
-  one whose redraw read the event before the cancel and reopened the post
-  reads the event again and draws the whole post then, as does any run
-  of `Bot.Discord.Application.DrawEventPost` that reopened the post (see
-  `Bot.Discord.Application.UpdateStatusCard`), so neither leaves a
-  cancelled event's post open.
+  kept), redraws it and closes it again. The draw closes and locks the
+  post on every way out once it is open, its status card gone or a step
+  refused included. A `RosterChanged` handled after the cancel draws the
+  whole post too, and one whose redraw read the event before the cancel
+  and reopened the post reads the event again and draws the whole post
+  then, as does any run of `Bot.Discord.Application.DrawEventPost` that
+  reopened the post (see `Bot.Discord.Application.UpdateStatusCard`), so
+  neither leaves a cancelled event's post open.
+
+  It is critical (see `Bot.Discord.Infrastructure.DomainEventHandler`):
+  skipping a failed draw leaves the post open, saying the event is on,
+  with its Interested button, for good, since a cancelled event gets
+  almost no later domain event that would redraw it. A failure is logged
+  here, with what fixes it, and returned, so the dispatcher logs and
+  counts it and the stream freezes the Event: the server retries this
+  domain event with a growing delay until the draw succeeds, and alerts
+  the Janus admin when the failure lasts (see the design's Holding back
+  and Handler failures). The cancel is normally the Event's last domain
+  event, so the freeze holds back little. The organizer's Refresh on the
+  setup card still draws the whole post again in the meantime, and so
+  closes it.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
