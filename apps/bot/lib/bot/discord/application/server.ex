@@ -177,7 +177,8 @@ defmodule Bot.Discord.Application.Server do
   implementation having logged the whole cause: `:not_found` only when
   the server says no Person has the PersonId (a merge of two Persons will
   leave one gone); a server that does not know the operation is
-  `:rejected`.
+  `:rejected`. It needs no display name in the server's answer, so it
+  reads a server older than `c:get_person_discord_account_and_name/1`.
   """
   @callback get_person_discord_account(person_id :: String.t()) ::
               {:ok, discord_user_id :: String.t() | nil} | {:error, read_failure()}

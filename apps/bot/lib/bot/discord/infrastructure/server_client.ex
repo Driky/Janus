@@ -40,6 +40,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.PersonalEventView
+  alias Bot.Discord.Infrastructure.DiscordAccountOnly
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.CancelEventConflict
   alias Janus.Client.CancelEventRequest
@@ -454,8 +455,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @spec get_person_discord_account(String.t(), pos_integer(), keyword()) ::
           {:ok, String.t() | nil} | {:error, Server.read_failure()}
   def get_person_discord_account(person_id, timeout_ms, client_options \\ []) do
-    with {:ok, account} <-
-           get_person_discord_account_and_name(person_id, timeout_ms, client_options),
+    # The follow reads no display name, so it decodes none: it works
+    # against a server older than the display name as it did before.
+    options = Keyword.put_new(client_options, :client, DiscordAccountOnly)
+
+    with {:ok, account} <- read_discord_account(person_id, timeout_ms, options),
          do: {:ok, account.discord_user_id}
   end
 
@@ -471,11 +475,20 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @spec get_person_discord_account_and_name(String.t(), pos_integer(), keyword()) ::
           {:ok, Server.person_naming()} | {:error, Server.read_failure()}
   def get_person_discord_account_and_name(person_id, timeout_ms, client_options \\ []) do
+    with {:ok, %PersonDiscordAccount{} = account} <-
+           read_discord_account(person_id, timeout_ms, client_options),
+         do:
+           {:ok, %{discord_user_id: account.discord_user_id, display_name: account.display_name}}
+  end
+
+  # getPersonDiscordAccount, its answer decoded as the client in
+  # `client_options` decodes it, a failure logged.
+  defp read_discord_account(person_id, timeout_ms, client_options) do
     options = operation_options(timeout_ms, client_options)
 
     case Operations.get_person_discord_account(person_id, options) do
-      {:ok, %PersonDiscordAccount{discord_user_id: discord_user_id, display_name: display_name}} ->
-        {:ok, %{discord_user_id: discord_user_id, display_name: display_name}}
+      {:ok, account} ->
+        {:ok, account}
 
       {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
