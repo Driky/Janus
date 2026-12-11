@@ -183,6 +183,22 @@ defmodule Bot.Discord.Domain.EventListTest do
     end
   end
 
+  # Discord refuses a dropdown with no option, and there is nothing to
+  # page to or refresh into but what a new /events shows.
+  test "says a Discord server with no event the viewer may see has none yet, with nothing to click" do
+    expected_card = %{
+      title: "Events",
+      description: "No events in this Discord server yet.",
+      fields: [],
+      picker: nil,
+      controls: []
+    }
+
+    card = EventList.card(page([]), :first)
+
+    assert card == expected_card
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
