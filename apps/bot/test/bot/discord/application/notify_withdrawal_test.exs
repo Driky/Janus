@@ -212,6 +212,58 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     end)
   end
 
+  # A failure a retry could repair fails the run with the step and why:
+  # the handler fails, which freezes the Event, and the server retries it
+  # until the notice is posted. A refusal that may not pass is not tried
+  # again within the run.
+  for {label, arrangement, expected_failure} <- [
+        {"the server refuses to read the event", :event_rejected, {:read_event, :rejected}},
+        {"the server refuses to read the participant's name", :naming_rejected,
+         {:read_person, :rejected}},
+        {"the server refuses to read the participant's status", :view_rejected,
+         {:read_participation, :rejected}},
+        {"Discord refuses to list the post's messages", :listing_refused,
+         {:read_messages, :missing_access}},
+        {"Discord refuses to post the notice", :posting_refused,
+         {:post_notice, :missing_permissions}}
+      ] do
+    test "fails with the step and why when #{label}" do
+      arrange(unquote(arrangement))
+
+      assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+               {:error, unquote(expected_failure)}
+    end
+  end
+
+  defp arrange(:event_rejected),
+    do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :rejected} end)
+
+  defp arrange(:naming_rejected),
+    do:
+      stub(Bot.ServerMock, :get_person_discord_account_and_name, fn @person_id ->
+        {:error, :rejected}
+      end)
+
+  defp arrange(:view_rejected),
+    do:
+      stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+        {:error, :rejected}
+      end)
+
+  defp arrange(:listing_refused),
+    do:
+      stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id ->
+        {:error, :missing_access}
+      end)
+
+  defp arrange(:posting_refused) do
+    stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+
+    stub(Bot.PostMessagesMock, :create_message, fn @post_id, _notice ->
+      {:error, :missing_permissions}
+    end)
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
