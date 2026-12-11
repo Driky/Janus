@@ -93,13 +93,17 @@ defmodule Server.EventPlanning.Domain.Participation do
   the domain events it records: `AttendanceConfirmed`, then
   `RosterChanged`, since their status on the roster changes.
   """
-  @spec confirm_attendance(Event.t(), PersonId.t(), t()) ::
+  @spec confirm_attendance(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [AttendanceConfirmed.t() | RosterChanged.t()]}
-          | {:error, :not_published | :no_longer_open | :not_scheduled}
+          | {:error, :not_published | :no_longer_open | :not_scheduled | :not_on_roster}
   def confirm_attendance(%Event{} = event, %PersonId{} = person_id, participation) do
     with :ok <- Event.takes_going(event),
          do: going(event.id, person_id, participation)
   end
+
+  # Anyone joins as Interested first: a Person with no participation is not
+  # on the roster.
+  defp going(_event_id, _person_id, nil), do: {:error, :not_on_roster}
 
   defp going(
          event_id,
