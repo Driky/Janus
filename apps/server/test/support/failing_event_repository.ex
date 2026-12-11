@@ -3,9 +3,9 @@ defmodule Server.EventPlanning.FailingEventRepository do
   The real Postgres repository, except that, in this process:
 
   - storing the marking of one event as took place, the one the test gave
-    `fail_marking/1`, raises, as a statement that fails for that event
+    `fail_marking/2`, raises, as a statement that fails for that event
     alone would (a deadlock, a statement timeout, a bug in its domain
-    events' mapping).
+    events' mapping), or fails as the test says.
   - the reads of the ended scheduled events after the first ones the test
     gave `fail_reading/2` fail as it says, as when Postgres goes away
     between two batches.
@@ -18,17 +18,22 @@ defmodule Server.EventPlanning.FailingEventRepository do
 
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
-  @doc "Makes this process's marking of the event with the ID raise."
-  @spec fail_marking(String.t()) :: :ok
-  def fail_marking(event_id) do
+  @doc """
+  Makes this process's marking of the event with the ID call `failure`,
+  which raises, throws or exits; by default it raises.
+  """
+  @spec fail_marking(String.t(), (-> no_return()) | nil) :: :ok
+  def fail_marking(event_id, failure \\ nil) do
     Process.put(:failing_event_id, event_id)
+    raise_failure = fn -> raise "marking #{event_id} as took place failed" end
+    Process.put(:marking_failure, failure || raise_failure)
     :ok
   end
 
   @impl true
   def mark_took_place(event, events) do
     if event.id.value == Process.get(:failing_event_id),
-      do: raise("marking #{event.id.value} as took place failed"),
+      do: Process.get(:marking_failure).(),
       else: EctoEventRepository.mark_took_place(event, events)
   end
 

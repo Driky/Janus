@@ -158,6 +158,33 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       assert {length(warnings), stored_status(left_scheduled)} == {expected_warnings, :scheduled}
     end
 
+    # The connection pool goes away as the run marks its first event
+    # (Postgres restarting, the repository's pool restarting with it):
+    # DBConnection exits from the checkout rather than raising. That is the
+    # database away, as routine as a lost connection: the run stops there,
+    # with a warning naming the event, not an error.
+    test "stops a run with a warning when the pool goes away as it marks an event" do
+      failing = publish!("2027-06-12T17:00")
+      left_scheduled = publish!()
+      checkout_exit = {:noproc, {DBConnection.Holder, :checkout, [Server.Repo, []]}}
+      :ok = FailingEventRepository.fail_marking(failing.id.value, fn -> exit(checkout_exit) end)
+
+      expected_line =
+        "[warning] marking event #{failing.id.value} as took place could not run, the " <>
+          "database is away; the run stops there, and the next one tries again:"
+
+      log =
+        capture_log(fn ->
+          TookPlaceScheduler.mark(
+            now: @after_their_end,
+            batch_size: @batch_size,
+            events: FailingEventRepository
+          )
+        end)
+
+      assert {log =~ expected_line, stored_status(left_scheduled)} == {true, :scheduled}
+    end
+
     # A read that throws or exits, as a library under the repository
     # could, must not escape the run and crash the process, which would
     # restart it and its first run, to fail the same way: it is logged as
