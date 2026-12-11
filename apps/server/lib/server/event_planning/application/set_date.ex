@@ -48,11 +48,6 @@ defmodule Server.EventPlanning.Application.SetDate do
           schedule: StatedSchedule.t()
         }
 
-  @doc """
-  Runs the use case with `events`, an implementation of
-  `Server.EventPlanning.Domain.EventRepository`, at `now`, the current
-  instant.
-  """
   @typedoc "Why a set was refused."
   @type error ::
           :not_found
@@ -63,6 +58,11 @@ defmodule Server.EventPlanning.Application.SetDate do
           | :already_cancelled
           | {:invalid, field_path :: [atom(), ...], message :: String.t()}
 
+  @doc """
+  Runs the use case with `events`, an implementation of
+  `Server.EventPlanning.Domain.EventRepository`, at `now`, the current
+  instant.
+  """
   @spec run(module(), input(), DateTime.t()) :: {:ok, Event.t()} | {:error, error()}
   def run(events, input, now) do
     acting_person_id = PersonId.new!(input.acting_person_id)
