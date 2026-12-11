@@ -82,6 +82,18 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
     end
   end
 
+  # The form caps the place where Discord counts its own way, and another
+  # client may send anything: the domain's bound decides, naming the field.
+  test "refuses a place over 1024 characters, naming the field, and sets no place" do
+    event = publish!()
+    too_long = String.duplicate("a", 1025)
+
+    {:error, {:invalid, field_path, _message}} =
+      set_place(event.id.value, @organizer_id, too_long)
+
+    assert {field_path, stored_place(event), recorded("PlaceSet")} == {[:place], nil, []}
+  end
+
   defp set_place(event_id, acting_person_id, place),
     do:
       SetPlace.run(EctoEventRepository, %{
