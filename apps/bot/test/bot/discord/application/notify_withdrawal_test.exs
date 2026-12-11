@@ -264,6 +264,33 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     end)
   end
 
+  # A failure that may pass (the server away for a moment, the bot still
+  # connecting to Discord) runs the whole notice once more: every step
+  # is idempotent, the search for a notice posted already included.
+  for {label, arrangement} <- [
+        {"the server is away for a moment", :server_away_once},
+        {"the bot is still connecting to Discord", :bot_user_unknown_once}
+      ] do
+    test "runs once more and posts the notice when #{label}" do
+      arrange(unquote(arrangement))
+      stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+      expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+      assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+               {:ok, {:posted, []}}
+    end
+  end
+
+  defp arrange(:server_away_once) do
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+  end
+
+  defp arrange(:bot_user_unknown_once) do
+    expect(Bot.ForumsMock, :bot_user_id, fn -> {:error, :bot_user_unknown} end)
+    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
