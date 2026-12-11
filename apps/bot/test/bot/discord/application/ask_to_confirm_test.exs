@@ -30,6 +30,11 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # A minute before the domain event occurred, as a message ID.
   @lookup_after "1577391080079360000"
   @interested_user_id "80351110224678913"
+  # The run's name in its claim, and how long the claim holds the request.
+  @claimant "5b0f2d43-7c55-4a8e-9f5e-0c1d2e3f4a5b"
+  @claim_lease 25_000
+  # The confirm request of this domain event, as the server records it.
+  @effect %{effect: "confirm_request", event_id: @event_id, event_version: @event_version}
 
   # The domain event's schedule, the one the event still has unless a
   # test says otherwise.
@@ -59,6 +64,30 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     end)
 
     stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
+      send(test_pid, {:posted, message})
+      :ok
+    end)
+
+    expected =
+      ConfirmRequest.messages(@event_id, @schedule, @event_version, [@interested_user_id])
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
+    assert received_in_order(1) == Enum.map(expected, &{:posted, &1})
+  end
+
+  # The server records each confirm request: no run claimed this one
+  # before, so none can have posted any of it, and the run posts it whole
+  # without reading the post for it.
+  test "posts the whole request, reading no message of the post, when the claim answers first" do
+    test_pid = self()
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+
+    expect(Bot.ServerMock, :claim_one_time_effect, fn @effect, @claimant, @claim_lease ->
+      {:ok, :first}
+    end)
 
     expect(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
       send(test_pid, {:posted, message})
@@ -469,6 +498,8 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
         retry_delay: 0,
         deadline: System.monotonic_time(:millisecond) + 60_000,
         attempt_time: 0,
+        claimant: @claimant,
+        claim_lease: @claim_lease,
         drawn: fn _outcome -> :ok end
       },
       changes
