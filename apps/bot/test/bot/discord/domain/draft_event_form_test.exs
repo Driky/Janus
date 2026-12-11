@@ -193,6 +193,29 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.read(submitted) == {:ok, expected_draft}
   end
 
+  # The fixed date form requires its start, so an empty one, which only
+  # a forged submission could hand back, is no date and no call for
+  # interest either: the bot refuses it as a start it cannot read.
+  for {label, start} <- [
+        {"an empty start", %{"start" => ""}},
+        {"a start of spaces only", %{"start" => String.duplicate(" ", 16)}},
+        {"no start handed back", %{}}
+      ] do
+    test "refuses a fixed date form with #{label}, with or without a duration, as a start it cannot read" do
+      submitted =
+        Map.merge(
+          %{"title" => "Picnic by the lake", "time_zone" => "Europe/Paris"},
+          unquote(Macro.escape(start))
+        )
+
+      results =
+        for duration <- ["", "2h30"],
+            do: DraftEventForm.read(:fixed_date, Map.put(submitted, "duration", duration))
+
+      assert results == [{:error, :invalid_start}, {:error, :invalid_start}]
+    end
+  end
+
   # Leaving the start and duration empty chooses a call for interest:
   # what the time zone holds is ignored, the zone usually being
   # prefilled. A start of spaces only is empty (Discord hands back one of
