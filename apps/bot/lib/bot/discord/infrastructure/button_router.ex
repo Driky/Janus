@@ -20,6 +20,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   """
 
   alias Bot.Discord.Domain.ModeChoice
+  alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Domain.StatusCard
@@ -37,6 +38,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.OpenEventViewButton
   alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.PublishEventButton
+  alias Bot.Discord.Infrastructure.RefreshEventViewButton
   alias Bot.Discord.Infrastructure.RefreshSetupCardButton
   alias Bot.Discord.Infrastructure.StartHereButtons
   alias Nostrum.Struct.Interaction
@@ -71,7 +73,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.confirm_cancel_action() => {ConfirmCancelEventButton, :event},
     SetupCard.keep_action() => {KeepEventButton, :event},
     StatusCard.declare_interest_action() => {DeclareInterestButton, :event},
-    StatusCard.open_event_view_action() => {OpenEventViewButton, :event}
+    StatusCard.open_event_view_action() => {OpenEventViewButton, :event},
+    OverviewTab.refresh_action() => {RefreshEventViewButton, :event}
   }
 
   # Every handler is a ButtonHandler, which the router runs through
