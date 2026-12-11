@@ -13,7 +13,10 @@ defmodule Bot.Discord.Infrastructure.EventsCommand do
   alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.EventListMessage
+
+  require Logger
 
   # Anyone may list the events they may see, but only in a Discord server
   # (context 0): the list is a Discord server's.
@@ -35,9 +38,8 @@ defmodule Bot.Discord.Infrastructure.EventsCommand do
   def handle(interaction, {:resolved, _member, person}) do
     %{server_id: server_id} = ActingMember.ids(interaction)
 
-    case server().list_events(server_id, person.person_id, :first) do
-      {:ok, page} ->
-        edit = page |> EventList.card(:first) |> EventListMessage.edit()
+    case shown(interaction, server_id, person) do
+      {:ok, edit} ->
         {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
         :done
 
@@ -51,6 +53,23 @@ defmodule Bot.Discord.Infrastructure.EventsCommand do
   # server's failure, and `:error` a crash of the resolution in the bot.
   def handle(interaction, {:unresolved, _member}), do: say_not_shown(interaction, :unavailable)
   def handle(interaction, :error), do: say_not_shown(interaction, :crashed)
+
+  # Reading the list and drawing it are the risky steps: a crash of
+  # either still gets the member an answer, and is logged without the
+  # arguments its stack frames carry.
+  defp shown(interaction, server_id, person) do
+    with {:ok, page} <- server().list_events(server_id, person.person_id, :first),
+         do: {:ok, page |> EventList.card(:first) |> EventListMessage.edit()}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Showing the event list of the /events interaction #{interaction.id} crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
 
   defp say_not_shown(interaction, reason) do
     {:ok, _message} =
