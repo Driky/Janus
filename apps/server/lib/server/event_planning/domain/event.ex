@@ -198,7 +198,8 @@ defmodule Server.EventPlanning.Domain.Event do
   `acting_person_id`, and the `PlaceSet` it records.
   """
   @spec set_place(t(), Place.t() | nil, PersonId.t()) ::
-          {:ok, t(), [PlaceSet.t()]} | {:error, :not_an_organizer | :already_took_place}
+          {:ok, t(), [PlaceSet.t()]}
+          | {:error, :not_an_organizer | :already_took_place | :already_cancelled}
   def set_place(%__MODULE__{} = event, place, %PersonId{} = acting_person_id) do
     cond do
       not organizer?(event, acting_person_id) ->
@@ -206,6 +207,9 @@ defmodule Server.EventPlanning.Domain.Event do
 
       event.status in [:took_place, :settling_up, :done] ->
         {:error, :already_took_place}
+
+      event.status == :cancelled ->
+        {:error, :already_cancelled}
 
       true ->
         {:ok, %{event | place: place},
