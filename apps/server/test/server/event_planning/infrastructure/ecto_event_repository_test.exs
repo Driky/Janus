@@ -307,32 +307,40 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # transaction, so it is deallocated, and planned with no values, which
   # a generic plan never looks at. Sequential scans are turned off so the
   # few rows of the test database do not make one cheaper than the index.
-  test "reads the ended scheduled events along the partial index of the scheduled events by their end, under a generic plan" do
-    index = "events_scheduled_by_end_index"
-    limit = 100
-    statement = "ended_scheduled_#{System.unique_integer([:positive])}"
-    handler_id = {__MODULE__, make_ref()}
+  # The first batch's read starts from the oldest end; every later one
+  # adds the cursor's row comparison, and is the read a run repeats most.
+  for {label, cursor} <- [
+        {"the first batch", nil},
+        {"a later batch, past a cursor",
+         {~N[2027-06-12 19:00:00.000000], "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"}}
+      ] do
+    test "reads #{label} of the ended scheduled events along the partial index of the scheduled events by their end, under a generic plan" do
+      index = "events_scheduled_by_end_index"
+      limit = 100
+      statement = "ended_scheduled_#{System.unique_integer([:positive])}"
+      handler_id = {__MODULE__, make_ref()}
 
-    :ok =
-      :telemetry.attach(
-        handler_id,
-        [:server, :repo, :query],
-        &__MODULE__.forward_own_query/4,
-        self()
-      )
+      :ok =
+        :telemetry.attach(
+          handler_id,
+          [:server, :repo, :query],
+          &__MODULE__.forward_own_query/4,
+          self()
+        )
 
-    on_exit(fn -> :telemetry.detach(handler_id) end)
-    _events = EctoEventRepository.ended_scheduled(@now, nil, limit)
-    assert_received {:query, sql, params}
-    _set = Repo.query!("SET LOCAL enable_seqscan = off")
-    _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
-    _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
-    no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+      _events = EctoEventRepository.ended_scheduled(@now, unquote(Macro.escape(cursor)), limit)
+      assert_received {:query, sql, params}
+      _set = Repo.query!("SET LOCAL enable_seqscan = off")
+      _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
+      _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
+      no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
 
-    %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
+      %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
 
-    _deallocated = Repo.query!("DEALLOCATE #{statement}")
-    assert Enum.join(List.flatten(plan), "\n") =~ "Index Scan using #{index}"
+      _deallocated = Repo.query!("DEALLOCATE #{statement}")
+      assert Enum.join(List.flatten(plan), "\n") =~ "Index Scan using #{index}"
+    end
   end
 
   @doc false
