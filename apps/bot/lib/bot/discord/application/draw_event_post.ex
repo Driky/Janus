@@ -219,10 +219,13 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp redraw(ports, event, %ForumPost{id: post_id} = post) do
     with {:ok, forum} <- fetch_forum(ports, event),
          {:ok, tag_ids} <- tag_ids(forum, event, post),
-         :ok <- reopen(ports, post),
-         {:ok, :drawn} <- edit_status_card(ports, event, post_id),
-         {:ok, :drawn} <- retitle(ports, event, post, tag_ids),
-         do: close(ports, event, post_id)
+         :ok <- reopen(ports, post) do
+      drawn =
+        with {:ok, :drawn} <- edit_status_card(ports, event, post_id),
+             do: retitle(ports, event, post, tag_ids)
+
+      close(ports, event, post_id, drawn)
+    end
   end
 
   defp edit_status_card(ports, event, post_id) do
@@ -245,13 +248,14 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp reopen(_ports, %ForumPost{archived?: false}), do: :ok
 
   # A cancelled event's post is closed and locked once drawn, since
-  # Discord refuses to edit a closed post.
-  defp close(ports, %Event{status: "cancelled"}, post_id) do
+  # Discord refuses to edit a closed post, even when its status card is
+  # gone: the post is still there.
+  defp close(ports, %Event{status: "cancelled"}, post_id, {:ok, _outcome} = drawn) do
     with :ok <- step(:close_and_lock_post, ports.posts.close_and_lock_post(post_id)),
-         do: {:ok, :drawn}
+         do: drawn
   end
 
-  defp close(_ports, _event, _post_id), do: {:ok, :drawn}
+  defp close(_ports, _event, _post_id, drawn), do: drawn
 
   # Discord allows two renames of a channel in 10 minutes, and Nostrum
   # would wait out the limit, so a post already right is left alone.
@@ -444,7 +448,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
          :created,
          scan
        ) do
-    case close(ports, recorded, post_id) do
+    case close(ports, recorded, post_id, {:ok, :drawn}) do
       {:ok, :drawn} -> sweep(ports, recorded, scan)
       {:error, _failure} = failed -> {failed, scan}
     end
