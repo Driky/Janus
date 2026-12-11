@@ -147,6 +147,27 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
     assert ended == {:refused, :crashed}
   end
 
+  # For example once the interaction's token has expired, 15 minutes after
+  # the click: the event is cancelled, but the confirmation still asks.
+  test "logs an edit of the confirmation Discord refuses and ends done with its answer failed" do
+    interaction = button_interaction(@custom_id)
+
+    expected_line =
+      "[error] Could not edit the confirmation of the button interaction " <>
+        "1300000000000000002 after cancelling: "
+
+    stub(Bot.ServerMock, :cancel_event, fn @event_id, _request -> {:ok, cancelled()} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      {:error, %Nostrum.Error.ApiError{status_code: 401, response: %{code: 50_027}}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    assert ended == {:answer_failed, :done}
+  end
+
   defp arrange(:person_unresolved),
     do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
 
