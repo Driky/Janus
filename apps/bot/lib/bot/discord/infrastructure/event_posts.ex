@@ -226,7 +226,9 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
              :read_discord_account,
              :read_participation,
              :read_roster,
-             :record_post
+             :record_post,
+             :claim_request,
+             :complete_request
            ],
       do: "the server failed at #{step}: #{inspect(reason)}"
 
