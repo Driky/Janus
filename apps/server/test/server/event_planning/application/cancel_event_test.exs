@@ -31,6 +31,17 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
              {:cancelled, :cancelled, expected_recorded}
   end
 
+  # A draft is off before anyone saw it: it has no forum channel, and so
+  # no post to draw.
+  test "cancels its organizer's draft, which keeps no forum post reference" do
+    draft = draft!()
+
+    {:ok, cancelled} = cancel(draft.id.value, @organizer_id)
+
+    assert {cancelled.status, EctoEventRepository.fetch(draft.id)} ==
+             {:cancelled, {:ok, %{draft | status: :cancelled}}}
+  end
+
   defp cancel(event_id, acting_person_id),
     do:
       CancelEvent.run(EctoEventRepository, %{
