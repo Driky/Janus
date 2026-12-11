@@ -74,7 +74,7 @@ defmodule Bot.Discord.Application.ForumPosts do
 
   @doc """
   Closes and locks the post, so that only moderators can write in it or
-  reopen it, as a cancelled event's post is. Discord refuses to edit a
+  reopen it, as a cancelled or done event's post is. Discord refuses to edit a
   closed post, so everything else is written first.
   """
   @callback close_and_lock_post(post_id :: String.t()) :: :ok | {:error, ForumSetup.refusal()}

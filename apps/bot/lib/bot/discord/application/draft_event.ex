@@ -13,14 +13,17 @@ defmodule Bot.Discord.Application.DraftEvent do
   @typedoc """
   The member who submitted the form, their Person (nil when the server
   could not resolve it), the mode of the form, its fields by their IDs as
-  Discord hands them back, and the idempotency key of this submission.
+  Discord hands them back, the idempotency key of this submission, and
+  the draft a Draft again form drafts again from, by its event ID, nil for
+  a new event's form.
   """
   @type input :: %{
           member: DiscordMember.t(),
           person: Server.resolved_person() | nil,
           mode: DraftEventForm.mode(),
           submitted: %{String.t() => String.t()},
-          idempotency_key: String.t()
+          idempotency_key: String.t(),
+          drafted_again_from: String.t() | nil
         }
 
   @doc """
@@ -35,7 +38,8 @@ defmodule Bot.Discord.Application.DraftEvent do
         person_id: person.person_id,
         member: input.member,
         idempotency_key: input.idempotency_key,
-        draft: draft
+        draft: draft,
+        drafted_again_from: input.drafted_again_from
       })
     end
   end

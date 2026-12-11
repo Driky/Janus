@@ -133,13 +133,14 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
   end
 
   # Nothing fails, so nothing else logs it: the handler says the event
-  # will not get a post, and why.
-  test "warns that an event with no post whose status has no tag will not get a post" do
+  # gets no post until it is done, and why.
+  test "warns that an event with no post whose status has no tag gets none until it is done" do
     took_place = %{event() | status: "took_place"}
 
     expected_line =
       "[warning] The event #{@event_id} has no forum post, and its status, took_place, has " <>
-        "no tag to create one with, so it will not get a post."
+        "no tag to create one with, so it gets no post until it is done, when its archiving " <>
+        "draws the post closed and locked."
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, took_place} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)

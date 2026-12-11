@@ -1,0 +1,37 @@
+defmodule Janus.Client.PlaceSet do
+  @moduledoc """
+  Provides struct and type for a PlaceSet
+  """
+
+  @type t :: %__MODULE__{
+          data: Janus.Client.PlaceSetData.t(),
+          event_id: String.t(),
+          id: String.t(),
+          occurred_at: DateTime.t(),
+          type: String.t()
+        }
+
+  defstruct [:data, :event_id, :id, :occurred_at, :type]
+
+  @doc false
+  @spec __fields__(atom) :: keyword
+  def __fields__(type \\ :t)
+
+  def __fields__(:t) do
+    [
+      data: {Janus.Client.PlaceSetData, :t},
+      event_id: {:string, "uuid"},
+      id: {:string, "uuid"},
+      occurred_at: {:string, "date-time"},
+      type: {:const, "PlaceSet"}
+    ]
+  end
+
+  @doc false
+  @spec __required__(atom) :: [atom]
+  def __required__(type \\ :t)
+
+  def __required__(:t) do
+    [:data, :event_id, :id, :occurred_at, :type]
+  end
+end

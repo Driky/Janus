@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Application do
   use Server.Layer,
     layer: :application,
     exports: [
+      ArchiveEvent,
       CancelEvent,
       ConfirmAttendance,
       CountParticipations,
@@ -21,6 +22,7 @@ defmodule Server.EventPlanning.Application do
       ListEvents,
       MarkEventsTookPlace,
       PublishEvent,
-      RecordForumPost
+      RecordForumPost,
+      SetPlace
     ]
 end

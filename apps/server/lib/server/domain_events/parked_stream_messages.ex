@@ -643,10 +643,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   @doc """
   Gives back the replays of `consumer` at the positions of `unsent`, which
-  its stream claimed at `claimed_at` and could not write, the client
-  having gone: they turn unsent again, so the consumer's next stream sends
-  them. A record asked for again since, or no longer replaying, is left as
-  it is. Logged at info, with the positions given back.
+  it claimed at `claimed_at` and could not hand on: the bot's stream when
+  its client went before it wrote them, a consumer that runs in the server
+  (`Server.DomainEvents.Consumer`) when it stopped before handing them to
+  its handler. They turn unsent again, so the consumer's next read (its
+  next stream, or its next catch-up) hands them on. A record asked for
+  again since, or no longer replaying, is left as it is. Logged at info,
+  with the positions given back.
   """
   @spec give_back_replays(String.t(), [ClaimedReplay.t()], DateTime.t()) :: :ok
   def give_back_replays(_consumer, [], _claimed_at), do: :ok
@@ -662,9 +665,9 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
     if given_back != [] do
       Logger.info(
-        "the domain event stream of consumer #{consumer} claimed the replays at positions " <>
-          "#{Enum.join(given_back, ", ")} but the client went before it sent them: they " <>
-          "will be sent again by the consumer's next stream"
+        "consumer #{consumer} claimed the replays at positions " <>
+          "#{Enum.join(given_back, ", ")} and could not hand them on: they are given back, " <>
+          "and handed on again the next time the consumer reads"
       )
     end
 

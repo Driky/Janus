@@ -12,9 +12,11 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   not published, or its post is gone, which the draw returns as done; or
   the event has no post and took place (`{:no_status_tag, status}` for a
   status `Bot.Discord.Domain.ForumLock.never_tagged?/1` says), which no
-  retry can change: Took place has no tag, which a locked forum refuses a
-  post without, and the status never goes back to one with a tag. The
-  handler then logs a warning saying the event will not get a post. Any
+  retry of this domain event can change: Took place has no tag, which a
+  locked forum refuses a post without, and the status never goes back to
+  one with a tag; it goes on to Done, whose `EventArchived` handler draws
+  the post, closed and locked. The handler then logs a warning saying the
+  event gets no post until it is done. Any
   other status without a tag is a failure, so the Event freezes until a
   later bot that has a tag for it heals it on a retry (the generated
   client refuses a status it does not know before the draw, which is a
@@ -74,7 +76,8 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
 
   # No retry can create the post: a locked forum requires a tag on every
   # post, and a status that is never tagged never goes back to one that
-  # has a tag. Nothing can be drawn, ever, so the Event does not freeze.
+  # has a tag. Its archiving draws the post once it is done, so the Event
+  # does not freeze over it.
   defp no_post_ever(event_id, status) do
     Logger.warning(EventPosts.no_post_ever(event_id, status))
 

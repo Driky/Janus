@@ -27,7 +27,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
             "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
               "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
         },
-        %{name: "Duration", value: "3 hours"}
+        %{name: "Duration", value: "3 hours"},
+        %{name: "Where", value: "No place set yet."}
       ],
       footer: "Draft: only its organizers see it until it is published."
     }
@@ -92,6 +93,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
         event(%{
           title: String.duplicate("e\u0301\u0302\u0303", 100),
           description: String.duplicate("e\u0301", 4000),
+          place: String.duplicate("e\u0301", 1024),
           status: "scheduled",
           forum_post: %EventForumPost{
             forum_channel_id: "1578694137836732426",
@@ -108,6 +110,26 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
   end
 
+  # A draft has no post and no Overview tab: the setup card is where its
+  # organizer sees the place they set, after its date. Discord refuses a
+  # field whose value is empty once trimmed, so a blank place reads as
+  # none, as on the Overview tab.
+  for {label, place, expected_value} <- [
+        {"its place", "The boathouse, north shore", "The boathouse, north shore"},
+        {"that no place is set yet, with none", nil, "No place set yet."},
+        {"that no place is set yet, with a blank one", " \n ", "No place set yet."}
+      ] do
+    test "shows #{label} in a field named Where, after its duration" do
+      expected_names = ["When", "Duration", "Where"]
+      expected_value = unquote(expected_value)
+
+      card = SetupCard.card(event(%{place: unquote(place)}), @drawn_at)
+
+      assert {Enum.map(card.fields, & &1.name), List.last(card.fields).value} ==
+               {expected_names, expected_value}
+    end
+  end
+
   # A call for interest's date is tentative: the card shows it as a fixed
   # date's, its fields marked tentative, as the status card and the
   # Overview tab mark them.
@@ -119,7 +141,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
           "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
             "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
       },
-      %{name: "Duration (tentative)", value: "3 hours"}
+      %{name: "Duration (tentative)", value: "3 hours"},
+      %{name: "Where", value: "No place set yet."}
     ]
 
     card = SetupCard.card(event(%{mode: :call_for_interest}), @drawn_at)
@@ -131,7 +154,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # zone, nor a duration: the card says what it is instead.
   test "says an event with no schedule is a call for interest, with no date yet" do
     expected_fields = [
-      %{name: "When", value: "No date yet: a call for interest, to see who would come."}
+      %{name: "When", value: "No date yet: a call for interest, to see who would come."},
+      %{name: "Where", value: "No place set yet."}
     ]
 
     card = SetupCard.card(event(%{mode: :call_for_interest, schedule: nil}), @drawn_at)
@@ -147,6 +171,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     expected_controls = [
       {"Publish", "publish_event:#{@event_id}"},
       {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Set place", "set_place:#{@event_id}"},
       {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
@@ -171,6 +196,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
       expected_controls = [
         {unquote(expected_label), "#{unquote(expected_action)}:#{@event_id}"},
         {"Refresh", "refresh_setup_card:#{@event_id}"},
+        {"Set place", "set_place:#{@event_id}"},
         {"Cancel event", "cancel_event:#{@event_id}"}
       ]
 
@@ -189,6 +215,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     expected_controls = [
       {"Draft again", "draft_again:#{@event_id}"},
       {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Set place", "set_place:#{@event_id}"},
       {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
@@ -208,6 +235,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     expected_controls = [
       {"Publish", "publish_event:#{@event_id}"},
       {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Set place", "set_place:#{@event_id}"},
       {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
@@ -249,9 +277,10 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
   # Once published, there is nothing to publish; before it took place, it
   # can still be cancelled.
-  test "has Refresh and Cancel event once the event is published" do
+  test "has Refresh, Set place and Cancel event once the event is published" do
     expected_controls = [
       {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Set place", "set_place:#{@event_id}"},
       {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
@@ -286,6 +315,25 @@ defmodule Bot.Discord.Domain.SetupCardTest do
         SetupCard.card(event(%{status: unquote(status)}), @drawn_at).controls |> List.last()
 
       assert {control.label, ButtonId.encode(control.button_id)} == expected_control
+    end
+  end
+
+  # The place can be set, changed or cleared on every status before Took
+  # place but Cancelled, as the server's rule has it. The custom IDs
+  # already posted keep their action, so this pins it.
+  for status <- ["draft", "gauging_interest", "picking_a_date", "scheduled"] do
+    test "has Set place, set_place:<event_id>, after Refresh and before Cancel event for an event that is #{status}" do
+      expected_controls = [
+        {"Refresh", "refresh_setup_card:#{@event_id}"},
+        {"Set place", "set_place:#{@event_id}"},
+        {"Cancel event", "cancel_event:#{@event_id}"}
+      ]
+
+      controls =
+        for control <- SetupCard.card(event(%{status: unquote(status)}), @drawn_at).controls,
+            do: {control.label, ButtonId.encode(control.button_id)}
+
+      assert Enum.take(controls, -3) == expected_controls
     end
   end
 
@@ -330,13 +378,14 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # The event took place before any draw created its post: Took place has
   # no tag, and a locked forum requires one on every post, so no draw can
   # ever create it, and the card does not promise one.
-  test "says a took place event with no forum post will not get one" do
+  test "says a took place event with no forum post gets none until it is done" do
     forum_post = %EventForumPost{forum_channel_id: "1578694137836732426", post_id: nil}
 
     expected_field = %{
       name: "Forum post",
       value:
-        "None. The event took place before its post could be created, so it will not get one."
+        "None yet. The event took place before its post could be created: it gets one, " <>
+          "closed and locked, once it is done."
     }
 
     card = SetupCard.card(event(%{status: "took_place", forum_post: forum_post}), @drawn_at)

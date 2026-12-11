@@ -23,6 +23,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
   @cancelled_tag_id "1578694137836731006"
+  @done_tag_id "1578694137836731005"
   @post_id "1578694137836750001"
 
   # A draft, or an event no longer there: a reader acting for no Person
@@ -99,6 +100,44 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
     assert received_in_order(3) == [
              {:created, [@cancelled_tag_id]},
+             :recorded,
+             :closed_and_locked
+           ]
+  end
+
+  # An event archived before its post was recorded (its publishing's
+  # handler failed, say) still gets one, which says it took place:
+  # created with the Done tag, recorded, then closed and locked.
+  test "creates the post of a done event that has none with the Done tag, records it, then closes and locks it" do
+    done = event(%{status: "done"})
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, done} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, tag_ids, _message ->
+      send(test_pid, {:created, tag_ids})
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id ->
+      send(test_pid, :recorded)
+
+      {:ok, %{done | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}}}
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+
+    assert received_in_order(3) == [
+             {:created, [@done_tag_id]},
              :recorded,
              :closed_and_locked
            ]
@@ -548,6 +587,51 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert received_in_order(3) == expected_steps
   end
 
+  # A done event's post says it took place, then is closed and locked, as
+  # a cancelled one's is: the event is over for good.
+  test "redraws the post of a done event with the Done tag, then closes and locks it" do
+    done =
+      event(%{
+        status: "done",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+    expected_steps = [
+      {:card_redrawn, %{embed: StatusCard.card(done)}},
+      {:retagged, [@done_tag_id]},
+      :closed_and_locked
+    ]
+
+    test_pid = self()
+
+    stub_no_other_posts()
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, done} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, done.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:card_redrawn, message})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, tag_ids ->
+      send(test_pid, {:retagged, tag_ids})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+    assert received_in_order(3) == expected_steps
+  end
+
   # A redraw after the post was closed and locked, a moderator's edit or
   # a replayed EventCancelled: Discord refuses to edit a closed post, so
   # it is reopened, its lock kept, redrawn, then closed and locked again.
@@ -845,6 +929,54 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open} end)
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed_by_cancel} end)
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:card_redrawn, message})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+    assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
+  end
+
+  # The same race with the archiving: a run that read the event took
+  # place redrew its open post after the archiving's run edited the card
+  # and before that run closed it. The event read again is done: the run
+  # draws it again, as done, which reopens the post the archiving's run
+  # closed and closes and locks it again.
+  test "draws again, then closes and locks, the open post it redrew for an event done since it read it" do
+    stale =
+      event(%{
+        status: "took_place",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+    done = %{stale | status: "done"}
+    open = post(@post_id, @bot_user_id, stale.title)
+
+    closed_by_archiving = %{
+      open
+      | applied_tag_ids: [@done_tag_id],
+        archived?: true,
+        locked?: true
+    }
+
+    expected_last_card = %{embed: StatusCard.card(done)}
+    test_pid = self()
+
+    stub_no_other_posts()
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, done} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed_by_archiving} end)
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
@@ -1677,6 +1809,13 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
         %ForumTag{
           id: @scheduled_tag_id,
           name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
+        %ForumTag{
+          id: @done_tag_id,
+          name: "Done",
           moderated: true,
           emoji_id: nil,
           emoji_name: nil

@@ -14,6 +14,9 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   (`Bot.Discord.Application.DraftEvent`), under the idempotency key
   `discord-interaction:<the submission's interaction ID>`, and edits the
   reply into the event's setup card (`Bot.Discord.Domain.SetupCard`).
+  A Draft again form's submission names the draft it is tied to, which
+  the server gives the new draft the place of, since the form cannot
+  carry it; a new event's form is tied to none and names none.
 
   Every form drafts a new event, with its own EventId, a draft drafted
   again from staying a draft. The Try again button on a failure reply
@@ -27,6 +30,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   require Logger
 
   alias Bot.Discord.Application.DraftEvent
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.SetupCard
@@ -83,7 +87,8 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
       person: person,
       mode: DraftEventForm.mode(modal_id.action),
       submitted: submitted(interaction),
-      idempotency_key: "discord-interaction:#{interaction.id}"
+      idempotency_key: "discord-interaction:#{interaction.id}",
+      drafted_again_from: ButtonId.event_id(modal_id)
     })
   catch
     kind, reason ->

@@ -5,12 +5,14 @@ defmodule Janus.Client.DomainEvent do
 
   @type t ::
           Janus.Client.AttendanceConfirmed.t()
+          | Janus.Client.EventArchived.t()
           | Janus.Client.EventCancelled.t()
           | Janus.Client.EventDrafted.t()
           | Janus.Client.EventPublished.t()
           | Janus.Client.EventTookPlace.t()
           | Janus.Client.InterestDeclared.t()
           | Janus.Client.ParticipationDeclined.t()
+          | Janus.Client.PlaceSet.t()
           | Janus.Client.RosterChanged.t()
 
   @doc false
@@ -22,12 +24,14 @@ defmodule Janus.Client.DomainEvent do
   def __variants__,
     do: %{
       "AttendanceConfirmed" => Janus.Client.AttendanceConfirmed,
+      "EventArchived" => Janus.Client.EventArchived,
       "EventCancelled" => Janus.Client.EventCancelled,
       "EventDrafted" => Janus.Client.EventDrafted,
       "EventPublished" => Janus.Client.EventPublished,
       "EventTookPlace" => Janus.Client.EventTookPlace,
       "InterestDeclared" => Janus.Client.InterestDeclared,
       "ParticipationDeclined" => Janus.Client.ParticipationDeclined,
+      "PlaceSet" => Janus.Client.PlaceSet,
       "RosterChanged" => Janus.Client.RosterChanged
     }
 end

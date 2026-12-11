@@ -1,5 +1,6 @@
 defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   use Server.DataCase, async: true
+  use ExUnitProperties
 
   import Server.EventVersionsFixture
   import Server.SnowflakeFixture
@@ -14,6 +15,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
@@ -89,24 +91,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert {record.starts_at, record.time_zone, record.duration_minutes} == expected_columns
   end
 
-  # Nothing sets a place yet, so the test writes it past the repository,
-  # as the story that lets organizers set one will through it.
-  test "fetches the place stored for an event" do
-    place = "The boathouse, north shore"
+  # The place round trips through the repository, trimmed as the domain
+  # keeps it.
+  test "stores the place of an event, which a fetch reads back" do
+    place = Place.new!("The boathouse, north shore")
     {drafted, event_drafted} = draft(Uniq.UUID.uuid7())
     :ok = EctoEventRepository.add_draft(drafted, request(drafted), [event_drafted])
-    expected_event = %{drafted | place: place}
+    with_place = %{drafted | place: place}
 
-    {1, nil} =
-      Repo.update_all(
-        from(event in "events",
-          prefix: "event_planning",
-          where: event.id == type(^drafted.id.value, :binary_id)
-        ),
-        set: [place: place]
-      )
+    {:ok, ^with_place} = EctoEventRepository.set_place(with_place, [])
 
-    assert EctoEventRepository.fetch(drafted.id) == {:ok, expected_event}
+    assert EctoEventRepository.fetch(drafted.id) == {:ok, with_place}
   end
 
   test "finds no event under an ID no event has" do
@@ -292,6 +287,45 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {{:error, :not_a_draft}, expected_outbox_count}
   end
 
+  # The outbox row is what the bot draws the post of a Done event from:
+  # the status and its EventArchived commit together.
+  test "stores an archived event as done, with its EventArchived after its EventTookPlace" do
+    event_id = Uniq.UUID.uuid7()
+    took_place = took_place!(event_id)
+    {:ok, archived, recorded} = Event.archive(took_place)
+    expected = {:done, {"EventArchived", %{"event_id" => event_id}}}
+
+    :ok = EctoEventRepository.archive(archived, recorded)
+
+    {:ok, stored} = EctoEventRepository.fetch(archived.id)
+
+    last_row =
+      Repo.one(
+        from row in OutboxRow,
+          order_by: [desc: row.sequence],
+          limit: 1,
+          select: {row.type, row.payload}
+      )
+
+    assert {stored.status, last_row} == expected
+  end
+
+  # The second of two archivings of one event at once (a replay, two
+  # servers side by side during a deploy): it read the event as took
+  # place, but the stored one is done already, and its EventArchived may
+  # not stay behind.
+  test "refuses to archive an event stored as no longer took place, storing nothing of it" do
+    took_place = took_place!(Uniq.UUID.uuid7())
+    {:ok, archived, recorded} = Event.archive(took_place)
+    :ok = EctoEventRepository.archive(archived, recorded)
+    expected_outbox_count = Repo.aggregate(OutboxRow, :count)
+
+    result = EctoEventRepository.archive(archived, recorded)
+
+    assert {result, Repo.aggregate(OutboxRow, :count)} ==
+             {{:error, :not_took_place}, expected_outbox_count}
+  end
+
   test "stores the post of a published event that has none yet" do
     post_id = ChannelId.new!("1578694137836732500")
     {published, event_published} = published!(Uniq.UUID.uuid7())
@@ -384,6 +418,53 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       end
 
     assert error.postgres.code == :check_violation
+  end
+
+  # The domain's Place keeps a place trimmed of the whitespace around it,
+  # Unicode's included, and answers none for a blank one, so a place
+  # written past the repository, by SQL, a migration or a backfill, that
+  # is blank or untrimmed is refused. The grapheme bound stays in the
+  # domain: Postgres counts no graphemes.
+  for {label, place} <- [
+        {"an empty place", ""},
+        {"a place of whitespace only", " \t "},
+        {"a place with a space before it", " The lakeside pavilion"},
+        {"a place with a no-break space after it", "The lakeside pavilion\u00A0"},
+        {"a place with an ideographic space after it", "The lakeside pavilion\u3000"}
+      ] do
+    test "the table refuses #{label}" do
+      {event, event_drafted} = draft(Uniq.UUID.uuid7())
+      :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+      error =
+        assert_raise Postgrex.Error, fn ->
+          Repo.query!(
+            "UPDATE event_planning.events SET place = $1 WHERE id = $2",
+            [unquote(place), Ecto.UUID.dump!(event.id.value)]
+          )
+        end
+
+      assert error.postgres.code == :check_violation
+    end
+  end
+
+  # The check must never refuse a place the domain keeps: Place trims the
+  # code points of Unicode's White_Space property one by one, so whatever
+  # surrounds or follows them, a combining mark that joins a space into
+  # one character as people see it included, the place kept starts and
+  # ends with none of them.
+  property "the table stores every place the domain keeps" do
+    {event, event_drafted} = draft(Uniq.UUID.uuid7())
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+    event_id = Ecto.UUID.dump!(event.id.value)
+
+    check all place <- kept_place() do
+      assert %Postgrex.Result{num_rows: 1} =
+               Repo.query!("UPDATE event_planning.events SET place = $1 WHERE id = $2", [
+                 place.value,
+                 event_id
+               ])
+    end
   end
 
   # A partial index serves a query only when the planner can prove its
@@ -888,7 +969,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       Title.new!("Picnic by the lake"),
       Description.new!("Bring something to share."),
       :fixed_date,
-      schedule
+      schedule,
+      nil
     )
   end
 
@@ -899,6 +981,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
     {:ok, published, event_published} = Event.publish(event, @forum_channel_id, @now)
     {published, event_published}
+  end
+
+  # A published event, stored as published, then marked as took place
+  # once its end passed, as the scheduler stores it.
+  defp took_place!(event_id) do
+    {published, event_published} = published!(event_id)
+    :ok = EctoEventRepository.publish(published, [event_published])
+    after_its_end = DateTime.add(Schedule.ends_at(published.schedule), 1, :second)
+    {:ok, took_place, recorded} = Event.mark_took_place(published, after_its_end)
+    :ok = EctoEventRepository.mark_took_place(took_place, recorded)
+    took_place
   end
 
   # The request that drafted `event`, as the use case keeps it: by default
@@ -914,11 +1007,39 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       mode: Atom.to_string(event.mode),
       starts_at: event.schedule.starts_at,
       time_zone: event.schedule.time_zone.name,
-      duration_minutes: event.schedule.duration.minutes
+      duration_minutes: event.schedule.duration.minutes,
+      drafted_again_from: nil
     }
   end
 
   # The key of a Discord interaction no other test drafts with.
   defp new_idempotency_key,
     do: IdempotencyKey.new!("discord-interaction:" <> unique_snowflake())
+
+  # A place Place keeps, from text of Unicode's whitespace mixed with
+  # letters, a combining mark (U+0301), a prepended mark (U+0600), a zero
+  # width joiner and characters that look blank but are no whitespace
+  # (U+180E, U+200B, U+FEFF).
+  defp kept_place do
+    unicode_whitespace = [
+      0x9..0xD,
+      0x20,
+      0x85,
+      0xA0,
+      0x1680,
+      0x2000..0x200A,
+      0x2028,
+      0x2029,
+      0x202F,
+      0x205F,
+      0x3000
+    ]
+
+    others = [?a..?z, ?é, 0x301, 0x600, 0x200D, 0x180E, 0x200B, 0xFEFF]
+
+    string(unicode_whitespace ++ others, min_length: 1, max_length: 12)
+    |> map(&Place.new/1)
+    |> filter(&match?({:ok, %Place{}}, &1))
+    |> map(fn {:ok, place} -> place end)
+  end
 end

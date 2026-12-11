@@ -63,6 +63,46 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert {before_window, started()} == {[@event_id], [@event_id]}
   end
 
+  # A change to the place leaves an event with no post recorded to
+  # publishing's handler, but a change to the roster draws its post, the
+  # repair of a drawing that failed: one redraw for both must still draw
+  # it, whichever was marked last.
+  for {label, first_marking, second_marking} <- [
+        {"its roster, then its place", :mark, :mark_place},
+        {"its place, then its roster", :mark_place, :mark}
+      ] do
+    test "draws the missing post of a card marked for #{label} within one window" do
+      marked_at = 500
+      test_pid = self()
+
+      redraw = fn event_id, missing_post ->
+        send(test_pid, {:redraw, event_id, self()})
+        send(test_pid, {:missing_post, missing_post})
+
+        receive do
+          {:end_redraw, ending} -> ending.()
+        end
+      end
+
+      {edits, time} = start_edits(redraw: redraw)
+
+      mark(edits, @event_id)
+      assert_receive {:redraw, @event_id, first}
+      assert_receive {:missing_post, :draw}
+      end_redraw(edits, first, {:ok, @one_request})
+      advance(time, edits, marked_at)
+
+      apply(StatusCardEdits, unquote(first_marking), [edits, @event_id])
+      apply(StatusCardEdits, unquote(second_marking), [edits, @event_id])
+      _state = :sys.get_state(edits)
+
+      advance(time, edits, @window)
+
+      assert_receive {:redraw, @event_id, _second}
+      assert_receive {:missing_post, :draw}
+    end
+  end
+
   # A redraw slowed by Discord's rate limits can outlast the window: the
   # card never has two in flight, and the next one starts once it ends,
   # whichever way it ends.
@@ -544,8 +584,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   test "logs a warning naming the event when a change is marked while the edits are not running" do
     expected_line =
       "[warning] The status card edits are not running, so the status card of event " <>
-        "#{@event_id} is not redrawn after this change to its counts: the next change to " <>
-        "the event's counts, or the organizer's Refresh of its setup card while they still " <>
+        "#{@event_id} is not redrawn after this change to its counts or place: the next change to " <>
+        "the event's counts or place, or the organizer's Refresh of its setup card while they still " <>
         "have it, redraws it."
 
     log = capture_log(fn -> StatusCardEdits.mark(:no_status_card_edits_here, @event_id) end)
@@ -612,7 +652,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       requests_per_second: 10,
       timeout: @timeout,
       discord_server_retention: @discord_server_retention,
-      redraw: fn event_id ->
+      redraw: fn event_id, _missing_post ->
         send(test_pid, {:redraw, event_id, self()})
 
         receive do
@@ -761,7 +801,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # `why` it failed and what redraws the card.
   defp failure_line(why) do
     "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
-      "counts failed: #{why}. The next change to the event's counts, or the organizer's " <>
-      "Refresh of its setup card while they still have it, redraws it."
+      "counts or place failed: #{why}. The next change to the event's counts or place, or " <>
+      "the organizer's Refresh of its setup card while they still have it, redraws it."
   end
 end

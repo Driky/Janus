@@ -6,6 +6,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventArchived
   alias Server.EventPlanning.Domain.EventCancelled
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventDuration
@@ -14,6 +15,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
+  alias Server.EventPlanning.Domain.PlaceSet
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
@@ -32,7 +35,13 @@ defmodule Server.EventPlanning.Domain.EventTest do
   @seconds_in_a_day 86_400
   @seconds_in_two_minutes 120
   # What the property's model knows of a fresh draft.
-  @drafted_model %{published?: false, cancelled?: false, took_place?: false, first_post: nil}
+  @drafted_model %{
+    published?: false,
+    cancelled?: false,
+    took_place?: false,
+    done?: false,
+    first_post: nil
+  }
 
   test "drafts an event as a draft whose one organizer is the Person who drafted it" do
     expected_event = %Event{
@@ -49,6 +58,26 @@ defmodule Server.EventPlanning.Domain.EventTest do
     {event, _event_drafted} = draft()
 
     assert event == expected_event
+  end
+
+  # Drafting again from a draft carries its place over to the new draft,
+  # which is drafted with it: nothing sets it there afterwards.
+  test "drafts an event with the place it is drafted with" do
+    place = Place.new!("The boathouse, north shore")
+
+    {event, _event_drafted} =
+      Event.draft(
+        @event_id,
+        @discord_server_id,
+        @drafter,
+        @title,
+        @description,
+        :fixed_date,
+        @schedule,
+        place
+      )
+
+    assert event.place == place
   end
 
   test "records that the event was drafted, naming it by its ID and its mode" do
@@ -372,6 +401,85 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.cancel(cancelled, @drafter) == {:ok, cancelled, []}
   end
 
+  # The place can be set, or changed, while the event has not taken place
+  # and is not off: a draft included, which has no post yet.
+  for status <- [:draft, :gauging_interest, :picking_a_date, :scheduled] do
+    test "sets the place of an event that is #{status}, for one of its organizers, recording PlaceSet" do
+      place = Place.new!("The lakeside pavilion")
+      {event, _event_drafted} = draft()
+      before_it_took_place = %{event | status: unquote(status)}
+      expected_recorded = [%PlaceSet{event_id: @event_id, person_id: @drafter, place: place}]
+
+      {:ok, with_place, recorded} = Event.set_place(before_it_took_place, place, @drafter)
+
+      assert {with_place.place, recorded} == {place, expected_recorded}
+    end
+  end
+
+  # Being Discord server admin of its Discord server makes nobody an
+  # organizer: only the event's organizers set its place.
+  test "refuses to set the place of an event for a Person who does not organize it" do
+    other_person = PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+    place = Place.new!("The lakeside pavilion")
+    {event, _event_drafted} = draft()
+    scheduled = %{event | status: :scheduled}
+
+    assert Event.set_place(scheduled, place, other_person) == {:error, :not_an_organizer}
+  end
+
+  # Where it took place no longer helps anyone get there.
+  for status <- [:took_place, :settling_up, :done] do
+    test "refuses to set the place of an event that is #{status}, which already took place" do
+      place = Place.new!("The lakeside pavilion")
+      {event, _event_drafted} = draft()
+      took_place = %{event | status: unquote(status)}
+
+      assert Event.set_place(took_place, place, @drafter) == {:error, :already_took_place}
+    end
+  end
+
+  # A cancelled event is off: nobody needs to know where any more.
+  test "refuses to set the place of a cancelled event" do
+    place = Place.new!("The lakeside pavilion")
+    {event, _event_drafted} = draft()
+    cancelled = %{event | status: :cancelled}
+
+    assert Event.set_place(cancelled, place, @drafter) == {:error, :already_cancelled}
+  end
+
+  # A retried submission, or the same place typed again, changes nothing:
+  # PlaceSet is recorded exactly when the place changes, none to none
+  # included, and the event keeps the place set last. Places drawn from a
+  # few, so the same one often comes twice in a row.
+  property "records PlaceSet exactly when the place changes, keeping the place set last" do
+    places =
+      member_of([
+        nil,
+        Place.new!("The lakeside pavilion"),
+        Place.new!("Room 12"),
+        Place.new!("Online")
+      ])
+
+    check all set_places <- list_of(places, max_length: 8) do
+      {event, _event_drafted} = draft()
+
+      final =
+        Enum.reduce(set_places, event, fn place, event ->
+          expected_recorded =
+            if place == event.place,
+              do: [],
+              else: [%PlaceSet{event_id: @event_id, person_id: @drafter, place: place}]
+
+          {:ok, changed, recorded} = Event.set_place(event, place, @drafter)
+
+          assert recorded == expected_recorded
+          changed
+        end)
+
+      assert final.place == List.last(set_places, nil)
+    end
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
@@ -428,6 +536,46 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # An event that took place with no expenses is over for good: no ledger
+  # exists yet, so every one has none. No Person acts.
+  test "archives an event that took place as done, recording EventArchived" do
+    expected = {:done, [%EventArchived{event_id: @event_id}]}
+    {event, _event_drafted} = draft()
+    took_place = %{event | status: :took_place}
+
+    {:ok, archived, recorded} = Event.archive(took_place)
+
+    assert {archived.status, recorded} == expected
+  end
+
+  # Archiving runs again after a crash, a replay or a second server, so
+  # an event archived already is answered as it is.
+  test "answers the archiving of an event done already with the event as it is, recording nothing" do
+    {event, _event_drafted} = draft()
+    done = %{event | status: :done}
+
+    assert Event.archive(done) == {:ok, done, []}
+  end
+
+  # Only an event that took place is over: the ones before it are not,
+  # one settling up still has transfers open, and a cancelled one is off,
+  # its post closed by the cancel.
+  for status <- [
+        :draft,
+        :gauging_interest,
+        :picking_a_date,
+        :scheduled,
+        :settling_up,
+        :cancelled
+      ] do
+    test "refuses to archive an event that is #{status}, recording nothing" do
+      {event, _event_drafted} = draft()
+      not_took_place = %{event | status: unquote(status)}
+
+      assert Event.archive(not_took_place) == {:error, :not_took_place}
+    end
+  end
+
   # The invariants the table's checks hold too: a forum post reference
   # exactly once the event was published, cancelled or not, and its first
   # post kept whatever is recorded after it. Each command answers as a
@@ -439,7 +587,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
   # place (`:already_took_place`); and only a scheduled event is marked as
   # took place (`:not_scheduled` first), once its end has passed
   # (`:not_ended`), at a chance instant around its end, as publishing's is
-  # around its start.
+  # around its start; and only an event that took place is archived, as
+  # done, once (`:not_took_place` otherwise).
   property "keeps its forum post reference exactly once published, and its first post, whatever is asked at whatever instant" do
     channel_ids =
       map(integer(1..20), &ChannelId.new!(Integer.to_string(1_578_694_137_836_732_400 + &1)))
@@ -465,7 +614,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
         tuple({constant(:publish), channel_ids, publish_instants}),
         tuple({constant(:record), channel_ids}),
         constant({:cancel}),
-        tuple({constant(:mark_took_place), mark_instants})
+        tuple({constant(:mark_took_place), mark_instants}),
+        constant({:archive})
       ])
 
     check all commands <- list_of(command, max_length: 8) do
@@ -486,7 +636,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
       assert is_nil(final.forum_post) == not model.published?
       assert final.status == :cancelled == model.cancelled?
-      assert final.status == :took_place == model.took_place?
+      assert final.status == :took_place == (model.took_place? and not model.done?)
+      assert final.status == :done == model.done?
       assert model.first_post == (final.forum_post && final.forum_post.post_id)
     end
   end
@@ -503,6 +654,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
   defp apply_command(event, {:cancel}), do: Event.cancel(event, @drafter)
 
   defp apply_command(event, {:mark_took_place, now}), do: Event.mark_took_place(event, now)
+
+  defp apply_command(event, {:archive}), do: Event.archive(event)
 
   defp outcome({:ok, _changed, recorded}), do: {:ok, Enum.map(recorded, & &1.__struct__)}
   defp outcome({:error, reason}), do: {:error, reason}
@@ -544,6 +697,13 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  defp model_command(%{done?: true} = model, {:archive}), do: {{:ok, []}, model}
+
+  defp model_command(%{took_place?: true} = model, {:archive}),
+    do: {{:ok, [EventArchived]}, %{model | done?: true}}
+
+  defp model_command(model, {:archive}), do: {{:error, :not_took_place}, model}
+
   defp model_command(%{published?: false} = model, {:record, _post_id}),
     do: {{:error, :not_published}, model}
 
@@ -563,6 +723,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
         @title,
         @description,
         mode,
-        @schedule
+        @schedule,
+        nil
       )
 end

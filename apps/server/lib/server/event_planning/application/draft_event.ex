@@ -26,6 +26,23 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   in the request could make a draft there publishable, and not on a retry
   of a request that drafted its event.
 
+  A request drafted again from a draft names it (`drafted_again_from`):
+  the new draft is drafted with the place that draft holds when the
+  request is drafted, since the form the organizer typed in cannot carry
+  it (see `Server.EventPlanning.Domain.Event.draft/8`); a new event has
+  none. Only an event the acting Person organizes is drafted again from:
+  any other ID, one that is no EventId included, is refused as invalid
+  with one message, so the answer reveals nothing of an event they may
+  not see. Its status is not checked: a draft published or cancelled since
+  the form opened still holds what its organizer typed. Nor is its
+  Discord server: a source in another Discord server than the request's
+  is drafted again from too, since the acting Person organizes it and
+  sees its place already, so copying it reveals nothing. The source is checked
+  last, once the forum channel and every field hold. A retry
+  answers the event its first request drafted, with the place copied
+  then; the source is part of what a key names, so the key reused with
+  another source, or with none, is refused as any other change is.
+
   Whether the acting Person exists is not checked here, and this context
   does not ask the Identity and Access context: the web layer does, before
   it calls this use case.
@@ -36,6 +53,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
+  alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
@@ -58,16 +76,19 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   nil when the client states none, as a client older than the mode does,
   and its schedule, nil for a call for interest with no date yet. With no
   mode, the schedule states it, as it did before the mode: a schedule is
-  a fixed date, none a call for interest.
+  a fixed date, none a call for interest. A request drafted again from a
+  draft names that draft by its EventId (`drafted_again_from`); a new
+  event names none, the key left out or nil.
   """
   @type input :: %{
-          acting_person_id: String.t(),
-          idempotency_key: String.t(),
-          discord_server_id: String.t(),
-          title: String.t(),
-          description: String.t(),
-          mode: String.t() | nil,
-          schedule: schedule() | nil
+          optional(:drafted_again_from) => String.t() | nil,
+          required(:acting_person_id) => String.t(),
+          required(:idempotency_key) => String.t(),
+          required(:discord_server_id) => String.t(),
+          required(:title) => String.t(),
+          required(:description) => String.t(),
+          required(:mode) => String.t() | nil,
+          required(:schedule) => schedule() | nil
         }
 
   @typedoc """
@@ -141,9 +162,11 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   # one that drafted: its start as the instant the zone's rules give it,
   # or nil when they give none, which no stored request with a zone has.
   # The mode is compared as asked, so the same date as a fixed date and as
-  # a call for interest are two drafts. A call for interest with no date
-  # states no schedule, a value like any other: only another such call for
-  # interest compares equal to it.
+  # a call for interest are two drafts, and so is the draft drafted again
+  # from: one drafted again from a draft, one from another and a new event
+  # are three. A call for interest with no date states no schedule, a
+  # value like any other: only another such call for interest compares
+  # equal to it.
   defp asked(%DraftRequest{} = drafted, input) do
     struct!(
       %DraftRequest{
@@ -151,7 +174,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
         | discord_server_id: input.discord_server_id,
           title: input.title,
           description: input.description,
-          mode: input.mode
+          mode: input.mode,
+          drafted_again_from: Map.get(input, :drafted_again_from)
       },
       asked_schedule(input.schedule)
     )
@@ -181,7 +205,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   # of the request, stopping at the first that breaks a rule. The Discord
   # server's forum channel is checked as soon as the Discord server is
   # known: without one, nothing else in the request could make a draft
-  # there publishable.
+  # there publishable. The draft it is drafted again from, if any, comes
+  # last, for the place it holds.
   defp event(events, forum_channels, input, acting_person_id, now) do
     with {:ok, discord_server_id} <-
            valid([:server, :discord_server_id], DiscordServerId.new(input.discord_server_id)),
@@ -189,7 +214,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
          {:ok, title} <- valid([:title], Title.new(input.title)),
          {:ok, description} <- valid([:description], Description.new(input.description)),
          {:ok, mode} <- mode(input.mode),
-         {:ok, schedule} <- schedule(mode, input.schedule, now) do
+         {:ok, schedule} <- schedule(mode, input.schedule, now),
+         {:ok, place} <- place(events, Map.get(input, :drafted_again_from), acting_person_id) do
       {event, event_drafted} =
         Event.draft(
           events.next_id(),
@@ -198,12 +224,49 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           title,
           description,
           mode,
-          schedule
+          schedule,
+          place
         )
 
       {:ok, {event, event_drafted}}
     end
   end
+
+  # A new event has no place; one drafted again from a draft gets the
+  # place that draft holds now.
+  defp place(_events, nil, _acting_person_id), do: {:ok, nil}
+
+  defp place(events, drafted_again_from, acting_person_id) do
+    with {:ok, source_id} <- source_id(drafted_again_from),
+         {:ok, source} <- source(events, source_id, acting_person_id) do
+      {:ok, source.place}
+    end
+  end
+
+  # No event has an ID that is no EventId.
+  defp source_id(drafted_again_from) do
+    case EventId.new(drafted_again_from) do
+      {:ok, source_id} -> {:ok, source_id}
+      {:error, {:invalid, _message}} -> {:error, not_a_source()}
+    end
+  end
+
+  # Only an organizer of the source drafts again from it. Anyone else
+  # gets what a missing event gets, so the answer reveals nothing of an
+  # event they may not see.
+  defp source(events, source_id, acting_person_id) do
+    with {:ok, source} <- events.fetch(source_id),
+         true <- Event.organizer?(source, acting_person_id) do
+      {:ok, source}
+    else
+      _not_a_source -> {:error, not_a_source()}
+    end
+  end
+
+  defp not_a_source,
+    do:
+      {:invalid, [:drafted_again_from],
+       "no event you organize has this ID: draft again from one of your own"}
 
   # An event is posted in its Discord server's forum channel, which a
   # Discord server admin sets with /setup: until then, nothing is drafted
@@ -270,6 +333,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           title: input.title,
           description: input.description,
           mode: input.mode,
+          drafted_again_from: Map.get(input, :drafted_again_from),
           starts_at: nil,
           time_zone: nil,
           duration_minutes: nil

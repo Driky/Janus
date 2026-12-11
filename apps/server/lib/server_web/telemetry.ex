@@ -121,8 +121,17 @@ defmodule ServerWeb.Telemetry do
         description:
           "Frozen Events whose head failed too many automatic retries, once per frozen Event: the one to alert on"
       ),
+      counter("server.domain_events.consumer.crash.count",
+        tags: [:consumer],
+        description:
+          "Crashes of the handler of a durable consumer that runs in the server, each one counted before the third in a row parks the domain event"
+      ),
       sum("server.domain_events.retention.deleted.count",
         description: "Outbox rows the retention deleted, past the window and every checkpoint"
+      ),
+      sum("server.event_planning.archiving.archived.count",
+        description:
+          "Events that took place with no expenses the archiving policy archived as done"
       ),
       sum("server.event_planning.took_place.marked.count",
         description:

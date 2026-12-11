@@ -147,6 +147,11 @@ defmodule Server.Release do
   The consumer's stream sends it once, out of the stream's order and
   without moving any checkpoint, at its next poll (this VM's wake-up
   reaches no running server), and the consumer reports how it went. A
+  consumer that runs in the server (`server:...`) has no stream: it hands
+  it to its handler at its next read, within its poll interval, or once
+  its backoff ends, up to a minute, while its catch-ups keep stopping
+  (the database away, or its handler crashing), out of the outbox's
+  order and moving no checkpoint, and reports how it went. A
   replay may repeat an effect the stream message had before it crashed.
   Asked for again while the replay sent before has no outcome yet, it
   prints when that one was sent: the consumer may still be handling it,
@@ -161,13 +166,30 @@ defmodule Server.Release do
       |> with_repo()
       |> print_outcome(fn replaying ->
         "Asked for replay #{replaying.replays} of the parked stream message at position " <>
-          "#{Position.to_string(position)} of consumer #{consumer}. The consumer's stream " <>
-          "sends it at its next poll, within seconds, and the consumer reports how it " <>
-          "went: list the parked stream messages to see it replayed, or open again." <>
+          "#{Position.to_string(position)} of consumer #{consumer}. " <>
+          picked_up(consumer) <>
+          " list the parked stream messages to see it replayed, or open again." <>
           unanswered(replaying)
       end)
     end)
   end
+
+  # A consumer that runs in the server (its name has the "server:" prefix,
+  # which no API client's has) has no stream: it claims the replay at its
+  # next read, which its backoff holds back while its catch-ups keep
+  # stopping, the database away or its handler crashing.
+  # This VM's wake-up reaches no running server, so neither is woken.
+  defp picked_up("server:" <> _name),
+    do:
+      "The consumer runs in the server: it hands it to its handler at its next read, " <>
+        "within its poll interval, or once its backoff ends, up to a minute, while its " <>
+        "catch-ups keep stopping (the database away, or its handler crashing), and " <>
+        "reports how it went:"
+
+  defp picked_up(_client),
+    do:
+      "The consumer's stream sends it at its next poll, within seconds, and the " <>
+        "consumer reports how it went:"
 
   @doc """
   Dismisses the parked stream message of `consumer` at `position`, for the

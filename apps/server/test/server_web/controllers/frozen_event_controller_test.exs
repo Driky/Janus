@@ -319,6 +319,54 @@ defmodule ServerWeb.FrozenEventControllerTest do
 
   # Records one RosterChanged about the Event `gathering_id`, or the domain
   # event `event`, and returns its position.
+  # A consumer that runs in the server (`server:...`, such as the
+  # archiving policy) freezes nothing and is no API client: no client may
+  # freeze, hold back or retry under its name, so its checkpoint and
+  # parked records stay the server's own.
+  describe "a consumer that runs in the server" do
+    for {operation, request} <- [
+          {"freezeEvent", :freeze},
+          {"holdStreamMessage", :hold},
+          {"retryFrozenEvent", :retry}
+        ] do
+      test "answers the 403 the API spec describes to the bot asking #{operation} for it, changing nothing",
+           %{conn: conn} do
+        consumer = "server:archive_when_took_place"
+        gathering_id = Ecto.UUID.generate()
+        token = Position.to_string(record!(gathering_id))
+        expected_status = 403
+
+        conn = request(conn, unquote(request), consumer, token, gathering_id)
+
+        assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+        assert_operation_response(conn, unquote(operation))
+
+        assert {Repo.aggregate(
+                  from(row in FrozenEventRow, where: row.consumer == ^consumer),
+                  :count
+                ), ConsumerPositions.fetch(consumer)} == {0, :none}
+      end
+    end
+  end
+
+  defp request(conn, :freeze, consumer, token, gathering_id),
+    do:
+      post_json(conn, "/api/domain-events/consumers/#{consumer}/frozen-events", %{
+        "position" => token,
+        "event_id" => gathering_id,
+        "error" => @error
+      })
+
+  defp request(conn, :hold, consumer, token, gathering_id),
+    do:
+      post_json(conn, "/api/domain-events/consumers/#{consumer}/held", %{
+        "position" => token,
+        "event_id" => gathering_id
+      })
+
+  defp request(conn, :retry, consumer, _token, gathering_id),
+    do: retry(conn, consumer, gathering_id)
+
   defp record!(%WireEvent{} = event) do
     {:ok, [published]} =
       Repo.transact(fn -> {:ok, Outbox.append(Server.DomainEventsFixture.versioned([event]))} end)

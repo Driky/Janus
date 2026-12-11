@@ -106,12 +106,13 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   end
 
   # Nothing to follow is no failure: the Event is not frozen over it.
-  # Closing a cancelled event's post is the EventCancelled handler's job,
-  # which logs and moves on: the follow, which did not reopen it, does the
-  # same.
+  # Closing a cancelled or done event's post is the EventCancelled or
+  # EventArchived handler's job: the follow, which did not reopen it, logs
+  # and moves on.
   defp log_outcome(event_id, _person_id, {:cancelled_post_not_closed, post_id, failure}) do
     Logger.warning(
-      "Event #{event_id} is cancelled, and its forum post #{post_id} may be left open: " <>
+      "Event #{event_id} is cancelled or done, and its forum post #{post_id} may be left " <>
+        "open: " <>
         "#{EventPosts.describe(failure)}. The organizer's Refresh on the setup card draws it " <>
         "again, which closes and locks it."
     )

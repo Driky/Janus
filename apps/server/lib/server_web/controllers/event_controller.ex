@@ -23,6 +23,8 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
   alias ServerWeb.Schemas.RecordEventForumPostRequest
+  alias ServerWeb.Schemas.SetPlaceConflict
+  alias ServerWeb.Schemas.SetPlaceRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
   # Before the cast, so a client other than the bot gets 403 for any
@@ -37,7 +39,8 @@ defmodule ServerWeb.EventController do
               :declare_interest,
               :confirm_attendance,
               :decline_participation,
-              :cancel
+              :cancel,
+              :set_place
             ]
 
   # Before the cast too: only the bot creates forum posts, so any other
@@ -57,7 +60,7 @@ defmodule ServerWeb.EventController do
     summary:
       "Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published",
     description:
-      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states.",
+      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states. A request drafted again from a draft names it (drafted_again_from), and the new draft gets the place that draft holds.",
     request_body:
       {"The event to draft, and the Person drafting it", "application/json", DraftEventRequest,
        required: true},
@@ -79,7 +82,7 @@ defmodule ServerWeb.EventController do
         {"The Discord server has no forum channel yet, which a Discord server admin sets with /setup (reason no_forum_channel): an event drafted there could never be published, so nothing is recorded. Checked once the Discord server ID is valid, before the other fields. A retry of a request that drafted its event still gets it",
          "application/json", DraftEventConflict},
       unprocessable_entity:
-        {"The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded",
+        {"The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), an idempotency key the acting Person already used for another request (/idempotency_key), or an ID to draft again from that is not an event the acting Person organizes, a UUID that is not an EventId (version 7) included (/drafted_again_from, one message for every such ID). Nothing is recorded",
          "application/json", ValidationErrorResponse}
     ]
 
@@ -159,7 +162,8 @@ defmodule ServerWeb.EventController do
       title: request.title,
       description: request.description,
       mode: Map.get(request, :mode),
-      schedule: schedule_input(request.schedule)
+      schedule: schedule_input(request.schedule),
+      drafted_again_from: Map.get(request, :drafted_again_from)
     }
   end
 
@@ -620,6 +624,93 @@ defmodule ServerWeb.EventController do
         detail:
           "The event is no longer a draft: it was published since, and the cancel was given only while it was a draft.",
         reason: "no_longer_a_draft"
+      }
+    })
+  end
+
+  operation :set_place,
+    operation_id: "setPlace",
+    summary:
+      "Set the place of an event, change it or clear it, so that participants know where it happens",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its place: being Discord server admin of its Discord server makes nobody an organizer. The place can be set, changed or cleared (null, or a blank string) on a draft, an event gauging interest, picking a date or scheduled. It records PlaceSet, from which the bot redraws the event's status card. The place the event already has, once trimmed, none included, is answered with the event as it is, and nothing more is recorded, so a retried request reads as the first one did.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person setting the place, and the place", "application/json", SetPlaceRequest,
+       required: true},
+    responses: [
+      ok:
+        {"The event, with its place as kept, trimmed, or null once cleared: newly, or as it was already",
+         "application/json", Event},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers set its place, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The place cannot be set, and nothing is recorded: the event took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
+         "application/json", SetPlaceConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the place is over 1024 characters once trimmed (/place). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning sets the place for that Person.
+  def set_place(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      place: request.place
+    }
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, event} <- Server.EventPlanning.set_place(input) do
+      json(conn, EventBody.event(event))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        place_not_set(conn, reason)
+    end
+  end
+
+  defp place_not_set(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp place_not_set(conn, :not_an_organizer) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{errors: %{detail: "Only the event's organizers may set its place."}})
+  end
+
+  defp place_not_set(conn, :already_took_place) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail: "The event already took place: its place can no longer be set.",
+        reason: "already_took_place"
+      }
+    })
+  end
+
+  defp place_not_set(conn, :already_cancelled) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail: "The event is cancelled: its place can no longer be set.",
+        reason: "already_cancelled"
       }
     })
   end

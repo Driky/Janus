@@ -24,6 +24,7 @@ defmodule Server.EventPlanning.Infrastructure.DraftRequestRecord do
     field :starts_at, :utc_datetime
     field :time_zone, :string
     field :duration_minutes, :integer
+    field :drafted_again_from, :binary_id
 
     timestamps()
   end

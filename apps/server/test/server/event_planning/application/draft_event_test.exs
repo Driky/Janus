@@ -4,8 +4,12 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
@@ -13,6 +17,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
 
   @now ~U[2026-12-06 12:00:00Z]
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @other_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
 
   # The key of the requests a test makes, from a Discord interaction no
   # other test drafts with, so a retry within the test finds its request.
@@ -57,6 +62,74 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
            } == expected
 
     assert EctoEventRepository.fetch(event.id) == {:ok, event}
+  end
+
+  # Draft again reuses what the organizer typed on the draft it drafts
+  # again from. The place does not fit the form, so the server copies it
+  # from that draft, as it holds it when the request is drafted.
+  test "drafts again from a draft with the place that draft holds",
+       %{idempotency_key: idempotency_key} do
+    place = "The boathouse, north shore"
+    source = drafted_with_place!(place)
+
+    {:ok, event, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: source.id.value}),
+        @now
+      )
+
+    assert {event.place, EctoEventRepository.fetch(event.id)} ==
+             {Place.new!(place), {:ok, event}}
+  end
+
+  # Nothing set the place on the new draft: it was drafted with it, so
+  # drafting records its EventDrafted alone.
+  test "records no PlaceSet for the place a draft is drafted again with",
+       %{idempotency_key: idempotency_key} do
+    source = drafted_with_place!("The boathouse, north shore")
+
+    {:ok, event, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: source.id.value}),
+        @now
+      )
+
+    expected_types = ["EventDrafted"]
+
+    types =
+      Repo.all(
+        from row in OutboxRow,
+          where: fragment("?->>'event_id'", row.payload) == ^event.id.value,
+          select: row.type
+      )
+
+    assert types == expected_types
+  end
+
+  # The form was opened from a draft whose start had passed; one published
+  # or cancelled since still holds what its organizer typed, so its status
+  # is not checked when the request is drafted.
+  for {since, move_on!} <- [{"cancelled", :cancel!}, {"published", :publish!}] do
+    test "drafts again from a draft #{since} since, with the place it holds",
+         %{idempotency_key: idempotency_key} do
+      place = "The boathouse, north shore"
+      source = drafted_with_place!(place)
+      unquote(move_on!)(source)
+
+      {:ok, event, :drafted} =
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          request(idempotency_key, %{drafted_again_from: source.id.value}),
+          @now
+        )
+
+      assert event.place == Place.new!(place)
+    end
   end
 
   # A call for interest: the organizer gauges interest before fixing a
@@ -330,6 +403,105 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     end
   end
 
+  # A key names one draft: a retry answers the event it drafted, with the
+  # place copied when it was drafted, whatever its source holds since.
+  test "answers a retry of a request drafted again with the event it drafted, whatever its source's place became",
+       %{idempotency_key: idempotency_key} do
+    place = "The boathouse, north shore"
+    source = drafted_with_place!(place)
+    request = request(idempotency_key, %{drafted_again_from: source.id.value})
+
+    {:ok, first, :drafted} =
+      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request, @now)
+
+    {:ok, _source} =
+      SetPlace.run(EctoEventRepository, %{
+        event_id: source.id.value,
+        acting_person_id: @acting_person_id,
+        place: "The lakeside pavilion"
+      })
+
+    retried = DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request, @now)
+
+    assert {retried, first.place} == {{:ok, first, :replayed}, Place.new!(place)}
+  end
+
+  # The draft drafted again from is part of what a key names, as any other
+  # field of the request: reusing the key with another source, or with
+  # none, is a client's mistake, refused naming the key.
+  test "refuses a key that drafted a new event, reused to draft again from a draft",
+       %{idempotency_key: idempotency_key} do
+    expected_field_path = [:idempotency_key]
+    source = drafted_with_place!("The boathouse")
+
+    {:ok, _first, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: nil}),
+        @now
+      )
+
+    result =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: source.id.value}),
+        @now
+      )
+
+    assert {:error, {:invalid, ^expected_field_path, _message}} = result
+  end
+
+  test "refuses a key that drafted again from a draft, reused to draft again from another",
+       %{idempotency_key: idempotency_key} do
+    expected_field_path = [:idempotency_key]
+    first_source = drafted_with_place!("The boathouse")
+    other_source = drafted_with_place!("The lakeside pavilion")
+
+    {:ok, _first, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: first_source.id.value}),
+        @now
+      )
+
+    result =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: other_source.id.value}),
+        @now
+      )
+
+    assert {:error, {:invalid, ^expected_field_path, _message}} = result
+  end
+
+  test "refuses a key that drafted again from a draft, reused for a new event",
+       %{idempotency_key: idempotency_key} do
+    expected_field_path = [:idempotency_key]
+    source = drafted_with_place!("The boathouse")
+
+    {:ok, _first, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: source.id.value}),
+        @now
+      )
+
+    result =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: nil}),
+        @now
+      )
+
+    assert {:error, {:invalid, ^expected_field_path, _message}} = result
+  end
+
   # The mode is part of what a key names: a call for interest and a fixed
   # date are two drafts, whichever came first.
   for {label, first_changes, then_changes} <- [
@@ -405,6 +577,57 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     end
   end
 
+  # The source is checked once every field of the request holds, as the
+  # last of its checks: a form opened by Draft again names it, and the
+  # member puts right what they typed first.
+  test "refuses a field that breaks its rule before a source the acting Person may not draft again from",
+       %{idempotency_key: idempotency_key} do
+    expected_field_path = [:title]
+    changes = %{title: "   ", drafted_again_from: source_id(:missing)}
+
+    result =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, changes),
+        @now
+      )
+
+    assert {:error, {:invalid, ^expected_field_path, _message}} = result
+  end
+
+  # Only a draft the acting Person organizes is drafted again from. Any
+  # other source is refused with one message, so the answer tells nothing
+  # of an event the Person may not see.
+  for {label, source} <- [
+        {"an ID no event has", :missing},
+        {"an ID that is no EventId", :not_an_event_id},
+        {"a draft of another Person", :someone_elses_draft},
+        {"an event another Person published", :someone_elses_published_event}
+      ] do
+    test "refuses to draft again from #{label}, naming the field, and drafts nothing", %{
+      idempotency_key: idempotency_key
+    } do
+      expected_error =
+        {:invalid, [:drafted_again_from],
+         "no event you organize has this ID: draft again from one of your own"}
+
+      drafted_again_from = source_id(unquote(source))
+      event_count = Repo.aggregate(EventRecord, :count)
+
+      result =
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          request(idempotency_key, %{drafted_again_from: drafted_again_from}),
+          @now
+        )
+
+      assert {result, Repo.aggregate(EventRecord, :count)} ==
+               {{:error, expected_error}, event_count}
+    end
+  end
+
   # No Discord server admin ran /setup in the Discord server yet, so an
   # event drafted there could never be published: nothing is drafted, and
   # the client tells the member so. An outbox row is recorded with each
@@ -435,7 +658,12 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   test "refuses a request in a Discord server with no forum channel for that alone, whatever else breaks a rule",
        %{idempotency_key: idempotency_key} do
     expected_result = {:error, :no_forum_channel}
-    changes = %{title: "   ", schedule: %{starts_at_local: "2026-12-06T12:59"}}
+
+    changes = %{
+      title: "   ",
+      schedule: %{starts_at_local: "2026-12-06T12:59"},
+      drafted_again_from: source_id(:missing)
+    }
 
     result =
       DraftEvent.run(
@@ -488,6 +716,74 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       changes
     )
     |> Map.update!(:schedule, &schedule(&1, schedule_changes))
+  end
+
+  # The ID of a source to draft again from, of each kind the use case
+  # refuses.
+  defp source_id(:missing), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a99"
+  # A UUID, as the API takes it, but not a UUIDv7, as every EventId is.
+  defp source_id(:not_an_event_id), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a99"
+
+  defp source_id(:someone_elses_draft),
+    do: drafted_with_place!("Their garden", @other_person_id).id.value
+
+  # Every reader sees a published event: seeing it makes nobody one of
+  # its organizers.
+  defp source_id(:someone_elses_published_event) do
+    source = drafted_with_place!("Their garden", @other_person_id)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: source.id.value, acting_person_id: @other_person_id},
+        @now
+      )
+
+    source.id.value
+  end
+
+  # The acting Person cancels their own `source`.
+  defp cancel!(source) do
+    {:ok, _cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: source.id.value,
+        acting_person_id: @acting_person_id
+      })
+  end
+
+  # The acting Person publishes their own `source`.
+  defp publish!(source) do
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: source.id.value, acting_person_id: @acting_person_id},
+        @now
+      )
+  end
+
+  # A draft of the acting Person, drafted under a key of its own, whose
+  # place they then set to `place`.
+  defp drafted_with_place!(place, acting_person_id \\ @acting_person_id) do
+    {:ok, source, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request("discord-interaction:" <> unique_snowflake(), %{
+          acting_person_id: acting_person_id
+        }),
+        @now
+      )
+
+    {:ok, source} =
+      SetPlace.run(EctoEventRepository, %{
+        event_id: source.id.value,
+        acting_person_id: acting_person_id,
+        place: place
+      })
+
+    source
   end
 
   defp schedule(_schedule, nil = _no_schedule), do: nil

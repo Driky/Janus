@@ -17,7 +17,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsSupervisorTest do
   test "stops the redraws in flight when the status card edits crash" do
     test_pid = self()
 
-    redraw = fn event_id ->
+    redraw = fn event_id, _missing_post ->
       send(test_pid, {:redraw, event_id, self()})
 
       receive do

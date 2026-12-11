@@ -16,20 +16,21 @@ defmodule Bot.Discord.Application.FollowEventPost do
   1. It reads the event as a reader acting for no Person. One it does not
      see (a draft, or gone) has no post: nothing to follow. A cancelled
      event's post is closed and locked, and reopening it so someone
-     follows an event that is off would be wrong: nothing to follow. Its
-     recorded post is read all the same, one Discord request, since an
+     follows an event that is off would be wrong: nothing to follow. So
+     is a done event's, over for good (`Event.post_closed_for_good?/1`),
+     which takes no more interest either. Its recorded post is read all
+     the same, one Discord request, since an
      earlier follow may have reopened it and stopped before it closed it
      again: found open, it has its whole post drawn by
      `Bot.Discord.Application.DrawEventPost`, which closes and locks it;
      found gone, a moderator deleted it, and nothing is left to close.
-     This run did not reopen that post, and closing a cancelled event's
-     post is the `EventCancelled` handler's job, which logs a failure and
-     moves on: so a read of the post refused, or a drawing of an open
+     This run did not reopen that post, and closing a cancelled or done
+     event's post is the `EventCancelled` or `EventArchived` handler's
+     job, which logs a failure and moves on: so a read of the post refused, or a drawing of an open
      post that fails, does not fail the follow, which reports it
      (`:cancelled_post_not_closed`) for the caller to warn of. An event
-     that took place, is settling up or done takes no more
-     interest, and its post was likely closed for quiet long ago: nothing
-     to follow either.
+     that took place or is settling up takes no more interest, and its
+     post was likely closed for quiet long ago: nothing to follow either.
   2. It reads the Person's Discord account. No Person has the PersonId (a
      merge of two Persons will leave one gone), or the Person has no
      Discord account (a web-only Person): nothing to follow.
@@ -58,10 +59,11 @@ defmodule Bot.Discord.Application.FollowEventPost do
      and before that run closes it. So once the edits are done, whatever
      the clearing answered, and on every way out once it reopened the
      post, a failed mention included, it reads the event again, and has
-     the whole post of one cancelled since drawn by `DrawEventPost`,
-     which closes and locks it, as `Bot.Discord.Application.UpdateStatusCard`
-     does; a follow that failed on an event cancelled since then has
-     nothing left to follow and ends as `:cancelled`. An event gone by
+     the whole post of one cancelled or done since drawn by
+     `DrawEventPost`, which closes and locks it, as
+     `Bot.Discord.Application.UpdateStatusCard` does; a follow that failed
+     on an event cancelled since then has nothing left to follow and ends
+     as `:cancelled`, one done since as `:no_longer_open`. An event gone by
      then has no post left to close. Should that read fail, the follow
      fails, and whichever run comes next, its own retry or the server's
      retry of the frozen event, reads the event cancelled and so reads
@@ -202,17 +204,17 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # The event read again once the edits were done says it was cancelled
   # since the follow first read it: its whole post is drawn, which closes
   # and locks it.
-  defp cancelled_since({:cancelled_since, result}, ports, event_id) do
-    with {:ok, _drawn} <- draw(ports, event_id), do: cancelled_result(result)
+  defp cancelled_since({:cancelled_since, result, nothing}, ports, event_id) do
+    with {:ok, _drawn} <- draw(ports, event_id), do: cancelled_result(result, nothing)
   end
 
-  # A cancelled event's post found open, which this run did not reopen:
-  # drawn, which closes and locks it, but a drawing that fails does not
-  # hold the event back, since closing it is the EventCancelled handler's
-  # job; it is reported.
-  defp cancelled_since({:close_cancelled, post_id}, ports, event_id) do
+  # A cancelled or done event's post found open, which this run did not
+  # reopen: drawn, which closes and locks it, but a drawing that fails
+  # does not hold the event back, since closing it is the EventCancelled
+  # or EventArchived handler's job; it is reported.
+  defp cancelled_since({:close_for_good, post_id, nothing}, ports, event_id) do
     case draw(ports, event_id) do
-      {:ok, _drawn} -> {:ok, :cancelled}
+      {:ok, _drawn} -> {:ok, nothing}
       {:error, failure} -> {:ok, {:cancelled_post_not_closed, post_id, failure}}
     end
   end
@@ -221,8 +223,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
 
   # A follow that failed on an event cancelled since has nothing left to
   # follow, so it does not hold the event back.
-  defp cancelled_result({:ok, _outcome} = followed), do: followed
-  defp cancelled_result({:error, _failure}), do: {:ok, :cancelled}
+  defp cancelled_result({:ok, _outcome} = followed, _nothing), do: followed
+  defp cancelled_result({:error, _failure}, nothing), do: {:ok, nothing}
 
   # Draws the whole post, handing how the drawing ended to the ports'
   # `drawn`, for the caller to log what only the log can say.
@@ -254,7 +256,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
 
   defp follow_event(%{server: server} = ports, event_id, person_id) do
     case server.get_event(event_id, nil) do
-      {:ok, %Event{status: "cancelled"} = event} -> cancelled(ports, event)
+      {:ok, %Event{status: "cancelled"} = event} -> closed_for_good(ports, event, :cancelled)
+      {:ok, %Event{status: "done"} = event} -> closed_for_good(ports, event, :no_longer_open)
       {:ok, %Event{status: status}} when status in @no_longer_open -> {:ok, :no_longer_open}
       {:ok, %Event{} = event} -> follow_as(ports, event, person_id)
       {:error, :not_found} -> {:ok, :not_published}
@@ -262,21 +265,26 @@ defmodule Bot.Discord.Application.FollowEventPost do
     end
   end
 
-  # Nothing is followed on a cancelled event, but its post must stay
-  # closed and locked: an earlier follow may have reopened it and stopped
-  # before it could close it again. A post found open has its whole post
-  # drawn, which closes and locks it.
-  defp cancelled(_ports, %Event{forum_post: %EventForumPost{post_id: nil}}),
-    do: {:ok, :cancelled}
+  # Nothing is followed on a cancelled or done event, but its post must
+  # stay closed and locked (`Event.post_closed_for_good?/1`): an earlier
+  # follow may have reopened it and stopped before it could close it
+  # again. A post found open has its whole post drawn, which closes and
+  # locks it. `nothing` is the outcome that says why nothing is followed.
+  defp closed_for_good(_ports, %Event{forum_post: %EventForumPost{post_id: nil}}, nothing),
+    do: {:ok, nothing}
 
-  defp cancelled(%{posts: posts}, %Event{forum_post: %EventForumPost{post_id: post_id}}) do
+  defp closed_for_good(
+         %{posts: posts},
+         %Event{forum_post: %EventForumPost{post_id: post_id}},
+         nothing
+       ) do
     case posts.fetch_post(post_id) do
-      {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, :cancelled}
-      {:ok, %ForumPost{}} -> {:close_cancelled, post_id}
+      {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, nothing}
+      {:ok, %ForumPost{}} -> {:close_for_good, post_id, nothing}
       # A moderator deleted it: nothing to close.
-      {:error, :unknown_channel} -> {:ok, :cancelled}
-      # This run did not reopen the post: closing a cancelled event's post
-      # is the EventCancelled handler's job, so the follow does not hold
+      {:error, :unknown_channel} -> {:ok, nothing}
+      # This run did not reopen the post: closing a cancelled or done
+      # event's post is its own handler's job, so the follow does not hold
       # the event back over it, and reports it.
       {:error, reason} -> {:ok, {:cancelled_post_not_closed, post_id, {:read_post, reason}}}
     end
@@ -344,13 +352,23 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # are done, whatever the clearing answered.
   defp read_again(%{server: server}, %Event{event_id: event_id}, followed) do
     case server.get_event(event_id, nil) do
-      {:ok, %Event{status: "cancelled"}} -> {:cancelled_since, followed}
-      {:ok, %Event{}} -> followed
+      {:ok, %Event{} = event} ->
+        if Event.post_closed_for_good?(event),
+          do: {:cancelled_since, followed, nothing_to_follow(event)},
+          else: followed
+
       # Gone since: no post is left to close.
-      {:error, :not_found} -> followed
-      {:error, reason} -> {:error, {:read_event, reason}}
+      {:error, :not_found} ->
+        followed
+
+      {:error, reason} ->
+        {:error, {:read_event, reason}}
     end
   end
+
+  # Why nothing is followed on an event whose post ends closed for good.
+  defp nothing_to_follow(%Event{status: "cancelled"}), do: :cancelled
+  defp nothing_to_follow(%Event{}), do: :no_longer_open
 
   # How the mention went, and whether the follow reopened the post.
   defp mentioned(posts, post_id, mention) do

@@ -60,8 +60,9 @@ defmodule Bot.Discord.Domain.ForumLock do
   @doc """
   Whether an event that has the status `status` is never tagged: Took
   place has no tag, and its event never goes back to a status that has
-  one, so a post it lacks can never be created in a locked forum, which
-  requires a tag on every post. A draft goes on to a status with a tag,
+  one, so a post it lacks cannot be created in a locked forum, which
+  requires a tag on every post, until the event goes on to Done, whose
+  tag the archiving's drawing gives it. A draft goes on to a status with a tag,
   and a status the bot does not know may have one in a later bot.
   """
   @spec never_tagged?(String.t()) :: boolean()

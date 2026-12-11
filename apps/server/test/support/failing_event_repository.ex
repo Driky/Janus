@@ -90,7 +90,13 @@ defmodule Server.EventPlanning.FailingEventRepository do
   def publish(event, events), do: EctoEventRepository.publish(event, events)
 
   @impl true
+  def archive(event, events), do: EctoEventRepository.archive(event, events)
+
+  @impl true
   def cancel(event, events, options), do: EctoEventRepository.cancel(event, events, options)
+
+  @impl true
+  def set_place(event, events), do: EctoEventRepository.set_place(event, events)
 
   @impl true
   def record_forum_post(event_id, post_id),

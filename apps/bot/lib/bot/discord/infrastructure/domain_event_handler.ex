@@ -34,8 +34,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   critical too when skipping it loses its effect for good because no
   later domain event of the Event would repair it, even if it converges:
   the `EventPublished` handler, whose post no later domain event draws
-  without a click on it, and the `EventCancelled` handler, whose post
-  almost no later domain event of a cancelled Event redraws. It says so
+  without a click on it, the `EventCancelled` handler, whose post almost
+  no later domain event of a cancelled Event redraws, and the
+  `EventArchived` handler, whose post no domain event of a done Event
+  comes after to redraw. It says so
   with `critical?/0`, returning true. When a critical handler fails on
   a domain event about an Event, the stream freezes that Event: it holds
   back that domain event and every later one about the Event, in order,
@@ -45,8 +47,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   (`Bot.Discord.Infrastructure.InterestDeclaredHandler`): following the
   event's post is a one-time effect no redraw repeats, and the messages
   later posted in the post rely on it. A handler that converges, and
-  whose failure a later domain event repairs, as the `RosterChanged` and
-  `ParticipationDeclined` handlers' do, is not critical: it leaves
+  whose failure a later domain event repairs, as the `RosterChanged`,
+  `ParticipationDeclined` and `PlaceSet` handlers' do, is not critical: it leaves
   `critical?/0` out, and its failure is logged and moved past, the next
   domain event about the same thing repairing what it missed. A critical
   handler fails only when its effect could still be had on a retry, and

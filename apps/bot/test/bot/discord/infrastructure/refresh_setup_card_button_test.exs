@@ -77,7 +77,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
         }
     }
 
-    expected_labels = ["Draft again", "Refresh", "Cancel event"]
+    expected_labels = ["Draft again", "Refresh", "Set place", "Cancel event"]
     test_pid = self()
 
     stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, passed} end)
@@ -428,7 +428,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
   # was frozen): no draw can ever create it, so the log says so, as the
   # EventPublished handler's does, rather than that the post is on its
   # way.
-  test "logs that a took place event with no forum post will not get one" do
+  test "logs that a took place event with no forum post gets none until it is done" do
     interaction = button_interaction(@custom_id)
 
     took_place = %{
@@ -440,7 +440,8 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
     expected_line =
       "[warning] The event #{@event_id} has no forum post, and its status, took_place, has " <>
-        "no tag to create one with, so it will not get a post. The setup card says so."
+        "no tag to create one with, so it gets no post until it is done, when its archiving " <>
+        "draws the post closed and locked. The setup card says so."
 
     stub(Bot.ServerMock, :get_event, fn @event_id, _person_id -> {:ok, took_place} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
