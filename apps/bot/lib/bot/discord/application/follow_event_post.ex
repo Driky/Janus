@@ -245,6 +245,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
     case posts.fetch_post(post_id) do
       {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, :cancelled}
       {:ok, %ForumPost{}} -> {:cancelled_since, {:ok, :cancelled}}
+      # A moderator deleted it: nothing to close.
+      {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
       {:error, reason} -> {:error, {:read_post, reason}}
     end
   end
