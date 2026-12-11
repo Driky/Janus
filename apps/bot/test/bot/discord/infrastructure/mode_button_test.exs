@@ -49,6 +49,36 @@ defmodule Bot.Discord.Infrastructure.ModeButtonTest do
     assert ended == :done
   end
 
+  # A call for interest's date is optional, but its zone is prefilled all
+  # the same, for a tentative date.
+  test "the Call for interest button opens the call for interest form, its zone prefilled with the one the server suggests, and ends the click done" do
+    interaction = button_interaction("draft_call_for_interest")
+    time_zone = "America/New_York"
+    test_pid = self()
+
+    expect(Bot.ServerMock, :new_event_defaults, fn @user_id, @guild_id ->
+      {:ok, %{time_zone: time_zone, forum_channel?: true}}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:answered,
+                     %{
+                       type: 9,
+                       data:
+                         %{custom_id: "draft_call_for_interest", title: "Call for interest"} =
+                           form
+                     }}
+
+    assert time_zone_input(form).value == time_zone
+    assert ended == :done
+  end
+
   defp time_zone_input(form) do
     form.components
     |> Enum.flat_map(& &1.components)
