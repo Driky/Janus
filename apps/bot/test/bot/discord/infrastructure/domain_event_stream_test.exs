@@ -663,6 +663,39 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
       finish(context)
     end
+
+    # Expected whenever the server held back, parked or handled before a
+    # restart the versions between: dispatched, logged at debug only.
+    test "dispatches a domain event past the next Event version expected for its Event, logging the gap at debug",
+         context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000003121", 1)
+      after_gap = roster_changed("0193f1a2-0000-7000-8000-000000003122", 4)
+      gap_position = "7431-22"
+      expect_handled(Bot.DomainEventHandlerMock, 2)
+
+      expected_line =
+        "[debug] Dispatched the domain event #{after_gap.id} (RosterChanged, position " <>
+          "#{gap_position}) after a gap: it carries Event version 4 of Event " <>
+          "#{after_gap.event_id}, past version 2, the next after the last this bot dispatched"
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7431-21", roster_changed_json(first.id, first.event_version)),
+           message(gap_position, roster_changed_json(after_gap.id, after_gap.event_version))
+         ]}
+      ])
+
+      log =
+        capture_log([level: :debug], fn ->
+          start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+          assert_receive {:handled, Bot.DomainEventHandlerMock, ^first}, @network_wait
+          assert_receive {:handled, Bot.DomainEventHandlerMock, ^after_gap}, @network_wait
+        end)
+
+      assert log =~ expected_line
+      finish(context)
+    end
   end
 
   describe "a replay of a parked stream message" do
