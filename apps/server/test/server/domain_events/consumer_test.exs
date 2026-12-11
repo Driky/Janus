@@ -11,6 +11,7 @@ defmodule Server.DomainEvents.ConsumerTest do
     Feed,
     ParkedStreamMessages,
     Position,
+    StreamCrashes,
     StreamCrashRow
   }
 
@@ -200,6 +201,29 @@ defmodule Server.DomainEvents.ConsumerTest do
       {_outcome, _log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
 
       assert_received {^crash_event, ^telemetry_ref, %{count: 1, crashes: 1}, ^expected_metadata}
+    end
+
+    # A Janus admin's way to replay a parked stream message reaches a
+    # consumer that runs in the server as it reaches the bot: the consumer
+    # claims it, hands it to its handler again and reports the outcome.
+    test "hands a parked domain event a Janus admin asked to replay to its handler, and reports it handled" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["Bring the tent"]
+      {:ok, _note_ids, [parked]} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+      position = Position.of(parked)
+      error = "** (RuntimeError) a bug since fixed"
+
+      {_reports, _log} =
+        with_log(fn ->
+          for _crash <- 1..3, do: StreamCrashes.report(consumer, position, error)
+          ParkedStreamMessages.replay(consumer, position, "ada", wake: false)
+        end)
+
+      {_outcome, _log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
+
+      [record] = ParkedStreamMessages.list(consumer: consumer, include_closed: true)
+      assert {handled(), record.status} == {[parked.event_id], "replayed"}
     end
   end
 
