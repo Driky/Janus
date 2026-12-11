@@ -291,6 +291,16 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert recorded == expected_recorded
   end
 
+  # Being Discord server admin of its Discord server makes nobody an
+  # organizer: only the event's organizers cancel it.
+  test "refuses to cancel an event for a Person who does not organize it" do
+    other_person = PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+    {event, _event_drafted} = draft()
+    scheduled = %{event | status: :scheduled}
+
+    assert Event.cancel(scheduled, other_person) == {:error, :not_an_organizer}
+  end
+
   # The invariants the table's checks hold too: a forum post reference
   # exactly when the event is past the draft, and its first post kept
   # whatever is recorded after it. Each command answers as a model of the
