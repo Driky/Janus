@@ -29,6 +29,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.DraftAgainButton
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionOutcome
+  alias Bot.Discord.Infrastructure.KeepEventButton
   alias Bot.Discord.Infrastructure.ModeButton
   alias Bot.Discord.Infrastructure.NewEventButton
   alias Bot.Discord.Infrastructure.OpenEventViewButton
@@ -64,6 +65,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.refresh_action() => {RefreshSetupCardButton, :event},
     SetupCard.publish_action() => {PublishEventButton, :event},
     SetupCard.draft_again_action() => {DraftAgainButton, :event},
+    SetupCard.keep_action() => {KeepEventButton, :event},
     StatusCard.declare_interest_action() => {DeclareInterestButton, :event},
     StatusCard.open_event_view_action() => {OpenEventViewButton, :event}
   }
