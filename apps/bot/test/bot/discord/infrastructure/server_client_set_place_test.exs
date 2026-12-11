@@ -60,6 +60,26 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
       assert_received {:sent, ^expected_body}
       assert {event.event_id, event.place} == {@event_id, @place}
     end
+
+    # A Set place form left empty clears the place: the place must go as
+    # JSON null, which the server takes as none, never left out, which the
+    # server refuses, since the spec requires it.
+    test "puts a null place for no place, so the server clears it", %{bypass: bypass} do
+      expected_body = %{"acting_person_id" => @person_id, "place" => nil}
+      cleared_body = @with_place_body |> JSON.decode!() |> Map.put("place", nil) |> JSON.encode!()
+      test_process = self()
+
+      Bypass.expect_once(bypass, "PUT", "/api/events/#{@event_id}/place", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:sent, JSON.decode!(body)})
+        respond(conn, 200, cleared_body)
+      end)
+
+      {:ok, event} = ServerClient.set_place(@event_id, %{person_id: @person_id, place: nil})
+
+      assert_received {:sent, ^expected_body}
+      assert event.place == nil
+    end
   end
 
   describe "set_place gives a coarse reason and logs why the server did not set the place" do
