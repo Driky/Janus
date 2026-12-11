@@ -2,8 +2,9 @@ defmodule Server.DomainEvents.FeedTest do
   use Server.DataCase, async: true
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Feed, Position, StoredEvent}
+  alias Server.DomainEvents.{Feed, Position, StoredEvent, VersionedDomainEvent}
   alias Server.DomainEventsFixture, as: Fixture
+  alias Server.DomainEventsFixture.WireEvent
 
   describe "list_after/2" do
     test "returns the domain events past a position, in reading order" do
@@ -31,6 +32,25 @@ defmodule Server.DomainEvents.FeedTest do
         end
 
       assert Feed.list_after(just_before(first), limit) == {expected, :clear}
+    end
+
+    test "reads back the Event version of a domain event about an Event" do
+      gathering_id = Ecto.UUID.generate()
+      event_version = 3
+      limit = 100
+
+      domain_event =
+        VersionedDomainEvent.new(
+          WireEvent.new("RosterChanged", %{"event_id" => gathering_id}),
+          event_version
+        )
+
+      {:ok, :recorded, [published]} =
+        DomainEvents.transact(fn -> {:ok, :recorded, [domain_event]} end)
+
+      {[listed], _horizon} = Feed.list_after(just_before(published), limit)
+
+      assert listed.event_version == event_version
     end
 
     # A reader orders the outbox by the transaction that wrote each row, so
