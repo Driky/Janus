@@ -299,6 +299,51 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # A partial index serves a query only when the planner can prove its
+  # predicate from the query's. Under a generic plan, which a statement
+  # prepared and run often can end up with, the parameters are unknown,
+  # so the status must be the literal the index names. The query run is
+  # prepared under a name of its own, which outlives the test's
+  # transaction, so it is deallocated, and planned with no values, which
+  # a generic plan never looks at. Sequential scans are turned off so the
+  # few rows of the test database do not make one cheaper than the index.
+  test "reads the ended scheduled events along the partial index of the scheduled events by their end, under a generic plan" do
+    index = "events_scheduled_by_end_index"
+    limit = 100
+    statement = "ended_scheduled_#{System.unique_integer([:positive])}"
+    handler_id = {__MODULE__, make_ref()}
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:server, :repo, :query],
+        &__MODULE__.forward_own_query/4,
+        self()
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+    _events = EctoEventRepository.ended_scheduled(@now, nil, limit)
+    assert_received {:query, sql, params}
+    _set = Repo.query!("SET LOCAL enable_seqscan = off")
+    _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
+    _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
+    no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
+
+    %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
+
+    _deallocated = Repo.query!("DEALLOCATE #{statement}")
+    assert Enum.join(List.flatten(plan), "\n") =~ "Index Scan using #{index}"
+  end
+
+  @doc false
+  # Forwards to the test the SQL of the queries its own process runs, not
+  # those of the tests running beside it.
+  def forward_own_query(_event, _measurements, %{query: sql, params: params}, test_pid)
+      when test_pid == self(),
+      do: send(test_pid, {:query, sql, params})
+
+  def forward_own_query(_event, _measurements, _metadata, _test_pid), do: :ok
+
   # The version nibble is the first character of the third group, and the
   # RFC 9562 variant puts 8, 9, a or b first in the fourth.
   test "gives new EventIds that are distinct UUIDv7s" do
