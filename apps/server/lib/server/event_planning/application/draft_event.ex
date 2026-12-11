@@ -34,8 +34,11 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   any other ID, one that is no EventId included, is refused as invalid
   with one message, so the answer reveals nothing of an event they may
   not see. Its status is not checked: a draft published or cancelled since
-  the form opened still holds what its organizer typed. The source is
-  checked last, once the forum channel and every field hold. A retry
+  the form opened still holds what its organizer typed. Nor is its
+  Discord server: a source in another Discord server than the request's
+  is drafted again from too, since the acting Person organizes it and
+  sees its place already, so copying it reveals nothing. The source is checked
+  last, once the forum channel and every field hold. A retry
   answers the event its first request drafted, with the place copied
   then; the source is part of what a key names, so the key reused with
   another source, or with none, is refused as any other change is.
