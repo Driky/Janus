@@ -24,17 +24,22 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
 
   A run emits `[:server, :event_planning, :took_place, :marked]` with the
   `count` it marked, 0 included, which `ServerWeb.Telemetry` sums, and
-  logs at info how many it marked when it marked any. An event it could
-  not mark is logged, naming it, as a warning when the database was away
-  (`Server.DomainEvents.Feed.retryable?/1`), as an error otherwise; it
-  stays scheduled, and the next run reads it again.
+  logs at info how many it marked when it marked any, a run that stopped
+  early included. An event it could not mark for a reason of its own is
+  logged as an error, naming it, and the run goes on; it stays
+  scheduled, and the next run reads it again. The database away
+  (`Server.DomainEvents.Feed.retryable?/1`, or an exit from
+  DBConnection's checkout, when the pool is gone) stops the run at the
+  event that met it, since every event after it would meet it too, with
+  one warning naming the event. A read that fails, whether it raises,
+  throws or exits, stops the run too: a warning when the database is
+  away, an error with the failure otherwise, such as a missing table or
+  grant.
 
   The process runs once `:first_run` after it starts (10 seconds in
-  `config/config.exs`), then every `:interval` (a minute). A run that
-  fails as a whole, its read included, because the database is away logs
-  a warning; any other failure, such as a missing table or grant, logs an
-  error with the exception. Either way the process lives on and runs
-  again at the next interval: crashing would only restart it and its
+  `config/config.exs`), then every `:interval` (a minute). Since the run
+  itself stops on every failure and reports it, the process lives on and
+  runs again at the next interval: crashing would only restart it and its
   first run, to fail the same way. The tests turn the process off
   (`enabled: false` in `config/test.exs`) and call `mark/1` themselves.
   """

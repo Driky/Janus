@@ -10,13 +10,16 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   Took place never are.
 
   A run reads the candidates through the repository a batch at a time,
-  oldest end first, each batch past the last event the one before read,
-  until a batch reads fewer than its size, and marks each event in a
-  transaction of its own. One whose marking fails (it raises, throws or
-  exits) does not stop the others: it is reported in the outcome, with
+  oldest end first, each batch from the cursor where the one before
+  stopped, until a batch reads fewer than its size, and marks each event
+  in a transaction of its own. One whose marking fails (it raises, throws
+  or exits) does not stop the others: it is reported in the outcome, with
   what it failed with, for the caller to log, and stays scheduled, so the
   next run reads it again; the paging past it keeps this run from reading
-  it over and over.
+  it over and over. A failure the caller's `stops_run?` accepts, such as
+  the database being away, stops the run there instead, as does a read
+  that fails: the outcome then still reports what the run marked before,
+  with the failure that stopped it, so nothing committed goes unreported.
 
   The repository stores a mark only while the stored event is still
   scheduled, with the date the run read, in one conditional statement: an
