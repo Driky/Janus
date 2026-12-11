@@ -30,8 +30,8 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
     }
 
     case EventPosts.ask_to_confirm(request) do
-      {:ok, _outcome} ->
-        :ok
+      {:ok, outcome} ->
+        log_outcome(request, outcome)
 
       {:error, failure} = failed ->
         Logger.error(
@@ -45,4 +45,17 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
   end
 
   def handle_event(_domain_event), do: :ok
+
+  # The run cannot tell whom it asked: it asked nobody rather than mention
+  # people twice, and only the log says the request may be missing.
+  defp log_outcome(request, :lookup_cut) do
+    Logger.warning(
+      "Asked nobody in event #{request.event_id} to confirm its date (Event version " <>
+        "#{request.event_version}): the first 500 messages posted in its post since the date " <>
+        "was set hold no end of them, so the bot cannot tell whom its request already asked, " <>
+        "and asks nobody rather than mention people twice."
+    )
+  end
+
+  defp log_outcome(_request, _outcome), do: :ok
 end
