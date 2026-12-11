@@ -19,9 +19,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   says why the event was not published
   (`Bot.Discord.Domain.SetupCard.publish_failure/1`): the draft's start
   has passed, a tentative one included, with the Draft again button that
-  opens the form of the draft's mode prefilled from it; the Discord server has no forum channel yet; the
-  server failed or refused; the Person could not be resolved; or the bot
-  crashed, which is logged without its arguments.
+  opens the form of the draft's mode prefilled from it; the Discord
+  server has no forum channel yet; the server failed or refused; the
+  Person could not be resolved; or the bot crashed, which is logged
+  without its arguments.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler

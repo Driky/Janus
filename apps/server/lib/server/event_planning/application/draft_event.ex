@@ -10,11 +10,12 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   who would come before the date is fixed, which publishing makes gauge
   interest, with a tentative schedule or none. A request that states no
   mode, as a client older than the mode sends it, is in the mode its
-  schedule states: a fixed date with one, a call for interest without. For a schedule, fixed or
-  tentative, the organizer states the start on the wall clock of an IANA
-  time zone; the event keeps it as a UTC instant, converted with the
-  zone's rules (see `Server.EventPlanning.Domain.Schedule`), and the same
-  rules apply to a tentative start as to a fixed one.
+  schedule states: a fixed date with one, a call for interest without.
+  For a schedule, fixed or tentative, the organizer states the start on
+  the wall clock of an IANA time zone; the event keeps it as a UTC
+  instant, converted with the zone's rules (see
+  `Server.EventPlanning.Domain.Schedule`), and the same rules apply to a
+  tentative start as to a fixed one.
 
   An event is posted in its Discord server's forum channel, so none is
   drafted in a Discord server with no forum channel yet

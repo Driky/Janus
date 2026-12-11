@@ -7,13 +7,13 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   New event form for a fixed date (`draft_again:<event_id>`) and the
   Call for interest form for a call for interest
   (`draft_again_call_for_interest:<event_id>`), each tied to the draft it
-  is prefilled from. It acknowledges the submission with a private deferred reply,
-  since drafting asks the server, then, once the interaction handling
-  resolved the acting Person, drafts the event the form asks for, in the
-  form's mode (`Bot.Discord.Application.DraftEvent`), under the
-  idempotency key `discord-interaction:<the submission's interaction ID>`,
-  and edits the reply into the event's setup card
-  (`Bot.Discord.Domain.SetupCard`).
+  is prefilled from. It acknowledges the submission with a private
+  deferred reply, since drafting asks the server, then, once the
+  interaction handling resolved the acting Person, drafts the event the
+  form asks for, in the form's mode
+  (`Bot.Discord.Application.DraftEvent`), under the idempotency key
+  `discord-interaction:<the submission's interaction ID>`, and edits the
+  reply into the event's setup card (`Bot.Discord.Domain.SetupCard`).
 
   Every form drafts a new event, with its own EventId, a draft drafted
   again from staying a draft. The Try again button on a failure reply
