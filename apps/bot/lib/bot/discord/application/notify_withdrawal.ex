@@ -251,7 +251,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # `drawn`, for the caller to log what only the log can say.
   defp draw(%{drawn: drawn} = ports, event_id) do
     with {:ok, outcome} = drawn_post <-
-           DrawEventPost.run(Map.drop(ports, [:drawn, :messages]), event_id) do
+           DrawEventPost.run(Map.drop(ports, [:drawn, :messages, :swept]), event_id) do
       drawn.(outcome)
       drawn_post
     end
