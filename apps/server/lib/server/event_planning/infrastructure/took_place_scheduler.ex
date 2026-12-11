@@ -4,6 +4,8 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   passed as took place.
   """
 
+  use GenServer
+
   require Logger
 
   alias Server.DomainEvents.Feed
@@ -12,6 +14,32 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
 
   # Emitted once per run; ServerWeb.Telemetry sums it.
   @marked_event [:server, :event_planning, :took_place, :marked]
+
+  @typedoc """
+  - `:interval`: the time between two runs, in ms.
+  - `:first_run`: the time from the start to the first run, in ms.
+  - `:batch_size`: the most events one read takes.
+  """
+  @type option ::
+          {:interval, pos_integer()}
+          | {:first_run, non_neg_integer()}
+          | {:batch_size, pos_integer()}
+
+  @spec start_link([option()]) :: GenServer.on_start()
+  def start_link(options), do: GenServer.start_link(__MODULE__, options)
+
+  @impl GenServer
+  def init(options) do
+    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :first_run))
+    {:ok, Keyword.take(options, [:interval, :batch_size])}
+  end
+
+  @impl GenServer
+  def handle_info(:run, options) do
+    _outcome = mark(now: DateTime.utc_now(), batch_size: Keyword.fetch!(options, :batch_size))
+    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :interval))
+    {:noreply, options}
+  end
 
   @doc """
   Marks the scheduled events whose end has passed as took place, once.
