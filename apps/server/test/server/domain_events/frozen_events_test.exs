@@ -582,6 +582,35 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert {answer, Repo.get!(FrozenEventRow, frozen.id).next_retry_at} ==
                {{:ok, :replay_in_flight}, nil}
     end
+
+    # Asking for a retry now is no failed retry: the alert threshold
+    # counts the failed automatic retries of the head, and the delay
+    # doubles from them.
+    test "keeps the count of the head's automatic retries" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries(consumer, head, frozen, 2)
+
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id)
+
+      assert Repo.get!(FrozenEventRow, frozen.id).retries == 2
+    end
+
+    # The retry job is the one path that asks for replays: it finds the
+    # retry due at its next tick.
+    test "has the retry job ask for the head's replay at its next tick" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+
+      _requested = FrozenEvents.retry_due(now)
+
+      assert Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).status == "replaying"
+    end
   end
 
   describe "a crash parked at a held stream message" do
