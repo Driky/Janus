@@ -175,6 +175,7 @@
             "EventCancelled": "#/components/schemas/EventCancelled",
             "EventDrafted": "#/components/schemas/EventDrafted",
             "EventPublished": "#/components/schemas/EventPublished",
+            "EventTookPlace": "#/components/schemas/EventTookPlace",
             "InterestDeclared": "#/components/schemas/InterestDeclared",
             "RosterChanged": "#/components/schemas/RosterChanged"
           },
@@ -192,6 +193,9 @@
           },
           {
             "$ref": "#/components/schemas/EventPublished"
+          },
+          {
+            "$ref": "#/components/schemas/EventTookPlace"
           },
           {
             "$ref": "#/components/schemas/InterestDeclared"
@@ -775,6 +779,56 @@
           "duration_minutes"
         ],
         "title": "EventSchedule",
+        "type": "object"
+      },
+      "EventTookPlace": {
+        "additionalProperties": false,
+        "description": "A scheduled event took place: its end, its start plus its duration, has passed, and the server's scheduler marked it, so the follow-ups it unlocks, such as remaining expenses, can start. No Person acts.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EventTookPlaceData"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always EventTookPlace for this one.",
+            "enum": [
+              "EventTookPlace"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "EventTookPlace",
+        "type": "object"
+      },
+      "EventTookPlaceData": {
+        "additionalProperties": false,
+        "description": "The payload of an EventTookPlace domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event that took place.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "EventTookPlaceData",
         "type": "object"
       },
       "ForumChannelResponse": {

@@ -417,6 +417,7 @@ export interface components {
       | components["schemas"]["EventCancelled"]
       | components["schemas"]["EventDrafted"]
       | components["schemas"]["EventPublished"]
+      | components["schemas"]["EventTookPlace"]
       | components["schemas"]["InterestDeclared"];
     /**
      * DraftAgainDefaults
@@ -716,6 +717,39 @@ export interface components {
       /** @description The IANA time zone its organizer stated the start in, such as Europe/Paris. */
       time_zone: string;
     } | null;
+    /**
+     * EventTookPlace
+     * @description A scheduled event took place: its end, its start plus its duration, has passed, and the server's scheduler marked it, so the follow-ups it unlocks, such as remaining expenses, can start. No Person acts.
+     */
+    EventTookPlace: {
+      data: components["schemas"]["EventTookPlaceData"];
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always EventTookPlace for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "EventTookPlace";
+    };
+    /**
+     * EventTookPlaceData
+     * @description The payload of an EventTookPlace domain event.
+     */
+    EventTookPlaceData: {
+      /**
+       * Format: uuid
+       * @description The event that took place.
+       */
+      event_id: string;
+    };
     /**
      * ForumChannelResponse
      * @description The forum channel a Discord server's bot posts events in.

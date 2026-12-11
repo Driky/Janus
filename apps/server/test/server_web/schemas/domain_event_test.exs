@@ -17,6 +17,7 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     event_cancelled_ref = "#/components/schemas/EventCancelled"
     event_drafted_ref = "#/components/schemas/EventDrafted"
     event_published_ref = "#/components/schemas/EventPublished"
+    event_took_place_ref = "#/components/schemas/EventTookPlace"
     interest_declared_ref = "#/components/schemas/InterestDeclared"
 
     expected_discriminator = %Discriminator{
@@ -26,6 +27,7 @@ defmodule ServerWeb.Schemas.DomainEventTest do
         "EventCancelled" => event_cancelled_ref,
         "EventDrafted" => event_drafted_ref,
         "EventPublished" => event_published_ref,
+        "EventTookPlace" => event_took_place_ref,
         "InterestDeclared" => interest_declared_ref
       }
     }
@@ -39,6 +41,7 @@ defmodule ServerWeb.Schemas.DomainEventTest do
              event_cancelled_ref,
              event_drafted_ref,
              event_published_ref,
+             event_took_place_ref,
              interest_declared_ref
            ]
 
