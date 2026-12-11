@@ -322,7 +322,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # of two archivings of one event at once (a replay, two servers side by
   # side during a rolling deploy), the second waits for the first one's
   # row lock, then finds the row done, updates nothing and rolls back, so
-  # exactly one EventArchived is recorded.
+  # exactly one EventArchived is recorded. The same statement advances the
+  # Event version, under the row's lock.
   @impl true
   @spec archive(Event.t(), [struct()]) :: :ok | {:error, :not_took_place}
   def archive(%Event{} = event, events) do
@@ -330,11 +331,15 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       DomainEvents.transact(fn ->
         query =
           from record in EventRecord,
-            where: record.id == ^event.id.value and record.status == ^:took_place
+            where: record.id == ^event.id.value and record.status == ^:took_place,
+            select: record.version
 
-        case Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()]) do
-          {1, nil} -> {:ok, :archived, events}
-          {0, nil} -> {:error, :not_took_place}
+        case Repo.update_all(query,
+               set: [status: event.status, updated_at: DateTime.utc_now()],
+               inc: [version: EventVersions.advance_by(events)]
+             ) do
+          {1, [event_version]} -> {:ok, :archived, EventVersions.pair(events, event_version)}
+          {0, []} -> {:error, :not_took_place}
         end
       end)
 
