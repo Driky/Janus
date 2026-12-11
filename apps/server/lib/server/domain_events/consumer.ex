@@ -362,7 +362,7 @@ defmodule Server.DomainEvents.Consumer do
     catch
       kind, reason ->
         if database_away?(kind, reason) do
-          give_back(consumer, unhandled, replays, cause(kind, reason))
+          give_back(consumer, unhandled, replays, {:database_away, cause(kind, reason)})
         else
           error = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
           report_replay(consumer, event, replay, {:failed, error}, rest, handler, replays)
@@ -392,7 +392,7 @@ defmodule Server.DomainEvents.Consumer do
             "with no outcome until a Janus admin asks for it again: " <> failure
         )
 
-        give_back_rest(consumer, rest, replays, failure, stopped)
+        give_back_rest(consumer, rest, replays, stopped)
     else
       _reported -> replay_each(consumer, handler, rest, replays)
     end
@@ -400,20 +400,22 @@ defmodule Server.DomainEvents.Consumer do
 
   # The replay whose outcome went unreported had its effect, so it is not
   # given back; only those claimed behind it are.
-  defp give_back_rest(_consumer, [], _replays, _failure, stopped), do: stopped
+  defp give_back_rest(_consumer, [], _replays, stopped), do: stopped
 
-  defp give_back_rest(consumer, rest, replays, failure, stopped) do
-    :database_away = give_back(consumer, rest, replays, failure)
+  defp give_back_rest(consumer, rest, replays, stopped) do
+    :database_away = give_back(consumer, rest, replays, :stopped_before)
     stopped
   end
 
-  # The database away is no outcome of a replay: the replays claimed and
-  # not handled yet go back unsent, so the next catch-up claims them again.
+  # The database away is no outcome of a replay, and the replays behind
+  # one whose outcome went unreported were never handed on: the replays
+  # claimed and not handled yet go back unsent, so the next catch-up
+  # claims them again, and the warning says which of the two it was.
   # Should the give back fail too, the database away (raised, or an exit
   # from DBConnection's checkout, a warning) or anything else (an error),
   # they stay claimed, which nothing hands on again until a Janus admin
   # asks for them again, so the log names them, and the catch-up stops.
-  defp give_back(consumer, unhandled, replays, cause) do
+  defp give_back(consumer, unhandled, replays, why) do
     tokens = Enum.map_join(unhandled, ", ", &Position.to_string(Position.of(&1.event)))
 
     try do
@@ -433,14 +435,22 @@ defmodule Server.DomainEvents.Consumer do
         )
     else
       :ok ->
-        Logger.warning(
-          "consumer #{consumer} could not handle the replays at positions #{tokens}, the " <>
-            "database is away; they are given back and handed on again later: " <> cause
-        )
+        Logger.warning(unhandled_given_back(consumer, tokens, why))
     end
 
     :database_away
   end
+
+  defp unhandled_given_back(consumer, tokens, {:database_away, cause}),
+    do:
+      "consumer #{consumer} could not handle the replays at positions #{tokens}, the " <>
+        "database is away; they are given back and handed on again later: " <> cause
+
+  defp unhandled_given_back(consumer, tokens, :stopped_before),
+    do:
+      "consumer #{consumer} did not hand the replays at positions #{tokens} to its " <>
+        "handler, as it stopped at the replay before them; they are given back and " <>
+        "handed on again later"
 
   defp handle(consumer, handler, %StoredEvent{} = event) do
     position = Position.of(event)
