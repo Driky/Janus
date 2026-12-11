@@ -45,9 +45,18 @@ defmodule Server.Repo.Migrations.AddEventVersion do
       CHECK ((event_version IS NOT NULL) = (payload->>'event_id' IS NOT NULL)
         AND (event_version IS NULL OR event_version >= 1))
     """
+
+    # One row per Event and version, which also serves the stream's and
+    # the hold's check of whether a row is early: a row of the same Event
+    # with a lower version at a later position.
+    execute """
+    CREATE UNIQUE INDEX outbox_event_version_index
+    ON domain_events.outbox ((payload->>'event_id'), event_version)
+    """
   end
 
   def down do
+    execute "DROP INDEX domain_events.outbox_event_version_index"
     execute "ALTER TABLE domain_events.outbox DROP COLUMN event_version"
     execute "ALTER TABLE event_planning.events DROP COLUMN version"
   end
