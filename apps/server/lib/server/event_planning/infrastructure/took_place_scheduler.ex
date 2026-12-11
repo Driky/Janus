@@ -84,15 +84,18 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   @doc """
   Marks the scheduled events whose end has passed as took place, once.
 
-  Options: `:batch_size`, `:now`, the current instant, and `:events`, the
-  implementation of `Server.EventPlanning.Domain.EventRepository` it
-  reads and marks through, `EctoEventRepository` unless given.
+  Options: `:batch_size`, `:now`, the current instant, in UTC, since the
+  ends are compared in UTC, and `:events`, the implementation of
+  `Server.EventPlanning.Domain.EventRepository` it reads and marks
+  through, `EctoEventRepository` unless given.
   """
   @spec mark(keyword()) :: MarkEventsTookPlace.outcome()
   def mark(options) do
-    now = Keyword.fetch!(options, :now)
-    batch_size = Keyword.fetch!(options, :batch_size)
     events = Keyword.get(options, :events, EctoEventRepository)
+    mark(events, Keyword.fetch!(options, :now), Keyword.fetch!(options, :batch_size))
+  end
+
+  defp mark(events, %DateTime{time_zone: "Etc/UTC"} = now, batch_size) do
     outcome = MarkEventsTookPlace.run(events, now, batch_size, &database_away?/2)
     if outcome.marked > 0, do: report_marked(outcome.marked, now)
     Enum.each(outcome.failed, &report_failed/1)
