@@ -5,6 +5,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   `Bot.Discord.Domain.WithdrawalNotice`).
   """
 
+  alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Application.Retry
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
@@ -25,6 +26,38 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   """
   @spec run(map(), String.t(), String.t(), String.t()) :: {:ok, term()} | {:error, term()}
   def run(ports, envelope_id, event_id, person_id) do
+    case attempt_with_retry(ports, envelope_id, event_id, person_id) do
+      :draw_post -> draw_then_notify(ports, envelope_id, event_id, person_id)
+      result -> result
+    end
+  end
+
+  # Every handler for an event makes sure its post exists: an event with
+  # no post recorded has its whole post drawn, which finds it or creates
+  # it and records it, before the notice is posted in it.
+  defp draw_then_notify(ports, envelope_id, event_id, person_id) do
+    with {:ok, _drawn} <- draw(ports, event_id) do
+      case attempt_with_retry(ports, envelope_id, event_id, person_id) do
+        # The server should name the post the drawing recorded.
+        :draw_post -> {:error, :post_not_recorded}
+        result -> result
+      end
+    end
+  end
+
+  # Draws the whole post, handing how the drawing ended to the ports'
+  # `drawn`, for the caller to log what only the log can say.
+  defp draw(%{drawn: drawn} = ports, event_id) do
+    with {:ok, outcome} = drawn_post <-
+           DrawEventPost.run(Map.drop(ports, [:drawn, :messages]), event_id) do
+      drawn.(outcome)
+      drawn_post
+    end
+  end
+
+  # A failure that may pass runs the whole attempt once more: every step
+  # is idempotent.
+  defp attempt_with_retry(ports, envelope_id, event_id, person_id) do
     Retry.once(ports, attempt(ports, envelope_id, event_id, person_id), fn ->
       attempt(ports, envelope_id, event_id, person_id)
     end)
@@ -80,6 +113,15 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
       {:nobody_to_mention, unmentionable} -> {:ok, {:nobody_to_mention, unmentionable}}
     end
   end
+
+  defp post(
+         _ports,
+         _envelope_id,
+         %Event{forum_post: %EventForumPost{post_id: nil}},
+         _notice,
+         _ids
+       ),
+       do: :draw_post
 
   defp post(
          %{forums: forums} = ports,
