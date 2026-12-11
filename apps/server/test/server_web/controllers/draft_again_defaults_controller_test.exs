@@ -56,6 +56,29 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # A call for interest whose tentative start has passed is drafted again
+  # as a call for interest: the bot opens the form of the draft's mode.
+  test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers the mode of a call for interest whose tentative start has passed, with its duration and zone",
+       %{conn: conn, discord_user_id: discord_user_id} do
+    organizer_id = register_person!(discord_user_id)
+    drafted_at = ~U[2020-01-01 00:00:00Z]
+    past_start_local = "2021-06-12T18:00"
+    draft = draft!(organizer_id, past_start_local, drafted_at, "call_for_interest")
+
+    expected_body = %{
+      "title" => "Picnic by the lake",
+      "description" => "Bring something to share.",
+      "mode" => "call_for_interest",
+      "duration_minutes" => 150,
+      "time_zone" => "Asia/Tokyo"
+    }
+
+    conn = get(conn, defaults_path(discord_user_id, draft.id.value))
+
+    assert json_response(conn, 200) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
   # A call for interest is a draft with no start yet, never offered Draft
   # again on its setup card: should a stale or forged click read it, it has
   # no duration or zone to prefill.
@@ -168,7 +191,8 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
   defp draft!(
          organizer_id,
          starts_at_local \\ "2999-06-12T18:00",
-         drafted_at \\ DateTime.utc_now()
+         drafted_at \\ DateTime.utc_now(),
+         mode \\ nil
        ) do
     {:ok, event, :drafted} =
       Server.EventPlanning.draft_event(
@@ -178,7 +202,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
           discord_server_id: "1100000000000000001",
           title: "Picnic by the lake",
           description: "Bring something to share.",
-          mode: mode(starts_at_local),
+          mode: mode || mode(starts_at_local),
           schedule: schedule(starts_at_local)
         },
         Server.EventPlanning.ForumChannelsStubs.WithForum,
