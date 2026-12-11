@@ -35,6 +35,9 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
       {:error, :not_on_roster} ->
         edit_reply(interaction, AttendanceReply.not_on_roster(), {:refused, :not_on_roster})
 
+      {:error, :rejected} ->
+        edit_reply(interaction, AttendanceReply.not_recorded(), {:refused, :rejected})
+
       {:error, :unavailable} ->
         edit_reply(interaction, AttendanceReply.not_confirmed(), {:refused, :unavailable})
     end
