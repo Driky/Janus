@@ -26,6 +26,14 @@ defmodule Bot.Discord.Domain.EventChoiceTest do
     assert EventChoice.choice(entry) == expected_choice
   end
 
+  # A call for interest with no date yet, or a date poll still open.
+  test "names an event with no start yet by its title and that it has no date" do
+    entry = entry(%{title: "Board games", mode: :call_for_interest, status: "gauging_interest"})
+    expected_name = "Board games · no date"
+
+    assert EventChoice.choice(entry).name == expected_name
+  end
+
   defp entry(fields) do
     struct!(
       %EventListEntry{
