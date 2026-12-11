@@ -23,11 +23,18 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
     with {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
-         {:ok, current} <- participations.fetch(event.id, acting_person_id),
+         current = current(participations, event.id, acting_person_id),
          {:ok, participation, recorded} <-
            Participation.confirm_attendance(event, acting_person_id, current),
          :ok <- participations.update(participation, current.status, recorded) do
       {:ok, participation}
+    end
+  end
+
+  defp current(participations, event_id, person_id) do
+    case participations.fetch(event_id, person_id) do
+      {:ok, participation} -> participation
+      {:error, :not_found} -> nil
     end
   end
 end
