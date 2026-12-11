@@ -12,6 +12,9 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
   alias Janus.Client.EventScheduled
 
   @impl true
+  def critical?, do: true
+
+  @impl true
   def handle_event(%EventScheduled{data: %{event_id: event_id, schedule: schedule}} = scheduled) do
     {:ok, _outcome} =
       EventPosts.ask_to_confirm(%{
