@@ -168,8 +168,25 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     end
   end
 
-  # A call for interest has no start to pass: its card offers Publish
-  # however late it is drawn, never Draft again.
+  # A call for interest's tentative start passes as a fixed date's does:
+  # the server refuses to publish it, so its card offers Draft again too,
+  # which opens the Call for interest form.
+  test "has Draft again and Refresh for a call for interest whose tentative start has passed" do
+    expected_controls = [
+      {"Draft again", "draft_again:#{@event_id}"},
+      {"Refresh", "refresh_setup_card:#{@event_id}"}
+    ]
+
+    controls =
+      for control <-
+            SetupCard.card(event(%{mode: :call_for_interest}), ~U[2026-12-12 18:00:01Z]).controls,
+          do: {control.label, ButtonId.encode(control.button_id)}
+
+    assert controls == expected_controls
+  end
+
+  # A call for interest with no date has no start to pass: its card
+  # offers Publish however late it is drawn, never Draft again.
   test "has Publish and Refresh for a draft with no schedule, however late it is drawn" do
     long_after_any_start = ~U[2099-01-01 00:00:00Z]
 
