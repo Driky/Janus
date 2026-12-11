@@ -80,7 +80,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
         "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
         "title" => "Picnic by the lake",
         "description" => "Bring something to share.",
-        "mode" => nil,
+        "mode" => "fixed_date",
         "schedule" => %{
           "starts_at_local" => "2027-03-14T19:30",
           "time_zone" => "Europe/Paris",
@@ -616,6 +616,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
       draft: %{
         title: "Picnic by the lake",
         description: "Bring something to share.",
+        mode: :fixed_date,
         schedule: %{
           starts_at_local: "2027-03-14T19:30",
           duration_minutes: 150,
