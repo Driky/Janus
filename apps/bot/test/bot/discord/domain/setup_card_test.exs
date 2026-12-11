@@ -351,6 +351,31 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     end
   end
 
+  # The date is set, fixed for good, on a published event whose date is
+  # not fixed yet, as the server's rule has it: before Set place, the date
+  # being the bigger decision, and before Cancel event, kept last. The
+  # custom IDs already posted keep their action, so this pins it.
+  for status <- ["gauging_interest", "picking_a_date"] do
+    test "has Set date, set_date:<event_id>, after Refresh and before Set place for an event that is #{status}" do
+      expected_controls = [
+        {"Refresh", "refresh_setup_card:#{@event_id}"},
+        {"Set date", "set_date:#{@event_id}"},
+        {"Set place", "set_place:#{@event_id}"},
+        {"Cancel event", "cancel_event:#{@event_id}"}
+      ]
+
+      controls =
+        for control <-
+              SetupCard.card(
+                event(%{status: unquote(status), mode: :call_for_interest}),
+                @drawn_at
+              ).controls,
+            do: {control.label, ButtonId.encode(control.button_id)}
+
+      assert controls == expected_controls
+    end
+  end
+
   # Cancelling is public and cannot be undone: the button says so by its
   # colour, as Discord draws a danger button.
   test "draws Cancel event as a danger button" do
