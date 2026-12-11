@@ -20,4 +20,12 @@ defmodule Bot.Discord.Domain.DeclineReplyTest do
 
     assert DeclineReply.no_longer_open() == expected
   end
+
+  # A decline that timed out may still have been recorded, so the reply
+  # cannot say it was not; a repeat decline records nothing more.
+  test "says it could not mark the member as not coming and that clicking Can't make it again is safe" do
+    expected = "Janus could not mark you as not coming. Clicking Can't make it again is safe."
+
+    assert DeclineReply.not_confirmed() == expected
+  end
 end
