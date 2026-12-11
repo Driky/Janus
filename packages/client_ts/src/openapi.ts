@@ -701,7 +701,8 @@ export interface components {
       | components["schemas"]["AttendanceConfirmed"]
       | components["schemas"]["ParticipationDeclined"]
       | components["schemas"]["PlaceSet"]
-      | components["schemas"]["EventArchived"];
+      | components["schemas"]["EventArchived"]
+      | components["schemas"]["ParticipantWithdrew"];
     /**
      * DraftAgainDefaults
      * @description What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, mode, duration and time zone. The mode says which form to open, a fixed date's or a call for interest's, so the new draft keeps the draft's mode. There is no start: the draft's has passed, and the organizer types a new one.
@@ -1315,6 +1316,51 @@ export interface components {
       position: string;
       /** @description The number of this replay of the parked stream message (1 for the first a Janus admin asked for, 2 for the next). The consumer echoes it with the outcome, so that the late outcome of an earlier replay never settles a newer one. */
       replay: number;
+    };
+    /**
+     * ParticipantWithdrew
+     * @description A participant on a published event's roster, Interested or Going, withdrew from it: they are Withdrawn, a participant off its roster, and stay a participant. A RosterChanged follows it, in the same transaction. A consumer that tells the organizers reads the participant's current status before it does, since they may have come back by declaring interest since.
+     */
+    ParticipantWithdrew: {
+      data: components["schemas"]["ParticipantWithdrewData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always ParticipantWithdrew for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "ParticipantWithdrew";
+    };
+    /**
+     * ParticipantWithdrewData
+     * @description The payload of a ParticipantWithdrew domain event.
+     */
+    ParticipantWithdrewData: {
+      /**
+       * Format: uuid
+       * @description The event the participant withdrew from.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the participant who withdrew.
+       */
+      person_id: string;
     };
     /**
      * Participation
