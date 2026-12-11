@@ -14,11 +14,16 @@ defmodule Bot.Discord.Application.FollowEventPost do
   Makes the Person `person_id` follow the post of the event `event_id`
   with `ports`, those of `Bot.Discord.Application.DrawEventPost`.
   """
-  @spec run(map(), String.t(), String.t()) :: {:ok, :followed}
-  def run(%{server: server, posts: posts}, event_id, person_id) do
-    {:ok, %Event{forum_post: %EventForumPost{post_id: post_id}}} =
-      server.get_event(event_id, nil)
+  @spec run(map(), String.t(), String.t()) :: {:ok, :followed | :not_published}
+  def run(%{server: server} = ports, event_id, person_id) do
+    case server.get_event(event_id, nil) do
+      {:ok, %Event{} = event} -> follow(ports, event, person_id)
+      {:error, :not_found} -> {:ok, :not_published}
+    end
+  end
 
+  defp follow(%{server: server, posts: posts}, event, person_id) do
+    %Event{forum_post: %EventForumPost{post_id: post_id}} = event
     {:ok, discord_user_id} = server.get_person_discord_account(person_id)
     :ok = posts.edit_first_message_text(post_id, Following.mention(discord_user_id))
     :ok = posts.edit_first_message_text(post_id, Following.cleared())
