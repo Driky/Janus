@@ -289,7 +289,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
 
   defp arrange(:server_away_once) do
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
   end
 
   defp arrange(:bot_user_unknown_once) do

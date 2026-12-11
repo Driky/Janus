@@ -126,12 +126,36 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   defp post(
          %{forums: forums} = ports,
          envelope_id,
-         %Event{forum_post: %EventForumPost{post_id: post_id}},
+         %Event{forum_post: %EventForumPost{post_id: post_id}} = event,
          notice,
          unmentionable
        ) do
     with {:ok, bot_user_id} <- bot_user(forums),
-         do: post_once(ports, post_id, bot_user_id, envelope_id, {notice, unmentionable})
+         {:ok, {:posted, _unmentionable}} = posted <-
+           post_once(ports, post_id, bot_user_id, envelope_id, {notice, unmentionable}),
+         do: read_again(ports, event, posted)
+  end
+
+  # The run may have read the event before it was cancelled or archived:
+  # the post it reopened may be the one the cancel's run closed and
+  # locked, and its notice may have landed on the open post after that run
+  # drew it and before it closed it. So once the notice is posted, the
+  # event is read again, and the whole post of one cancelled or done since
+  # is drawn, which closes and locks it.
+  defp read_again(%{server: server} = ports, %Event{event_id: event_id}, posted) do
+    case server.get_event(event_id, nil) do
+      {:ok, %Event{} = event} ->
+        if Event.post_closed_for_good?(event),
+          do: with({:ok, _drawn} <- draw(ports, event_id), do: posted),
+          else: posted
+
+      # Gone since: no post is left to close.
+      {:error, :not_found} ->
+        posted
+
+      {:error, reason} ->
+        {:error, {:read_event, reason}}
+    end
   end
 
   defp bot_user(forums) do
