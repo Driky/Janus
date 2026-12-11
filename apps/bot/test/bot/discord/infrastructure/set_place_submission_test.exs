@@ -9,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.PlaceForm
   alias Bot.Discord.Infrastructure.ModalRouter
+  alias Nostrum.Struct.Component
 
   setup :set_mox_private
   setup :verify_on_exit!
@@ -145,6 +146,31 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
 
     assert_received {:followed_up, ^expected_message}
     assert {log =~ expected_line, log =~ @place, ended} == {true, false, {:refused, :crashed}}
+  end
+
+  # Reading the form is guarded as setting the place is: a crash there (a
+  # component of a shape the bot does not expect, here an action row
+  # holding no text input) still answers the member, and its log line
+  # holds nothing they typed.
+  test "says privately the place was not set when reading the form crashed, logging nothing typed, and ends refused" do
+    typed = modal_submit_interaction(@custom_id, %{"place" => @place})
+    broken_row = %Component{type: 1, components: [nil]}
+
+    interaction =
+      put_in(typed.data.components, typed.data.components ++ [broken_row])
+
+    expected_message = %{content: PlaceForm.failure(:crashed), flags: 64}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert {ended, log =~ @place} == {{:refused, :crashed}, false}
   end
 
   # The place is set either way; the log says the card could not be
