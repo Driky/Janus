@@ -291,6 +291,17 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
   end
 
+  # The stream kills the handler at its timeout: an attempt that could
+  # not finish within it starts not at all, and the run fails, which
+  # freezes the Event, the server retrying it.
+  test "starts no attempt, reading nothing, when less than an attempt's time is left before its deadline" do
+    out_of_time = ports(%{deadline: System.monotonic_time(:millisecond), attempt_time: 500})
+    expect(Bot.ServerMock, :get_event, 0, fn _event_id, _person_id -> {:ok, event(%{})} end)
+
+    assert NotifyWithdrawal.run(out_of_time, @envelope_id, @event_id, @person_id) ==
+             {:error, :no_time_to_notify}
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
