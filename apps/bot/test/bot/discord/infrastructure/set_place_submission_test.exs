@@ -201,6 +201,35 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
     end
   end
 
+  # Reachable through a bug in drawing the card, for an event the server
+  # answered (here one with no title, which no server sends). The place is
+  # set, so the member must not read that it was not, nor try again for
+  # nothing: they are told it is set, and to refresh the card.
+  test "says privately the place is set but the card was not redrawn, logs the crash and ends done, when drawing the card crashes" do
+    interaction = modal_submit_interaction(@custom_id, %{"place" => @place})
+    expected_message = %{content: PlaceForm.card_not_redrawn(), flags: 64}
+
+    expected_line =
+      "[error] Drawing the setup card of event #{@event_id}, whose place the form submission " <>
+        "1300000000000000006 set, crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :set_place, fn _event_id, _request ->
+      {:ok, %{event() | title: nil, place: @place}}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert {log =~ expected_line, ended} == {true, :done}
+  end
+
   defp answer(:crash), do: raise("Discord call crashed")
   defp answer(answer), do: answer
 
