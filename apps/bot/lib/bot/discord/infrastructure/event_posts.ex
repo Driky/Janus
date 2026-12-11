@@ -27,6 +27,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   """
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Application.FollowEventPost
   alias Bot.Discord.Application.UpdateStatusCard
   alias Bot.Discord.Infrastructure.RedrawTally
   alias Bot.Discord.Infrastructure.TalliedForumPosts
@@ -67,6 +68,15 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
     RedrawTally.measure(fn -> logged(UpdateStatusCard.run(ports, event_id), event_id) end)
   end
+
+  @doc """
+  Makes the Person `person_id` follow the post of the event `event_id`
+  (see `Bot.Discord.Application.FollowEventPost`), with the ports a
+  drawing of the post runs with, since it may draw the post first.
+  """
+  @spec follow(String.t(), String.t()) ::
+          {:ok, FollowEventPost.outcome()} | {:error, FollowEventPost.failure()}
+  def follow(event_id, person_id), do: FollowEventPost.run(ports(), event_id, person_id)
 
   defp logged({:ok, outcome}, event_id) do
     log_outcome(event_id, outcome)
