@@ -7,6 +7,7 @@ defmodule Bot.Discord.Domain.EventList do
   in words and the viewer's own status.
   """
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventListEntry
@@ -17,8 +18,28 @@ defmodule Bot.Discord.Domain.EventList do
   # fewer than the 256 Discord takes, to keep the card within its 6000.
   @max_name 100
 
-  @typedoc "The card as an embed's parts (title and fields)."
-  @type t :: %{title: String.t(), fields: [EventCard.field()]}
+  # Never renamed: the lists already shown carry it (see the README's
+  # "Buttons").
+  @open "open_listed_event"
+
+  @typedoc "An option of the dropdown: what it shows and the event's ID it sends."
+  @type option :: %{label: String.t(), description: String.t(), value: String.t()}
+
+  @typedoc """
+  The dropdown under the list: the ID it carries, tied to no event, its
+  placeholder and its options, one per event of the page.
+  """
+  @type picker :: %{button_id: ButtonId.t(), placeholder: String.t(), options: [option(), ...]}
+
+  @typedoc "The card as an embed's parts (title and fields) and the dropdown under it."
+  @type t :: %{title: String.t(), fields: [EventCard.field()], picker: picker()}
+
+  @doc """
+  The action of the dropdown that opens an event of the list, tied to no
+  event: the option picked carries the event's ID. Never renamed.
+  """
+  @spec open_action() :: String.t()
+  def open_action, do: @open
 
   @doc """
   The card of `page`, the first page of the list (`:first`) or one paged
@@ -26,7 +47,27 @@ defmodule Bot.Discord.Domain.EventList do
   """
   @spec card(EventListPage.t(), :first | :paged) :: t()
   def card(%EventListPage{entries: entries}, _which) do
-    %{title: "Events", fields: Enum.map(entries, &field/1)}
+    {:ok, open_id} = ButtonId.new(@open)
+
+    %{
+      title: "Events",
+      fields: Enum.map(entries, &field/1),
+      picker: %{
+        button_id: open_id,
+        placeholder: "Open an event",
+        options: Enum.map(entries, &option/1)
+      }
+    }
+  end
+
+  # An option renders no timestamp markup, so the date is written in the
+  # event's zone, a plain date (`EventTime.local_date/1`).
+  defp option(%EventListEntry{} = entry) do
+    %{
+      label: entry.title,
+      description: date(entry.mode, entry.schedule) <> " · " <> in_words(entry.status),
+      value: entry.event_id
+    }
   end
 
   defp field(%EventListEntry{} = entry) do
@@ -45,6 +86,9 @@ defmodule Bot.Discord.Domain.EventList do
   # A call for interest's date is tentative, marked as every card marks
   # it (`EventCard.marking/1`).
   defp starts(mode, schedule), do: EventTime.start_for_viewer(schedule) <> EventCard.marking(mode)
+
+  defp date(_mode, nil = _schedule), do: "No date yet"
+  defp date(mode, schedule), do: EventTime.local_date(schedule) <> EventCard.marking(mode)
 
   defp your_status(nil = _no_participation), do: "Not on the roster"
   defp your_status(status), do: in_words(status)
