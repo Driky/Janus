@@ -76,7 +76,8 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
             name: "name",
             description: "The event's name: pick one of the suggestions",
             required: true,
-            autocomplete: true
+            autocomplete: true,
+            max_length: 100
           }
         ]
       }
