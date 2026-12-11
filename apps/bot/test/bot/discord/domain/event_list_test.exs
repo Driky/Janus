@@ -81,6 +81,18 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert field.name == expected_name
   end
 
+  # A title holds up to 100 graphemes, which escaping can make longer, so
+  # the field's name is cut to 100 characters to keep the card within
+  # Discord's 6000, never between a backslash and what it escapes.
+  test "cuts the escaped title naming an event's field to 100 characters, on whole graphemes" do
+    title = String.duplicate("a!", 50)
+    expected_name = String.duplicate("a\\!", 33) <> "…"
+
+    [field] = EventList.card(page([entry(%{title: title})]), :first).fields
+
+    assert field.name == expected_name
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
