@@ -45,6 +45,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
+  alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.Participation
@@ -194,6 +195,14 @@ defmodule Server.EventPlanning do
   """
   @spec set_place(SetPlace.input()) :: {:ok, Event.t()} | {:error, SetPlace.error()}
   def set_place(input), do: SetPlace.run(EctoEventRepository, input)
+
+  @doc """
+  Sets the date of an event gauging interest or picking a date, for one
+  of its organizers, fixing it for good: it becomes scheduled and records
+  `EventScheduled`; see `Server.EventPlanning.Application.SetDate`.
+  """
+  @spec set_date(SetDate.input()) :: {:ok, Event.t()} | {:error, SetDate.error()}
+  def set_date(input), do: SetDate.run(EctoEventRepository, input, DateTime.utc_now())
 
   @doc """
   How many participants the event `event_id`, read already, has in each

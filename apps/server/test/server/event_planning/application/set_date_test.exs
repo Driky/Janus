@@ -73,6 +73,58 @@ defmodule Server.EventPlanning.Application.SetDateTest do
     end
   end
 
+  # Every reader sees a published event, but only its organizers set its
+  # date, whatever their role in its Discord server.
+  test "refuses to set the date of a published event for a Person who does not organize it, recording nothing" do
+    event = publish_call_for_interest!()
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    result = set_date(event.id.value, other_person_id, @stated_schedule)
+
+    assert {result, stored(event), recorded("EventScheduled")} ==
+             {{:error, :not_an_organizer}, {:gauging_interest, ~U[2027-06-12 16:00:00Z], false},
+              []}
+  end
+
+  # Only a published event whose date is not fixed yet takes one: its own
+  # draft gets its date by being drafted with it, and a fixed date is
+  # scheduled from its publishing.
+  for {label, kind, refusal} <- [
+        {"its organizer's draft", :draft, :not_published},
+        {"a published fixed date, scheduled already", :fixed_date, :already_scheduled}
+      ] do
+    test "refuses to set the date of #{label}, recording nothing" do
+      event = event!(unquote(kind))
+
+      result = set_date(event.id.value, @organizer_id, @stated_schedule)
+
+      assert {result, recorded("EventScheduled")} == {{:error, unquote(refusal)}, []}
+    end
+  end
+
+  # The schedule follows the rules of a draft's, field by field, named as
+  # the request names them, whatever the event: checked first.
+  for {label, schedule, field_path} <- [
+        {"a start before the current instant",
+         %{starts_at_local: "2026-12-06T11:00", time_zone: "Etc/UTC", duration_minutes: 60},
+         [:schedule, :starts_at_local]},
+        {"a time zone the server does not know",
+         %{starts_at_local: "2027-07-03T19:30", time_zone: "Mars/Olympus", duration_minutes: 60},
+         [:schedule, :time_zone]},
+        {"a day the calendar does not have",
+         %{starts_at_local: "2027-02-30T19:30", time_zone: "Etc/UTC", duration_minutes: 60},
+         [:schedule, :starts_at_local]}
+      ] do
+    test "refuses #{label}, naming the field, and sets no date" do
+      event = publish_call_for_interest!()
+
+      {:error, {:invalid, field_path, _message}} =
+        set_date(event.id.value, @organizer_id, unquote(Macro.escape(schedule)))
+
+      assert {field_path, recorded("EventScheduled")} == {unquote(field_path), []}
+    end
+  end
+
   # A cancel, or another set date, commits between this set's read of the
   # event, still gauging interest, and its write, which the repository
   # then refuses: the event read again is refused as a set made after it
@@ -137,6 +189,22 @@ defmodule Server.EventPlanning.Application.SetDateTest do
 
   defp publish_call_for_interest! do
     draft = draft!("call_for_interest")
+
+    {:ok, published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: draft.id.value, acting_person_id: @organizer_id},
+        @now
+      )
+
+    published
+  end
+
+  defp event!(:draft), do: draft!("call_for_interest")
+
+  defp event!(:fixed_date) do
+    draft = draft!("fixed_date")
 
     {:ok, published} =
       PublishEvent.run(

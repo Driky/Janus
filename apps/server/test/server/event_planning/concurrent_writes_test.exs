@@ -17,6 +17,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
+  alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
@@ -650,6 +651,56 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     assert {tally, recorded} == {expected_results, expected_recorded}
   end
 
+  # Two clicks on the Set date form at once, or two organizers, or the bot
+  # and the web app: every set reads the event gauging interest, but the
+  # stored event becomes scheduled once only, so one succeeds, the others
+  # are refused as scheduled already, and one EventScheduled is recorded.
+  test "set dates of one event at once schedule it once and record one EventScheduled" do
+    sets = 10
+    event_id = draft!("call_for_interest")
+    on_exit(fn -> delete_stored(event_id) end)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: @organizer_id,
+      schedule: %{starts_at_local: "2999-07-03T19:30", time_zone: "Etc/UTC", duration_minutes: 90}
+    }
+
+    expected_results = %{scheduled: 1, already_scheduled: sets - 1}
+
+    results =
+      1..sets
+      |> Enum.map(fn _n ->
+        Task.async(fn -> SetDate.run(EctoEventRepository, input, DateTime.utc_now()) end)
+      end)
+      |> Task.await_many()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, event} -> event.status
+        {:error, reason} -> reason
+      end)
+
+    recorded =
+      Repo.aggregate(
+        from(row in OutboxRow,
+          where:
+            row.type == "EventScheduled" and fragment("?->>'event_id'", row.payload) == ^event_id
+        ),
+        :count
+      )
+
+    assert {tally, recorded} == {expected_results, 1}
+  end
+
   # Two servers side by side, as a rolling deploy runs the old and the
   # new one together: every run reads the event scheduled and ended, but
   # the stored event becomes took place once only, so one run marks it,
@@ -735,7 +786,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     )
   end
 
-  defp draft! do
+  defp draft!(mode \\ "fixed_date") do
     {:ok, event, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
@@ -746,7 +797,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
           discord_server_id: "1100000000000000099",
           title: "Picnic by the lake",
           description: "",
-          mode: "fixed_date",
+          mode: mode,
           schedule: %{
             starts_at_local: "2999-06-12T18:00",
             time_zone: "Europe/Paris",
