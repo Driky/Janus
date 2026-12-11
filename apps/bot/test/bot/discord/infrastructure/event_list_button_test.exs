@@ -199,6 +199,33 @@ defmodule Bot.Discord.Infrastructure.EventListButtonTest do
     end
   end
 
+  for {label, followed_up, expected_line, expected_ending} <- [
+        {"Discord refuses", {:error, :token_expired},
+         "[error] Could not say that the event list of the button interaction " <>
+           "1300000000000000002 was not updated: ", {:answer_failed, {:refused, :unavailable}}},
+        {"crashes", :exit,
+         "[error] The call to Discord that says the event list of the button interaction " <>
+           "1300000000000000002 was not updated crashed, so whether Discord got it is " <>
+           "unknown: ** (exit) time out", {:answer_unknown, {:refused, :unavailable}}}
+      ] do
+    test "logs a notice that the list was not updated whose call #{label}, and ends with its answer failed or unknown" do
+      interaction = button_interaction(EventList.refresh_action())
+      followed_up = unquote(Macro.escape(followed_up))
+      expected_line = unquote(expected_line)
+      expected_ending = unquote(Macro.escape(expected_ending))
+
+      arrange(:server_unavailable)
+
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message ->
+        discord_answer(followed_up)
+      end)
+
+      {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert {log =~ expected_line, ended} == {true, expected_ending}
+    end
+  end
+
   defp discord_answer(:exit), do: exit(:timeout)
   defp discord_answer(answer), do: answer
 
