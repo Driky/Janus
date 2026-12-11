@@ -32,6 +32,28 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     assert Enum.map(found, & &1.event.id) == expected_event_ids
   end
 
+  # A draft is private to its organizers until it is published, so only
+  # they find it, as Event.visible_to?/2 has it.
+  test "finds a draft for its organizer, and for nobody else",
+       %{discord_server_id: discord_server_id} do
+    name = "Picnic"
+    draft = draft!(discord_server_id, "Picnic by the lake")
+    expected = %{organizer: [draft.id], other_person: [], no_person: []}
+
+    found = %{
+      organizer: found_ids(discord_server_id, @organizer_id, name),
+      other_person: found_ids(discord_server_id, @reader_id, name),
+      no_person: found_ids(discord_server_id, nil, name)
+    }
+
+    assert found == expected
+  end
+
+  defp found_ids(discord_server_id, acting_person_id, name) do
+    {:ok, found} = find(discord_server_id, acting_person_id, name)
+    Enum.map(found, & &1.event.id)
+  end
+
   defp find(discord_server_id, acting_person_id, name) do
     FindEventsByName.run(EctoEventRepository, EctoParticipationRepository, %{
       discord_server_id: discord_server_id,
