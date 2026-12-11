@@ -259,11 +259,15 @@ defmodule Server.EventPlanning.Domain.Event do
 
   @doc """
   Archives `event`, which took place, and the `EventArchived` it records:
-  it is Done, over for good, and its post is closed and locked.
+  it is Done, over for good, and its post is closed and locked. An event
+  done already is answered as it is, with nothing recorded, so archiving
+  it again is harmless.
   """
   @spec archive(t()) :: {:ok, t(), [EventArchived.t()]}
   def archive(%__MODULE__{status: :took_place} = event),
     do: {:ok, %{event | status: :done}, [%EventArchived{event_id: event.id}]}
+
+  def archive(%__MODULE__{status: :done} = event), do: {:ok, event, []}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published
