@@ -1095,7 +1095,7 @@ export interface components {
        * @description The internal ID of the Person setting the place (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
        */
       acting_person_id: string;
-      /** @description Where the event takes place, as its organizers write it. The server trims the whitespace around it and keeps at most 1024 characters as people see them (graphemes), Discord's limit on an embed field's value, where the place is shown; a longer one is refused with a 422 naming /place. Null, or a string that is empty or only whitespace, clears the place. */
+      /** @description Where the event takes place, as its organizers write it. The server trims the whitespace around it and keeps at most 1024 characters as people see them (graphemes), Discord's limit on an embed field's value, where the place is shown; a longer one, or one holding U+0000, which the server cannot store, is refused with a 422 naming /place. Null, or a string that is empty or only whitespace, clears the place. */
       place: string | null;
     };
     /**

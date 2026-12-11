@@ -22,7 +22,7 @@ defmodule ServerWeb.Schemas.SetPlaceRequest do
           type: :string,
           nullable: true,
           description:
-            "Where the event takes place, as its organizers write it. The server trims the whitespace around it and keeps at most 1024 characters as people see them (graphemes), Discord's limit on an embed field's value, where the place is shown; a longer one is refused with a 422 naming /place. Null, or a string that is empty or only whitespace, clears the place."
+            "Where the event takes place, as its organizers write it. The server trims the whitespace around it and keeps at most 1024 characters as people see them (graphemes), Discord's limit on an embed field's value, where the place is shown; a longer one, or one holding U+0000, which the server cannot store, is refused with a 422 naming /place. Null, or a string that is empty or only whitespace, clears the place."
         }
       },
       required: [:acting_person_id, :place],
