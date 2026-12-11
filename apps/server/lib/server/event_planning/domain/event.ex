@@ -161,6 +161,12 @@ defmodule Server.EventPlanning.Domain.Event do
       do: {:error, :no_longer_open}
 
   @doc """
+  Cancels `event` for `acting_person_id`, one of its organizers.
+  """
+  @spec cancel(t(), PersonId.t()) :: {:ok, t(), [struct()]}
+  def cancel(%__MODULE__{} = event, %PersonId{}), do: {:ok, %{event | status: :cancelled}, []}
+
+  @doc """
   Records `post_id`, the forum post the bot created for the published
   `event`, in its forum post reference. The first post recorded wins (see
   `Server.EventPlanning.Domain.ForumPostReference.record_post/2`). A draft
