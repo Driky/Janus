@@ -8,7 +8,8 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
       212 ms: done.
 
   The line names the interaction by its ID, its command (with its
-  subcommand, as `command "event new"`), the member and
+  subcommand, as `command "event new"`), or the command an autocomplete
+  is for (`autocomplete, command "event view"`), the member and
   the Discord server by their IDs, how long it took and how it ended
   (`Bot.Discord.Infrastructure.InteractionOutcome`). It never carries a
   text the member typed.
@@ -28,9 +29,10 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   The `:telemetry` event emitted once per interaction, when it ended: its
   measurement `duration` is how long it took, in native time units, and
   its metadata name the interaction (`interaction_id`, `kind`, which is
-  `:command`, `:button` or `:form_submission`, and the command's `command`
-  and `subcommand`, nil for a command run without one, or the button's or
-  form's `custom_id`, as Discord sent them, without the
+  `:command`, `:autocomplete`, `:button`, `:dropdown` or `:form_submission`, and the
+  command's `command` and `subcommand`, nil for a command run without one,
+  those of the command an autocomplete is for, or the button's,
+  dropdown's or form's `custom_id`, as Discord sent them, without the
   log line's caps: a handler that logs them caps them itself), the member and the Discord server
   by their IDs (`member_id`, `server_id`, nil in a direct message, either
   `:unknown` when the interaction does not hold it where Nostrum puts it)
@@ -76,11 +78,14 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   end
 
   # Discord's interaction types for a slash command, a message component,
-  # a button being the only one the consumer hands on, and a form's
-  # submission.
+  # a button or a string select being those the consumer hands on, an
+  # autocomplete of a slash command's option, and a form's submission, and
+  # the component type of a string select.
   @application_command 2
   @message_component 3
+  @application_command_autocomplete 4
   @modal_submit 5
+  @string_select 3
 
   # What was handled, and for whom, as the line and the telemetry event
   # name it.
@@ -94,6 +99,19 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
 
   defp subject(%Interaction{type: @application_command, data: data}),
     do: %{kind: :command, command: data.name, subcommand: CommandInvocation.subcommand(data)}
+
+  # The command's options, what the member typed so far among them, are
+  # never named.
+  defp subject(%Interaction{type: @application_command_autocomplete, data: data}),
+    do: %{kind: :autocomplete, command: data.name, subcommand: CommandInvocation.subcommand(data)}
+
+  # The options picked in a dropdown are never named, as what the member
+  # typed is not.
+  defp subject(%Interaction{
+         type: @message_component,
+         data: %{component_type: @string_select} = data
+       }),
+       do: %{kind: :dropdown, custom_id: data.custom_id}
 
   defp subject(%Interaction{type: @message_component, data: data}),
     do: %{kind: :button, custom_id: data.custom_id}
@@ -120,8 +138,14 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   defp what(%{kind: :command, command: command, subcommand: subcommand}),
     do: "command #{CommandInvocation.logged_name(command, subcommand)}"
 
+  defp what(%{kind: :autocomplete, command: command, subcommand: subcommand}),
+    do: "autocomplete, command #{CommandInvocation.logged_name(command, subcommand)}"
+
   defp what(%{kind: :button, custom_id: custom_id}),
     do: "button, custom ID #{inspect(custom_id, printable_limit: 100, limit: 10)}"
+
+  defp what(%{kind: :dropdown, custom_id: custom_id}),
+    do: "dropdown, custom ID #{inspect(custom_id, printable_limit: 100, limit: 10)}"
 
   defp what(%{kind: :form_submission, custom_id: custom_id}),
     do: "form submission, custom ID #{inspect(custom_id, printable_limit: 100, limit: 10)}"

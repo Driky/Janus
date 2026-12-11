@@ -327,6 +327,23 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert List.last(card.fields) == expected_field
   end
 
+  # The event took place before any draw created its post: Took place has
+  # no tag, and a locked forum requires one on every post, so no draw can
+  # ever create it, and the card does not promise one.
+  test "says a took place event with no forum post will not get one" do
+    forum_post = %EventForumPost{forum_channel_id: "1578694137836732426", post_id: nil}
+
+    expected_field = %{
+      name: "Forum post",
+      value:
+        "None. The event took place before its post could be created, so it will not get one."
+    }
+
+    card = SetupCard.card(event(%{status: "took_place", forum_post: forum_post}), @drawn_at)
+
+    assert List.last(card.fields) == expected_field
+  end
+
   # Cancelling a published event is public and cannot be undone, so a
   # click on Cancel event asks first, privately. The custom IDs already
   # posted keep their actions, so this pins them.
@@ -392,6 +409,24 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert SetupCard.cancel_confirmation(event()).content == expected_content
   end
 
+  # The organizer consents to cancel a private draft: Yes, cancel it
+  # carries an action of its own, which cancels it only while it is still
+  # a draft, never publicly once it was published since. The custom IDs
+  # posted keep their actions, so this pins them.
+  test "confirms the cancel of a draft with Yes, cancel it, confirm_cancel_draft:<event_id>, and Keep it" do
+    expected_controls = [
+      {"Yes, cancel it", "confirm_cancel_draft:#{@event_id}", :danger},
+      {"Keep it", "keep_event:#{@event_id}", nil}
+    ]
+
+    confirmation = SetupCard.cancel_confirmation(event())
+
+    assert for(
+             control <- confirmation.controls,
+             do: {control.label, ButtonId.encode(control.button_id), control[:style]}
+           ) == expected_controls
+  end
+
   # The confirmation becomes the answer: the setup card is another message,
   # which the organizer refreshes to see the event as it is now.
   test "says the event is cancelled, naming it" do
@@ -438,7 +473,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   end
 
   test "says nothing changed when the organizer keeps the event" do
-    assert SetupCard.kept() == "Nothing changed: the event is not cancelled."
+    assert SetupCard.kept(event()) == "Nothing changed: the event is not cancelled."
   end
 
   # What the member is told, privately, when Yes, cancel it did not cancel.

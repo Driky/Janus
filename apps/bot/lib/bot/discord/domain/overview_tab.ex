@@ -1,7 +1,8 @@
 defmodule Bot.Discord.Domain.OverviewTab do
   @moduledoc """
   The Overview tab of the personal event view: the private card one
-  Person sees for one event when they click Details on its status card.
+  Person sees for one event when they click Details on its status card,
+  redrawn in place by the tab's Refresh.
   So far it is the view's only tab; the others come with their stories.
 
   It shows the event's title, when it takes place, in its own time zone
@@ -14,10 +15,16 @@ defmodule Bot.Discord.Domain.OverviewTab do
   roster, which leaves out a participant whose Person is gone; the status
   card shows the server's participation counts instead, which count every
   participant and are read apart from the roster, so the two can briefly
-  disagree. Its controls (Change RSVP, plus-ones, Refresh) come with their
-  stories.
+  disagree.
+
+  The tab is a private card, a snapshot, so it offers Refresh
+  (`refresh_event_view:<event_id>`) on every status, a cancelled event's
+  included, since its view is still readable: a click reads the view
+  again and redraws the tab in place. Its other controls (Change RSVP,
+  plus-ones) come with their stories.
   """
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.PersonalEventView
@@ -27,8 +34,27 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # this order: the attendees first.
   @roster_statuses ["going", "interested"]
 
-  @typedoc "The tab as an embed's parts: title, fields and footer."
-  @type t :: %{title: String.t(), fields: [EventCard.field()], footer: String.t()}
+  # Never renamed: the tabs already shown carry it (see the README's
+  # "Buttons").
+  @refresh "refresh_event_view"
+
+  @typedoc "A button under the tab: its label and the ID it carries."
+  @type control :: %{label: String.t(), button_id: ButtonId.t()}
+
+  @typedoc "The tab as an embed's parts (title, fields and footer) and the buttons under it, in order."
+  @type t :: %{
+          title: String.t(),
+          fields: [EventCard.field()],
+          footer: String.t(),
+          controls: [control(), ...]
+        }
+
+  @doc """
+  The action of the tab's Refresh button, tied to the event, which reads
+  the view again and redraws the tab in place. Never renamed.
+  """
+  @spec refresh_action() :: String.t()
+  def refresh_action, do: @refresh
 
   # Discord refuses an embed whose title, field names, field values and
   # footer add up to more than 6000 characters, and nothing here checks
@@ -50,7 +76,8 @@ defmodule Bot.Discord.Domain.OverviewTab do
           [EventCard.field("Place", place(event.place))] ++
           roster_fields(view.roster) ++
           [EventCard.field("Your status", your_status(view.participation_status))],
-      footer: "Overview"
+      footer: "Overview",
+      controls: [control("Refresh", @refresh, event.event_id)]
     }
   end
 
@@ -82,6 +109,29 @@ defmodule Bot.Discord.Domain.OverviewTab do
   def not_shown(:crashed),
     do:
       "Could not show this event: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
+  @doc """
+  What the member is told, privately, when a refresh of the tab failed
+  and the tab was left as it was: the server could not be reached or
+  failed, or could not say who acts (`:unavailable`), refused
+  (`:rejected`), or the bot failed (`:crashed`). Clicking Refresh again is
+  safe, since it only reads.
+  """
+  @spec refresh_failure(:unavailable | :rejected | :crashed) :: String.t()
+  def refresh_failure(:unavailable),
+    do:
+      "Could not refresh this tab: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def refresh_failure(:rejected),
+    do:
+      "Could not refresh this tab: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def refresh_failure(:crashed),
+    do:
+      "Could not refresh this tab: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
 
   # An event with no start yet, such as a call for interest, has nothing
@@ -128,6 +178,13 @@ defmodule Bot.Discord.Domain.OverviewTab do
   defp your_status(nil), do: "You are not on the roster yet."
   defp your_status("declined"), do: "You can't make it."
   defp your_status(status), do: in_words(status)
+
+  # Each button is tied to the event, so the click says which event it is
+  # about.
+  defp control(label, action, event_id) do
+    {:ok, button_id} = ButtonId.new(action, event_id)
+    %{label: label, button_id: button_id}
+  end
 
   # A status as the server names it, in words: `interested` is
   # "Interested", `going` "Going".

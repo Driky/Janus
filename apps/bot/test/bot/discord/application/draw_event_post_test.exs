@@ -1489,7 +1489,8 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
   # The design gives Took place no tag, and a locked forum requires one on
   # every post: an event that took place before its post was created (its
-  # handler failed for good meanwhile) cannot get one.
+  # handler kept failing meanwhile, or a Janus admin dismissed it) cannot
+  # get one.
   test "fails, creating nothing, for an event whose status has no tag and that has no post" do
     took_place = event(%{status: "took_place"})
 

@@ -12,7 +12,7 @@ defmodule Janus.Client.CancelEventConflictErrors do
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [detail: :string, reason: {:const, "already_took_place"}]
+    [detail: :string, reason: {:enum, ["already_took_place", "no_longer_a_draft"]}]
   end
 
   @doc false

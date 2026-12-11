@@ -9,6 +9,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   changes it, under the row's lock, and pairs its domain events with their
   versions (`Server.EventPlanning.Infrastructure.EventVersions`); recording
   the forum post records none, and leaves the version as it is.
+
+  Finding events by title reads a Discord server's events newest drafted
+  first, along `events_by_discord_server_index`, and filters them by the
+  title, which no B-tree serves: a name that matches few titles reads
+  every event of the Discord server, fine at a Discord server's scale. A
+  `pg_trgm` GIN index on the title is the step should one grow large.
   """
 
   @behaviour Server.EventPlanning.Domain.EventRepository
@@ -136,15 +142,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # The statement returns the row it changed, so the event answered is the
   # one stored, with the forum channel of a publish that committed since
   # the caller read it, and the Event version it advanced to, under the
-  # row's lock.
+  # row's lock. A cancel given only while a draft changes the status only
+  # from a draft, so a publish that committed since the caller read it,
+  # which the statement waits for, leaves it nothing to update.
   @impl true
-  @spec cancel(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :not_cancellable}
-  def cancel(%Event{} = event, events) do
+  @spec cancel(Event.t(), [struct()], only_while_draft: boolean()) ::
+          {:ok, Event.t()} | {:error, :not_cancellable}
+  def cancel(%Event{} = event, events, options) do
+    from_statuses =
+      if Keyword.fetch!(options, :only_while_draft), do: [:draft], else: @cancellable
+
     result =
       DomainEvents.transact(fn ->
         query =
           from record in EventRecord,
-            where: record.id == ^event.id.value and record.status in ^@cancellable,
+            where: record.id == ^event.id.value and record.status in ^from_statuses,
             select: record
 
         case Repo.update_all(query,
@@ -294,6 +306,151 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       record -> {:ok, to_domain(record)}
     end
   end
+
+  # The index events_by_discord_server_index, the Discord server then the
+  # ID, serves it, read backward so it stops at the limit; the title and
+  # the visibility filter its rows. The
+  # name is what a member typed, so Ecto does not log the query, whose
+  # debug line would carry it; its telemetry event is still sent.
+  @impl true
+  @spec find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t(), pos_integer()) ::
+          [Event.t()]
+  def find_by_title(discord_server_id, reader, name, limit) do
+    contains_name = "%" <> escape_like(name) <> "%"
+
+    discord_server_id
+    |> visible_in(reader, dynamic([event], ilike(event.title, ^contains_name)))
+    |> order_by([event], desc: event.id)
+    |> limit(^limit)
+    |> Repo.all(log: false)
+    |> Enum.map(&to_domain/1)
+  end
+
+  # Each page reads one event more than the limit, which says whether
+  # events lie beyond it on the side it reads towards; nothing the reader
+  # may see lies between a cursor and the page read from it, so what lies
+  # beyond on the cursor's side is whatever the reader may see from the
+  # cursor on. The index of the events by Discord server and ID serves
+  # every read, in either direction. Each page is one statement, so one
+  # snapshot at any isolation level, inside a caller's transaction or not:
+  # a page from a cursor reads its events and checks what lies beyond the
+  # cursor in a UNION ALL of the two reads, and what the page says lies
+  # beyond it is what lay beyond it when it was read.
+  @impl true
+  @spec list_page(DiscordServerId.t(), PersonId.t(), EventRepository.page(), pos_integer()) ::
+          EventRepository.event_page()
+  def list_page(discord_server_id, reader, :first, limit) do
+    {events, has_older} =
+      discord_server_id
+      |> page_read(reader, dynamic(true), :desc, limit)
+      |> Repo.all()
+      |> Enum.map(&to_domain/1)
+      |> Enum.split(limit)
+
+    %{events: events, has_older: has_older != [], has_newer: false}
+  end
+
+  def list_page(discord_server_id, reader, {:older_than, %EventId{value: cursor}}, limit) do
+    {events, has_older, has_newer} =
+      read_from_cursor(discord_server_id, reader, cursor, :desc, limit)
+
+    %{events: events, has_older: has_older, has_newer: has_newer}
+  end
+
+  # Read oldest first from the cursor, so the page is the events right
+  # before it, then turned newest first.
+  def list_page(discord_server_id, reader, {:newer_than, %EventId{value: cursor}}, limit) do
+    {events, has_newer, has_older} =
+      read_from_cursor(discord_server_id, reader, cursor, :asc, limit)
+
+    %{events: Enum.reverse(events), has_older: has_older, has_newer: has_newer}
+  end
+
+  # At most `limit + 1` events in the ID's `direction`: the page, and
+  # whether more lie beyond it.
+  defp page_read(discord_server_id, reader, condition, direction, limit) do
+    discord_server_id
+    |> visible_in(reader, condition)
+    |> order_by([event], [{^direction, event.id}])
+    |> limit(^(limit + 1))
+  end
+
+  # The page past `cursor` in the ID's `direction`, at most `limit`
+  # events, whether more lie beyond it, and whether any event the reader
+  # may see lies on the cursor's side, from the cursor on, read in one
+  # statement: a UNION ALL of the page's read and the check, each in a
+  # subquery that keeps its own order and limit. The check reads from the
+  # cursor outward, the other way, so the index serves it and it stops at
+  # the first event the reader may see; unordered, the planner may scan
+  # the Discord server's events in another index's order instead,
+  # reaching those beyond the cursor last. The union promises no order,
+  # so its rows are told apart by the side of the cursor they lie on,
+  # comparing IDs as strings, which in their canonical lowercase form
+  # order as Postgres orders UUIDs, and the page's put back in order.
+  defp read_from_cursor(discord_server_id, reader, cursor, direction, limit) do
+    page = page_read(discord_server_id, reader, past(cursor, direction), direction, limit)
+
+    cursor_side =
+      discord_server_id
+      |> visible_in(reader, up_to(cursor, direction))
+      |> order_by([event], [{^opposite(direction), event.id}])
+      |> limit(1)
+
+    {page_rows, cursor_side_rows} =
+      from(event in subquery(page))
+      |> union_all(^from(event in subquery(cursor_side)))
+      |> Repo.all()
+      |> Enum.split_with(&past?(&1.id, cursor, direction))
+
+    {events, beyond} =
+      page_rows
+      |> Enum.sort_by(& &1.id, direction)
+      |> Enum.map(&to_domain/1)
+      |> Enum.split(limit)
+
+    {events, beyond != [], cursor_side_rows != []}
+  end
+
+  defp past(cursor, :desc), do: dynamic([event], event.id < ^cursor)
+  defp past(cursor, :asc), do: dynamic([event], event.id > ^cursor)
+
+  defp up_to(cursor, :desc), do: dynamic([event], event.id >= ^cursor)
+  defp up_to(cursor, :asc), do: dynamic([event], event.id <= ^cursor)
+
+  defp past?(id, cursor, :desc), do: id < cursor
+  defp past?(id, cursor, :asc), do: id > cursor
+
+  defp opposite(:desc), do: :asc
+  defp opposite(:asc), do: :desc
+
+  # The events of the Discord server the reader may see that meet
+  # `condition`, which every read of a Discord server's events starts
+  # from, so they all apply one rule. The index of the events by Discord
+  # server and ID, `(discord_server_id, id)`, serves the equality and the
+  # ordering; see the plan tests.
+  defp visible_in(%DiscordServerId{value: discord_server_id}, reader, condition) do
+    EventRecord
+    |> where(^dynamic([event], event.discord_server_id == ^discord_server_id and ^condition))
+    |> where(^visible_to(reader))
+  end
+
+  # ILIKE reads % and _ as wildcards and the backslash as its escape
+  # character: each is escaped, so the name matches only itself.
+  defp escape_like(name), do: String.replace(name, ["\\", "%", "_"], &("\\" <> &1))
+
+  # Event.visible_to?/2 in SQL: an event was published exactly when it has
+  # a forum channel, which every reader sees, while a draft, cancelled or
+  # not, is seen by its organizers only, and by no reader acting for no
+  # Person.
+  defp visible_to(nil = _reader), do: dynamic([event], not is_nil(event.forum_channel_id))
+
+  defp visible_to(%PersonId{value: person_id}),
+    do:
+      dynamic(
+        [event],
+        not is_nil(event.forum_channel_id) or
+          type(^person_id, :binary_id) in event.organizer_ids
+      )
 
   @impl true
   @spec find_draft_request(PersonId.t(), IdempotencyKey.t()) ::

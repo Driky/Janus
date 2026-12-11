@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.ParticipationDeclinedHandler
   alias Bot.Discord.Infrastructure.StatusCardEdits
   alias Janus.Client.ParticipationDeclined
@@ -18,6 +19,15 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
   @guild_id "1100000000000000001"
   @forum_id "1578694137836732426"
   @post_id "1578694137836750001"
+
+  # Not critical, as the RosterChanged handler is not: it only marks the
+  # card, the redraw's failures are the status card edits' own, and the
+  # next change to the counts, a Refresh or a cancel redraws them.
+  # Marking never fails, so no failure can be driven through the
+  # dispatcher: the dispatcher's own rule is asked instead.
+  test "is not critical by the dispatcher's rule, so a failure would be moved past" do
+    refute DomainEventDispatcher.critical?(ParticipationDeclinedHandler)
+  end
 
   # The stream handles one stream message after the other, so a handler
   # that waited for the redraw would keep the changes that follow from

@@ -114,4 +114,28 @@ defmodule Server.IdentityTest do
 
     assert Identity.persons([grace.id.value, ada.id.value]) == [grace, ada]
   end
+
+  # The bot makes a Person who declares interest follow the event's post
+  # by mentioning their Discord account, which other contexts never hold:
+  # they name Persons by PersonId only.
+  test "gives the Discord user ID of the Discord account linked to a Person" do
+    discord_user_id = unique_snowflake()
+    input = %{discord_user_id: discord_user_id, display_name: "Ada"}
+    {:ok, %{person: person}} = Identity.resolve_discord_person(input)
+    expected_discord_user_id = discord_user_id
+
+    assert Identity.discord_account_of_person(person.id.value) ==
+             {:ok, expected_discord_user_id}
+  end
+
+  # A merge of two Persons (PersonsMerged) will leave one gone, while
+  # other contexts keep the PersonIds they hold.
+  for {label, person_id} <- [
+        {"a PersonId no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"},
+        {"a UUID that is no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5b"}
+      ] do
+    test "knows no Discord account under #{label}" do
+      assert Identity.discord_account_of_person(unquote(person_id)) == {:error, :not_found}
+    end
+  end
 end

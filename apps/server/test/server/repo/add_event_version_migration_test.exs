@@ -10,9 +10,9 @@ defmodule Server.Repo.AddEventVersionMigrationTest do
   @app :janus_server
   @migrations Application.app_dir(@app, "priv/repo/migrations")
   # The last migration before Events had a version.
-  @before_version 20_261_211_180_000
+  @before_version 20_261_211_190_000
   # The migration that adds the Event version.
-  @version 20_261_211_190_000
+  @version 20_261_211_200_000
 
   setup do
     repo_config =

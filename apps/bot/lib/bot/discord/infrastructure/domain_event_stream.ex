@@ -195,8 +195,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   ## Frozen Events
 
   A critical handler (see `Bot.Discord.Infrastructure.DomainEventHandler`)
-  has a one-time effect that later handlers depend on, so a failure of one
-  must not be moved past: when the dispatcher returns
+  has a one-time effect that later handlers depend on, or one that no
+  later domain event of the Event would repair, so a failure of one must
+  not be moved past: when the dispatcher returns
   `{:critical_failure, error}` for a domain event about an Event (its
   envelope's `event_id`), the process asks the server to freeze that Event
   through `:frozen_events` (`Bot.Discord.Infrastructure.FrozenEvents`,
@@ -205,7 +206,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   the process moves its position in memory without saving it again, keeps
   the Event in its memory of frozen Events, and has its status card redrawn
   through the status card edits, as a roster change does, so its
-  organizers see its updates are paused. A critical failure on a domain
+  organizers see its updates are paused. It logs a warning naming the
+  Event, the position, the domain event's type and envelope ID, saying
+  the server retries it and holds back its later stream messages until
+  then: the handlers logged why they failed, and only the stream knows
+  the server froze the Event. A critical failure on a domain
   event about no Event (no variant is, so far) cannot freeze anything: it
   is logged as an error and moved past.
 
@@ -214,8 +219,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   an overlapping bot does not know is frozen, or an early domain event,
   which a domain event of its Event with a lower Event version follows on
   the stream, for which the server freezes the Event for order; the Event
-  joins the memory), goes to no handler: the process asks the server to hold it back, behind
-  the head, in order, and the server saves the checkpoint at it. When the
+  joins the memory), goes to no handler: the process asks the server to
+  hold it back, behind the head, in order, and the server saves the
+  checkpoint at it, which the process logs at info, naming the position,
+  the domain event's type and envelope ID and the Event. When the
   server answers that the Event is not frozen any more (it resumed
   meanwhile), the process forgets it and handles the stream message as any
   other. A freeze or a hold that fails, however, raises inside the
@@ -1093,6 +1100,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
            connection(state)
          ) do
       {:ok, :held} ->
+        Logger.info(
+          "Held back the stream message at position #{position} (#{event.type}, envelope ID " <>
+            "#{event.id}) of frozen Event #{event_id}: the server hands it on once the Event's " <>
+            "earlier stream messages are handled."
+        )
+
         moved_by_server(state, position)
 
       # It resumed since the stream learnt it was frozen.
@@ -1206,7 +1219,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     state |> remember(event) |> move_position(position)
   end
 
-  defp freeze(_event, event_id, position, error, state) do
+  defp freeze(event, event_id, position, error, state) do
     case state.frozen_events.freeze_event(
            state.consumer,
            position,
@@ -1215,6 +1228,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
            connection(state)
          ) do
       :ok ->
+        Logger.warning(
+          "The server froze Event #{event_id} at position #{position} (#{event.type}, " <>
+            "envelope ID #{event.id}): a critical handler failed on it. The server retries it " <>
+            "with a growing delay, and holds back the Event's later stream messages until then."
+        )
+
         :ok = redraw(event_id, state)
         moved_by_server(%{state | frozen: MapSet.put(state.frozen, event_id)}, position)
 

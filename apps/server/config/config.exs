@@ -122,6 +122,11 @@ config :janus_server, ServerWeb.Endpoint,
   ],
   pubsub_server: Server.PubSub
 
+# The request parameters Phoenix logs at debug, with these filtered:
+# Phoenix's default, a password, and findEventsByName's name, what a member
+# types in /event view, on each keystroke.
+config :phoenix, :filter_parameters, ["password", "name"]
+
 # Configure Elixir's Logger
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",

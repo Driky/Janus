@@ -45,6 +45,7 @@ defmodule Server.DataCase do
   """
   def setup_sandbox(tags) do
     pid = Sandbox.start_owner!(Server.Repo, shared: not tags[:async])
+
     on_exit(fn -> Sandbox.stop_owner(pid) end)
     # Runs before the owner stops, on_exit callbacks running in reverse.
     Server.EventVersionGuard.register(pid, tags)

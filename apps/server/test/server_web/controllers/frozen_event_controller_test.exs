@@ -12,6 +12,7 @@ defmodule ServerWeb.FrozenEventControllerTest do
 
   alias Server.DomainEvents.{
     ConsumerPositions,
+    FrozenEventRow,
     FrozenEvents,
     Outbox,
     ParkedStreamMessageRow,
@@ -92,6 +93,69 @@ defmodule ServerWeb.FrozenEventControllerTest do
 
       assert json_response(conn, expected_status) == expected_body
       assert_operation_response(conn, "holdStreamMessage")
+    end
+  end
+
+  describe "POST /api/domain-events/consumers/:consumer/frozen-events/:event_id/retry" do
+    # The organizer's Refresh drew the post the head failed to draw: the
+    # retry job asks for the head's replay at its next tick.
+    test "makes the next retry of the frozen Event due now and answers 204, as the API spec describes",
+         %{conn: conn} do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      expected_status = 204
+
+      conn = retry(conn, consumer, gathering_id)
+
+      retried = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert response(conn, expected_status) == ""
+      assert_operation_response(conn, "retryFrozenEvent")
+      assert DateTime.compare(retried.next_retry_at, frozen.next_retry_at) == :lt
+    end
+
+    # It resumed since the bot read it frozen: nothing to do, and nothing
+    # for the bot to tell the organizer.
+    test "answers 204 for an Event not frozen for the consumer, as the API spec describes", %{
+      conn: conn
+    } do
+      expected_status = 204
+
+      conn = retry(conn, "bot", Ecto.UUID.generate())
+
+      assert response(conn, expected_status) == ""
+      assert_operation_response(conn, "retryFrozenEvent")
+    end
+
+    # The same rule as every consumer operation: a client asks for its own
+    # retries only.
+    test "answers the 403 the API spec describes to the web app acting for the bot", %{
+      conn: conn
+    } do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      expected_status = 403
+
+      conn = conn |> put_api_token(:web) |> retry(consumer, gathering_id)
+
+      assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+      assert_operation_response(conn, "retryFrozenEvent")
+      assert Repo.get!(FrozenEventRow, frozen.id).next_retry_at == frozen.next_retry_at
+    end
+
+    test "answers the 422 the API spec describes to an event_id that is not a UUID", %{
+      conn: conn
+    } do
+      malformed_event_id = "picnic"
+      expected_pointers = ["/event_id"]
+
+      conn = retry(conn, "bot", malformed_event_id)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, "retryFrozenEvent")
     end
   end
 
@@ -276,6 +340,9 @@ defmodule ServerWeb.FrozenEventControllerTest do
 
     :ok
   end
+
+  defp retry(conn, consumer, gathering_id),
+    do: post(conn, "/api/domain-events/consumers/#{consumer}/frozen-events/#{gathering_id}/retry")
 
   defp hold(conn, consumer, token, gathering_id) do
     post_json(conn, ~p"/api/domain-events/consumers/#{consumer}/held", %{

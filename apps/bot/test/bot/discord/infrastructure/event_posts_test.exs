@@ -44,6 +44,45 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # A drawing the follow hands over is logged as any other: here the
+  # follow finds a cancelled event's post open, and the drawing that would
+  # close it finds it deleted since.
+  test "logs a warning naming the event and the post when a drawing a follow runs finds the post gone" do
+    cancelled = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "cancelled",
+      mode: :call_for_interest,
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    open_post = %ForumPost{
+      id: @post_id,
+      owner_id: "1578564390074974320",
+      name: "Picnic by the lake",
+      applied_tag_ids: [],
+      flags: 0,
+      archived?: false,
+      locked?: true
+    }
+
+    person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
+
+    expected_line =
+      "[warning] The forum post #{@post_id} of event #{@event_id} is gone from Discord"
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open_post} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :unknown_channel} end)
+
+    {result, log} = with_log(fn -> EventPosts.follow(@event_id, person_id) end)
+
+    assert {result, log =~ expected_line} == {{:ok, :cancelled}, true}
+  end
+
   # A status card update after a change to the roster meets a deleted
   # post as the drawing of the post does, and the log says the same.
   test "logs a warning naming the event and the post when the status card it updates is gone from Discord" do
@@ -365,10 +404,32 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
         {:out_of_time,
          "too little time was left before the handler timeout to start, or to go on looking for the post and create it; the next run for the event, or a Refresh of its setup card, draws it"},
         {{:no_time_to_retry, {:read_event, :unavailable}},
-         "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"}
+         "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"},
+        {{:read_discord_account, :rejected},
+         "the server failed at read_discord_account: :rejected"},
+        {{:read_participation, :rejected}, "the server failed at read_participation: :rejected"},
+        {:no_time_to_follow,
+         "too little time was left before the handler timeout to start making the Person follow the post; the retry of the frozen event follows again"},
+        {:post_not_recorded,
+         "the server named no post for the event once its post was drawn and recorded; the retry of the frozen event follows again"}
       ] do
     test "says why a run failed: #{inspect(failure)}" do
       assert EventPosts.describe(unquote(Macro.escape(failure))) == unquote(expected)
+    end
+  end
+
+  # What the error line of a failed follow says: a drawing inside it that
+  # ran out of time is repaired by the retry of the frozen event, not by
+  # a Refresh, which does not unfreeze it.
+  for {failure, expected} <- [
+        {:out_of_time,
+         "too little time was left before the handler timeout to draw the post; the retry of the frozen event draws it and follows again"},
+        {{:no_time_to_retry, {:read_event, :unavailable}},
+         "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"},
+        {{:mention, :missing_permissions}, "Discord refused at mention: :missing_permissions"}
+      ] do
+    test "says why a follow failed: #{inspect(failure)}" do
+      assert EventPosts.describe_follow(unquote(Macro.escape(failure))) == unquote(expected)
     end
   end
 

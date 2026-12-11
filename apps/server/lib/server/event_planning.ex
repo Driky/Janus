@@ -14,7 +14,8 @@ defmodule Server.EventPlanning do
   # on them. The web layer reads the Event this API returns, with its
   # forum post reference, asks its Schedule for the instant it ends, reads
   # the Participation a declaration of interest or a confirmation of
-  # attendance returns, and
+  # attendance returns, checks the cursor of a page of the event list with
+  # Domain.EventId's new/1, and
   # implements the ForumChannels port drafting and publishing read a
   # Discord server's forum channel through.
   use Boundary,
@@ -22,6 +23,7 @@ defmodule Server.EventPlanning do
     exports: [
       Domain.ChannelId,
       Domain.Event,
+      Domain.EventId,
       Domain.ForumChannels,
       Domain.ForumPostReference,
       Domain.Participation,
@@ -34,10 +36,12 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.FindEventsByName
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
   alias Server.EventPlanning.Application.GetPersonalEventView
   alias Server.EventPlanning.Application.LatestTimeZone
+  alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Domain.Event
@@ -77,6 +81,26 @@ defmodule Server.EventPlanning do
           {:ok, GetPersonalEventView.view()} | {:error, :not_found}
   def get_personal_event_view(input),
     do: GetPersonalEventView.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  At most 25 events of a Discord server whose title contains a name, as
+  the acting Person, or a reader with no Person yet (nil), may see them,
+  newest drafted first, each with the Person's participation in it; see
+  `Server.EventPlanning.Application.FindEventsByName`.
+  """
+  @spec find_events_by_name(FindEventsByName.input()) :: {:ok, [FindEventsByName.entry()]}
+  def find_events_by_name(input),
+    do: FindEventsByName.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  A page of at most 25 events of a Discord server, as the acting Person
+  may see them, newest drafted first, each with the Person's participation
+  in it, and whether events lie beyond the page on either side; see
+  `Server.EventPlanning.Application.ListEvents`.
+  """
+  @spec list_events(ListEvents.input()) :: {:ok, ListEvents.page()}
+  def list_events(input),
+    do: ListEvents.run(EctoEventRepository, EctoParticipationRepository, input)
 
   @doc """
   The draft the acting Person drafts again from, as one of its organizers;

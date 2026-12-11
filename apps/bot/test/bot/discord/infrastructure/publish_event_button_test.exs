@@ -367,6 +367,74 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     assert ended == :done
   end
 
+  # Publish clicked again draws the post as Refresh does, so the frozen
+  # Event's next retry is asked for now too.
+  test "asks the server for the next retry of a frozen Event already published now once its post is drawn" do
+    interaction = button_interaction(@custom_id)
+    post_id = "1578694137836750001"
+    bot_user_id = "1578564390074974320"
+    scheduled_tag_id = "1578694137836731003"
+
+    frozen = %{
+      published()
+      | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: post_id},
+        frozen: true
+    }
+
+    open_post = %ForumPost{
+      id: post_id,
+      owner_id: bot_user_id,
+      name: StatusCard.post_title(frozen),
+      applied_tag_ids: [scheduled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, frozen} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, frozen} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, bot_user_id} end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id ->
+      {:ok,
+       %Forum{
+         id: @forum_id,
+         guild_id: "1100000000000000001",
+         permission_overwrites: [],
+         available_tags: [
+           %ForumTag{
+             id: scheduled_tag_id,
+             name: "Scheduled",
+             moderated: true,
+             emoji_id: nil,
+             emoji_name: nil
+           }
+         ],
+         flags: 16
+       }}
+    end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn ^post_id -> {:ok, open_post} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn ^post_id, _message -> :ok end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, [open_post]} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ServerMock, :retry_frozen_event, fn @event_id ->
+      send(test_pid, :retry_asked)
+      :ok
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received :retry_asked
+    assert ended == :done
+  end
+
   # For example once the interaction's token has expired, 15 minutes after
   # the click: the event is published, but the card still shows a draft.
   test "logs a redrawn card Discord refuses and ends done with its answer failed" do

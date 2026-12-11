@@ -30,17 +30,28 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   **Critical:** a handler is critical when it has a one-time effect that
   later handlers depend on, such as a direct message, a mention or a
   confirm request: skipping it loses the effect for good, and handling the
-  Event's next domain events as if it had happened can be wrong. It says
-  so with `critical?/0`, returning true. When a critical handler fails on
+  Event's next domain events as if it had happened can be wrong. It is
+  critical too when skipping it loses its effect for good because no
+  later domain event of the Event would repair it, even if it converges:
+  the `EventPublished` handler, whose post no later domain event draws
+  without a click on it, and the `EventCancelled` handler, whose post
+  almost no later domain event of a cancelled Event redraws. It says so
+  with `critical?/0`, returning true. When a critical handler fails on
   a domain event about an Event, the stream freezes that Event: it holds
   back that domain event and every later one about the Event, in order,
   until the server's retry of the first succeeds, or a Janus admin settles
-  it (see `Bot.Discord.Infrastructure.DomainEventStream`). A handler that
-  converges, drawing current state as every handler of the bot does so far
-  (each handler for an Event makes sure its forum post exists before it
-  redraws the status card), is not critical: it leaves `critical?/0` out,
-  and its failure is logged and moved past, the next domain event about
-  the same thing repairing what it missed.
+  it (see `Bot.Discord.Infrastructure.DomainEventStream`). The
+  `InterestDeclared` handler is critical by the first rule
+  (`Bot.Discord.Infrastructure.InterestDeclaredHandler`): following the
+  event's post is a one-time effect no redraw repeats, and the messages
+  later posted in the post rely on it. A handler that converges, and
+  whose failure a later domain event repairs, as the `RosterChanged` and
+  `ParticipationDeclined` handlers' do, is not critical: it leaves
+  `critical?/0` out, and its failure is logged and moved past, the next
+  domain event about the same thing repairing what it missed. A critical
+  handler fails only when its effect could still be had on a retry, and
+  succeeds when there is nothing to do, or nothing a retry could do,
+  since its failure holds back the Event.
   """
 
   alias Janus.Client.DomainEvent

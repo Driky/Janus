@@ -168,26 +168,39 @@ config :bot, :status_card_edits,
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
-# forum post, and a RosterChanged or a ParticipationDeclined marks its
+# forum post; an InterestDeclared makes the Person who declared interest
+# follow it, mentioning them in the status card's text and editing the
+# mention away; a RosterChanged or a ParticipationDeclined marks its
 # status card changed in the status card edits (see :status_card_edits
 # above), which redraw the card with the counts the server gives then,
-# collapsing the changes of a window into one edit, and an EventCancelled
+# collapsing the changes of a window into one edit; and an EventCancelled
 # draws the event's whole post, which says it is off, then closes and
 # locks it. ParticipationDeclined has one because a decline by a Person
 # who had no participation records no RosterChanged, yet changes the
-# Declined count. InterestDeclared and AttendanceConfirmed have none: the
-# RosterChanged recorded after each has the card redrawn, so such a click
-# costs at most one redraw. Every draw of an event's post draws it again
+# Declined count. AttendanceConfirmed has none: the RosterChanged
+# recorded after it has the card redrawn, so such a click costs at most
+# one redraw, and a Person Going was Interested first, so they follow the
+# post already. Every draw of an event's post draws it again
 # (Bot.Discord.Application.DrawEventPost), and every redraw of its card
 # edits it again (Bot.Discord.Application.UpdateStatusCard), so they
-# converge. None is critical (see Bot.Discord.Infrastructure.
-# DomainEventHandler): each converges, so a failure is logged and moved
-# past. A handler with a one-time effect that later handlers depend on, such
-# as a direct message, a mention or a confirm request, says it is critical
-# with critical?/0, and its failure then freezes the Event.
+# converge. A handler with a one-time effect that later handlers depend
+# on, such as a direct message, a mention or a confirm request, or one
+# whose effect no later domain event of the Event would repair, says it
+# is critical with critical?/0 (see Bot.Discord.Infrastructure.
+# DomainEventHandler), and its failure then freezes the Event. The
+# EventPublished and EventCancelled handlers are critical: skipping
+# either loses the post's drawing for good in practice, since a
+# RosterChanged needs a click on the post, and a cancelled Event gets
+# almost no later domain event. The InterestDeclared handler is critical
+# too: following is a one-time effect no redraw repeats, and the post's
+# later messages reach the Person only if they follow it. The
+# RosterChanged and ParticipationDeclined handlers are not: the next
+# change, a Refresh or a cancel redraws the counts, so their failure is
+# logged and moved past.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
+    Bot.Discord.Infrastructure.InterestDeclaredHandler,
     Bot.Discord.Infrastructure.RosterChangedHandler,
     Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
     Bot.Discord.Infrastructure.EventCancelledHandler

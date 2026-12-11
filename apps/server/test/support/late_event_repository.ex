@@ -40,13 +40,13 @@ defmodule Server.EventPlanning.LateEventRepository do
   end
 
   @impl true
-  def cancel(event, events) do
+  def cancel(event, events, options) do
     case Process.delete(:competing_write) do
       nil -> :ok
       write -> write.()
     end
 
-    EctoEventRepository.cancel(event, events)
+    EctoEventRepository.cancel(event, events, options)
   end
 
   @impl true
@@ -76,6 +76,14 @@ defmodule Server.EventPlanning.LateEventRepository do
 
   @impl true
   def fetch(event_id), do: EctoEventRepository.fetch(event_id)
+
+  @impl true
+  def find_by_title(discord_server_id, reader, name, limit),
+    do: EctoEventRepository.find_by_title(discord_server_id, reader, name, limit)
+
+  @impl true
+  def list_page(discord_server_id, reader, page, limit),
+    do: EctoEventRepository.list_page(discord_server_id, reader, page, limit)
 
   @impl true
   def latest_time_zone(discord_server_id),

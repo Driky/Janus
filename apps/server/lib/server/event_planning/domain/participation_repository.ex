@@ -17,6 +17,12 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   @callback fetch(EventId.t(), PersonId.t()) :: {:ok, Participation.t()} | {:error, :not_found}
 
   @doc """
+  The participations the Person has in the events, in no order, none for
+  an event they have none in.
+  """
+  @callback of_person(PersonId.t(), [EventId.t()]) :: [Participation.t()]
+
+  @doc """
   The participations of the event on its roster, the Interested and the
   Going ones, in the order their participants joined the roster, a
   participant who declined and came back counting from their return,

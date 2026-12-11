@@ -1,9 +1,10 @@
 defmodule Bot.Discord.Infrastructure.CustomIdRouting do
   @moduledoc """
   Routes an interaction by its custom ID, the one thing Discord hands back
-  of a button the bot posted or a form it opened, for
-  `Bot.Discord.Infrastructure.ButtonRouter` (clicks) and
-  `Bot.Discord.Infrastructure.ModalRouter` (form submissions). The custom
+  of a button the bot posted, a form it opened or a dropdown it posted,
+  for `Bot.Discord.Infrastructure.ButtonRouter` (clicks),
+  `Bot.Discord.Infrastructure.ModalRouter` (form submissions) and
+  `Bot.Discord.Infrastructure.SelectRouter` (picks in a dropdown). The custom
   ID is decoded as a `Bot.Discord.Domain.ButtonId`, its action looked up in
   the router's table, and its event ID checked against the route's tie to
   an event; then the router's runner hands it to the handler through
@@ -11,8 +12,8 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
 
   An interaction it cannot route, because its custom ID is malformed, its
   action has no route, or it carries an event ID its action does not take
-  or lacks one its action needs, is answered privately that the button or
-  form no longer works, and logged as a warning, without resolving the
+  or lacks one its action needs, is answered privately that the button,
+  form or dropdown no longer works, and logged as a warning, without resolving the
   Person: no handler takes it. An answer Discord refuses, or whose call
   crashes, is logged as an error.
   """

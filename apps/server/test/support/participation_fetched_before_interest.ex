@@ -15,6 +15,10 @@ defmodule Server.EventPlanning.ParticipationFetchedBeforeInterest do
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
 
   @impl true
+  def of_person(person_id, event_ids),
+    do: EctoParticipationRepository.of_person(person_id, event_ids)
+
+  @impl true
   def fetch(_event_id, _person_id), do: {:error, :not_found}
 
   @impl true
