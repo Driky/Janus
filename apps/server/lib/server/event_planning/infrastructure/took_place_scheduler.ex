@@ -36,9 +36,28 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
 
   @impl GenServer
   def handle_info(:run, options) do
-    _outcome = mark(now: DateTime.utc_now(), batch_size: Keyword.fetch!(options, :batch_size))
-    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :interval))
+    interval = Keyword.fetch!(options, :interval)
+    :ok = run(Keyword.fetch!(options, :batch_size), interval)
+    _timer = Process.send_after(self(), :run, interval)
     {:noreply, options}
+  end
+
+  defp run(batch_size, interval) do
+    _outcome = mark(now: DateTime.utc_now(), batch_size: batch_size)
+    :ok
+  rescue
+    error -> report_run_failure(error, __STACKTRACE__, interval)
+  end
+
+  # A failure the database would give again (a missing table or grant, a
+  # bug) is no reason to crash: a restart would only run again at once and
+  # fail the same way, so it is logged as an error and tried again at the
+  # next interval, where it stays visible.
+  defp report_run_failure(error, stacktrace, interval) do
+    Logger.error(
+      "marking events as took place failed; it tries again in #{interval} ms: " <>
+        Exception.format(:error, error, stacktrace)
+    )
   end
 
   @doc """
