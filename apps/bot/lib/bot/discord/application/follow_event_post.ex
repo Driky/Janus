@@ -109,7 +109,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
   @type failure ::
           :no_time_to_follow
           | :post_not_recorded
-          | {:read_event | :read_discord_account | :mention | :reopen_post, reason :: term()}
+          | {:read_event | :read_discord_account | :read_participation | :mention | :reopen_post,
+             reason :: term()}
           | {:no_time_to_retry, failure()}
           | DrawEventPost.failure()
 
@@ -189,12 +190,16 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # since declaring interest (a late replay, a retry of a frozen event
   # hours later) follows nothing.
   defp follow_on_roster(%{server: server} = ports, event, person_id, discord_user_id) do
-    {:ok, %PersonalEventView{participation_status: status}} =
-      server.get_personal_event_view(event.event_id, person_id)
+    case server.get_personal_event_view(event.event_id, person_id) do
+      {:ok, %PersonalEventView{participation_status: status}} when status in @on_roster ->
+        mention(ports, event, discord_user_id)
 
-    if status in @on_roster,
-      do: mention(ports, event, discord_user_id),
-      else: {:ok, :not_on_roster}
+      {:ok, %PersonalEventView{}} ->
+        {:ok, :not_on_roster}
+
+      {:error, reason} ->
+        {:error, {:read_participation, reason}}
+    end
   end
 
   defp mention(_ports, %Event{forum_post: %EventForumPost{post_id: nil}}, _discord_user_id),

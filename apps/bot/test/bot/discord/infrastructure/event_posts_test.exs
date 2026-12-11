@@ -368,6 +368,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
          "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"},
         {{:read_discord_account, :rejected},
          "the server failed at read_discord_account: :rejected"},
+        {{:read_participation, :rejected}, "the server failed at read_participation: :rejected"},
         {:no_time_to_follow,
          "too little time was left before the handler timeout to start making the Person follow the post; the retry of the frozen event follows again"},
         {:post_not_recorded,
