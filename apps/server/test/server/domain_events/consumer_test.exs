@@ -18,6 +18,7 @@ defmodule Server.DomainEvents.ConsumerTest do
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.ConsumerSpy
   alias Server.DomainEventsFixture.FailingFeed
+  alias Server.DomainEventsFixture.GiveBackExits
   alias Server.DomainEventsFixture.OvertakingFeed
   alias Server.DomainEventsFixture.WireEvent
 
@@ -301,6 +302,35 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       [record] = ParkedStreamMessages.list(consumer: consumer)
       assert {outcome, record.status, record.replay_sent_at} == {:database_away, "replaying", nil}
+    end
+
+    # The pool gone, the give back exits too: the replay stays claimed,
+    # which nothing hands on again until a Janus admin asks for it again,
+    # and the warning says so, never that it was given back.
+    test "warns that a replay it could not give back stays claimed until a Janus admin asks for it again" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      payload = %{"notebook" => notebook, "body" => "database away"}
+      {:ok, :recorded, [parked]} = record_sent(payload)
+      position = Position.of(parked)
+
+      expected_line =
+        "[warning] consumer #{consumer} could not give back the replays at positions " <>
+          "#{Position.to_string(position)}, so they stay claimed and nothing hands them on " <>
+          "again until a Janus admin asks for them again: "
+
+      {_parked, _log} =
+        with_log(fn ->
+          for _crash <- 1..3, do: StreamCrashes.report(consumer, position, "an earlier crash")
+          ParkedStreamMessages.replay(consumer, position, "ada", wake: false)
+        end)
+
+      {outcome, log} =
+        with_log(fn ->
+          Consumer.catch_up(consumer, ConsumerSpy, parked_stream_messages: GiveBackExits)
+        end)
+
+      assert {outcome, log =~ expected_line, log =~ "given back"} == {:database_away, true, false}
     end
 
     # A missing table or grant fails every read the same way: the consumer
