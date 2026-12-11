@@ -795,16 +795,19 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   end
 
   # The read that says whether a cancelled event's post is still closed
-  # and locked fails as the follow's other reads do: refused for good,
-  # the follow fails with its step.
-  test "fails with the read's step when Discord refuses to read the post of a cancelled event" do
+  # and locked: refused, the follow, which did not reopen the post, does
+  # not hold the event back over it (closing a cancelled event's post is
+  # the EventCancelled handler's job, which logs and moves on). It
+  # reports why, for the caller to warn of.
+  test "reports the post of a cancelled event not closed when Discord refuses to read it" do
     refusal = :missing_access
 
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
 
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, refusal} end)
 
-    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:error, {:read_post, refusal}}
+    assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+             {:ok, {:cancelled_post_not_closed, @post_id, {:read_post, refusal}}}
   end
 
   # A post a moderator deleted is left gone, as anywhere else: there is
