@@ -188,15 +188,30 @@ defmodule Server.EventPlanning.Domain.Event do
   end
 
   @doc """
-  Marks `event` as took place at `now`, the current instant.
+  Marks `event` as took place at `now`, the current instant, and the
+  `EventTookPlace` it records: it is over, so the follow-ups it unlocks,
+  such as remaining expenses, can start. The scheduler marks it; no
+  Person acts. Refused, recording nothing, in this order: unless it is
+  scheduled (`:not_scheduled`), since only a scheduled event has a date
+  fixed for good (a draft, an event gauging interest, a tentative date
+  included, or picking a date, a cancelled one, and one that took place
+  already, is settling up or done, are never marked); then until its end,
+  its start plus its duration, has passed (`:not_ended`), by
+  `Server.EventPlanning.Domain.Schedule.end_passed?/2`: an event under
+  way has not taken place yet.
   """
   @spec mark_took_place(t(), DateTime.t()) ::
-          {:ok, t(), [EventTookPlace.t()]} | {:error, :not_ended}
-  def mark_took_place(%__MODULE__{schedule: schedule} = event, %DateTime{} = now) do
+          {:ok, t(), [EventTookPlace.t()]} | {:error, :not_scheduled | :not_ended}
+  def mark_took_place(
+        %__MODULE__{status: :scheduled, schedule: schedule} = event,
+        %DateTime{} = now
+      ) do
     if Schedule.end_passed?(schedule, now),
       do: {:ok, %{event | status: :took_place}, [%EventTookPlace{event_id: event.id}]},
       else: {:error, :not_ended}
   end
+
+  def mark_took_place(%__MODULE__{}, %DateTime{}), do: {:error, :not_scheduled}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published
