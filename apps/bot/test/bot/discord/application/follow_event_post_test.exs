@@ -411,6 +411,28 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:error, {:read_event, reason}}
   end
 
+  # The post is not recorded and cannot be drawn, here since someone
+  # renamed or deleted the status's tag, which /setup puts back: there is
+  # no post to follow, and the follow fails with the drawing's failure.
+  test "fails with the drawing's failure when the post of an event with no post recorded cannot be drawn" do
+    unrecorded = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}})
+    forum_without_tags = %{forum() | available_tags: []}
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, unrecorded} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum_without_tags} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+             {:error, {:tag_missing, "Scheduled"}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
