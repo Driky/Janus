@@ -131,6 +131,32 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
     assert {result, confirmed()} == {{:error, :no_longer_open}, expected_confirmed}
   end
 
+  # Two confirmations of one participant race: the other stores Going
+  # between this one's read of the participation, Interested, and its
+  # write, which then changes nothing. Decided again from the participation
+  # stored, this one is answered Going, and the bot hears of it once.
+  test "answers a confirmation that lost the race to another with the participant Going, recording nothing more" do
+    event_id = publish!()
+    declare!(event_id, @person_id)
+
+    expected_participation = %Participation{
+      event_id: EventId.new!(event_id),
+      person_id: PersonId.new!(@person_id),
+      status: :going
+    }
+
+    expected_confirmed_count = 1
+
+    LateParticipationRepository.compete_before_update(fn ->
+      {:ok, _going} = confirm(event_id, @person_id)
+    end)
+
+    result = confirm_late(event_id, @person_id)
+
+    assert {result, length(confirmed())} ==
+             {{:ok, expected_participation}, expected_confirmed_count}
+  end
+
   defp arrange(:own_draft), do: {draft!(:fixed_date).id.value, @organizer_id}
 
   defp arrange(:cancelled) do
