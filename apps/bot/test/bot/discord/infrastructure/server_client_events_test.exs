@@ -542,15 +542,16 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
   end
 
   describe "draft_again_defaults" do
-    # The form of a new event is prefilled from the draft, before the
+    # The form of the draft's mode is prefilled from the draft, before the
     # member's Person is resolved.
-    test "reads what the form is prefilled with from the draft, for the member who drafts again",
+    test "reads the draft's mode and what its form is prefilled with, for the member who drafts again",
          %{bypass: bypass} do
       user_id = "80351110224678912"
 
       expected_defaults = %{
         title: "Picnic by the lake",
         description: "Bring something to share.",
+        mode: :call_for_interest,
         duration_minutes: 150,
         time_zone: "Europe/Paris"
       }
@@ -565,7 +566,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
           JSON.encode!(%{
             "title" => "Picnic by the lake",
             "description" => "Bring something to share.",
-            "mode" => "fixed_date",
+            "mode" => "call_for_interest",
             "duration_minutes" => 150,
             "time_zone" => "Europe/Paris"
           })
