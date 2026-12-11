@@ -34,6 +34,10 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
          do: {:ok, participation}
   end
 
+  # A Person already Declined records nothing, and nothing changes: no
+  # write is needed.
+  defp store(_participations, _current, _participation, []), do: :ok
+
   defp store(participations, nil, participation, recorded),
     do: participations.add(participation, recorded)
 
