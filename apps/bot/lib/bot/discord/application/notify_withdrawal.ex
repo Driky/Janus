@@ -28,6 +28,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
       {:ok, %Event{status: status}} when status in @no_longer_open -> {:ok, :no_longer_open}
       {:ok, %Event{} = event} -> name_participant(ports, envelope_id, event, person_id)
       {:error, :not_found} -> {:ok, :not_published}
+      {:error, reason} -> {:error, {:read_event, reason}}
     end
   end
 
@@ -35,6 +36,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
     case server.get_person_discord_account_and_name(person_id) do
       {:ok, naming} -> still_withdrawn(ports, envelope_id, event, person_id, naming)
       {:error, :not_found} -> {:ok, :no_person}
+      {:error, reason} -> {:error, {:read_person, reason}}
     end
   end
 
@@ -50,6 +52,9 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
 
       {:error, :not_found} ->
         {:ok, :not_published}
+
+      {:error, reason} ->
+        {:error, {:read_participation, reason}}
     end
   end
 
@@ -73,17 +78,21 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
     case posted?(messages, post_id, bot_user_id, envelope_id, search_from) do
       {:ok, true} -> {:ok, {:already_posted, unmentionable}}
       {:ok, false} -> posted(messages.create_message(post_id, notice), post_id, unmentionable)
-      {:error, refusal} -> refused(refusal, post_id)
+      {:error, refusal} -> refused(:read_messages, refusal, post_id)
     end
   end
 
   defp posted(:ok, _post_id, unmentionable), do: {:ok, {:posted, unmentionable}}
-  defp posted({:error, refusal}, post_id, _unmentionable), do: refused(refusal, post_id)
+
+  defp posted({:error, refusal}, post_id, _unmentionable),
+    do: refused(:post_notice, refusal, post_id)
 
   # A moderator deleted the post: the reference is first writer wins, so
   # no other post can be recorded, and nobody can read a notice in this
-  # one, now or on a retry. Reported, not failed.
-  defp refused(:unknown_channel, post_id), do: {:ok, {:post_gone, post_id}}
+  # one, now or on a retry. Reported, not failed. Any other refusal fails
+  # the step, which a retry may get past.
+  defp refused(_step, :unknown_channel, post_id), do: {:ok, {:post_gone, post_id}}
+  defp refused(step, refusal, _post_id), do: {:error, {step, refusal}}
 
   # Whether the post holds the bot's notice of the domain event among the
   # messages after `after_id`, paging forward from the newest of each full
