@@ -145,6 +145,37 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
     assert {log =~ expected_line, log =~ @place, ended} == {true, false, {:refused, :crashed}}
   end
 
+  # The place is set either way; the log says the card could not be
+  # redrawn, and the interaction log how the answer went.
+  for {label, edit_answer, expected_line, expected_ended} <- [
+        {"refuses", {:error, :unknown_message},
+         "[error] Could not redraw the setup card of the form submission 1300000000000000006 " <>
+           "after setting the place: :unknown_message", {:answer_failed, :done}},
+        {"crashes", :crash,
+         "[error] The call to Discord that redraws the setup card of the form submission " <>
+           "1300000000000000006 after setting the place crashed, so whether Discord got it " <>
+           "is unknown: ", {:answer_unknown, :done}}
+      ] do
+    test "logs, and ends saying so, when the redraw of the setup card #{label}" do
+      interaction = modal_submit_interaction(@custom_id, %{"place" => @place})
+      edit_answer = unquote(Macro.escape(edit_answer))
+
+      stub(Bot.ServerMock, :set_place, fn _event_id, _request -> {:ok, event()} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+        answer(edit_answer)
+      end)
+
+      {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+      assert {log =~ unquote(expected_line), ended} ==
+               {true, unquote(Macro.escape(expected_ended))}
+    end
+  end
+
+  defp answer(:crash), do: raise("Discord call crashed")
+  defp answer(answer), do: answer
+
   defp resolve(:crash), do: raise("resolving crashed")
   defp resolve(failure), do: failure
 
