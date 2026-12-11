@@ -768,6 +768,12 @@ defmodule ServerWeb.EventController do
     |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
   end
 
+  defp date_not_set(conn, :not_an_organizer) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{errors: %{detail: "Only the event's organizers may set its date."}})
+  end
+
   operation :record_forum_post,
     operation_id: "recordEventForumPost",
     summary: "Record the forum post the bot created for a published event",
