@@ -105,52 +105,46 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   end
 
   # Nothing was cancelled whatever the read answers; without the event,
-  # the setup card's Cancel event asks again. The server client logs a
-  # failed read, and a crash is logged here.
+  # the setup card's Cancel event asks again. Reading the event and
+  # drawing the confirmation are the risky steps: a crash of either is
+  # logged without its arguments and answered as a failed read. The
+  # server client logs a failed read.
   defp ask_again(interaction, event_id, person) do
-    case read_again(interaction, event_id, person) do
+    {edit, answer} = asked_again(interaction, event_id, person)
+    edit_reply(interaction, edit, answer)
+  end
+
+  defp asked_again(interaction, event_id, person) do
+    case ReadEvent.run(server(), event_id, person) do
       {:ok, event} ->
         confirmation = SetupCard.published_since_confirmation(event)
 
-        edit_reply(
-          interaction,
-          %{
-            content: confirmation.content,
-            components: ButtonRow.components(confirmation.controls)
-          },
-          {:refused, :no_longer_a_draft}
-        )
+        {%{
+           content: confirmation.content,
+           components: ButtonRow.components(confirmation.controls)
+         }, {:refused, :no_longer_a_draft}}
 
       # No event the Person may see any more: nothing is left to ask about.
       {:error, :not_found} ->
-        edit_reply(
-          interaction,
-          %{content: SetupCard.no_longer_available(), components: []},
-          {:refused, :not_found}
-        )
+        {%{content: SetupCard.no_longer_available(), components: []}, {:refused, :not_found}}
 
       {:error, _reason} ->
-        edit_reply(
-          interaction,
-          %{content: SetupCard.published_since(), components: []},
-          {:refused, :no_longer_a_draft}
-        )
+        not_asked_again()
     end
-  end
-
-  defp read_again(interaction, event_id, person) do
-    ReadEvent.run(server(), event_id, person)
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
 
       Logger.error(
-        "Reading again the event the button interaction #{interaction.id} found published " <>
-          "since its confirmation crashed: #{crash}"
+        "Asking again to confirm the cancel of the button interaction #{interaction.id}, " <>
+          "whose draft was published since, crashed: #{crash}"
       )
 
-      {:error, :crashed}
+      not_asked_again()
   end
+
+  defp not_asked_again,
+    do: {%{content: SetupCard.published_since(), components: []}, {:refused, :no_longer_a_draft}}
 
   # Yes on a draft's confirmation was consented to for a private draft
   # only, so the server cancels it only while it still is one.
