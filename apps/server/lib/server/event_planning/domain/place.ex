@@ -3,19 +3,36 @@ defmodule Server.EventPlanning.Domain.Place do
   Where an event takes place, as its organizers write it: trimmed of the
   whitespace around it, at most 1024 characters as people see them
   (graphemes), Discord's limit on an embed field's value, where the place
-  is shown.
+  is shown. Text that is empty or only whitespace once trimmed is no
+  place: `new/1` answers nil for it, so setting it clears the place.
   """
+
+  alias Server.EventPlanning.Domain.DomainError
+
+  @max_length 1024
 
   @enforce_keys [:value]
   defstruct [:value]
 
   @type t :: %__MODULE__{value: String.t()}
 
-  @spec new(String.t()) :: {:ok, t() | nil}
+  @doc """
+  The place `value` stands for, or nil when it is blank, no place. A
+  place over the bound, or anything that is not a string, is refused.
+  """
+  # The messages never repeat the place: they reach logs and API answers.
+  @spec new(term()) :: {:ok, t() | nil} | {:error, DomainError.reason()}
   def new(value) when is_binary(value) do
-    case String.trim(value) do
-      "" -> {:ok, nil}
-      trimmed -> {:ok, %__MODULE__{value: trimmed}}
+    trimmed = String.trim(value)
+
+    cond do
+      trimmed == "" -> {:ok, nil}
+      String.length(trimmed) > @max_length -> {:error, {:invalid, too_long()}}
+      true -> {:ok, %__MODULE__{value: trimmed}}
     end
   end
+
+  def new(_value), do: {:error, {:invalid, "a place is a string"}}
+
+  defp too_long, do: "a place has at most #{@max_length} characters"
 end
