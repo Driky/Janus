@@ -144,15 +144,32 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # The notice is posted only when the post holds none of this domain
   # event yet: a replay, the retry of a frozen Event or a second bot
   # during a deploy finds the one posted.
-  defp post_once(%{messages: messages} = ports, post_id, bot_user_id, envelope_id, drawn) do
+  defp post_once(ports, post_id, bot_user_id, envelope_id, drawn) do
     {notice, unmentionable} = drawn
     search_from = WithdrawalNotice.search_from(envelope_id)
 
     case posted?(ports, post_id, bot_user_id, envelope_id, search_from) do
       {:ok, true} -> {:ok, {:already_posted, unmentionable}}
-      {:ok, false} -> posted(messages.create_message(post_id, notice), post_id, unmentionable)
+      {:ok, false} -> posted(create(ports, post_id, notice), post_id, unmentionable)
       :out_of_time -> {:error, :out_of_time}
       {:error, refusal} -> refused(:read_messages, refusal, post_id)
+    end
+  end
+
+  # Discord refuses a message in a post it closed for quiet (50083):
+  # reopened, its lock left as a moderator set it, then posted once more.
+  # A second refusal fails the run rather than reopen it again.
+  defp create(%{messages: messages, posts: posts}, post_id, notice) do
+    case messages.create_message(post_id, notice) do
+      {:error, :post_closed} ->
+        case posts.reopen_closed_post(post_id) do
+          :ok -> messages.create_message(post_id, notice)
+          {:error, :unknown_channel} -> {:error, :unknown_channel}
+          {:error, reason} -> {:error, {:reopen_post, reason}}
+        end
+
+      answer ->
+        answer
     end
   end
 
@@ -166,6 +183,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # one, now or on a retry. Reported, not failed. Any other refusal fails
   # the step, which a retry may get past.
   defp refused(_step, :unknown_channel, post_id), do: {:ok, {:post_gone, post_id}}
+  defp refused(_step, {:reopen_post, reason}, _post_id), do: {:error, {:reopen_post, reason}}
   defp refused(step, refusal, _post_id), do: {:error, {step, refusal}}
 
   # Whether the post holds the bot's notice of the domain event among the
