@@ -106,9 +106,10 @@ defmodule Server.EventPlanning.Domain.Event do
   @doc """
   Publishes the draft `event` in the forum channel `forum_channel_id`,
   which its forum post reference keeps for good, at `now`, the current
-  instant, and the `EventPublished` it records. A draft with a schedule
-  becomes scheduled, one without gauges interest. What `publishable/2`
-  refuses is refused, and nothing is recorded.
+  instant, and the `EventPublished` it records. Its mode decides its
+  status: a fixed date becomes scheduled, a call for interest gauges
+  interest, with its tentative date or none. What `publishable/2` refuses
+  is refused, and nothing is recorded.
   """
   @spec publish(t(), ChannelId.t(), DateTime.t()) ::
           {:ok, t(), EventPublished.t()} | {:error, :not_a_draft | :start_passed}
@@ -116,7 +117,7 @@ defmodule Server.EventPlanning.Domain.Event do
     with :ok <- publishable(event, now) do
       published = %{
         event
-        | status: published_status(event.schedule),
+        | status: published_status(event.mode),
           forum_post: ForumPostReference.in_forum(forum_channel_id)
       }
 
@@ -129,8 +130,9 @@ defmodule Server.EventPlanning.Domain.Event do
   as the event itself says: only a draft is (`:not_a_draft` otherwise:
   already published, or cancelled), and not once its start has passed
   (`:start_passed`), by the rule drafting follows
-  (`Server.EventPlanning.Domain.Schedule.start_passed?/2`). A draft with
-  no schedule has no start to pass. Checked in that order, so an event
+  (`Server.EventPlanning.Domain.Schedule.start_passed?/2`), a tentative
+  start included, so the forum never shows a moment already gone. A draft
+  with no schedule has no start to pass. Checked in that order, so an event
   published already is told so whenever it starts.
   """
   @spec publishable(t(), DateTime.t()) :: :ok | {:error, :not_a_draft | :start_passed}
@@ -182,10 +184,10 @@ defmodule Server.EventPlanning.Domain.Event do
   defp start_passed?(nil, _now), do: false
   defp start_passed?(%Schedule{} = schedule, now), do: Schedule.start_passed?(schedule, now)
 
-  # A draft with a start is scheduled; one without (a call for interest)
-  # gauges interest, as the lifecycle has it.
-  defp published_status(nil), do: :gauging_interest
-  defp published_status(%Schedule{}), do: :scheduled
+  # A fixed date is scheduled; a call for interest gauges interest, as the
+  # lifecycle has it, whether it has a tentative date or none.
+  defp published_status(:fixed_date), do: :scheduled
+  defp published_status(:call_for_interest), do: :gauging_interest
 
   @doc """
   Whether `person_id` is one of the organizers of `event`: the Person who
