@@ -303,6 +303,31 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "the outcome failed of a held record's replay" do
+    # 30 seconds after the freeze, then each delay doubles: the first
+    # retry failed, so the second comes a minute later.
+    test "keeps the frozen Event frozen with the error, and sets its next retry twice as far as the last" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+
+      replay_error =
+        "The domain event handler Bot.Notify failed: it did not finish within 15000 ms"
+
+      second_retry_delay = 60_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 1, {:failed, replay_error})
+
+      failed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {failed.status, failed.last_error,
+              DateTime.diff(failed.next_retry_at, failed.updated_at, :millisecond)} ==
+               {"frozen", replay_error, second_retry_delay}
+    end
+  end
+
   # Records one RosterChanged about the Event `gathering_id` in the outbox
   # and returns its position.
   defp record!(gathering_id) do
