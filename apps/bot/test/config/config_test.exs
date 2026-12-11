@@ -4,8 +4,9 @@ defmodule Bot.ConfigTest do
   # The domain event stream hands every domain event to these handlers; an event
   # published is drawn as its forum post, a change to its roster redraws
   # it, and an event cancelled has its post redrawn, closed and locked.
-  # InterestDeclared has no handler: the RosterChanged that follows it in
-  # its transaction redraws the post, once per click.
+  # InterestDeclared and AttendanceConfirmed have no handler: the
+  # RosterChanged that follows each in its transaction redraws the post,
+  # once per click.
   test "hands the domain events the server streams to the EventPublished, RosterChanged and EventCancelled handlers" do
     expected_handlers = [
       Bot.Discord.Infrastructure.EventPublishedHandler,

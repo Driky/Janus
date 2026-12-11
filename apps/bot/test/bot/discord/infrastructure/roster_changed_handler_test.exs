@@ -69,11 +69,12 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   end
 
   # The stream hands every domain event to every handler. InterestDeclared
-  # is followed by a RosterChanged in the same transaction, so redrawing
-  # on both would cost a click two edits of the post: the card is redrawn
-  # on RosterChanged alone.
+  # and AttendanceConfirmed are each followed by a RosterChanged in the
+  # same transaction, so redrawing on both would cost a click two edits of
+  # the post: the card is redrawn on RosterChanged alone.
   for {label, domain_event} <- [
         {"InterestDeclared", :interest_declared},
+        {"AttendanceConfirmed", :attendance_confirmed},
         {"EventPublished", :event_published}
       ] do
     test "leaves #{label} alone, drawing nothing" do
@@ -112,6 +113,18 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
       type: "InterestDeclared",
       occurred_at: ~U[2026-12-09 10:00:00Z],
       data: %Janus.Client.InterestDeclaredData{
+        event_id: @event_id,
+        person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+      }
+    }
+  end
+
+  defp domain_event(:attendance_confirmed) do
+    %Janus.Client.AttendanceConfirmed{
+      id: "0193f1a2-7b3c-7def-8123-000000000004",
+      type: "AttendanceConfirmed",
+      occurred_at: ~U[2026-12-09 10:00:00Z],
+      data: %Janus.Client.AttendanceConfirmedData{
         event_id: @event_id,
         person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
       }

@@ -1278,6 +1278,48 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     refute log =~ "does not know"
   end
 
+  # The server records AttendanceConfirmed when a participant confirms
+  # Going, followed by a RosterChanged in the same transaction, which
+  # redraws the status card: nothing reacts to AttendanceConfirmed itself,
+  # but the bot knows the type: it is handed to the handlers configured,
+  # as every known domain event is, and never logged as unknown.
+  test "hands an AttendanceConfirmed stream message to the handlers as a domain event it knows",
+       context do
+    envelope_id = "0193f1a2-0000-7000-8000-000000000603"
+    position = "7421-14"
+
+    data =
+      JSON.encode!(%{
+        "type" => "AttendanceConfirmed",
+        "id" => envelope_id,
+        "occurred_at" => "2026-12-01T18:30:00Z",
+        "data" => %{
+          "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+          "person_id" => "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+        }
+      })
+
+    Bypass.expect_once(
+      context.bypass,
+      "GET",
+      @stream_path,
+      serve(["retry: #{@never}\n\n", message(position, data)])
+    )
+
+    expect_handled(Bot.DomainEventHandlerMock)
+
+    log =
+      capture_log(fn ->
+        start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+        assert_receive {:handled, Bot.DomainEventHandlerMock,
+                        %Janus.Client.AttendanceConfirmed{}},
+                       @network_wait
+      end)
+
+    refute log =~ "does not know"
+  end
+
   # The server deploys before the bot, so it can publish a type this bot's
   # client does not know yet.
   test "skips a domain event of a type it does not know and moves its position past it",
