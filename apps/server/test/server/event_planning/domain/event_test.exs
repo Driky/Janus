@@ -517,6 +517,26 @@ defmodule Server.EventPlanning.Domain.EventTest do
              {:error, :not_an_organizer}
   end
 
+  # Only a published event whose date is not fixed yet takes one: a draft
+  # gets its date by being drafted with it, a scheduled event has one
+  # (moving it is a reschedule), and one past Took place or off needs none.
+  for {status, reason} <- [
+        draft: :not_published,
+        scheduled: :already_scheduled,
+        took_place: :already_took_place,
+        settling_up: :already_took_place,
+        done: :already_took_place,
+        cancelled: :already_cancelled
+      ] do
+    test "refuses to set the date of an event that is #{status} as #{reason}, recording nothing" do
+      {event, _event_drafted} = draft(:call_for_interest)
+      not_taking_a_date = %{event | status: unquote(status)}
+
+      assert Event.set_date(not_taking_a_date, @schedule, @drafter) ==
+               {:error, unquote(reason)}
+    end
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
