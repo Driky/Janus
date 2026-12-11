@@ -612,6 +612,29 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {"replaying", FrozenEvents.retry_asked_for(), 2}
     end
 
+    # Its failed replay does not grow the delay: the next retry is due
+    # after the delay the schedule gives the unchanged count, from now,
+    # so a Refresh clicked over and over never pushes the retries apart.
+    test "sets the next retry from the unchanged retry count once its replay failed" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      third_retry_delay = 120_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries(consumer, head, frozen, 2)
+      now = DateTime.utc_now()
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+      1 = FrozenEvents.retry_due(now)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 3, {:failed, @error})
+
+      failed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {failed.retries,
+              DateTime.diff(failed.next_retry_at, failed.updated_at, :millisecond)} ==
+               {2, third_retry_delay}
+    end
+
     # The retry job is the one path that asks for replays: it finds the
     # retry due at its next tick.
     test "has the retry job ask for the head's replay at its next tick" do
