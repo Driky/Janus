@@ -119,9 +119,11 @@ defmodule Server.DomainEvents.FrozenEvents do
   # frozen; ServerWeb.Telemetry counts it.
   @frozen_event [:server, :domain_events, :frozen_event, :frozen]
 
-  # Who asks for the replays of the automatic retry, and of the held
-  # records after the head as the Event resumes.
+  # Who asks for the replays of the automatic retry, of a retry a
+  # consumer asked for now, and of the held records after the head as the
+  # Event resumes.
   @automatic_retry "automatic retry"
+  @retry_asked_for "retry asked for"
   @resume "resume"
 
   # Emitted once per frozen Event whose head failed too many automatic
@@ -477,6 +479,14 @@ defmodule Server.DomainEvents.FrozenEvents do
   """
   @spec automatic_retry() :: String.t()
   def automatic_retry, do: @automatic_retry
+
+  @doc """
+  Who asks for the replay of a retry a consumer asked for now
+  (`retry_now/3`), in a parked stream message's `replay_requested_by`: a
+  fixed marker, not a Janus admin.
+  """
+  @spec retry_asked_for() :: String.t()
+  def retry_asked_for, do: @retry_asked_for
 
   @doc """
   Runs the retry job once, at `now`: asks for the replay of the head of
