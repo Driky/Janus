@@ -78,6 +78,22 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # Only a row written past the repository names an event by an ID that
+  # is no EventId: the domain refuses it as an ID no event has, and the
+  # consumer moves past it rather than crash on it until it is parked.
+  test "logs an error naming an ID that is not an EventId, and deals with its EventTookPlace" do
+    not_an_event_id = "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
+    event_took_place = stored_event_took_place(not_an_event_id)
+
+    expected_line =
+      "[error] archiving event #{not_an_event_id}, which an EventTookPlace names, was " <>
+        "refused, not_found: it is left as it is"
+
+    {result, log} = with_log(fn -> ArchiveWhenTookPlace.handle(event_took_place) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   # Delivery is at least once: a crash before the checkpoint's save, a
   # replay or a cleared checkpoint hands the same EventTookPlace on again.
   test "deals with an EventTookPlace whose event is done already, archiving nothing more" do
