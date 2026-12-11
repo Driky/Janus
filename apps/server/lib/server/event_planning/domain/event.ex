@@ -171,10 +171,19 @@ defmodule Server.EventPlanning.Domain.Event do
   server; then once the event took place, is settling up or done
   (`:already_took_place`). An event cancelled already is answered as it
   is, with nothing recorded, so a retried click is harmless.
+
+  With `only_while_draft: true`, the cancel an organizer consented to
+  while the event was a draft, private to its organizers, it is refused
+  last, recording nothing, once the event was published since
+  (`:no_longer_a_draft`): cancelling it would then be public, which they
+  never agreed to. An event cancelled already is still answered as it is.
   """
-  @spec cancel(t(), PersonId.t()) ::
-          {:ok, t(), [EventCancelled.t()]} | {:error, :not_an_organizer | :already_took_place}
-  def cancel(%__MODULE__{} = event, %PersonId{} = acting_person_id) do
+  @spec cancel(t(), PersonId.t(), only_while_draft: boolean()) ::
+          {:ok, t(), [EventCancelled.t()]}
+          | {:error, :not_an_organizer | :already_took_place | :no_longer_a_draft}
+  def cancel(%__MODULE__{} = event, %PersonId{} = acting_person_id, options \\ []) do
+    only_while_draft? = Keyword.get(options, :only_while_draft, false)
+
     cond do
       not organizer?(event, acting_person_id) ->
         {:error, :not_an_organizer}
@@ -184,6 +193,9 @@ defmodule Server.EventPlanning.Domain.Event do
 
       event.status == :cancelled ->
         {:ok, event, []}
+
+      only_while_draft? and event.status != :draft ->
+        {:error, :no_longer_a_draft}
 
       true ->
         {:ok, %{event | status: :cancelled},
