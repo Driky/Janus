@@ -548,6 +548,11 @@ export interface components {
        * @description The event that was cancelled.
        */
       event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the organizer who cancelled the event.
+       */
+      person_id: string;
     };
     /**
      * EventDrafted

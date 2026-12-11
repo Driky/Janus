@@ -519,10 +519,16 @@
             "description": "The event that was cancelled.",
             "format": "uuid",
             "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the organizer who cancelled the event.",
+            "format": "uuid",
+            "type": "string"
           }
         },
         "required": [
-          "event_id"
+          "event_id",
+          "person_id"
         ],
         "title": "EventCancelledData",
         "type": "object"
