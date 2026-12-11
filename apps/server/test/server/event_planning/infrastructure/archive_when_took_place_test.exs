@@ -1,6 +1,8 @@
 defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
   use Server.DataCase, async: true
 
+  import ExUnit.CaptureLog
+
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.{Feed, StoredEvent}
@@ -27,6 +29,20 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
 
     {:ok, stored} = EctoEventRepository.fetch(event.id)
     assert stored.status == :done
+  end
+
+  test "logs at info each event it archived" do
+    # This process only: the tests beside it keep the level of the tests.
+    :ok = Logger.put_process_level(self(), :info)
+    event = publish!()
+    event_took_place = mark_took_place!(event)
+
+    expected_line =
+      "[info] archived event #{event.id.value}, which took place with no expenses: it is done"
+
+    log = capture_log([level: :info], fn -> ArchiveWhenTookPlace.handle(event_took_place) end)
+
+    assert log =~ expected_line
   end
 
   # Delivery is at least once: a crash before the checkpoint's save, a
