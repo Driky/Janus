@@ -15,6 +15,14 @@ defmodule Server.EventPlanning.Domain.PlaceTest do
     end
   end
 
+  # The organizers clear the place by leaving the form's field empty, and
+  # the cards already show a blank place as none.
+  property "takes a blank place as no place" do
+    check all blank <- whitespace() do
+      assert Place.new(blank) == {:ok, nil}
+    end
+  end
+
   # A place that neither starts nor ends with whitespace, of a length in
   # `lengths`, counted in characters as people see them (graphemes).
   defp place(lengths) do
