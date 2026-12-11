@@ -1,0 +1,83 @@
+defmodule Server.EventPlanning.Application.FindEventsByNameTest do
+  use Server.DataCase, async: true
+
+  import Server.SnowflakeFixture
+
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.FindEventsByName
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+
+  @now ~U[2026-12-06 12:00:00Z]
+  @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @reader_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+  # Each test drafts in a Discord server of its own, so the events other
+  # tests draft beside it never match.
+  setup do
+    {:ok, discord_server_id: unique_snowflake()}
+  end
+
+  test "finds the published events of the Discord server whose title contains the name",
+       %{discord_server_id: discord_server_id} do
+    name = "games"
+    board_games = publish!(discord_server_id, "Board games night")
+    _picnic = publish!(discord_server_id, "Picnic by the lake")
+    expected_event_ids = [board_games.id]
+
+    {:ok, found} = find(discord_server_id, @reader_id, name)
+
+    assert Enum.map(found, & &1.event.id) == expected_event_ids
+  end
+
+  defp find(discord_server_id, acting_person_id, name) do
+    FindEventsByName.run(EctoEventRepository, EctoParticipationRepository, %{
+      discord_server_id: discord_server_id,
+      acting_person_id: acting_person_id,
+      name: name
+    })
+  end
+
+  # A draft by the organizer, published in its Discord server's forum
+  # channel: Scheduled.
+  defp publish!(discord_server_id, title) do
+    draft = draft!(discord_server_id, title)
+
+    {:ok, published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: draft.id.value, acting_person_id: @organizer_id},
+        @now
+      )
+
+    published
+  end
+
+  # A draft by the organizer, private to them.
+  defp draft!(discord_server_id, title) do
+    {:ok, draft, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          acting_person_id: @organizer_id,
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
+          discord_server_id: discord_server_id,
+          title: title,
+          description: "",
+          mode: "fixed_date",
+          schedule: %{
+            starts_at_local: "2027-06-12T18:00",
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          }
+        },
+        @now
+      )
+
+    draft
+  end
+end
