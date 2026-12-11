@@ -144,6 +144,11 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def describe({:no_status_tag, status}),
     do: "the event has no post yet and its status, #{status}, has no tag to create one with"
 
+  def describe(:no_time_to_follow),
+    do:
+      "too little time was left before the handler timeout to start making the Person follow " <>
+        "the post; the retry of the frozen event follows again"
+
   def describe(:post_not_recorded),
     do:
       "the server named no post for the event once its post was drawn and recorded; the " <>

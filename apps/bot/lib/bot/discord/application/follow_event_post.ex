@@ -90,13 +90,15 @@ defmodule Bot.Discord.Application.FollowEventPost do
           | :no_discord_account
 
   @typedoc """
-  Why a follow failed: the server names no post for the event once its
+  Why a follow failed: too little time was left before the deadline to
+  start an attempt (`:no_time_to_follow`); the server names no post for the event once its
   post was drawn (`:post_not_recorded`); the step the server or Discord
   refused, and why; a failure that may pass with no time left to
   retry; or why the drawing of the post it handed over failed.
   """
   @type failure ::
-          :post_not_recorded
+          :no_time_to_follow
+          | :post_not_recorded
           | {:read_event | :read_discord_account | :mention | :reopen_post, reason :: term()}
           | {:no_time_to_retry, failure()}
           | DrawEventPost.failure()
@@ -145,7 +147,16 @@ defmodule Bot.Discord.Application.FollowEventPost do
     end)
   end
 
-  defp follow(%{server: server} = ports, event_id, person_id) do
+  # The stream kills the handler at the deadline, maybe between the
+  # mention and its clearing: an attempt starts only with an attempt's
+  # time left, as a drawing of the post does.
+  defp follow(ports, event_id, person_id) do
+    if Retry.time_left(ports) >= ports.attempt_time,
+      do: follow_event(ports, event_id, person_id),
+      else: {:error, :no_time_to_follow}
+  end
+
+  defp follow_event(%{server: server} = ports, event_id, person_id) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{status: "cancelled"}} -> {:ok, :cancelled}
       {:ok, %Event{} = event} -> follow_as(ports, event, person_id)
