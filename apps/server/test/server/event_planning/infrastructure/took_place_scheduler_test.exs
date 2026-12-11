@@ -173,6 +173,16 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       assert log =~ expected_line
     end
 
+    # The ends are compared in UTC: the wall time of an instant in another
+    # zone would move the cutoff by its offset.
+    test "refuses a current instant outside UTC" do
+      in_paris = DateTime.shift_zone!(@after_their_end, "Europe/Paris")
+
+      assert_raise FunctionClauseError, fn ->
+        TookPlaceScheduler.mark(now: in_paris, batch_size: @batch_size)
+      end
+    end
+
     # The database away for a moment (SQLSTATE 08006, as for a lost
     # connection) is routine: a warning, not an error.
     test "logs a warning naming the event when the database is away as it marks it" do
