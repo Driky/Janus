@@ -2,6 +2,7 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
+  alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
@@ -85,6 +86,23 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # The fact first, then the roster change it caused, as for interest: a
+  # status change between Interested and Going is a change to the roster.
+  test "makes an Interested participant Going in a scheduled event, recording AttendanceConfirmed, then RosterChanged" do
+    event = event(:scheduled)
+    interested = participation(:interested)
+    expected_participation = participation(:going)
+
+    expected_recorded = [
+      %AttendanceConfirmed{event_id: @event_id, person_id: @person},
+      %RosterChanged{event_id: @event_id}
+    ]
+
+    result = Participation.confirm_attendance(event, @person, interested)
+
+    assert result == {:ok, expected_participation, expected_recorded}
+  end
+
   # An event as Event Planning would hold it in each status: a draft has no
   # forum channel, every later status has one.
   defp event(status) do
@@ -105,4 +123,7 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
 
   defp forum_post(_status),
     do: ForumPostReference.in_forum(ChannelId.new!("1578694137836732426"))
+
+  defp participation(status),
+    do: %Participation{event_id: @event_id, person_id: @person, status: status}
 end
