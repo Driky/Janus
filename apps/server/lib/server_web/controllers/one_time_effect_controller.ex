@@ -6,7 +6,11 @@ defmodule ServerWeb.OneTimeEffectController do
   alias Server.DomainEvents.OneTimeEffects
   alias ServerWeb.Schemas.ClaimOneTimeEffectRequest
   alias ServerWeb.Schemas.ClaimOneTimeEffectResponse
+  alias ServerWeb.Schemas.ErrorResponse
 
+  # Before the cast, so a client gets 403 for any consumer but its own,
+  # whatever its body.
+  plug ServerWeb.RequireOwnConsumer
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
   @consumer_parameter [
@@ -26,7 +30,10 @@ defmodule ServerWeb.OneTimeEffectController do
       {"The effect, the domain event it is of, the run and its lease", "application/json",
        ClaimOneTimeEffectRequest, required: true},
     responses: [
-      ok: {"What the run may do", "application/json", ClaimOneTimeEffectResponse}
+      ok: {"What the run may do", "application/json", ClaimOneTimeEffectResponse},
+      forbidden:
+        {"Nothing is claimed: the consumer is not the requesting client, which may claim its own effects only",
+         "application/json", ErrorResponse}
     ]
 
   def claim(%{body_params: request} = conn, _params) do
