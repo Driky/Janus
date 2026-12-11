@@ -61,6 +61,23 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
     assert_received {^archived_event, ^telemetry_ref, %{count: 1}, ^expected_metadata}
   end
 
+  # Only a row written past the repository, or a later status, makes the
+  # event an EventTookPlace names anything but Took place or Done: the
+  # refusal is logged, and the consumer moves past it, since handling it
+  # again would be refused the same way. A scheduled event stands for one.
+  test "logs an error naming an event the domain refused to archive, and deals with its EventTookPlace" do
+    event = publish!()
+    event_took_place = stored_event_took_place(event.id.value)
+
+    expected_line =
+      "[error] archiving event #{event.id.value}, which an EventTookPlace names, was " <>
+        "refused, not_took_place: it is left as it is"
+
+    {result, log} = with_log(fn -> ArchiveWhenTookPlace.handle(event_took_place) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   # Delivery is at least once: a crash before the checkpoint's save, a
   # replay or a cleared checkpoint hands the same EventTookPlace on again.
   test "deals with an EventTookPlace whose event is done already, archiving nothing more" do
@@ -88,6 +105,17 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
 
     {:ok, stored} = EctoEventRepository.fetch(event.id)
     assert stored.status == :scheduled
+  end
+
+  defp stored_event_took_place(event_id) do
+    %StoredEvent{
+      transaction_id: 742,
+      sequence: 18,
+      event_id: "0193f1a2-7b3c-7def-8123-000000000002",
+      type: "EventTookPlace",
+      occurred_at: @now,
+      payload: %{"event_id" => event_id}
+    }
   end
 
   # The EventTookPlace the scheduler recorded for `event`, as the outbox
