@@ -15,6 +15,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
+  alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -214,6 +215,8 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   # new one together: every run reads the event scheduled and ended, but
   # the stored event becomes took place once only, so one run marks it,
   # the others skip it, none failing, and one EventTookPlace is recorded.
+  # Only this event is asserted on: the runs also mark any scheduled event
+  # a test killed before its cleanup left in the database.
   test "runs of the marking at once mark an ended event once and record one EventTookPlace" do
     runs = 10
     event_id = draft!()
@@ -250,7 +253,9 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
           select: {row.type, row.payload}
       )
 
-    assert {Enum.sum_by(outcomes, & &1.marked), failed, recorded} == {1, [], expected_recorded}
+    {:ok, stored} = EctoEventRepository.fetch(EventId.new!(event_id))
+
+    assert {stored.status, failed, recorded} == {:took_place, [], expected_recorded}
   end
 
   defp draft! do
