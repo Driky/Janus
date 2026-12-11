@@ -563,6 +563,37 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert_received {:allowed_mentions, {:ok, ^expected_allowed_mentions}}
   end
 
+  # A post created with its status card would make the organizers it
+  # mentions follow it, so its first message resolves no mention. The
+  # thread is sent as Discord takes it, so the allowed mentions are
+  # Discord's own object.
+  test "create_post resolves no mention in the first message it sends" do
+    title = "Picnic by the lake"
+    scheduled_tag_id = "1578694137836731003"
+    {:ok, button_id} = ButtonId.new("declare_interest", "0193f1a2-7b3c-7def-8123-456789abcdef")
+
+    embed = %{
+      title: title,
+      description: "Bring something to share.",
+      fields: [%{name: "Organizers", value: "<@80351110224678912>"}],
+      footer: "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef",
+      controls: [%{label: "Interested", button_id: button_id}]
+    }
+
+    expected_allowed_mentions = %{parse: []}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_forum_thread, fn _forum_id, %{message: message} ->
+      send(test_pid, {:allowed_mentions, Map.fetch(message, :allowed_mentions)})
+      {:ok, %{"id" => @post_id}}
+    end)
+
+    assert ForumThreads.create_post(@forum_id, title, [scheduled_tag_id], %{embed: embed}) ==
+             {:ok, @post_id}
+
+    assert_received {:allowed_mentions, {:ok, ^expected_allowed_mentions}}
+  end
+
   # An open post of the channel `parent_id`, with no flags and no tags.
   defp open_thread(id, parent_id) do
     %{
