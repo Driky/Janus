@@ -1,9 +1,14 @@
 defmodule Server.EventPlanning.FailingEventRepository do
   @moduledoc """
-  The real Postgres repository, except that storing the marking of one
-  event as took place, the one the test gave `fail_marking/1`, raises in
-  this process, as a statement that fails for that event alone would (a
-  deadlock, a statement timeout, a bug in its domain events' mapping).
+  The real Postgres repository, except that, in this process:
+
+  - storing the marking of one event as took place, the one the test gave
+    `fail_marking/1`, raises, as a statement that fails for that event
+    alone would (a deadlock, a statement timeout, a bug in its domain
+    events' mapping).
+  - the reads of the ended scheduled events after the first ones the test
+    gave `fail_reading/2` fail as it says, as when Postgres goes away
+    between two batches.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -27,9 +32,32 @@ defmodule Server.EventPlanning.FailingEventRepository do
       else: EctoEventRepository.mark_took_place(event, events)
   end
 
+  @doc """
+  Lets this process's first `reads` reads of the ended scheduled events
+  through, then makes each later one call `failure`, which raises, throws
+  or exits.
+  """
+  @spec fail_reading(non_neg_integer(), (-> no_return())) :: :ok
+  def fail_reading(reads, failure) do
+    Process.put(:reads_left, reads)
+    Process.put(:read_failure, failure)
+    :ok
+  end
+
   @impl true
-  def ended_scheduled(now, cursor, limit),
-    do: EctoEventRepository.ended_scheduled(now, cursor, limit)
+  def ended_scheduled(now, cursor, limit) do
+    case Process.get(:reads_left) do
+      nil ->
+        EctoEventRepository.ended_scheduled(now, cursor, limit)
+
+      0 ->
+        Process.get(:read_failure).()
+
+      reads_left ->
+        _previous = Process.put(:reads_left, reads_left - 1)
+        EctoEventRepository.ended_scheduled(now, cursor, limit)
+    end
+  end
 
   @impl true
   def next_id, do: EctoEventRepository.next_id()

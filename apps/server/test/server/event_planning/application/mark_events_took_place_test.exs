@@ -85,6 +85,32 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
             stored_status(other)} == {1, [failing.id.value], :scheduled, :took_place}
   end
 
+  # Postgres goes away after the first batch committed: the read of the
+  # next one fails. The event marked before is stored, with its
+  # EventTookPlace, so the run must still report it, for the caller to
+  # log and count, with the failure that stopped it, not lose both.
+  test "reports what a run marked before a read failed, and the failure that stopped it" do
+    batch_size = 1
+    marked_first = publish!(@starts_at_local)
+    left_scheduled = publish!("2027-06-12T19:00")
+    after_their_end = ~U[2027-06-12 20:00:01Z]
+    reads_before = 1
+    read_failure = %DBConnection.ConnectionError{message: "the connection to Postgres was lost"}
+    :ok = FailingEventRepository.fail_reading(reads_before, fn -> raise read_failure end)
+
+    outcome = MarkEventsTookPlace.run(FailingEventRepository, after_their_end, batch_size)
+
+    assert %{
+             marked: 1,
+             failed: [],
+             stopped_by: %{event_id: nil, kind: :error, reason: ^read_failure}
+           } =
+             outcome
+
+    assert {stored_status(marked_first), stored_status(left_scheduled)} ==
+             {:took_place, :scheduled}
+  end
+
   # An organizer cancels the event between the run's read of it, ended
   # and scheduled, and its mark: the cancel took the row first, so the
   # event stays cancelled, as its post says, and never took place.
