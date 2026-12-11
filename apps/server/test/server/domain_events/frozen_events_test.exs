@@ -433,6 +433,34 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "retry_due/2, for a next head found not ready once the head before it was handled" do
+    # The outcome of the head before it would have asked for it as a
+    # resume, had it been ready: waiting for a lower version changes
+    # nothing to that, so a failure of it starts the schedule from no
+    # retry. Here the lower version was handled live by an overlapping bot
+    # that read it before the Event froze.
+    test "asks for it as a resume, counting no retry" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      failed = record_version!(gathering_id, 1)
+      next = record_version!(gathering_id, 3)
+      between = record_version!(gathering_id, 2)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, failed, gathering_id, @error)
+      {:ok, :held} = FrozenEvents.hold(consumer, next, gathering_id)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      :ok = ParkedStreamMessages.report_replay(consumer, failed, 1, :handled)
+      :ok = ConsumerPositions.advance(consumer, between)
+      expected = {next, FrozenEvents.resume(), 0}
+
+      1 = FrozenEvents.retry_due(DateTime.utc_now())
+
+      replaying = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, status: "replaying")
+      retried = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {Position.of(replaying), replaying.replay_requested_by, retried.retries} == expected
+    end
+  end
+
   describe "the outcome handled of a held stream message's replay, for a next head a lower Event version follows" do
     # The next head waits until the consumer reached the version between,
     # which the retry job then replays first.
