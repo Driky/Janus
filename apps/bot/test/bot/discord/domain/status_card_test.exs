@@ -146,18 +146,20 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert card.fields == expected_fields
   end
 
-  # A scheduled event also offers Going, between Interested and Details:
-  # its date is fixed for good, so a participant on the roster can commit.
-  # The custom IDs already posted keep their action and event, so this
-  # pins them.
-  test "has Interested, declare_interest:<event_id>, then Going, confirm_attendance:<event_id>, then Details, open_event_view:<event_id>, while the event is scheduled" do
+  # A scheduled event also offers Going, between Interested and Can't make
+  # it: its date is fixed for good, so a participant on the roster can
+  # commit. The custom IDs already posted keep their action and event, so
+  # this pins them.
+  test "has Interested, declare_interest:<event_id>, then Going, confirm_attendance:<event_id>, then Can't make it, decline_participation:<event_id>, then Details, open_event_view:<event_id>, while the event is scheduled" do
     {:ok, interested_button_id} = ButtonId.decode("declare_interest:#{@event_id}")
     {:ok, going_button_id} = ButtonId.decode("confirm_attendance:#{@event_id}")
+    {:ok, decline_button_id} = ButtonId.decode("decline_participation:#{@event_id}")
     {:ok, details_button_id} = ButtonId.decode("open_event_view:#{@event_id}")
 
     expected_controls = [
       %{label: "Interested", button_id: interested_button_id},
       %{label: "Going", button_id: going_button_id},
+      %{label: "Can't make it", button_id: decline_button_id},
       %{label: "Details", button_id: details_button_id}
     ]
 
@@ -167,18 +169,21 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   end
 
   # Every other status the post is drawn for but Cancelled offers
-  # Interested, the server saying whether the event still takes interest,
-  # and Details, which opens the clicker's personal event view, but not
-  # Going: a call for interest's tentative date and a date poll's options
-  # may still move, and an event that took place is over. The custom IDs
-  # already posted keep their action and event, so this pins them.
+  # Interested and Can't make it, the server saying whether the event
+  # still takes either answer, and Details, which opens the clicker's
+  # personal event view, but not Going: a call for interest's tentative
+  # date and a date poll's options may still move, and an event that took
+  # place is over. The custom IDs already posted keep their action and
+  # event, so this pins them.
   for status <- ~w(gauging_interest picking_a_date took_place settling_up done) do
-    test "has Interested, declare_interest:<event_id>, then Details, open_event_view:<event_id>, while the event is #{status}" do
+    test "has Interested, declare_interest:<event_id>, then Can't make it, decline_participation:<event_id>, then Details, open_event_view:<event_id>, while the event is #{status}" do
       {:ok, interested_button_id} = ButtonId.decode("declare_interest:#{@event_id}")
+      {:ok, decline_button_id} = ButtonId.decode("decline_participation:#{@event_id}")
       {:ok, details_button_id} = ButtonId.decode("open_event_view:#{@event_id}")
 
       expected_controls = [
         %{label: "Interested", button_id: interested_button_id},
+        %{label: "Can't make it", button_id: decline_button_id},
         %{label: "Details", button_id: details_button_id}
       ]
 
