@@ -81,6 +81,27 @@ defmodule Bot.Discord.Infrastructure.SetDateSubmissionTest do
     assert ended == {:refused, :invalid_start}
   end
 
+  # Reading the form is guarded as making the change is: a crash there
+  # (a component of a shape the bot does not expect, here a start that is
+  # no text) still answers the member, and its log line holds nothing
+  # they typed.
+  test "says privately the date was not set when reading the form crashed, logging nothing typed, and ends refused" do
+    typed_zone = "Europe/Lisbon"
+    interaction = modal_submit_interaction(@custom_id, %{@typed | "start" => 1930})
+    expected_message = %{content: DateForm.failure(:crashed), flags: 64}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert {ended, log =~ typed_zone} == {{:refused, :crashed}, false}
+  end
+
   # The card stays as it was, still true as of its last draw: a private
   # message beside it says why the date was not set, and the interaction
   # log names the refusal.
