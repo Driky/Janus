@@ -261,14 +261,13 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   end
 
   # The lookup is bounded: it reads at most 5 pages, the 500 messages
-  # posted first after the domain event. A run posts its request seconds
-  # after the domain event occurred, in the first page, and a replay,
-  # however late, reads from the domain event on, not from the newest
-  # message, so chat posted since never hides it. Only a first run
-  # delayed while 500 messages were posted (an Event frozen for hours in
-  # a busy post) could post past it. Past the bound the run cannot tell
-  # whom it asked, and asks nobody rather than mention people twice.
-  test "asks nobody when 5 full pages of the post did not end its lookup" do
+  # posted first after the domain event. Only a resumed request is looked
+  # for, one a run claimed and may have posted part of before it stopped,
+  # and that run posted seconds after the domain event, in the first page,
+  # unless it was itself delayed while 500 messages were posted. Past the
+  # bound the run cannot tell whom it asked, and asks everyone it did not
+  # find asked: a mention twice is better than a request lost for good.
+  test "asks everyone it did not find asked when 5 full pages of the post did not end its lookup" do
     test_pid = self()
     stub_draw(event(%{}))
     stub_claim(:resumed)
@@ -287,9 +286,15 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
         {:ok, if(from < 1000, do: chat_page((from + 1)..(from + 100)), else: [])}
     end)
 
-    assert AskToConfirm.run(ports(), request()) == {:ok, :lookup_cut}
-    assert received_in_order(5) == List.duplicate(:read, 5)
-    refute_received :read
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
+      send(test_pid, {:posted, message.mentions})
+      :ok
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked_past_cut, 1}}
+
+    assert received_in_order(6) ==
+             List.duplicate(:read, 5) ++ [{:posted, [@interested_user_id]}]
   end
 
   # A step the server or Discord refuses fails the run with the step and
