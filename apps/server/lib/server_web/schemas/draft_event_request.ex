@@ -47,12 +47,19 @@ defmodule ServerWeb.Schemas.DraftEventRequest do
           description:
             "When the event takes place: its date for a fixed date, which needs one (null is refused with a 422 naming /schedule); a tentative date for a call for interest, or null for one with no date yet. A tentative start follows the same rules as a fixed one."
         },
+        drafted_again_from: %Schema{
+          type: :string,
+          format: :uuid,
+          nullable: true,
+          description:
+            "The internal ID (EventId) of the draft this one is drafted again from, with Draft again, absent or null for a new event. The new draft gets the place that draft holds when this request is drafted, since the form the organizer types in cannot carry it, and no PlaceSet is recorded for it. Only a draft the acting Person organizes may be named: an ID no event has, or an event the acting Person does not organize, is refused with one 422 naming /drafted_again_from, so the answer reveals nothing of an event they may not see, checked after every other field. Its status is not checked: a draft published or cancelled since the form opened still holds what its organizer typed. The bot sends it for a form opened by Draft again."
+        },
         idempotency_key: %Schema{
           type: :string,
           minLength: 1,
           maxLength: 100,
           description:
-            "An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description, mode or schedule is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction."
+            "An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location (a draft drafted again keeps the place copied when it was drafted, whatever its source holds since); the same key with a request that differs in its Discord server, title, description, mode, schedule or drafted_again_from is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction."
         }
       },
       required: [

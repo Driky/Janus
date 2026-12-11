@@ -114,7 +114,7 @@ export interface paths {
     put?: never;
     /**
      * Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published
-     * @description Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states.
+     * @description Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states. A request drafted again from a draft names it (drafted_again_from), and the new draft gets the place that draft holds.
      */
     post: operations["draftEvent"];
     delete?: never;
@@ -502,7 +502,12 @@ export interface components {
       acting_person_id: string;
       /** @description What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. The length bounds here count characters as people see them (graphemes), as the server counts them, while Discord counts its own way. May be empty. */
       description: string;
-      /** @description An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description, mode or schedule is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction. */
+      /**
+       * Format: uuid
+       * @description The internal ID (EventId) of the draft this one is drafted again from, with Draft again, absent or null for a new event. The new draft gets the place that draft holds when this request is drafted, since the form the organizer types in cannot carry it, and no PlaceSet is recorded for it. Only a draft the acting Person organizes may be named: an ID no event has, or an event the acting Person does not organize, is refused with one 422 naming /drafted_again_from, so the answer reveals nothing of an event they may not see, checked after every other field. Its status is not checked: a draft published or cancelled since the form opened still holds what its organizer typed. The bot sends it for a form opened by Draft again.
+       */
+      drafted_again_from?: string | null;
+      /** @description An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location (a draft drafted again keeps the place copied when it was drafted, whatever its source holds since); the same key with a request that differs in its Discord server, title, description, mode, schedule or drafted_again_from is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction. */
       idempotency_key: string;
       /**
        * @description How the event starts. fixed_date: its schedule is its date, which publishing makes scheduled. call_for_interest: to see who would come before the date is fixed, which publishing makes gauge interest; its schedule, when it has one, is a tentative date, which the story that sets a date on a call for interest fixes for good. Optional, for the clients older than the mode: a request without it is in the mode its schedule states, fixed_date with a schedule and call_for_interest with a null one, and is the same request as one stating that mode, for the idempotency key too. The bot always sends it. A later version may make it required, once every client sends it.
@@ -1779,7 +1784,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded */
+      /** @description The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), an idempotency key the acting Person already used for another request (/idempotency_key), or a draft to draft again from that no event is or the acting Person does not organize (/drafted_again_from, one message for both). Nothing is recorded */
       422: {
         headers: {
           [name: string]: unknown;

@@ -6,6 +6,7 @@ defmodule Janus.Client.DraftEventRequest do
   @type t :: %__MODULE__{
           acting_person_id: String.t(),
           description: String.t(),
+          drafted_again_from: String.t() | nil,
           idempotency_key: String.t(),
           mode: String.t() | nil,
           schedule: Janus.Client.DraftEventSchedule.t() | nil,
@@ -13,7 +14,16 @@ defmodule Janus.Client.DraftEventRequest do
           title: String.t()
         }
 
-  defstruct [:acting_person_id, :description, :idempotency_key, :mode, :schedule, :server, :title]
+  defstruct [
+    :acting_person_id,
+    :description,
+    :drafted_again_from,
+    :idempotency_key,
+    :mode,
+    :schedule,
+    :server,
+    :title
+  ]
 
   @doc false
   @spec __fields__(atom) :: keyword
@@ -23,6 +33,7 @@ defmodule Janus.Client.DraftEventRequest do
     [
       acting_person_id: {:string, "uuid"},
       description: :string,
+      drafted_again_from: {:union, [{:string, "uuid"}, :null]},
       idempotency_key: :string,
       mode: {:enum, ["fixed_date", "call_for_interest"]},
       schedule: {:union, [{Janus.Client.DraftEventSchedule, :t}, :null]},
