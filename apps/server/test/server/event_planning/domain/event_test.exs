@@ -377,6 +377,27 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # Only a scheduled event has a date fixed for good: a tentative date of
+  # one gauging interest passing says nothing, a draft was never
+  # published, a cancelled event is off, and the others took place already.
+  for status <- [
+        :draft,
+        :gauging_interest,
+        :picking_a_date,
+        :took_place,
+        :settling_up,
+        :done,
+        :cancelled
+      ] do
+    test "refuses to mark an event that is #{status} as took place, whatever its end, recording nothing" do
+      {event, _event_drafted} = draft()
+      not_scheduled = %{event | status: unquote(status)}
+      after_its_end = DateTime.add(Schedule.ends_at(@schedule), 1, :second)
+
+      assert Event.mark_took_place(not_scheduled, after_its_end) == {:error, :not_scheduled}
+    end
+  end
+
   # The invariants the table's checks hold too: a forum post reference
   # exactly once the event was published, cancelled or not, and its first
   # post kept whatever is recorded after it. Each command answers as a
