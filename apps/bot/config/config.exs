@@ -187,18 +187,20 @@ config :bot, :status_card_edits,
 # domain events it does not handle: an EventPublished draws the event's
 # forum post; an InterestDeclared or an AttendanceConfirmed makes the
 # Person who declared interest or confirmed Going follow it, mentioning
-# them in the status card's text and editing the mention away; a RosterChanged or a ParticipationDeclined marks its
-# status card changed in the status card edits (see :status_card_edits
-# above), which redraw the card with the counts the server gives then,
-# collapsing the changes of a window into one edit; an EventCancelled
-# draws the event's whole post, which says it is off, then closes and
-# locks it; a PlaceSet marks the status card changed as a RosterChanged
-# does, so it shows the place; and an EventArchived draws the event's
-# whole post, which says it took place, with the Done tag, then closes
-# and locks it; and an EventScheduled draws the event's whole post, now
-# Scheduled, then asks everyone Interested to confirm, in a reply in it.
-# ParticipationDeclined has one because a decline by a Person who had no
-# participation records no RosterChanged, yet changes
+# them in the status card's text and editing the mention away; a
+# RosterChanged or a ParticipationDeclined marks its status card changed
+# in the status card edits (see :status_card_edits above), which redraw
+# the card with the counts the server gives then, collapsing the changes
+# of a window into one edit; an EventCancelled draws the event's whole
+# post, which says it is off, then closes and locks it; a PlaceSet marks
+# the status card changed as a RosterChanged does, so it shows the place;
+# and an EventArchived draws the event's whole post, which says it took
+# place, with the Done tag, then closes and locks it; and an
+# EventScheduled draws the event's whole post, now Scheduled, then asks
+# everyone Interested to confirm, in a reply in it, once it claimed that
+# confirm request on the server (see :confirm_request_lease under
+# :event_post above). ParticipationDeclined has one because a decline by a
+# Person who had no participation records no RosterChanged, yet changes
 # the Declined count. The AttendanceConfirmed handler only follows: the
 # RosterChanged recorded after it has the card redrawn, so such a click
 # costs at most one redraw; a Person Going was Interested first, but may
@@ -208,23 +210,22 @@ config :bot, :status_card_edits,
 # edits it again (Bot.Discord.Application.UpdateStatusCard), so they
 # converge. A handler with a one-time effect that later handlers depend
 # on, such as a direct message, a mention or a confirm request, or one
-# whose effect no later domain event of the Event would repair, says it
-# is critical with critical?/0 (see Bot.Discord.Infrastructure.
-# DomainEventHandler), and its failure then freezes the Event. The
-# EventPublished, EventCancelled and EventArchived handlers are
-# critical: skipping any loses the post's drawing for good in practice,
-# since a RosterChanged needs a click on the post, a cancelled Event gets
-# almost no later domain event, and the archiving is an Event's last. The
-# InterestDeclared and AttendanceConfirmed handlers are critical too:
-# following is a one-time effect no redraw repeats, and the post's later
-# messages reach the Person only if they follow it. So is the
+# whose effect no later domain event of the Event would repair, says it is
+# critical with critical?/0 (see
+# Bot.Discord.Infrastructure.DomainEventHandler), and its failure then
+# freezes the Event. The EventPublished, EventCancelled and EventArchived
+# handlers are critical: skipping any loses the post's drawing for good in
+# practice, since a RosterChanged needs a click on the post, a cancelled
+# Event gets almost no later domain event, and the archiving is an Event's
+# last. The InterestDeclared and AttendanceConfirmed handlers are critical
+# too: following is a one-time effect no redraw repeats, and the post's
+# later messages reach the Person only if they follow it. So is the
 # EventScheduled handler: its confirm request is a mention of everyone
 # Interested, a one-time effect, and its drawing gives the post the
 # Scheduled tag, which no later domain event redraws. The RosterChanged,
-# ParticipationDeclined
-# and PlaceSet handlers are not: the next change, a Refresh or a cancel
-# redraws the counts and the place, so their failure is logged and moved
-# past.
+# ParticipationDeclined and PlaceSet handlers are not: the next change, a
+# Refresh or a cancel redraws the counts and the place, so their failure
+# is logged and moved past.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
