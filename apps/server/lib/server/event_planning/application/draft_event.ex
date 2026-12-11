@@ -8,7 +8,9 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   The request states the event's mode: a fixed date, which needs a
   schedule and publishing makes Scheduled, or a call for interest, to see
   who would come before the date is fixed, which publishing makes gauge
-  interest, with a tentative schedule or none. For a schedule, fixed or
+  interest, with a tentative schedule or none. A request that states no
+  mode, as a client older than the mode sends it, is in the mode its
+  schedule states: a fixed date with one, a call for interest without. For a schedule, fixed or
   tentative, the organizer states the start on the wall clock of an IANA
   time zone; the event keeps it as a UTC instant, converted with the
   zone's rules (see `Server.EventPlanning.Domain.Schedule`), and the same
@@ -51,8 +53,11 @@ defmodule Server.EventPlanning.Application.DraftEvent do
         }
 
   @typedoc """
-  The draft request: its mode, `fixed_date` or `call_for_interest`, and
-  its schedule, nil for a call for interest with no date yet.
+  The draft request: its mode, `fixed_date` or `call_for_interest`, or
+  nil when the client states none, as a client older than the mode does,
+  and its schedule, nil for a call for interest with no date yet. With no
+  mode, the schedule states it, as it did before the mode: a schedule is
+  a fixed date, none a call for interest.
   """
   @type input :: %{
           acting_person_id: String.t(),
@@ -60,7 +65,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           discord_server_id: String.t(),
           title: String.t(),
           description: String.t(),
-          mode: String.t(),
+          mode: String.t() | nil,
           schedule: schedule() | nil
         }
 
@@ -86,6 +91,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   @spec run(module(), module(), input(), DateTime.t()) ::
           {:ok, Event.t(), outcome()} | {:error, error() | :no_forum_channel}
   def run(events, forum_channels, input, now) do
+    input = %{input | mode: stated_mode(input)}
+
     with {:ok, acting_person_id} <-
            valid([:acting_person_id], PersonId.new(input.acting_person_id)),
          {:ok, idempotency_key} <-
@@ -99,6 +106,14 @@ defmodule Server.EventPlanning.Application.DraftEvent do
       end
     end
   end
+
+  # The mode a request with none means, as a client older than the mode
+  # sends it: a schedule is a fixed date, none a call for interest. The
+  # rest of the use case, the key's comparison included, sees that mode, so
+  # a request with no mode and one stating it are one request.
+  defp stated_mode(%{mode: nil, schedule: nil}), do: "call_for_interest"
+  defp stated_mode(%{mode: nil}), do: "fixed_date"
+  defp stated_mode(%{mode: mode}), do: mode
 
   defp draft(events, forum_channels, input, acting_person_id, idempotency_key, now) do
     with {:ok, event} <- event(events, forum_channels, input, acting_person_id, now) do
