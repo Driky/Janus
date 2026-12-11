@@ -14,7 +14,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     Outbox,
     ParkedStreamMessageRow,
     ParkedStreamMessages,
-    Position
+    Position,
+    StreamCrashes
   }
 
   alias Server.DomainEventsFixture.WireEvent
@@ -393,6 +394,33 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert {log =~ "cannot replay the head of Event #{gone_id} of consumer #{consumer}",
               DateTime.after?(Repo.get!(FrozenEventRow, gone_frozen.id).next_retry_at, due_at)} ==
                {true, true}
+    end
+  end
+
+  describe "a crash parked at a held stream message" do
+    # The consumer crashed three times in a row on the replay of the head
+    # (a server that kept failing its report, say): parking it opens the
+    # head again and drops its replay, so its next retry is set, or
+    # nothing would drive the frozen Event again.
+    test "keeps it held with the crash, and sets the next retry of its frozen Event when it is the head" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      crash_error = "** (RuntimeError) the server answered 500"
+      park_after_crashes = 3
+      second_retry_delay = 60_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+
+      for _crash <- 1..park_after_crashes,
+          do: {:ok, _report} = StreamCrashes.report(consumer, head, crash_error)
+
+      parked = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+      scheduled = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {parked.reason, parked.frozen_event_id, parked.status, parked.crashes, parked.error,
+              DateTime.diff(scheduled.next_retry_at, parked.parked_at, :millisecond)} ==
+               {"held", frozen.id, "open", park_after_crashes, crash_error, second_retry_delay}
     end
   end
 
