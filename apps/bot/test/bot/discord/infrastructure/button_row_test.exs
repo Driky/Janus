@@ -29,4 +29,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRowTest do
 
     assert ButtonRow.components(controls) == expected_components
   end
+
+  # Discord refuses an action row with no button in it, as on a line that
+  # leaves nothing to click.
+  test "draws no component at all for no control" do
+    assert ButtonRow.components([]) == []
+  end
 end
