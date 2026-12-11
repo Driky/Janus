@@ -18,6 +18,7 @@ defmodule Bot.Discord.Infrastructure.EventListButton do
   alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.EventListMessage
 
   require Logger
@@ -32,8 +33,7 @@ defmodule Bot.Discord.Infrastructure.EventListButton do
 
     case redrawn(interaction, server_id, person, which) do
       {:ok, edit} ->
-        {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-        :done
+        redraw(interaction, edit)
 
       {:error, reason} ->
         say_not_redrawn(interaction, reason)
@@ -62,6 +62,31 @@ defmodule Bot.Discord.Infrastructure.EventListButton do
       )
 
       {:error, :crashed}
+  end
+
+  # The click is a new interaction, so Discord lets the bot edit the list
+  # for 15 minutes from now, however old the list is.
+  defp redraw(interaction, edit) do
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
+      {:ok, _message} ->
+        :done
+
+      {:error, why} ->
+        Logger.error(
+          "Could not redraw the event list of the button interaction #{interaction.id}: " <>
+            inspect(why)
+        )
+
+        {:answer_failed, :done}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that redraws the event list of the button interaction " <>
+            "#{interaction.id} crashed, so whether Discord got it is unknown: #{crash}"
+        )
+
+        {:answer_unknown, :done}
+    end
   end
 
   # The list stays as it was, still true as of its last draw: a private
