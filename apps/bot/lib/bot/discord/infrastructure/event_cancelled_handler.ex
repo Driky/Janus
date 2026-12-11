@@ -20,9 +20,14 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
   what fixes it, and returned, so the dispatcher logs and counts it and
   the stream moves on (see the design's Handler failures); the
   organizer's Refresh on the setup card draws the whole post again, and
-  so closes it. A `RosterChanged` handled after the cancel draws the
-  whole post too (see `Bot.Discord.Application.UpdateStatusCard`), so it
-  never leaves a cancelled event's post open.
+  so closes it. The draw closes and locks the post on every way out once
+  it is open, its status card gone or a step refused included. A
+  `RosterChanged` handled after the cancel draws the whole post too, and
+  one whose redraw read the event before the cancel and reopened the post
+  reads the event again and draws the whole post then, as does any run
+  of `Bot.Discord.Application.DrawEventPost` that reopened the post (see
+  `Bot.Discord.Application.UpdateStatusCard`), so neither leaves a
+  cancelled event's post open.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

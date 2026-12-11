@@ -28,7 +28,15 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
      of a message in a closed post (`:post_closed`), and on that refusal
      the post is reopened, its lock left as a moderator set it, and the
      card edited once more, two more requests; a second refusal fails the
-     update rather than reopen the post again. Done, which will close its
+     update rather than reopen the post again. The update may have read
+     the event before it was cancelled, and the post it reopened be the
+     one the cancel's run closed and locked: so, whatever the edit after
+     the reopen answered, it reads the event again, and hands one
+     cancelled since to `DrawEventPost`, which redraws its whole post and
+     closes and locks it, so a roster change never leaves a cancelled
+     event's post open. A cancel's run that comes after the reopen closes
+     the post itself. A read that fails fails the update, which runs again
+     when the failure may pass. Done, which will close its
      post, will hand its event to `DrawEventPost` as Cancelled does. A
      post or status card a moderator deleted, found by the edit or by the
      reopen, is left as it is and reported: the reference is first writer

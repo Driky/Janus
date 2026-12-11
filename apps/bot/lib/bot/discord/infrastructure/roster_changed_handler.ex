@@ -10,8 +10,10 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   collapsing into it. The status card edits redraw the card at once after
   a quiet spell, then at most once a window, from the event as the server
   gives it then. The redraw of a cancelled event's card draws its whole
-  post, which closes and locks it again, so a change handled after the
-  cancel never leaves the post open (see
+  post, which closes and locks it again, and so does a redraw that read
+  the event before the cancel and reopened the post the cancel closed,
+  once it reads the event again, so a change handled after the cancel, or
+  at the same time, never leaves the post open (see
   `Bot.Discord.Application.UpdateStatusCard`). Every other domain event
   is left alone.
 
