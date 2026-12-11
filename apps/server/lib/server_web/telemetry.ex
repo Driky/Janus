@@ -106,6 +106,21 @@ defmodule ServerWeb.Telemetry do
         description:
           "Stream messages parked after crashing their consumer's stream too many times in a row: the one to alert on"
       ),
+      counter("server.domain_events.frozen_event.frozen.count",
+        tags: [:consumer],
+        description:
+          "Stream messages a critical handler of their consumer failed on, which froze their Event or found it frozen"
+      ),
+      counter("server.domain_events.frozen_event.resumed.count",
+        tags: [:consumer],
+        description:
+          "Frozen Events that resumed, every stream message held back for them handled or dismissed"
+      ),
+      counter("server.domain_events.frozen_event.alert.count",
+        tags: [:consumer],
+        description:
+          "Frozen Events whose head failed too many automatic retries, once per frozen Event: the one to alert on"
+      ),
       sum("server.domain_events.retention.deleted.count",
         description: "Outbox rows the retention deleted, past the window and every checkpoint"
       ),
