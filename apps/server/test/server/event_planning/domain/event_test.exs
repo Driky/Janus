@@ -115,10 +115,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert event_published == expected_event_published
   end
 
-  # No command drafts an event without a schedule yet, but the aggregate
-  # allows one (a call for interest), which the lifecycle publishes as
-  # gauging interest. It has no start to pass, however late it is
-  # published.
+  # A call for interest with no date yet, which the lifecycle publishes as
+  # gauging interest, has no start to pass, however late it is published.
   test "publishes a draft with no schedule as gauging interest, however late" do
     forum_channel_id = ChannelId.new!("1578694137836732426")
     long_after_any_start = ~U[2999-01-01 00:00:00Z]
@@ -150,6 +148,17 @@ defmodule Server.EventPlanning.Domain.EventTest do
     forum_channel_id = ChannelId.new!("1578694137836732426")
     a_minute_after_start = ~U[2027-06-12 16:01:00Z]
     {event, _event_drafted} = draft()
+
+    assert Event.publish(event, forum_channel_id, a_minute_after_start) ==
+             {:error, :start_passed}
+  end
+
+  # A tentative start passes like any other: the forum never shows a moment
+  # already gone.
+  test "refuses to publish a call for interest whose tentative start has passed" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    a_minute_after_start = ~U[2027-06-12 16:01:00Z]
+    {event, _event_drafted} = draft(:call_for_interest)
 
     assert Event.publish(event, forum_channel_id, a_minute_after_start) ==
              {:error, :start_passed}
