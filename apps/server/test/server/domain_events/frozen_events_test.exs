@@ -146,6 +146,18 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert_received {^frozen_event, ^telemetry_ref, %{count: 1}, ^expected_metadata}
     end
+
+    # A consumer sent back to the start meets the Event's stream messages
+    # again, and the stream marks them held: the frozen Event stays.
+    test "keeps the frozen Event once the consumer's checkpoint is cleared" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+
+      [^consumer] = ConsumerPositions.reset(consumer)
+
+      assert FrozenEvents.frozen_event_ids(consumer) == MapSet.new([gathering_id])
+    end
   end
 
   describe "hold/3" do
