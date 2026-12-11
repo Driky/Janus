@@ -178,6 +178,22 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert {answer, parked, ConsumerPositions.fetch(consumer)} ==
                {{:ok, :not_frozen}, [], :none}
     end
+
+    # Two bots of a deploy hold the same stream message, and the replay of
+    # a held record must not be dropped by the second hold.
+    test "leaves a stream message held for the frozen Event already as it is" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      later = record!(gathering_id)
+      {:ok, :held} = FrozenEvents.hold(consumer, later, gathering_id)
+      before = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: later.sequence)
+
+      {:ok, :held} = FrozenEvents.hold(consumer, later, gathering_id)
+
+      assert Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: later.sequence) ==
+               before
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
