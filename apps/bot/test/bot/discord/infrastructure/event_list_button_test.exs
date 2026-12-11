@@ -111,6 +111,53 @@ defmodule Bot.Discord.Infrastructure.EventListButtonTest do
     assert ended == :done
   end
 
+  # The list stays as it was, still true as of its last draw, and a
+  # private message beside it says why it did not change.
+  for {label, arrange, reason} <- [
+        {"the server cannot be reached", :server_unavailable, :unavailable},
+        {"the server refuses", :server_rejects, :rejected},
+        {"the Person cannot be resolved", :person_unresolved, :unavailable},
+        {"resolving the Person crashed", :resolution_crashed, :crashed}
+      ] do
+    test "leaves the list as it was and says privately why, ending refused, when #{label}" do
+      interaction = button_interaction("#{EventList.older_action()}:#{@event_id}")
+      reason = unquote(reason)
+      expected_message = %{content: EventList.not_redrawn(reason), flags: 64}
+      test_pid = self()
+
+      arrange(unquote(arrange))
+      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _ -> :unused end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+      assert ended == {:refused, reason}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do:
+      stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, _page ->
+        {:error, :unavailable}
+      end)
+
+  defp arrange(:server_rejects),
+    do:
+      stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, _page ->
+        {:error, :rejected}
+      end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
   defp page(entries), do: %EventListPage{entries: entries, has_older: true, has_newer: true}
 
   defp entry do
