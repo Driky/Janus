@@ -383,6 +383,36 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert duration >= 0
     end
+
+    # Retention keeps a held record's row, but a Janus admin can delete it
+    # by hand: the outcome still settles the head, and the next record
+    # waits for its retry, which warns of it, rather than fail the report.
+    test "leaves the next held record open with its first retry due when its outbox row is gone" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      next = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      {:ok, :held} = FrozenEvents.hold(consumer, next, gathering_id)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+
+      {1, _rows} =
+        Repo.delete_all(
+          from row in Server.DomainEvents.OutboxRow,
+            where: row.transaction_id == ^next.transaction_id and row.sequence == ^next.sequence
+        )
+
+      answer = ParkedStreamMessages.report_replay(consumer, head, 1, :handled)
+
+      waiting = Repo.get!(FrozenEventRow, frozen.id)
+
+      next_record =
+        Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: next.sequence)
+
+      assert {answer, next_record.status, waiting.retries,
+              DateTime.diff(waiting.next_retry_at, waiting.updated_at, :millisecond)} ==
+               {:ok, "open", 0, 30_000}
+    end
   end
 
   describe "the outcome failed of a held record's replay" do
