@@ -10,6 +10,7 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
   alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.ConsumerSpy
+  alias Server.DomainEventsFixture.HeldBackOnceFeed
 
   # Long enough that no poll comes during a test that waits for something
   # else to make the consumer read.
@@ -116,6 +117,37 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
         assert_receive {:handled, %{event_id: ^expected_envelope_id}}
         pid
       end)
+  end
+
+  # Committed rows wait behind an older transaction still open, and
+  # nothing wakes the consumer when it ends unless it recorded domain
+  # events: most are short, so the consumer reads again soon.
+  test "reads again soon, long before the poll, after a read held back by the visibility horizon" do
+    consumer = new_consumer()
+    notebook = new_notebook_reported()
+    held_back_retry = 10
+    :ok = HeldBackOnceFeed.report_to()
+    :ok = ConsumerPositions.save(consumer, Feed.last_position())
+    _pubsub = start_supervised!({Phoenix.PubSub, name: @quiet_pubsub})
+
+    {:ok, _note_ids, [written]} =
+      DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]))
+
+    expected_envelope_id = written.event_id
+
+    _pid =
+      start_supervised!(
+        {Consumer,
+         consumer: consumer,
+         handler: ConsumerSpy,
+         poll_interval: @no_poll,
+         held_back_retry: held_back_retry,
+         pubsub: @quiet_pubsub,
+         feed: HeldBackOnceFeed}
+      )
+
+    assert_receive :held_back_read
+    assert_receive {:handled, %{event_id: ^expected_envelope_id}}
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
