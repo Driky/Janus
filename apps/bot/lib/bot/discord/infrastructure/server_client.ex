@@ -35,6 +35,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Infrastructure.StreamCheckpoints
+  alias Janus.Client.CancelEventConflict
   alias Janus.Client.CancelEventRequest
   alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DeclareInterestConflict
@@ -399,9 +400,32 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     body = %CancelEventRequest{acting_person_id: request.person_id}
 
     case Operations.cancel_event(event_id, body, options) do
-      {:ok, event} -> {:ok, to_event(event)}
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Cancelling event #{event_id} for Person #{request.person_id}",
+          response: "Event"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, cancel_failure(reason, details)}
     end
   end
+
+  # The 403 is the one the spec describes: the Person does not organize the
+  # event. The 409 says which conflict it is, machine readably; a 409
+  # without that reason, which the spec does not describe, is refused
+  # otherwise.
+  defp cancel_failure({:error_response, 403}, _details), do: :not_an_organizer
+
+  defp cancel_failure({:error_response, 409}, %CancelEventConflict{
+         errors: %{reason: "already_took_place"}
+       }),
+       do: :already_took_place
+
+  defp cancel_failure(reason, _details), do: read_failure(reason)
 
   @impl true
   def declare_interest(event_id, person_id),
