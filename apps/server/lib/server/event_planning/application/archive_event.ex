@@ -23,10 +23,17 @@ defmodule Server.EventPlanning.Application.ArchiveEvent do
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`.
   """
-  @spec run(module(), input()) :: {:ok, :archived}
+  @spec run(module(), input()) :: {:ok, :archived | :already_done}
   def run(events, input) do
     {:ok, event} = events.fetch(EventId.new!(input.event_id))
     {:ok, archived, recorded} = Event.archive(event)
+    store(events, archived, recorded)
+  end
+
+  # An event done already records nothing, and nothing changes.
+  defp store(_events, _archived, []), do: {:ok, :already_done}
+
+  defp store(events, archived, recorded) do
     :ok = events.archive(archived, recorded)
     {:ok, :archived}
   end
