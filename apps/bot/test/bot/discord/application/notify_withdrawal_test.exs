@@ -147,6 +147,39 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received {:deleted, ^newer_notice_id}
   end
 
+  # Discord lists no order the sweep relies on, and a newer snowflake may
+  # have a digit more than an older one: the notice kept is the oldest by
+  # number, whichever comes first in the listing and whichever sorts
+  # first as text.
+  test "deletes the newer of two notices, by number, when it is listed first and is a digit longer" do
+    older_notice = %{
+      id: "999999999999999999",
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
+    newer_notice = %{older_notice | id: "1000000000000000000"}
+    newer_notice_id = newer_notice.id
+    test_pid = self()
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      {:ok, [newer_notice, older_notice]}
+    end)
+
+    expect(Bot.PostMessagesMock, :delete_message, fn @post_id, message_id ->
+      send(test_pid, {:deleted, message_id})
+      :ok
+    end)
+
+    assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received {:deleted, ^newer_notice_id}
+  end
+
   # A run that finds a notice posted already may meet a second one, from
   # a bot of an overlapping deploy whose search came before either post:
   # it sweeps as a run that posted does, keeping the oldest.
