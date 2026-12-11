@@ -397,14 +397,24 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       [acting_person_id: person_id] ++
         cursor(page) ++ operation_options(timeout_ms, client_options)
 
-    {:ok, page} = Operations.list_events(server_id, options)
+    case Operations.list_events(server_id, options) do
+      {:ok, page} ->
+        {:ok,
+         %Bot.Discord.Domain.EventListPage{
+           entries: Enum.map(page.events, &to_event_list_entry/1),
+           has_older: page.has_older,
+           has_newer: page.has_newer
+         }}
 
-    {:ok,
-     %Bot.Discord.Domain.EventListPage{
-       entries: Enum.map(page.events, &to_event_list_entry/1),
-       has_older: page.has_older,
-       has_newer: page.has_newer
-     }}
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Listing the events of Discord server #{server_id} for Person #{person_id}",
+          response: "EventListPage"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, if(may_pass?(reason), do: :unavailable, else: :rejected)}
+    end
   end
 
   # The page's cursor, as listEvents takes it: none for the first page.
