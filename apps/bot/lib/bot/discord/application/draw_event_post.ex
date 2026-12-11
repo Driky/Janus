@@ -430,10 +430,22 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
-  # The post it created was drawn from the event as read: only the sweep
-  # is left to do. One it found was drawn by an earlier run, from the
-  # event as it was then, and is redrawn as any post recorded.
-  defp recorded_post(ports, recorded, :created, scan), do: sweep(ports, recorded, scan)
+  # The post it created was drawn from the event as read: only closing
+  # it, for a cancelled event, and the sweep are left to do. One it found
+  # was drawn by an earlier run, from the event as it was then, and is
+  # redrawn as any post recorded.
+  defp recorded_post(
+         ports,
+         %Event{forum_post: %EventForumPost{post_id: post_id}} = recorded,
+         :created,
+         scan
+       ) do
+    case close(ports, recorded, post_id) do
+      {:ok, :drawn} -> sweep(ports, recorded, scan)
+      {:error, _failure} = failed -> {failed, scan}
+    end
+  end
+
   defp recorded_post(ports, recorded, :found, scan), do: ensure_post(ports, recorded, scan)
 
   # The event as read, with the post this run recorded: the sweep keeps
