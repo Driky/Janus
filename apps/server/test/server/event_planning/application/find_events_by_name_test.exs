@@ -3,8 +3,10 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
 
   import Server.SnowflakeFixture
 
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.FindEventsByName
+  alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -131,6 +133,62 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     found = found_ids(discord_server_id, @reader_id, name)
 
     assert found == expected_event_ids
+  end
+
+  test "leaves out the events of another Discord server", %{discord_server_id: discord_server_id} do
+    name = "Board games"
+    other_discord_server_id = unique_snowflake()
+    _elsewhere = publish!(other_discord_server_id, "Board games night")
+    expected_event_ids = []
+
+    found = found_ids(discord_server_id, @reader_id, name)
+
+    assert found == expected_event_ids
+  end
+
+  # The visibility rule is GetEvent's, whatever the status: a published
+  # event stays visible once cancelled or past, and a cancelled draft
+  # stays private to its organizers.
+  for {label, arrangement, reader} <- [
+        {"a published event cancelled, to anyone", :cancelled, @reader_id},
+        {"a draft cancelled, to its organizer", :cancelled_draft, @organizer_id},
+        {"an event that took place, to anyone", :took_place, @reader_id}
+      ] do
+    test "finds #{label}", %{discord_server_id: discord_server_id} do
+      name = "Board games"
+      event = arrange(unquote(arrangement), discord_server_id, "Board games night")
+      expected_event_ids = [event.id]
+
+      found = found_ids(discord_server_id, unquote(reader), name)
+
+      assert found == expected_event_ids
+    end
+  end
+
+  defp arrange(:cancelled, discord_server_id, title),
+    do: cancel!(publish!(discord_server_id, title))
+
+  defp arrange(:cancelled_draft, discord_server_id, title),
+    do: cancel!(draft!(discord_server_id, title))
+
+  # After the event's end, the scheduler's run marks it Took place.
+  defp arrange(:took_place, discord_server_id, title) do
+    published = publish!(discord_server_id, title)
+    after_its_end = ~U[2027-06-13 12:00:00Z]
+    batch_size = 100
+    %{marked: marked} = MarkEventsTookPlace.run(EctoEventRepository, after_its_end, batch_size)
+    true = marked >= 1
+    published
+  end
+
+  defp cancel!(event) do
+    {:ok, cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id
+      })
+
+    cancelled
   end
 
   defp found_ids(discord_server_id, acting_person_id, name) do
