@@ -99,6 +99,25 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
     assert_received {:completed, ^expected_body}
   end
 
+  # The run did the effect whole but could not record it: it fails, and
+  # the caller retries. The log says why, naming the effect.
+  test "logs a warning naming the effect and returns unavailable when its completion fails",
+       %{bypass: bypass} do
+    expected_start =
+      "[warning] Completing the one-time effect confirm_request of Event #{@event_id} at " <>
+        "Event version #{@event_version} at "
+
+    Bypass.expect_once(bypass, "POST", @completions_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(503, JSON.encode!(%{"errors" => %{"detail" => "Service Unavailable"}}))
+    end)
+
+    {result, log} = with_log(fn -> ServerClient.complete_one_time_effect(effect()) end)
+
+    assert {result, log =~ expected_start} == {{:error, :unavailable}, true}
+  end
+
   defp effect,
     do: %{effect: "confirm_request", event_id: @event_id, event_version: @event_version}
 end
