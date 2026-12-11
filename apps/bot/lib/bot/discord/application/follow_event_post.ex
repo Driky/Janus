@@ -56,7 +56,20 @@ defmodule Bot.Discord.Application.FollowEventPost do
          %Event{forum_post: %EventForumPost{post_id: post_id}},
          discord_user_id
        ) do
-    :ok = posts.edit_first_message_text(post_id, Following.mention(discord_user_id))
+    mention = Following.mention(discord_user_id)
+
+    case posts.edit_first_message_text(post_id, mention) do
+      # Discord closes a post that goes quiet, and refuses to edit a
+      # message in it: reopened, its lock left as a moderator set it, then
+      # edited once more.
+      {:error, :post_closed} ->
+        :ok = posts.reopen_closed_post(post_id)
+        :ok = posts.edit_first_message_text(post_id, mention)
+
+      :ok ->
+        :ok
+    end
+
     :ok = posts.edit_first_message_text(post_id, Following.cleared())
     {:ok, :followed}
   end
