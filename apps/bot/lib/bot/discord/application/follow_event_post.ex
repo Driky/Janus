@@ -49,8 +49,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # since the follow first read it: its whole post is drawn, which closes
   # and locks it.
   defp cancelled_since({:cancelled_since, followed}, ports, event_id) do
-    {:ok, _drawn} = DrawEventPost.run(ports, event_id)
-    followed
+    with {:ok, _drawn} <- DrawEventPost.run(ports, event_id), do: followed
   end
 
   defp cancelled_since(result, _ports, _event_id), do: result
