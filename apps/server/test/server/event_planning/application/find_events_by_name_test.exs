@@ -4,6 +4,7 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
   import Server.SnowflakeFixture
 
   alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.FindEventsByName
   alias Server.EventPlanning.Application.MarkEventsTookPlace
@@ -135,6 +136,21 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     assert found == expected_event_ids
   end
 
+  # The bot's choice shows no status yet, but the event list, which
+  # shares the entry, does.
+  test "gives the reader's own participation in each event found, none where they have none",
+       %{discord_server_id: discord_server_id} do
+    name = "night"
+    board_games = publish!(discord_server_id, "Board games night")
+    quiz = publish!(discord_server_id, "Quiz night")
+    {:ok, interest} = declare(board_games.id.value, @reader_id)
+    expected = [{quiz.id, nil}, {board_games.id, interest}]
+
+    {:ok, found} = find(discord_server_id, @reader_id, name)
+
+    assert Enum.map(found, &{&1.event.id, &1.participation}) == expected
+  end
+
   test "leaves out the events of another Discord server", %{discord_server_id: discord_server_id} do
     name = "Board games"
     other_discord_server_id = unique_snowflake()
@@ -189,6 +205,13 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
       })
 
     cancelled
+  end
+
+  defp declare(event_id, person_id) do
+    DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id
+    })
   end
 
   defp found_ids(discord_server_id, acting_person_id, name) do
