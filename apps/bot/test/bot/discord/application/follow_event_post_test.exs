@@ -841,6 +841,40 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
              {:ok, {:cancelled_post_not_closed, @post_id, {:tag_missing, "Cancelled"}}}
   end
 
+  # A drawing the follow hands over can end with something only the log
+  # can say (duplicates left, a sweep stopped, a post gone): its outcome
+  # goes to the ports' `drawn`, which the caller logs as it logs any
+  # drawing's.
+  test "hands the outcome of each drawing it runs to the ports' drawn" do
+    unrecorded = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}})
+    expected_outcome = :drawn
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, unrecorded} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, _tags, _message ->
+      {:ok, @post_id}
+    end)
+
+    stub(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, event(%{})} end)
+    stub(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text -> :ok end)
+
+    drawn = fn outcome -> send(test_pid, {:drawn, outcome}) end
+
+    assert FollowEventPost.run(ports(%{drawn: drawn}), @event_id, @person_id) == {:ok, :followed}
+    assert_received {:drawn, ^expected_outcome}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
@@ -851,7 +885,8 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
         posts: Bot.ForumPostsMock,
         retry_delay: 0,
         deadline: System.monotonic_time(:millisecond) + 60_000,
-        attempt_time: 0
+        attempt_time: 0,
+        drawn: fn _outcome -> :ok end
       },
       changes
     )
