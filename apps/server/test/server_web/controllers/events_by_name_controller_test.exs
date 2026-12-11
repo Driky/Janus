@@ -48,6 +48,21 @@ defmodule ServerWeb.EventsByNameControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # Only the bot reads Discord interactions, so only it names members by
+  # their Discord ID.
+  test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events answers 403 to a client other than the bot",
+       %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
+    expected_body = %{"errors" => %{"detail" => "Forbidden"}}
+
+    conn =
+      conn
+      |> put_api_token(:web)
+      |> get(events_path(discord_user_id, discord_server_id, []))
+
+    assert json_response(conn, 403) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
   defp events_path(discord_user_id, discord_server_id, query),
     do:
       ~p"/api/persons/discord/#{discord_user_id}/discord-servers/#{discord_server_id}/events?#{query}"
