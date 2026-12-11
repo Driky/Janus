@@ -182,11 +182,17 @@ defmodule Server.EventPlanning.Domain.Participation do
   never was on the roster, and `ParticipationDeclined`, then
   `RosterChanged`, for a participant Interested or Going, who leaves it.
   A Person already Declined stays so and records nothing, so a repeat
-  click is answered as the first one was.
+  click is answered as the first one was. Refused, recording nothing, in
+  this order: what `Server.EventPlanning.Domain.Event.takes_decline/1`
+  refuses, then a participant who withdrew (`:withdrawn`): Declined would
+  let them skip the rule that one who withdrew comes back on their own
+  only while the event accepts new attendees, since a Declined Person may
+  declare interest at any time, and would lose that they withdrew, which
+  keeps their expense shares.
   """
   @spec decline_participation(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [ParticipationDeclined.t() | RosterChanged.t()]}
-          | {:error, :not_published | :no_longer_open}
+          | {:error, :not_published | :no_longer_open | :withdrawn}
   def decline_participation(%Event{} = event, %PersonId{} = person_id, participation) do
     with :ok <- Event.takes_decline(event),
          do: declined(event.id, person_id, participation)
@@ -219,6 +225,13 @@ defmodule Server.EventPlanning.Domain.Participation do
            participation
        ),
        do: {:ok, participation, []}
+
+  defp declined(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :withdrawn}
+       ),
+       do: {:error, :withdrawn}
 
   @doc """
   Withdraws `person_id` from `event`, given their participation in it:
