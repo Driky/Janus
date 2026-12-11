@@ -6,12 +6,13 @@ defmodule Janus.Client.EventArchived do
   @type t :: %__MODULE__{
           data: Janus.Client.EventArchivedData.t(),
           event_id: String.t(),
+          event_version: integer,
           id: String.t(),
           occurred_at: DateTime.t(),
           type: String.t()
         }
 
-  defstruct [:data, :event_id, :id, :occurred_at, :type]
+  defstruct [:data, :event_id, :event_version, :id, :occurred_at, :type]
 
   @doc false
   @spec __fields__(atom) :: keyword
@@ -21,6 +22,7 @@ defmodule Janus.Client.EventArchived do
     [
       data: {Janus.Client.EventArchivedData, :t},
       event_id: {:string, "uuid"},
+      event_version: :integer,
       id: {:string, "uuid"},
       occurred_at: {:string, "date-time"},
       type: {:const, "EventArchived"}
@@ -32,6 +34,6 @@ defmodule Janus.Client.EventArchived do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:data, :event_id, :id, :occurred_at, :type]
+    [:data, :event_id, :event_version, :id, :occurred_at, :type]
   end
 end

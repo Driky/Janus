@@ -1915,6 +1915,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         "type" => "EventArchived",
         "id" => envelope_id,
         "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+        "event_version" => 4,
         "occurred_at" => "2026-12-01T18:31:00Z",
         "data" => %{"event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef"}
       })
@@ -1954,6 +1955,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
           "type" => "PlaceSet",
           "id" => envelope_id,
           "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+          "event_version" => 3,
           "occurred_at" => "2026-12-01T18:30:00Z",
           "data" => %{
             "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
