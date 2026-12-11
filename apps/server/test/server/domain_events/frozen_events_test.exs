@@ -683,6 +683,23 @@ defmodule Server.DomainEvents.FrozenEventsTest do
         assert act(unquote(action), consumer, head) == {:error, {:closed, "dismissed"}}
       end
     end
+
+    # A frozen Event whose held stream messages were all closed outside
+    # the resume (by hand in the database, say) has no head: the Janus
+    # admin hears the one they name is closed.
+    test "is refused as closed when its frozen Event has no head" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+
+      {1, _rows} =
+        Repo.update_all(where(ParkedStreamMessageRow, frozen_event_id: ^frozen.id),
+          set: [status: "dismissed", closed_at: DateTime.utc_now()]
+        )
+
+      assert act(:replay, consumer, head) == {:error, {:closed, "dismissed"}}
+    end
   end
 
   describe "a Janus admin's dismissal of a frozen Event's head" do
