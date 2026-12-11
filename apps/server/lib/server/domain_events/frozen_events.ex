@@ -295,20 +295,23 @@ defmodule Server.DomainEvents.FrozenEvents do
   now: its frozen record's next retry is set to `now`, so the retry job
   asks for its head's replay at its next tick.
   """
-  @spec retry_now(String.t(), Ecto.UUID.t(), DateTime.t()) :: {:ok, :retry_due}
+  @spec retry_now(String.t(), Ecto.UUID.t(), DateTime.t()) :: {:ok, :retry_due | :not_frozen}
   def retry_now(consumer, event_id, %DateTime{} = now \\ DateTime.utc_now())
       when is_binary(consumer) do
     {:ok, answer} =
-      Repo.transact(fn ->
-        consumer
-        |> lock_frozen(event_id)
-        |> Ecto.Changeset.change(next_retry_at: now, updated_at: now)
-        |> Repo.update!()
-
-        {:ok, :retry_due}
-      end)
+      Repo.transact(fn -> {:ok, retry_frozen_now(lock_frozen(consumer, event_id), now)} end)
 
     {:ok, answer}
+  end
+
+  defp retry_frozen_now(nil, _now), do: :not_frozen
+
+  defp retry_frozen_now(%FrozenEventRow{} = frozen, now) do
+    frozen
+    |> Ecto.Changeset.change(next_retry_at: now, updated_at: now)
+    |> Repo.update!()
+
+    :retry_due
   end
 
   @typedoc """
