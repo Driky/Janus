@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   use ExUnit.Case, async: false
 
   import Bot.Test.DomainEvents
+  import Bot.Test.WholeResponse
   import ExUnit.CaptureLog
   import Mox
 
@@ -1416,11 +1417,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
        %{bypass: bypass} = context do
     test_process = self()
 
-    Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
-      conn = conn |> as_event_stream() |> Plug.Conn.send_resp(200, "")
-      send(test_process, {:request, conn.req_headers})
-      conn
-    end)
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      @stream_path,
+      whole(fn conn ->
+        conn = conn |> as_event_stream() |> Plug.Conn.send_resp(200, "")
+        send(test_process, {:request, conn.req_headers})
+        conn
+      end)
+    )
 
     start_stream(context, [])
 
@@ -1927,11 +1933,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       content_type = unquote(content_type)
       event = roster_changed("0193f1a2-0000-7000-8000-000000001501")
 
-      Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
-        conn
-        |> Plug.Conn.put_resp_header("content-type", content_type)
-        |> Plug.Conn.send_resp(200, message("1", roster_changed_json(event.id)))
-      end)
+      Bypass.expect_once(
+        bypass,
+        "GET",
+        @stream_path,
+        whole(fn conn ->
+          conn
+          |> Plug.Conn.put_resp_header("content-type", content_type)
+          |> Plug.Conn.send_resp(200, message("1", roster_changed_json(event.id)))
+        end)
+      )
 
       expect_handled(Bot.DomainEventHandlerMock)
 
@@ -2376,16 +2387,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     quiet_time = 500
     test_process = self()
 
-    Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
-      conn = conn |> as_event_stream() |> Plug.Conn.send_chunked(200)
-      {:ok, conn} = Plug.Conn.chunk(conn, message("1", roster_changed_json(first.id)))
-      send(test_process, {:serving, self()})
-      receive do: (:write_the_rest -> :ok)
-      {:ok, conn} = Plug.Conn.chunk(conn, message("2", roster_changed_json(second.id)))
-      {:ok, conn} = Plug.Conn.chunk(conn, message("3", roster_changed_json(third.id)))
-      send(test_process, :served)
-      conn
-    end)
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      @stream_path,
+      whole(fn conn ->
+        conn = conn |> as_event_stream() |> Plug.Conn.send_chunked(200)
+        {:ok, conn} = Plug.Conn.chunk(conn, message("1", roster_changed_json(first.id)))
+        send(test_process, {:serving, self()})
+        receive do: (:write_the_rest -> :ok)
+        {:ok, conn} = Plug.Conn.chunk(conn, message("2", roster_changed_json(second.id)))
+        {:ok, conn} = Plug.Conn.chunk(conn, message("3", roster_changed_json(third.id)))
+        send(test_process, :served)
+        conn
+      end)
+    )
 
     stub(Bot.DomainEventHandlerMock, :handle_event, fn
       ^first ->
@@ -2540,37 +2556,52 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     test_process = self()
     server = start_supervised!({Agent, fn -> %{checkpoint: nil, events: events} end})
 
-    Bypass.stub(context.bypass, "GET", "/api/domain-events/consumers/bot/position", fn conn ->
-      body = checkpoint_body(Agent.get(server, & &1.checkpoint))
+    Bypass.stub(
+      context.bypass,
+      "GET",
+      "/api/domain-events/consumers/bot/position",
+      whole(fn conn ->
+        body = checkpoint_body(Agent.get(server, & &1.checkpoint))
 
-      conn
-      |> Plug.Conn.put_resp_content_type("application/json")
-      |> Plug.Conn.send_resp(200, JSON.encode!(body))
-    end)
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.send_resp(200, JSON.encode!(body))
+      end)
+    )
 
-    Bypass.stub(context.bypass, "PUT", "/api/domain-events/consumers/bot/position", fn conn ->
-      {:ok, body, conn} = Plug.Conn.read_body(conn)
-      %{"position" => position} = JSON.decode!(body)
-      Agent.update(server, &%{&1 | checkpoint: position})
-      send(test_process, {:checkpoint_saved, position})
+    Bypass.stub(
+      context.bypass,
+      "PUT",
+      "/api/domain-events/consumers/bot/position",
+      whole(fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        %{"position" => position} = JSON.decode!(body)
+        Agent.update(server, &%{&1 | checkpoint: position})
+        send(test_process, {:checkpoint_saved, position})
 
-      conn
-      |> Plug.Conn.put_resp_content_type("application/json")
-      |> Plug.Conn.send_resp(200, JSON.encode!(%{"consumer" => "bot", "position" => position}))
-    end)
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.send_resp(200, JSON.encode!(%{"consumer" => "bot", "position" => position}))
+      end)
+    )
 
-    Bypass.stub(context.bypass, "GET", @stream_path, fn conn ->
-      last_event_id = List.first(Plug.Conn.get_req_header(conn, "last-event-id"))
-      send(test_process, {:stream_requested, last_event_id})
-      past = events_past(Agent.get(server, & &1.events), last_event_id)
+    Bypass.stub(
+      context.bypass,
+      "GET",
+      @stream_path,
+      whole(fn conn ->
+        last_event_id = List.first(Plug.Conn.get_req_header(conn, "last-event-id"))
+        send(test_process, {:stream_requested, last_event_id})
+        past = events_past(Agent.get(server, & &1.events), last_event_id)
 
-      chunks =
-        for {position, event} <- past, do: message(position, roster_changed_json(event.id))
+        chunks =
+          for {position, event} <- past, do: message(position, roster_changed_json(event.id))
 
-      conn = write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
-      send(test_process, {:stream_served, last_event_id})
-      conn
-    end)
+        conn = write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
+        send(test_process, {:stream_served, last_event_id})
+        conn
+      end)
+    )
 
     server
   end
@@ -2657,11 +2688,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     test_process = self()
     script = start_supervised!({Agent, fn -> responses end})
 
-    Bypass.expect(context.bypass, "GET", @stream_path, fn conn ->
-      send(test_process, {:request, conn.req_headers})
-      response = Agent.get_and_update(script, &next_response/1)
-      respond(conn, response, test_process)
-    end)
+    Bypass.expect(
+      context.bypass,
+      "GET",
+      @stream_path,
+      whole(fn conn ->
+        send(test_process, {:request, conn.req_headers})
+        response = Agent.get_and_update(script, &next_response/1)
+        respond(conn, response, test_process)
+      end)
+    )
   end
 
   defp next_response([response | rest]), do: {response, rest}
@@ -2692,13 +2728,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     conn
   end
 
+  # Writes the chunks in one write: the stream may drop the connection, or
+  # crash, on what one of them holds, and a write after that would wait
+  # for Cowboy forever (see Bot.Test.WholeResponse).
   defp write_chunks(conn, chunks) do
     conn = conn |> as_event_stream() |> Plug.Conn.send_chunked(200)
-
-    Enum.reduce(chunks, conn, fn chunk, conn ->
-      {:ok, conn} = Plug.Conn.chunk(conn, chunk)
-      conn
-    end)
+    {:ok, conn} = Plug.Conn.chunk(conn, chunks)
+    conn
   end
 
   # The content type the server's stream answers with.
@@ -2731,25 +2767,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
-  # Answers like the server: a chunked 200 that writes each chunk, then
+  # Answers like the server: a chunked 200 that writes the chunks, then
   # ends, as the server's stream does when it shuts down. It tells the test
   # process once it wrote them all: a test waits for it before it ends, so
   # that stopping the stream does not cut a response Bypass still serves.
   defp serve(chunks) do
     test_process = self()
 
-    fn conn ->
-      conn = conn |> as_event_stream() |> Plug.Conn.send_chunked(200)
-
-      conn =
-        Enum.reduce(chunks, conn, fn chunk, conn ->
-          {:ok, conn} = Plug.Conn.chunk(conn, chunk)
-          conn
-        end)
-
+    whole(fn conn ->
+      conn = write_chunks(conn, chunks)
       send(test_process, :served)
       conn
-    end
+    end)
   end
 
   # The handler tells the test process about every domain event it gets, without
