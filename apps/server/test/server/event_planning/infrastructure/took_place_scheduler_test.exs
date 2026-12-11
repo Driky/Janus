@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.TookPlaceScheduler
+  alias Server.Test.LogForwarder
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -120,6 +121,34 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       assert_receive {@marked_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
       _second = publish!(@ended_long_ago)
       assert_receive {@marked_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+    end
+
+    # A failure the database will give again, such as a missing table or
+    # grant, is no reason to restart the process, which would run again at
+    # once and crash the same way: it waits for the next interval, logging
+    # the failure each time, as an error. Here the events' table is renamed
+    # in the test's transaction, which the process shares, and which rolls
+    # back with the test. Two failures logged by the process first started
+    # show it outlived the first.
+    test "logs an error when a run fails otherwise, and keeps running" do
+      :ok = LogForwarder.forward_to_self()
+      wait = 2_000
+      interval = 10
+      expected_line = "marking events as took place failed; it tries again in #{interval} ms:"
+      _renamed = Repo.query!("ALTER TABLE event_planning.events RENAME TO events_gone")
+
+      log =
+        capture_log(fn ->
+          scheduler =
+            start_supervised!(
+              {TookPlaceScheduler, interval: interval, first_run: 0, batch_size: @batch_size}
+            )
+
+          assert_receive {:log, :error, ^expected_line <> _first_cause, ^scheduler}, wait
+          assert_receive {:log, :error, ^expected_line <> _second_cause, ^scheduler}, wait
+        end)
+
+      refute log =~ "terminating"
     end
   end
 
