@@ -380,6 +380,24 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert SetupCard.cancel_confirmation(event()).content == expected_content
   end
 
+  # The organizer consents to cancel a private draft: Yes, cancel it
+  # carries an action of its own, which cancels it only while it is still
+  # a draft, never publicly once it was published since. The custom IDs
+  # posted keep their actions, so this pins them.
+  test "confirms the cancel of a draft with Yes, cancel it, confirm_cancel_draft:<event_id>, and Keep it" do
+    expected_controls = [
+      {"Yes, cancel it", "confirm_cancel_draft:#{@event_id}", :danger},
+      {"Keep it", "keep_event:#{@event_id}", nil}
+    ]
+
+    confirmation = SetupCard.cancel_confirmation(event())
+
+    assert for(
+             control <- confirmation.controls,
+             do: {control.label, ButtonId.encode(control.button_id), control[:style]}
+           ) == expected_controls
+  end
+
   # The confirmation becomes the answer: the setup card is another message,
   # which the organizer refreshes to see the event as it is now.
   test "says the event is cancelled, naming it" do
