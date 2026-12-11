@@ -168,9 +168,9 @@ config :bot, :status_card_edits,
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
-# forum post; an InterestDeclared makes the Person who declared interest
-# follow it, mentioning them in the status card's text and editing the
-# mention away; a RosterChanged or a ParticipationDeclined marks its
+# forum post; an InterestDeclared or an AttendanceConfirmed makes the
+# Person who declared interest or confirmed Going follow it, mentioning
+# them in the status card's text and editing the mention away; a RosterChanged or a ParticipationDeclined marks its
 # status card changed in the status card edits (see :status_card_edits
 # above), which redraw the card with the counts the server gives then,
 # collapsing the changes of a window into one edit; an EventCancelled
@@ -180,10 +180,11 @@ config :bot, :status_card_edits,
 # whole post, which says it took place, with the Done tag, then closes
 # and locks it. ParticipationDeclined has one because a decline by a
 # Person who had no participation records no RosterChanged, yet changes
-# the Declined count. AttendanceConfirmed has none: the RosterChanged
-# recorded after it has the card redrawn, so such a click costs at most
-# one redraw, and a Person Going was Interested first, so they follow the
-# post already. Every draw of an event's post draws it again
+# the Declined count. The AttendanceConfirmed handler only follows: the
+# RosterChanged recorded after it has the card redrawn, so such a click
+# costs at most one redraw; a Person Going was Interested first, but may
+# have left the post since, and the design wants Going to follow too.
+# Every draw of an event's post draws it again
 # (Bot.Discord.Application.DrawEventPost), and every redraw of its card
 # edits it again (Bot.Discord.Application.UpdateStatusCard), so they
 # converge. A handler with a one-time effect that later handlers depend
@@ -195,8 +196,8 @@ config :bot, :status_card_edits,
 # critical: skipping any loses the post's drawing for good in practice,
 # since a RosterChanged needs a click on the post, a cancelled Event gets
 # almost no later domain event, and the archiving is an Event's last. The
-# InterestDeclared handler is critical too: following is a one-time
-# effect no redraw repeats, and the post's later messages reach the
+# InterestDeclared and AttendanceConfirmed handlers are critical too:
+# following is a one-time effect no redraw repeats, and the post's later messages reach the
 # Person only if they follow it. The RosterChanged, ParticipationDeclined
 # and PlaceSet handlers are not: the next change, a Refresh or a cancel
 # redraws the counts and the place, so their failure is logged and moved
@@ -205,6 +206,7 @@ config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
     Bot.Discord.Infrastructure.InterestDeclaredHandler,
+    Bot.Discord.Infrastructure.AttendanceConfirmedHandler,
     Bot.Discord.Infrastructure.RosterChangedHandler,
     Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
     Bot.Discord.Infrastructure.EventCancelledHandler,

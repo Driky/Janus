@@ -20,12 +20,13 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   The card is redrawn on `RosterChanged` alone, never on
   `InterestDeclared` or `AttendanceConfirmed`, which the server records
   before it in the same transaction: a click on Interested or Going costs
-  at most one redraw of the card, not two. The `InterestDeclared` handler
-  (`Bot.Discord.Infrastructure.InterestDeclaredHandler`) only makes the
+  at most one redraw of the card, not two. The `InterestDeclared` and
+  `AttendanceConfirmed` handlers
+  (`Bot.Discord.Infrastructure.InterestDeclaredHandler`,
+  `Bot.Discord.Infrastructure.AttendanceConfirmedHandler`) only make the
   Person follow the post, with two edits of the card's text outside the
   status card edits, and the redraw, which sends an empty text, clears a
-  mention it could not edit away. No handler acts on
-  `AttendanceConfirmed`. `ParticipationDeclined` has a handler of its
+  mention they could not edit away. `ParticipationDeclined` has a handler of its
   own, `Bot.Discord.Infrastructure.ParticipationDeclinedHandler`, which
   marks the card the same way, since a decline by a Person who had no
   participation records no `RosterChanged` yet changes the Declined
