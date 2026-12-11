@@ -1,7 +1,33 @@
 defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
   @moduledoc """
   The handler of a submitted Set place form (`set_place:<event_id>`, see
-  `Bot.Discord.Domain.PlaceForm`).
+  `Bot.Discord.Domain.PlaceForm`), which the setup card's Set place button
+  opens. The form was opened from the setup card, so the submission is
+  acknowledged with a deferred update (type 6) of that card. Once the
+  interaction handling resolved the acting Person, it asks the server to
+  set the place for that Person (the port's `set_place`,
+  `PUT /api/events/{id}/place`, `setPlace`): the place as typed, which the
+  server trims, or none, which clears it, for a field left empty. Only
+  the event's organizers set it, whatever their role in its Discord
+  server, so no Discord server context goes with it. It then redraws the
+  setup card from the event the server answered, which shows the place.
+  The server records `PlaceSet`, from which the bot redraws the status
+  card (`Bot.Discord.Infrastructure.PlaceSetHandler`).
+
+  When the place was not set, the card stays as it was and a private
+  message beside it says why (`Bot.Discord.Domain.PlaceForm.failure/1`),
+  the interaction ending refused with the reason: no event the Person
+  may see (`:not_found`), a Person who does not organize it
+  (`:not_an_organizer`), an event that took place (`:already_took_place`)
+  or is cancelled (`:already_cancelled`), a place over the server's bound
+  (`:place_too_long`), the server unreachable or failing, or the Person
+  not resolved (`:unavailable`), the server refusing (`:rejected`), or a
+  crash in the bot (`:crashed`, logged without its arguments). A crash
+  drawing the card once the place is set says the place is set and to
+  refresh the card. Submitting the same place again is safe: the server
+  answers the place an event already has with the event as it is. What
+  the member typed never reaches the log. An answer Discord refuses, or
+  whose call crashes, is logged.
   """
 
   @behaviour Bot.Discord.Infrastructure.ModalHandler
