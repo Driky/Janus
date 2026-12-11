@@ -54,6 +54,11 @@ defmodule Server.DomainEvents.FrozenEvents do
   # The retry schedule's defaults, which config/config.exs sets too: the
   # first retry this long after the freeze, in ms.
   @default_first_retry_delay 30_000
+  # The longest delay between two retries, in ms.
+  @default_max_retry_delay 3_600_000
+
+  # Enough doublings for a delay of 1 ms to pass any cap a timestamp holds.
+  @max_doublings 64
 
   @doc """
   Freezes the Event `event_id` for `consumer`, whose critical handler
@@ -264,7 +269,9 @@ defmodule Server.DomainEvents.FrozenEvents do
   Follows the outcome of a replay of the held record of `frozen`, locked,
   in the caller's transaction: once it was handled, asks at once for the
   replay of the next held record, as the resume, its retries starting
-  over, or, when none is left, resumes the frozen Event. Returns what to announce with `announce_followup/2` once the
+  over, or, when none is left, resumes the frozen Event; once it failed,
+  keeps the error and sets the next retry, the last delay doubled, up to
+  `:max_retry_delay`. Returns what to announce with `announce_followup/2` once the
   transaction committed. A record whose Event is not frozen (`frozen` nil)
   follows nothing.
   """
@@ -298,7 +305,28 @@ defmodule Server.DomainEvents.FrozenEvents do
     end
   end
 
-  def after_outcome(%FrozenEventRow{}, {:failed, _error}, _now), do: :none
+  def after_outcome(%FrozenEventRow{} = frozen, {:failed, error}, now) do
+    frozen
+    |> Ecto.Changeset.change(
+      last_error: error,
+      next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
+      updated_at: now
+    )
+    |> Repo.update!()
+
+    :none
+  end
+
+  # The first delay, doubled for each automatic retry of the head so far,
+  # at most the cap: 30 s, 1 min, 2 min, 4 min... up to an hour, for as
+  # long as the Event stays frozen. The doublings stop once past the cap,
+  # so a long freeze does not compute ever larger powers of two.
+  defp retry_delay(retries) do
+    first = setting(:first_retry_delay)
+    cap = setting(:max_retry_delay)
+    doublings = min(retries, @max_doublings)
+    min(first * Integer.pow(2, doublings), cap)
+  end
 
   @doc """
   Announces what `after_outcome/3` did, once its transaction committed:
@@ -365,6 +393,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   defp setting(:first_retry_delay), do: setting(:first_retry_delay, @default_first_retry_delay)
+  defp setting(:max_retry_delay), do: setting(:max_retry_delay, @default_max_retry_delay)
 
   defp setting(key, default) do
     :janus_server
