@@ -189,14 +189,19 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   # read on. A message is the bot's own when its author is the bot's user.
   @impl true
   def list_messages_after(post_id, after_id) do
-    bot_user_id = discord_api().bot_user_id()
+    case discord_api().bot_user_id() do
+      # Before READY: no message can be told the bot's own.
+      nil ->
+        {:error, :bot_user_unknown}
 
-    post_id
-    |> String.to_integer()
-    |> discord_api().list_messages_after(String.to_integer(after_id), @page)
-    |> case do
-      {:ok, messages} -> {:ok, Enum.map(messages, &to_post_message(&1, bot_user_id))}
-      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+      bot_user_id ->
+        post_id
+        |> String.to_integer()
+        |> discord_api().list_messages_after(String.to_integer(after_id), @page)
+        |> case do
+          {:ok, messages} -> {:ok, Enum.map(messages, &to_post_message(&1, bot_user_id))}
+          {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+        end
     end
   end
 
