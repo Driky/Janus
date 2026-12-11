@@ -113,26 +113,23 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   # The form was opened from a draft whose start had passed; one published
   # or cancelled since still holds what its organizer typed, so its status
   # is not checked when the request is drafted.
-  test "drafts again from a draft cancelled since, with the place it holds",
-       %{idempotency_key: idempotency_key} do
-    place = "The boathouse, north shore"
-    source = drafted_with_place!(place)
+  for {since, move_on!} <- [{"cancelled", :cancel!}, {"published", :publish!}] do
+    test "drafts again from a draft #{since} since, with the place it holds",
+         %{idempotency_key: idempotency_key} do
+      place = "The boathouse, north shore"
+      source = drafted_with_place!(place)
+      unquote(move_on!)(source)
 
-    {:ok, _cancelled} =
-      CancelEvent.run(EctoEventRepository, %{
-        event_id: source.id.value,
-        acting_person_id: @acting_person_id
-      })
+      {:ok, event, :drafted} =
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          request(idempotency_key, %{drafted_again_from: source.id.value}),
+          @now
+        )
 
-    {:ok, event, :drafted} =
-      DraftEvent.run(
-        EctoEventRepository,
-        ForumChannelsStubs.WithForum,
-        request(idempotency_key, %{drafted_again_from: source.id.value}),
-        @now
-      )
-
-    assert event.place == Place.new!(place)
+      assert event.place == Place.new!(place)
+    end
   end
 
   # A call for interest: the organizer gauges interest before fixing a
@@ -744,6 +741,26 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       )
 
     source.id.value
+  end
+
+  # The acting Person cancels their own `source`.
+  defp cancel!(source) do
+    {:ok, _cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: source.id.value,
+        acting_person_id: @acting_person_id
+      })
+  end
+
+  # The acting Person publishes their own `source`.
+  defp publish!(source) do
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: source.id.value, acting_person_id: @acting_person_id},
+        @now
+      )
   end
 
   # A draft of the acting Person, drafted under a key of its own, whose
