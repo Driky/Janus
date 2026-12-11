@@ -233,6 +233,9 @@ defmodule Bot.Discord.Application.AskToConfirm do
       # asks everyone not found asked, a mention twice being better than
       # a request lost for good.
       {:cut, read} -> ask_not_asked(ports, event, request, user_ids, read, :asked_past_cut)
+      # A moderator deleted the post: nobody can be asked in it, now or on
+      # a retry.
+      {:error, {_step, :unknown_channel}} -> {:ok, {:post_gone, post_id}}
       {:error, _failure} = failed -> failed
     end
   end
