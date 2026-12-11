@@ -40,4 +40,18 @@ defmodule Bot.Discord.Domain.WithdrawReply do
   def not_on_roster,
     do:
       "You are not on this event's roster, so there is nothing to withdraw from. Click Refresh to see where you stand."
+
+  @doc """
+  What a member is told, privately, when Janus could not withdraw them:
+  the server could not be reached or failed, the acting Person could not
+  be resolved, or the bot failed. The withdrawal may or may not have been
+  recorded: one that timed out may have committed after all, and a crash
+  may have come after the call reached the server. Clicking again is safe
+  either way: the server records a withdrawal only when it changes the
+  member's status, a participant already Withdrawn being answered the
+  same with nothing recorded.
+  """
+  @spec not_confirmed() :: String.t()
+  def not_confirmed,
+    do: "Janus could not withdraw you from this event. Clicking Withdraw again is safe."
 end

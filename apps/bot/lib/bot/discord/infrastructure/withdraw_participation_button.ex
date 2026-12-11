@@ -39,8 +39,20 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
       {:error, refusal}
       when refusal in [:not_found, :not_published, :no_longer_open, :not_on_roster] ->
         say_privately(interaction, refusal_reply(refusal), {:refused, refusal})
+
+      {:error, :unavailable} ->
+        say_privately(interaction, WithdrawReply.not_confirmed(), {:refused, :unavailable})
     end
   end
+
+  # Without the Person, no withdrawal can be recorded for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: say_privately(interaction, WithdrawReply.not_confirmed(), {:refused, :unavailable})
+
+  def handle(interaction, _button_id, :error),
+    do: say_privately(interaction, WithdrawReply.not_confirmed(), {:refused, :crashed})
 
   defp refusal_reply(:not_found), do: WithdrawReply.no_longer_available()
   defp refusal_reply(:not_published), do: WithdrawReply.not_published()
