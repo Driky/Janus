@@ -55,6 +55,10 @@ defmodule Server.DomainEvents.StreamCrashes do
     end
   end
 
+  # The crash record is written first and the checkpoint after it, the
+  # order a checkpoint's save (`ConsumerPositions`) takes their row locks
+  # in, so a server parking here never deadlocks with another saving the
+  # checkpoint at or past it.
   defp record(consumer, position, error) do
     crashes = count(consumer, position, error)
 

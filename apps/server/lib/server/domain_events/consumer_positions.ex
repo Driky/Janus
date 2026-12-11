@@ -91,6 +91,13 @@ defmodule Server.DomainEvents.ConsumerPositions do
 
     {:ok, :ok} =
       Repo.transact(fn ->
+        # The crash record first, then the checkpoint, the order in which
+        # parking (`Server.DomainEvents.StreamCrashes`) writes them: two
+        # servers side by side, one parking a domain event while the other
+        # saves at or past it, would otherwise each hold the row lock the
+        # other waits for, and Postgres would abort one of them.
+        _deleted = Repo.delete_all(crashes_passed(consumer, position))
+
         # A forward-only save that keeps the stored checkpoint writes no
         # row, which is no stale entry but the save's answer.
         _row =
@@ -100,7 +107,6 @@ defmodule Server.DomainEvents.ConsumerPositions do
             allow_stale: true
           )
 
-        _deleted = Repo.delete_all(crashes_passed(consumer, position))
         {:ok, :ok}
       end)
 
