@@ -1,0 +1,76 @@
+defmodule Bot.Discord.Infrastructure.EventsCommandTest do
+  # Not async: with_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
+  use ExUnit.Case, async: false
+
+  import Bot.Test.Interactions
+  import Mox
+
+  alias Bot.Discord.Domain.EventList
+  alias Bot.Discord.Domain.EventListEntry
+  alias Bot.Discord.Domain.EventListPage
+  alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.EventListMessage
+  alias Nostrum.Struct.WSState
+
+  setup :set_mox_private
+  setup :verify_on_exit!
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @discord_server_id "1100000000000000001"
+
+  setup do
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    stub_guild_without_admin_rights()
+  end
+
+  test "/events shows the member, privately, the first page of the Discord server's events as they may see them, and ends done" do
+    interaction = command_interaction("events")
+    page = page([entry()])
+    expected_acknowledgement = %{type: 5, data: %{flags: 64}}
+    expected_edit = page |> EventList.card(:first) |> EventListMessage.edit()
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:acknowledged, response})
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :list_events, fn server_id, person_id, which ->
+      send(test_pid, {:read, server_id, person_id, which})
+      {:ok, page}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+    assert_received {:acknowledged, ^expected_acknowledgement}
+    assert_received {:read, @discord_server_id, @person_id, :first}
+    assert_received {:edited, ^expected_edit}
+    assert ended == :done
+  end
+
+  defp page(entries), do: %EventListPage{entries: entries, has_older: false, has_newer: false}
+
+  defp entry do
+    %EventListEntry{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      status: "scheduled",
+      mode: :fixed_date,
+      schedule: nil,
+      participation_status: nil
+    }
+  end
+end
