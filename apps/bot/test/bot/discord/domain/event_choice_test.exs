@@ -1,6 +1,8 @@
 defmodule Bot.Discord.Domain.EventChoiceTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
+  alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.EventChoice
   alias Bot.Discord.Domain.EventListEntry
   alias Bot.Discord.Domain.EventSchedule
@@ -74,6 +76,26 @@ defmodule Bot.Discord.Domain.EventChoiceTest do
     name = EventChoice.choice(entry(%{title: title, status: "cancelled"})).name
 
     assert name == expected_name
+  end
+
+  # Graphemes of one to four code points; the server trims a title, so it
+  # starts with one that is no whitespace, and holds 1 to 100 graphemes.
+  @graphemes ["a", " ", "é", "e\u0301", "👍🏽", "🇫🇷"]
+  @statuses ["draft", "gauging_interest", "scheduled", "took_place", "settling_up", "cancelled"]
+
+  property "names every event within the 1 to 100 characters Discord takes, its date and status kept whole" do
+    check all first <- member_of(@graphemes -- [" "]),
+              rest <- list_of(member_of(@graphemes), max_length: 99),
+              status <- member_of(@statuses) do
+      entry = entry(%{title: Enum.join([first | rest]), status: status})
+      # With an empty title, the name is the date and status alone.
+      date_and_status = EventChoice.choice(entry(%{title: "", status: status})).name
+
+      name = EventChoice.choice(entry).name
+
+      assert {DiscordText.character_count(name) in 1..100,
+              String.ends_with?(name, date_and_status)} == {true, true}
+    end
   end
 
   defp entry(fields) do
