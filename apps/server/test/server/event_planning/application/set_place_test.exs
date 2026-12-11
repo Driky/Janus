@@ -1,0 +1,95 @@
+defmodule Server.EventPlanning.Application.SetPlaceTest do
+  use Server.DataCase, async: true
+
+  import Ecto.Query
+  import Server.SnowflakeFixture
+
+  alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.SetPlace
+  alias Server.EventPlanning.Domain.Place
+  alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+
+  @now ~U[2026-12-06 12:00:00Z]
+  @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @discord_server_id "1100000000000000001"
+
+  # The place and its domain event commit together, so the bot redraws the
+  # status card of an event whose place is stored.
+  test "sets the place of a scheduled event for its organizer, storing it and recording PlaceSet" do
+    event = publish!()
+    event_id = event.id.value
+    place = "The lakeside pavilion"
+
+    expected_recorded = [
+      {"PlaceSet", %{"event_id" => event_id, "person_id" => @organizer_id, "place" => place}}
+    ]
+
+    {:ok, with_place} = set_place(event_id, @organizer_id, place)
+
+    assert {with_place.place, stored_place(event), recorded("PlaceSet")} ==
+             {Place.new!(place), Place.new!(place), expected_recorded}
+  end
+
+  defp set_place(event_id, acting_person_id, place),
+    do:
+      SetPlace.run(EctoEventRepository, %{
+        event_id: event_id,
+        acting_person_id: acting_person_id,
+        place: place
+      })
+
+  defp stored_place(event) do
+    {:ok, stored} = EctoEventRepository.fetch(event.id)
+    stored.place
+  end
+
+  defp recorded(type),
+    do:
+      Repo.all(
+        from row in OutboxRow,
+          where: row.type == ^type,
+          order_by: [row.transaction_id, row.sequence],
+          select: {row.type, row.payload}
+      )
+
+  defp publish! do
+    draft = draft!()
+
+    {:ok, published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: draft.id.value, acting_person_id: @organizer_id},
+        @now
+      )
+
+    published
+  end
+
+  defp draft! do
+    {:ok, event, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          acting_person_id: @organizer_id,
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
+          discord_server_id: @discord_server_id,
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          mode: "fixed_date",
+          schedule: %{
+            starts_at_local: "2027-06-12T18:00",
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          }
+        },
+        @now
+      )
+
+    event
+  end
+end
