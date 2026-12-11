@@ -45,9 +45,10 @@ defmodule Bot.Discord.Domain.EventList do
   @typedoc "The card as an embed's parts (title and fields) and the dropdown under it."
   @type t :: %{
           title: String.t(),
+          description: String.t() | nil,
           fields: [EventCard.field()],
-          picker: picker(),
-          controls: [control(), ...]
+          picker: picker() | nil,
+          controls: [control()]
         }
 
   @doc """
@@ -85,11 +86,23 @@ defmodule Bot.Discord.Domain.EventList do
   to (`:paged`).
   """
   @spec card(EventListPage.t(), :first | :paged) :: t()
+  # Discord refuses a dropdown with no option, and an empty first page
+  # has nothing to page to.
+  def card(%EventListPage{entries: []}, :first),
+    do: %{
+      title: "Events",
+      description: "No events in this Discord server yet.",
+      fields: [],
+      picker: nil,
+      controls: []
+    }
+
   def card(%EventListPage{entries: entries} = page, _which) do
     {:ok, open_id} = ButtonId.new(@open)
 
     %{
       title: "Events",
+      description: nil,
       fields: Enum.map(entries, &field/1),
       picker: %{
         button_id: open_id,
