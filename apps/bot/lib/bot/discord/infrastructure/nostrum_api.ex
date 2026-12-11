@@ -88,6 +88,12 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   @impl true
   def create_message(channel_id, message), do: Message.create(channel_id, message)
 
+  # Nostrum pages a limit over 100 itself; one page is asked for at a time,
+  # so the caller bounds how many it reads.
+  @impl true
+  def list_messages_after(channel_id, after_id, limit) when limit <= 100,
+    do: Channel.messages(channel_id, limit, {:after, after_id})
+
   @impl true
   def delete_channel(channel_id), do: Channel.delete(channel_id)
 

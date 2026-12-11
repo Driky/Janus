@@ -142,6 +142,18 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
               {:ok, Message.t()} | api_error()
 
   @doc """
+  A page of at most `limit` (100 at most) of a channel's messages posted
+  after the message `after_id` (`GET /channels/{channel id}/messages?after=`),
+  those right after it. Discord answers it only with Read Message
+  History.
+  """
+  @callback list_messages_after(
+              channel_id :: pos_integer(),
+              after_id :: pos_integer(),
+              limit :: pos_integer()
+            ) :: {:ok, [Message.t()]} | api_error()
+
+  @doc """
   One message of a channel (`GET /channels/{channel id}/messages/{message
   id}`), such as a forum post's first message, which has the post's ID.
   """

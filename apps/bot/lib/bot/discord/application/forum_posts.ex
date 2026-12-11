@@ -11,6 +11,7 @@ defmodule Bot.Discord.Application.ForumPosts do
   alias Bot.Discord.Domain.Following
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumSetup
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Domain.StatusCard
 
@@ -111,4 +112,14 @@ defmodule Bot.Discord.Application.ForumPosts do
   """
   @callback post_message(post_id :: String.t(), ConfirmRequest.message()) ::
               :ok | {:error, ForumSetup.refusal()}
+
+  @doc """
+  A page of the post's messages posted after the message `after_id`: the
+  at most 100 posted right after it, in no particular order, each telling
+  whether the bot itself posted it. Answers `:bot_user_unknown` while the
+  bot does not know its own user yet (before Discord's READY), which a
+  moment later may not meet.
+  """
+  @callback list_messages_after(post_id :: String.t(), after_id :: String.t()) ::
+              {:ok, [PostMessage.t()]} | {:error, ForumSetup.refusal() | :bot_user_unknown}
 end

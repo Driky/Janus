@@ -15,11 +15,15 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Infrastructure.DiscordRefusal
   alias Nostrum.Struct.Embed
   alias Nostrum.Struct.Message
 
   require Logger
+
+  # The most messages Discord gives in one page.
+  @page 100
 
   @impl true
   def list_open_posts(guild_id, forum_id) do
@@ -180,6 +184,33 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
 
     post_id |> String.to_integer() |> discord_api().create_message(reply) |> written()
   end
+
+  # One page of 100, the most Discord gives: the caller decides whether to
+  # read on. A message is the bot's own when its author is the bot's user.
+  @impl true
+  def list_messages_after(post_id, after_id) do
+    bot_user_id = discord_api().bot_user_id()
+
+    post_id
+    |> String.to_integer()
+    |> discord_api().list_messages_after(String.to_integer(after_id), @page)
+    |> case do
+      {:ok, messages} -> {:ok, Enum.map(messages, &to_post_message(&1, bot_user_id))}
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  defp to_post_message(%Message{} = message, bot_user_id) do
+    %PostMessage{
+      id: Integer.to_string(message.id),
+      own?: message.author != nil and message.author.id == bot_user_id,
+      content: message.content || "",
+      footer: footer(message.embeds)
+    }
+  end
+
+  defp footer([%Embed{footer: %Embed.Footer{text: text}} | _more]), do: text
+  defp footer(_embeds), do: nil
 
   @impl true
   def edit_post(post_id, title, tag_ids),
