@@ -1,9 +1,51 @@
 defmodule Bot.Discord.Application.FollowEventPost do
   @moduledoc """
   Makes a Person who declared interest in an event follow its forum post,
-  so the mentions and messages posted in it reach them: the status card's
-  text is edited to mention them, then edited back (see
-  `Bot.Discord.Domain.Following`).
+  so the mentions, milestones, digests and poll bumps posted in it reach
+  them. The status card's text is edited to mention them, the mention
+  resolving for them alone, then edited back to none, resolving none (see
+  `Bot.Discord.Domain.Following`): the Person follows from the first edit
+  on, no message is added, the post is not bumped, and an edit notifies
+  nobody. Only the text is edited, never the card's embed or buttons, so
+  a follow never undoes a redraw of the card that ran meanwhile.
+
+  1. It reads the event as a reader acting for no Person. One it does not
+     see (a draft, or gone) has no post: nothing to follow. A cancelled
+     event's post is closed and locked, and reopening it so someone
+     follows an event that is off would be wrong: nothing to follow.
+  2. It reads the Person's Discord account. No Person has the PersonId (a
+     merge of two Persons will leave one gone), or the Person has no
+     Discord account (a web-only Person): nothing to follow.
+  3. An event with no post recorded has its whole post drawn by
+     `Bot.Discord.Application.DrawEventPost` first, as every handler for
+     an event makes sure its post exists, then the follow runs again.
+  4. The mention: a post Discord closed for quiet is not read first to
+     find it closed: Discord refuses the edit of a message in a closed
+     post (`:post_closed`), and on that refusal the post is reopened, its
+     lock left as a moderator set it, and the mention edited once more; a
+     second refusal fails the follow rather than reopen the post again.
+     A post or status card a moderator deleted fails it too: the
+     reference is first writer wins, so no other post can be recorded,
+     and nobody can follow this one.
+  5. The mention edited away. The Person follows already, so a refusal
+     here does not fail the follow: the redraw of the card that the
+     `RosterChanged` recorded after `InterestDeclared` asks for sends an
+     empty text, which clears the mention. The caller logs what was left.
+  6. The follow may have read the event before it was cancelled: the post
+     it reopened may be the one the cancel's run closed and locked, and
+     its edits of the open post may land after the cancel's run drew it
+     and before that run closes it. So, whatever the clearing answered,
+     it reads the event again, and has the whole post of one cancelled
+     since drawn by `DrawEventPost`, which closes and locks it, as
+     `Bot.Discord.Application.UpdateStatusCard` does.
+
+  Any read the follow needs that the server refuses, and a mention
+  Discord refuses, fail the follow with the step and why. A follow
+  stopped by a failure that may pass is run again once, whole, the retry
+  started only with an attempt's time left before the deadline (see
+  `Bot.Discord.Application.Retry`): every step is idempotent, and a
+  Person who follows already follows again. A drawing it hands over keeps
+  its own rules, and its failure is the follow's.
   """
 
   alias Bot.Discord.Application.DrawEventPost
@@ -12,21 +54,42 @@ defmodule Bot.Discord.Application.FollowEventPost do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.Following
 
+  @typedoc """
+  How a follow ended: the Person follows the post; or follows it, but
+  the mention was left on the status card of the post named, since
+  Discord refused to edit it away, with why; or there was nothing to
+  follow: the event is not one a reader acting for no Person sees (a
+  draft, or gone), it is cancelled, no Person has the PersonId, or the
+  Person has no Discord account.
+  """
+  @type outcome ::
+          :followed
+          | {:mention_left, post_id :: String.t(), reason :: term()}
+          | :not_published
+          | :cancelled
+          | :no_person
+          | :no_discord_account
+
+  @typedoc """
+  Why a follow failed: the post recorded is gone from Discord (a
+  moderator deleted it, or its status card); the step the server or
+  Discord refused, and why; a failure that may pass with no time left to
+  retry; or why the drawing of the post it handed over failed.
+  """
+  @type failure ::
+          {:post_gone, post_id :: String.t()}
+          | {:read_event | :read_discord_account | :mention | :reopen_post, reason :: term()}
+          | {:no_time_to_retry, failure()}
+          | DrawEventPost.failure()
+
   @doc """
   Makes the Person `person_id` follow the post of the event `event_id`
-  with `ports`, those of `Bot.Discord.Application.DrawEventPost`.
+  with `ports`, those of `Bot.Discord.Application.DrawEventPost`, whose
+  server also reads the Person's Discord account
+  (`c:Bot.Discord.Application.Server.get_person_discord_account/1`).
   """
   @spec run(DrawEventPost.ports(), String.t(), String.t()) ::
-          {:ok,
-           :followed
-           | {:mention_left, String.t(), term()}
-           | :not_published
-           | :cancelled
-           | :no_person
-           | :no_discord_account}
-          | {:error,
-             {:read_event | :read_discord_account | :mention | :reopen_post, term()}
-             | {:post_gone, String.t()}}
+          {:ok, outcome()} | {:error, failure()}
   def run(ports, event_id, person_id) do
     case follow_with_retry(ports, event_id, person_id) do
       :draw_post -> draw_then_follow(ports, event_id, person_id)
@@ -36,7 +99,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
 
   # Every handler for an event makes sure its post exists: an event with
   # no post recorded has its whole post drawn, which finds it or creates
-  # it and records it, before the Person follows it.
+  # it and records it, before the Person follows it. The drawing records
+  # the post, so the follow after it finds it recorded.
   defp draw_then_follow(ports, event_id, person_id) do
     with {:ok, _drawn} <- DrawEventPost.run(ports, event_id) do
       ports
