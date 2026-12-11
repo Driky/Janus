@@ -83,7 +83,14 @@ defmodule ServerWeb.EventBody do
   The `EventSchedule` body of `schedule`, null for an event with no start
   yet.
   """
-  @spec schedule(Schedule.t() | nil) :: map() | nil
+  @spec schedule(Schedule.t() | nil) ::
+          %{
+            starts_at: String.t(),
+            ends_at: String.t(),
+            time_zone: String.t(),
+            duration_minutes: pos_integer()
+          }
+          | nil
   def schedule(nil), do: nil
 
   def schedule(schedule) do
