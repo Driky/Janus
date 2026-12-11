@@ -43,7 +43,7 @@ defmodule Server.EventPlanning.Domain.EventStatus do
   The statuses in which an event takes a declaration of interest: published,
   and before Took place, and not cancelled.
   """
-  @spec taking_interest() :: [t(), ...]
+  @spec taking_interest() :: [:gauging_interest | :picking_a_date | :scheduled, ...]
   def taking_interest, do: @taking_interest
 
   @doc "Every status, in the lifecycle's order, Cancelled last."

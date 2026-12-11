@@ -82,22 +82,24 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
 
     result =
       DomainEvents.transact(fn ->
-        if takes_interest?(participation.event_id) do
-          case Repo.insert_all(ParticipationRecord, [row],
-                 on_conflict: :nothing,
-                 conflict_target: [:event_id, :person_id]
-               ) do
-            {1, nil} -> {:ok, :stored, events}
-            {0, nil} -> {:error, :participation_exists}
-          end
-        else
-          {:error, :no_longer_open}
-        end
+        if takes_interest?(participation.event_id),
+          do: insert(row, events),
+          else: {:error, :no_longer_open}
       end)
 
     case result do
       {:ok, :stored, _published} -> :ok
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp insert(row, events) do
+    case Repo.insert_all(ParticipationRecord, [row],
+           on_conflict: :nothing,
+           conflict_target: [:event_id, :person_id]
+         ) do
+      {1, nil} -> {:ok, :stored, events}
+      {0, nil} -> {:error, :participation_exists}
     end
   end
 
