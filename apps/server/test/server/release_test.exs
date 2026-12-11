@@ -397,6 +397,33 @@ defmodule Server.ReleaseTest do
     assert output == expected_output
   end
 
+  # A held record crashed nothing: the listing says why it is parked, and
+  # behind which frozen Event.
+  @tag :capture_log
+  test "parked_stream_messages prints a held record as held back while its Event is frozen" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    gathering_id = Ecto.UUID.generate()
+    error = "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
+    head = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+    behind = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+    {:ok, _frozen} = FrozenEvents.freeze(consumer, Position.of(head), gathering_id, error)
+    {:ok, :held} = FrozenEvents.hold(consumer, Position.of(behind), gathering_id)
+    [_head, held] = ParkedStreamMessages.list(consumer: consumer)
+
+    expected_line =
+      "- bot #{Position.to_string(Position.of(behind))}: RosterChanged, envelope ID " <>
+        "#{behind.event_id}, about Event #{gathering_id}; open, held back at " <>
+        "#{DateTime.to_iso8601(held.parked_at)} while Event #{gathering_id} is frozen for " <>
+        "bot, 0 replays; error: none\n"
+
+    output = capture_io(fn -> Release.parked_stream_messages(consumer) end)
+
+    assert output =~ expected_line
+  end
+
   defp record!(event) do
     {:ok, [published]} = Server.Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     published
