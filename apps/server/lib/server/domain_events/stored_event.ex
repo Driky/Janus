@@ -8,6 +8,11 @@ defmodule Server.DomainEvents.StoredEvent do
   Event), `type` (its name on the wire), `occurred_at` and `payload`, the JSON object its
   `Server.DomainEvents.Contract` gave it, with string keys.
 
+  `early` is true for a domain event `Server.DomainEvents.Feed` read
+  before a domain event of the same Event with a lower Event version,
+  which comes later in the outbox's order; false otherwise, and for one
+  read any other way.
+
   Unlike `Server.DomainEvents.Published`, it carries no domain event struct:
   a reader of the outbox only has what the row holds. `about_event/1` reads
   from its payload the Event it is about, the one place that rule lives,
@@ -23,7 +28,7 @@ defmodule Server.DomainEvents.StoredEvent do
     :occurred_at,
     :payload
   ]
-  defstruct @enforce_keys
+  defstruct @enforce_keys ++ [early: false]
 
   @type t :: %__MODULE__{
           transaction_id: non_neg_integer(),
@@ -32,7 +37,8 @@ defmodule Server.DomainEvents.StoredEvent do
           event_version: pos_integer() | nil,
           type: String.t(),
           occurred_at: DateTime.t(),
-          payload: map()
+          payload: map(),
+          early: boolean()
         }
 
   @doc """

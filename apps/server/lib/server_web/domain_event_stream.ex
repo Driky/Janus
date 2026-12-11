@@ -578,7 +578,7 @@ defmodule ServerWeb.DomainEventStream do
   @spec send_event(state(), StoredEvent.t(), MapSet.t(Ecto.UUID.t())) :: step()
   defp send_event(state, %StoredEvent{} = event, frozen) do
     if MapSet.member?(state.wire_types, event.type) do
-      with {:ok, state} <- write(state, message(event, frozen)),
+      with {:ok, state} <- write(state, message(state, event, frozen)),
            do: {:ok, %{state | client_position: Position.of(event)}}
     else
       Logger.warning(
@@ -590,11 +590,13 @@ defmodule ServerWeb.DomainEventStream do
     end
   end
 
-  # A domain event about an Event frozen for the consumer goes out as
-  # event: held, so the consumer holds it back rather than handle it.
-  defp message(%StoredEvent{} = event, frozen) do
+  # A domain event about an Event frozen for the consumer, or an early one,
+  # goes out as event: held, so the consumer holds it back rather than
+  # handle it. A stream for no consumer holds nothing back: it has no
+  # frozen Events and no checkpoint to hold at.
+  defp message(state, %StoredEvent{} = event, frozen) do
     [
-      kind(event, frozen),
+      kind(state, event, frozen),
       "id: ",
       event_id(Position.of(event)),
       "\ndata: ",
@@ -603,8 +605,10 @@ defmodule ServerWeb.DomainEventStream do
     ]
   end
 
-  defp kind(event, frozen) do
-    if MapSet.member?(frozen, StoredEvent.about_event(event.payload)),
+  defp kind(%{consumer: nil}, _event, _frozen), do: []
+
+  defp kind(_state, event, frozen) do
+    if MapSet.member?(frozen, StoredEvent.about_event(event.payload)) or event.early,
       do: "event: held\n",
       else: []
   end

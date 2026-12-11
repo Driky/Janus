@@ -19,10 +19,12 @@ defmodule Server.DomainEvents.Feed do
   can come before a domain event that caused it, when its transaction took
   its ID before the other one committed (a command that wrote first, then
   read what another command committed and recorded a domain event because of
-  it). The domain events of one transaction keep their order. A consumer
-  must not infer cause from the order of domain events of different
-  transactions; the bot's handlers redraw the current state and deduplicate
-  on the envelope ID, so they are unaffected.
+  it). The domain events of one transaction keep their order. The order in
+  which an Event changed is its Event version, which each domain event
+  about an Event carries: a row read before a row of the same Event with a
+  lower version is early, which each read says, and the domain event
+  stream holds it back so the server restores the Event's order (see
+  `Server.DomainEvents.FrozenEvents`).
 
   A reader only gets rows past the visibility horizon: rows whose
   transaction ID is below the `xmin` of the reading statement's own
@@ -88,6 +90,13 @@ defmodule Server.DomainEvents.Feed do
   # sequence is cast in the CASE, its first use in the statement: bare,
   # Postgres would type it as an integer, too small for a bigint.
   #
+  # Each row comes with whether it is early: a row of the same Event with
+  # a lower Event version sits at a later position, one more probe of the
+  # outbox's index on the Event and its version
+  # (outbox_event_version_index). Once a row is visible that is fixed:
+  # every lower version of its Event committed before its transaction
+  # advanced the version, so it is visible too, to every reader alike.
+  #
   # The page joins the one row of the horizon, so a read that finds
   # nothing still returns the horizon. The horizon's column is not named
   # xmin: every row has a system column of that name.
@@ -118,6 +127,12 @@ defmodule Server.DomainEvents.Feed do
      LIMIT $3)
   )
   SELECT horizon.snapshot_xmin, horizon.held_back,
+    EXISTS (
+      SELECT FROM domain_events.outbox AS lower
+      WHERE lower.payload->>'event_id' = page.payload->>'event_id'
+        AND lower.event_version < page.event_version
+        AND (lower.transaction_id, lower.sequence) > (page.transaction_id, page.sequence)
+    ) AS early,
     page.transaction_id, page.sequence, page.event_id, page.event_version, page.type,
     page.occurred_at, page.payload
   FROM horizon LEFT JOIN page ON true
@@ -153,7 +168,9 @@ defmodule Server.DomainEvents.Feed do
   The domain events past `position`, in `(transaction_id, sequence)` order, at
   most `limit` of them, and only those past the visibility horizon (see
   the moduledoc), with what the read says of the horizon
-  (`t:horizon/0`).
+  (`t:horizon/0`). Each says whether it is early (`StoredEvent`'s
+  `early`): a domain event of the same Event with a lower Event version
+  comes after it in this order.
 
   A reader that resumes from the position of the last domain event it
   handled never misses one. Sequences can be missing (a rolled-back append),
@@ -166,7 +183,7 @@ defmodule Server.DomainEvents.Feed do
   """
   @spec list_after(Position.t(), pos_integer()) :: {[StoredEvent.t()], horizon()}
   def list_after(%Position{transaction_id: transaction_id, sequence: sequence}, limit) do
-    %{columns: [_xmin, _held_back | columns], rows: rows} =
+    %{columns: [_xmin, _held_back, _early | columns], rows: rows} =
       Repo.query!(@list_after, [transaction_id, sequence, limit])
 
     [[xmin, held_back? | _first_row] | _more_rows] = rows
@@ -174,9 +191,9 @@ defmodule Server.DomainEvents.Feed do
     # A read that finds nothing still returns the horizon, on a row
     # without an outbox row.
     events =
-      for [_xmin, _held_back | [transaction_id | _rest] = row] <- rows,
+      for [_xmin, _held_back, early? | [transaction_id | _rest] = row] <- rows,
           transaction_id != nil,
-          do: stored_event(Repo.load(OutboxRow, {columns, row}))
+          do: %{stored_event(Repo.load(OutboxRow, {columns, row})) | early: early?}
 
     {events, horizon(held_back?, xmin)}
   end
