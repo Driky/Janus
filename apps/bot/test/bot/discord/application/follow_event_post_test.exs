@@ -221,6 +221,31 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
              {:error, {:reopen_post, refusal}}
   end
 
+  # A moderator deleted the post, or its status card, which can never be
+  # edited again, and the reference is first writer wins, so no other post
+  # can be recorded: the Person cannot follow the post. The follow fails,
+  # naming the post, so the frozen Event shows the Janus admin what is
+  # wrong.
+  for {label, refusal} <- [
+        {"the post", :unknown_channel},
+        {"the status card", :unknown_message}
+      ] do
+    test "fails, naming the post gone, when Discord no longer has #{label}" do
+      stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+      stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+        {:ok, @discord_user_id}
+      end)
+
+      expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+        {:error, unquote(refusal)}
+      end)
+
+      assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+               {:error, {:post_gone, @post_id}}
+    end
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
