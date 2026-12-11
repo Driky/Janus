@@ -12,6 +12,7 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.Event
 
   # Never renamed: a form a member has open carries it, and Discord hands it
   # back with the submission (see the README's "Buttons"). The Draft again
@@ -203,11 +204,8 @@ defmodule Bot.Discord.Domain.DraftEventForm do
           time_zone: String.t()
         }
 
-  @typedoc """
-  How the event starts: a fixed date, or a call for interest, to see who
-  would come before the date is fixed, with a tentative date or none.
-  """
-  @type mode :: :fixed_date | :call_for_interest
+  @typedoc "The mode of the event the form drafts (see `t:Bot.Discord.Domain.Event.mode/0`)."
+  @type mode :: Event.mode()
 
   @typedoc """
   The draft a submitted form asks for: the title and description as typed

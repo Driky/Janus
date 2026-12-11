@@ -72,7 +72,7 @@ defmodule Bot.Discord.Domain.StatusCard do
       title: EventCard.title(event.title),
       description: EventCard.description(event.description),
       fields:
-        schedule_fields(event.schedule) ++
+        schedule_fields(event.mode, event.schedule) ++
           [
             EventCard.field("Interested", Integer.to_string(event.interested_count)),
             EventCard.field("Organizers", organizers(event.organizers))
@@ -106,8 +106,10 @@ defmodule Bot.Discord.Domain.StatusCard do
     %{label: label, button_id: button_id}
   end
 
-  defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
-  defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
+  defp schedule_fields(_mode, nil), do: [EventCard.field("When", "No date yet.")]
+
+  defp schedule_fields(mode, %EventSchedule{} = schedule),
+    do: EventCard.schedule_fields(mode, schedule)
 
   # The server leaves out an organizer whose Person is gone, so it can name
   # none, and Discord refuses a field with an empty value.

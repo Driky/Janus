@@ -9,7 +9,6 @@ defmodule Bot.Discord.Domain.Event do
   organizers, in order, and how many participants are Interested in it.
   """
 
-  alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
@@ -24,12 +23,18 @@ defmodule Bot.Discord.Domain.Event do
                 interested_count: 0
               ]
 
+  @typedoc """
+  How the event starts: a fixed date, or a call for interest, to see who
+  would come before the date is fixed, whose date, if any, is tentative.
+  """
+  @type mode :: :fixed_date | :call_for_interest
+
   @type t :: %__MODULE__{
           event_id: String.t(),
           title: String.t(),
           description: String.t(),
           status: String.t(),
-          mode: DraftEventForm.mode(),
+          mode: mode(),
           schedule: EventSchedule.t() | nil,
           place: String.t() | nil,
           discord_server_id: String.t() | nil,

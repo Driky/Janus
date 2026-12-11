@@ -3,11 +3,13 @@ defmodule Bot.Discord.Domain.EventCard do
   What the setup card and the status card both write of an event, written
   once so the two cannot drift: its description, or a line saying it has
   none, and when it takes place, in its own time zone and in each
-  viewer's (Discord timestamp markup), and how long it lasts; and how a
+  viewer's (Discord timestamp markup), and how long it lasts, marked
+  tentative for a call for interest; and how a
   field lists people, so that it stays within Discord's limits.
   """
 
   alias Bot.Discord.Domain.DiscordText
+  alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.EventTime
 
@@ -100,19 +102,24 @@ defmodule Bot.Discord.Domain.EventCard do
   def field(name, value), do: %{name: name, value: DiscordText.cut(value, @max_field_value)}
 
   @doc """
-  The `When` and `Duration` fields of an event with a start: the start and
-  end in the event's zone, the start in each viewer's, and the duration.
-  An event with no start has neither, and each card says so its own way.
+  The `When` and `Duration` fields of an event in the mode `mode` with a
+  start: the start and end in the event's zone, the start in each
+  viewer's, and the duration. A call for interest's date is tentative, so
+  its fields are named `When (tentative)` and `Duration (tentative)`. An
+  event with no start has neither, and each card says so its own way.
   """
-  @spec schedule_fields(EventSchedule.t()) :: [field()]
-  def schedule_fields(%EventSchedule{} = schedule) do
+  @spec schedule_fields(Event.mode(), EventSchedule.t()) :: [field()]
+  def schedule_fields(mode, %EventSchedule{} = schedule) do
     [
       field(
-        "When",
+        "When" <> marking(mode),
         EventTime.local_span(schedule) <>
           "\nIn your time zone: " <> EventTime.start_for_viewer(schedule)
       ),
-      field("Duration", EventTime.duration(schedule.duration_minutes))
+      field("Duration" <> marking(mode), EventTime.duration(schedule.duration_minutes))
     ]
   end
+
+  defp marking(:fixed_date), do: ""
+  defp marking(:call_for_interest), do: " (tentative)"
 end

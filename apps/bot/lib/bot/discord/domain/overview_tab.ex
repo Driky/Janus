@@ -43,7 +43,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
     %{
       title: EventCard.title(event.title),
       fields:
-        schedule_fields(event.schedule) ++
+        schedule_fields(event.mode, event.schedule) ++
           [EventCard.field("Place", place(event.place))] ++
           roster_fields(view.roster) ++
           [EventCard.field("Your status", your_status(view.participation_status))],
@@ -84,8 +84,10 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # An event with no start yet, such as a call for interest, has nothing
   # to show in either zone, nor a duration. The date poll, which will have
   # no start either until its date is chosen, must revisit this.
-  defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
-  defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
+  defp schedule_fields(_mode, nil), do: [EventCard.field("When", "No date yet.")]
+
+  defp schedule_fields(mode, %EventSchedule{} = schedule),
+    do: EventCard.schedule_fields(mode, schedule)
 
   # Nothing sets a place yet, and Discord refuses a field whose value is
   # empty once trimmed, so a blank place is shown as none. A place longer
