@@ -66,6 +66,24 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     end
   end
 
+  # LIKE reads % and _ as wildcards and the backslash as its escape, so a
+  # name holding one would match titles that do not contain it.
+  for {label, name, title} <- [
+        {"a percent sign", "100%", "100 percent fun"},
+        {"an underscore", "a_b", "axb"},
+        {"a backslash", "a\\b", "ab"}
+      ] do
+    test "finds no event whose title only matches a name holding #{label} as a wildcard would",
+         %{discord_server_id: discord_server_id} do
+      _event = publish!(discord_server_id, unquote(title))
+      expected_event_ids = []
+
+      found = found_ids(discord_server_id, @reader_id, unquote(name))
+
+      assert found == expected_event_ids
+    end
+  end
+
   defp found_ids(discord_server_id, acting_person_id, name) do
     {:ok, found} = find(discord_server_id, acting_person_id, name)
     Enum.map(found, & &1.event.id)
