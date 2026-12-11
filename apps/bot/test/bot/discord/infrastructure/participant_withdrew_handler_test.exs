@@ -11,6 +11,8 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
   alias Bot.Discord.Infrastructure.ParticipantWithdrewHandler
   alias Janus.Client.ParticipantWithdrew
   alias Janus.Client.ParticipantWithdrewData
+  alias Janus.Client.RosterChanged
+  alias Janus.Client.RosterChangedData
 
   setup :set_mox_private
   setup :verify_on_exit!
@@ -63,6 +65,25 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
   # freezes the Event and the server retries it.
   test "is critical" do
     assert ParticipantWithdrewHandler.critical?()
+  end
+
+  # The stream hands every domain event to every handler; the
+  # RosterChanged recorded after ParticipantWithdrew has the status card
+  # redrawn by its own handler. Any server or Discord call fails the test,
+  # since the mocks have no expectation.
+  test "leaves every other domain event alone, posting nothing" do
+    roster_changed = %RosterChanged{
+      id: "0193f1a2-7b3c-7def-8123-000000000002",
+      event_id: @event_id,
+      event_version: 8,
+      type: "RosterChanged",
+      occurred_at: ~U[2026-12-01 18:30:00Z],
+      data: %RosterChangedData{event_id: @event_id}
+    }
+
+    expect(Bot.ServerMock, :get_event, 0, fn _event_id, _person_id -> {:ok, event()} end)
+
+    assert ParticipantWithdrewHandler.handle_event(roster_changed) == :ok
   end
 
   defp withdrew do
