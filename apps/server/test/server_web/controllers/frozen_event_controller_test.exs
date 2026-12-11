@@ -7,6 +7,7 @@ defmodule ServerWeb.FrozenEventControllerTest do
   # Freezing logs a warning, which these tests do not check.
   @moduletag :capture_log
 
+  import Ecto.Query, only: [from: 2]
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents.{
@@ -150,6 +151,86 @@ defmodule ServerWeb.FrozenEventControllerTest do
                  {:none, []}
       end
 
+      # The outbox row at the position deleted by hand (the checkpoint holds
+      # retention back from it) says nothing about the Event: the client's
+      # word is taken, and the stream message is held for its Event.
+      test "takes the client's Event when the outbox row at the position is gone", %{conn: conn} do
+        consumer = "bot"
+        gathering_id = Ecto.UUID.generate()
+        {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+        gone = record!(gathering_id)
+        :ok = delete_outbox_row!(gone)
+
+        body =
+          Map.merge(
+            %{"position" => Position.to_string(gone), "event_id" => gathering_id},
+            unquote(Macro.escape(extra))
+          )
+
+        expected_status = 200
+
+        conn = post_json(conn, "/api/domain-events/consumers/#{consumer}/#{unquote(path)}", body)
+
+        held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: gone.sequence)
+
+        assert {conn.status, held.reason, held.frozen_event_id} ==
+                 {expected_status, "held", frozen.id}
+      end
+
+      # A domain event about no Event cannot be held back for one: the
+      # refusal says the stream message is about no Event.
+      test "answers 422 to a stream message about no Event, saying so", %{conn: conn} do
+        consumer = "bot"
+        token = Position.to_string(record!(WireEvent.new("EventPublished", %{})))
+        expected_message = "the stream message at this position is about no Event, not this one"
+
+        body =
+          Map.merge(
+            %{"position" => token, "event_id" => Ecto.UUID.generate()},
+            unquote(Macro.escape(extra))
+          )
+
+        expected_status = 422
+
+        conn = post_json(conn, "/api/domain-events/consumers/#{consumer}/#{unquote(path)}", body)
+
+        assert %{
+                 "errors" => %{
+                   "fields" => [%{"pointer" => "/event_id", "message" => ^expected_message}]
+                 }
+               } = json_response(conn, expected_status)
+
+        assert Repo.all(ParkedStreamMessageRow) == []
+      end
+
+      # A UUID names one Event whatever the case of its hex digits.
+      test "takes an upper-case Event ID that names the Event the stream message is about", %{
+        conn: conn
+      } do
+        consumer = "bot"
+        gathering_id = Ecto.UUID.generate()
+        {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+        position = record!(gathering_id)
+
+        body =
+          Map.merge(
+            %{
+              "position" => Position.to_string(position),
+              "event_id" => String.upcase(gathering_id)
+            },
+            unquote(Macro.escape(extra))
+          )
+
+        expected_status = 200
+
+        conn = post_json(conn, "/api/domain-events/consumers/#{consumer}/#{unquote(path)}", body)
+
+        held =
+          Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: position.sequence)
+
+        assert {conn.status, held.frozen_event_id} == {expected_status, frozen.id}
+      end
+
       test "answers the 400 the API spec describes to a position of another database, saving nothing",
            %{conn: conn} do
         consumer = "bot"
@@ -172,12 +253,26 @@ defmodule ServerWeb.FrozenEventControllerTest do
     end
   end
 
-  # Records one RosterChanged about the Event `gathering_id` and returns its
-  # position.
-  defp record!(gathering_id) do
-    event = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
+  # Records one RosterChanged about the Event `gathering_id`, or the domain
+  # event `event`, and returns its position.
+  defp record!(%WireEvent{} = event) do
     {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     Position.of(published)
+  end
+
+  defp record!(gathering_id),
+    do: record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+
+  # Deletes the outbox row at `position`, as a Janus admin could by hand.
+  defp delete_outbox_row!(position) do
+    {1, _rows} =
+      Repo.delete_all(
+        from row in Server.DomainEvents.OutboxRow,
+          where:
+            row.transaction_id == ^position.transaction_id and row.sequence == ^position.sequence
+      )
+
+    :ok
   end
 
   defp hold(conn, consumer, token, gathering_id) do
