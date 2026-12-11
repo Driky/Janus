@@ -146,6 +146,29 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButtonTest do
     end
   end
 
+  # A refusal (a wrong API token, a Person gone, a conflict this bot does
+  # not know) does not pass with time, so the member is not told to click
+  # again but to ask whoever runs the bot.
+  test "leaves the tab as it is, says privately that it could not record the withdrawal, and ends refused as rejected, when the server refuses" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: WithdrawReply.not_recorded(), flags: 64}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :withdraw_participation, fn _event_id, _person_id ->
+      {:error, :rejected}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert ended == {:refused, :rejected}
+  end
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :withdraw_participation, fn _event_id, _person_id ->
