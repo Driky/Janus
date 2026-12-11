@@ -238,7 +238,7 @@ defmodule Bot.Discord.Domain.EventList do
   defp option(%EventListEntry{} = entry) do
     %{
       label: DiscordText.cut(entry.title, @max_option),
-      description: date(entry.mode, entry.schedule) <> " · " <> in_words(entry.status),
+      description: date(entry.schedule) <> " · " <> in_words(entry.status),
       value: entry.event_id
     }
   end
@@ -246,7 +246,7 @@ defmodule Bot.Discord.Domain.EventList do
   defp field(%EventListEntry{} = entry) do
     EventCard.field(
       DiscordText.escape_markdown_within(entry.title, @max_name),
-      starts(entry.mode, entry.schedule) <>
+      starts(entry.schedule) <>
         "\n" <>
         in_words(entry.status) <> " · Your status: " <> your_status(entry.participation_status)
     )
@@ -254,14 +254,14 @@ defmodule Bot.Discord.Domain.EventList do
 
   # A call for interest with no date yet, or a date poll still open, has
   # no start.
-  defp starts(_mode, nil = _schedule), do: "No date yet"
+  defp starts(nil = _schedule), do: "No date yet"
 
-  # A call for interest's date is tentative, marked as every card marks
-  # it (`EventCard.marking/1`).
-  defp starts(mode, schedule), do: EventTime.start_for_viewer(schedule) <> EventCard.marking(mode)
+  # A tentative date, a call for interest's until its date is set, is
+  # marked as every card marks it (`EventCard.marking/1`).
+  defp starts(schedule), do: EventTime.start_for_viewer(schedule) <> EventCard.marking(schedule)
 
-  defp date(_mode, nil = _schedule), do: "No date yet"
-  defp date(mode, schedule), do: EventTime.local_date(schedule) <> EventCard.marking(mode)
+  defp date(nil = _schedule), do: "No date yet"
+  defp date(schedule), do: EventTime.local_date(schedule) <> EventCard.marking(schedule)
 
   # A Declined viewer answered Can't make it, and is told so in the
   # words of the button, as the Overview tab tells them.

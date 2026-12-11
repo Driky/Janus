@@ -172,28 +172,23 @@ defmodule Bot.Discord.Domain.EventCard do
   def schedule_fields(%EventSchedule{} = schedule) do
     [
       field(
-        "When" <> tentative_marking(schedule),
+        "When" <> marking(schedule),
         EventTime.local_span(schedule) <>
           "\nIn your time zone: " <> EventTime.start_for_viewer(schedule)
       ),
       field(
-        "Duration" <> tentative_marking(schedule),
+        "Duration" <> marking(schedule),
         EventTime.duration(schedule.duration_minutes)
       )
     ]
   end
 
-  # What follows a date: ` (tentative)` for a tentative one, as the server
-  # says it is, nothing for a fixed one.
-  defp tentative_marking(%EventSchedule{tentative: true}), do: " (tentative)"
-  defp tentative_marking(%EventSchedule{tentative: false}), do: ""
-
   @doc """
-  What follows a date of an event in the mode `mode`: nothing for a
-  fixed date, ` (tentative)` for a call for interest, whose date may
-  still move.
+  What follows the date of `schedule` wherever it is shown: ` (tentative)`
+  for a tentative date, as the server says it is (a call for interest's,
+  until its date is set), nothing for a fixed one.
   """
-  @spec marking(Event.mode()) :: String.t()
-  def marking(:fixed_date), do: ""
-  def marking(:call_for_interest), do: " (tentative)"
+  @spec marking(EventSchedule.t()) :: String.t()
+  def marking(%EventSchedule{tentative: true}), do: " (tentative)"
+  def marking(%EventSchedule{tentative: false}), do: ""
 end

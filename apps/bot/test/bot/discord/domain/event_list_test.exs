@@ -13,6 +13,15 @@ defmodule Bot.Discord.Domain.EventListTest do
 
   # The lists already shown carry these custom IDs, so they are never
   # renamed: the other tests name them through the functions.
+  # A call for interest's date, which the server says is tentative.
+  @tentative_schedule %EventSchedule{
+    starts_at: ~U[2026-12-12 18:00:00Z],
+    ends_at: ~U[2026-12-12 21:00:00Z],
+    time_zone: "Europe/Paris",
+    duration_minutes: 180,
+    tentative: true
+  }
+
   test "names its dropdown's and buttons' actions as the lists already shown carry them" do
     expected_actions = %{
       open: "open_listed_event",
@@ -77,6 +86,7 @@ defmodule Bot.Discord.Domain.EventListTest do
       entry(%{
         status: "gauging_interest",
         mode: :call_for_interest,
+        schedule: @tentative_schedule,
         participation_status: "interested"
       })
 
@@ -173,7 +183,7 @@ defmodule Bot.Discord.Domain.EventListTest do
 
   for {label, fields, expected_description} <- [
         {"a call for interest's date as tentative",
-         %{status: "gauging_interest", mode: :call_for_interest},
+         %{status: "gauging_interest", mode: :call_for_interest, schedule: @tentative_schedule},
          "Sat 12 Dec 2026 (tentative) · Gauging interest"},
         {"an event with no start yet as having no date",
          %{status: "gauging_interest", mode: :call_for_interest, schedule: nil},

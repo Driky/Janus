@@ -55,7 +55,7 @@ defmodule Bot.Discord.Domain.EventChoice do
   def choice(%EventListEntry{event_id: event_id, title: title} = entry) do
     suffix =
       Enum.map_join(
-        [date(entry.mode, entry.schedule) | status(entry.status)],
+        [date(entry.schedule) | status(entry.status)],
         &(@separator <> &1)
       )
 
@@ -73,9 +73,9 @@ defmodule Bot.Discord.Domain.EventChoice do
 
   # A call for interest with no date yet, or a date poll still open, has
   # no start.
-  defp date(_mode, nil = _schedule), do: "no date"
+  defp date(nil = _schedule), do: "no date"
 
-  # A call for interest's date is tentative, marked as every card marks
-  # it (`EventCard.marking/1`).
-  defp date(mode, schedule), do: EventTime.local_date(schedule) <> EventCard.marking(mode)
+  # A tentative date, a call for interest's until its date is set, is
+  # marked as every card marks it (`EventCard.marking/1`).
+  defp date(schedule), do: EventTime.local_date(schedule) <> EventCard.marking(schedule)
 end
