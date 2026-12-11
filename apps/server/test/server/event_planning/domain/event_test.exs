@@ -365,6 +365,18 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert recorded == expected_recorded
   end
 
+  # An event under way has not taken place yet. An end at the current
+  # instant has not passed, as a start at it has not.
+  for {label, seconds_from_end} <- [{"while it is under way", -1}, {"at its end", 0}] do
+    test "refuses to mark a scheduled event as took place #{label}, recording nothing" do
+      {event, _event_drafted} = draft()
+      scheduled = %{event | status: :scheduled}
+      now = DateTime.add(Schedule.ends_at(@schedule), unquote(seconds_from_end), :second)
+
+      assert Event.mark_took_place(scheduled, now) == {:error, :not_ended}
+    end
+  end
+
   # The invariants the table's checks hold too: a forum post reference
   # exactly once the event was published, cancelled or not, and its first
   # post kept whatever is recorded after it. Each command answers as a
