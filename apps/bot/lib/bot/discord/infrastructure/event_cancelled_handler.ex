@@ -24,4 +24,6 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
       failed
     end
   end
+
+  def handle_event(_domain_event), do: :ok
 end
