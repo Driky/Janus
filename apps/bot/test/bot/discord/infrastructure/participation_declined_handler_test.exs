@@ -35,7 +35,7 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
   test "hands the change to the status card edits, returning before the card is redrawn" do
     test_pid = self()
 
-    redraw = fn event_id ->
+    redraw = fn event_id, _missing_post ->
       send(test_pid, {:redrawing, event_id})
 
       receive do

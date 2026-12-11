@@ -854,7 +854,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
       _stream = start_stream(context, handlers: [Bot.CriticalDomainEventHandlerMock])
 
-      assert_receive {:"$gen_cast", {:mark, ^gathering_id}}, @network_wait
+      assert_receive {:"$gen_cast", {:mark, ^gathering_id, :draw}}, @network_wait
       finish(context)
     end
   end
@@ -956,7 +956,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
       stream = start_stream(context, [])
 
-      assert_receive {:"$gen_cast", {:mark, ^gathering_id}}, @network_wait
+      assert_receive {:"$gen_cast", {:mark, ^gathering_id, :draw}}, @network_wait
       finish(context)
       refute_received {:saved, _position}
 

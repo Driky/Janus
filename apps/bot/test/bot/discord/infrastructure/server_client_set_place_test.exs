@@ -30,7 +30,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
                          "discord_user_id" => "80351110224678912"
                        }
                      ],
-                     "participation_counts" => %{"interested" => 0}
+                     "participation_counts" => %{
+                       "going" => 0,
+                       "interested" => 0,
+                       "declined" => 0
+                     },
+                     "frozen" => false
                    })
 
   setup do
