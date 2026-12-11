@@ -38,6 +38,29 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
     assert versions(event.id.value) == expected_versions
   end
 
+  test "advances the Event version by one per domain event of a participation's change of status" do
+    event = publish!()
+    interested = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+
+    :ok =
+      EctoParticipationRepository.add(interested, [
+        %InterestDeclared{event_id: event.id, person_id: @person_id},
+        %RosterChanged{event_id: event.id}
+      ])
+
+    confirmed = [
+      %AttendanceConfirmed{event_id: event.id, person_id: @person_id},
+      %RosterChanged{event_id: event.id}
+    ]
+
+    expected_versions = {6, [1, 2, 3, 4, 5, 6]}
+
+    :ok =
+      EctoParticipationRepository.update(%{interested | status: :going}, :interested, confirmed)
+
+    assert versions(event.id.value) == expected_versions
+  end
+
   # A declaration of interest reads the event before it stores the
   # participation: a cancel committed in between must not let the
   # participation and its domain events land on an event that is off.
