@@ -146,9 +146,17 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   @doc """
   What the organizer is told, privately, once `event` is cancelled: it is
-  off, and the setup card, another message, shows it once refreshed.
+  off, which everyone will see once it was published, while a draft
+  cancelled before it was published, which keeps no forum post
+  reference, is discarded and nobody else ever sees it; and the setup
+  card, another message, shows it once refreshed.
   """
   @spec cancelled(Event.t()) :: String.t()
+  def cancelled(%Event{title: title, forum_post: nil}),
+    do:
+      "#{title} is cancelled: the draft is discarded, and nobody else ever sees it. " <>
+        "Refresh the setup card to see it."
+
   def cancelled(%Event{title: title}),
     do:
       "#{title} is cancelled: everyone will see it is off. " <>

@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
   import Mox
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRouter
 
@@ -28,10 +29,10 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
   end
 
   # The click updates the confirmation it sits on (a deferred update,
-  # type 6): the server cancels for the Person who clicked, stated alone,
-  # since no role in the Discord server makes anyone an organizer, and the
-  # confirmation becomes a line saying the event is cancelled, with no
-  # button left. The bot draws the post from EventCancelled, not here.
+  # type 6): the server cancels the published event for the Person who
+  # clicked, stated alone, since no role in the Discord server makes
+  # anyone an organizer, and the confirmation becomes a line saying the
+  # event is cancelled, with no button left. The bot draws the post from EventCancelled, not here.
   test "cancels the event for the Person who clicked, says so in place of the confirmation and ends done" do
     interaction = button_interaction(@custom_id)
     expected_acknowledgement = %{type: 6}
@@ -215,7 +216,11 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
       description: "Bring something to share.",
       status: "cancelled",
       mode: :call_for_interest,
-      schedule: nil
+      schedule: nil,
+      forum_post: %EventForumPost{
+        forum_channel_id: "1578694137836732426",
+        post_id: "1578694137836732500"
+      }
     }
   end
 end
