@@ -90,11 +90,14 @@ defmodule Bot.Discord.Application.FollowEventPost do
           | :no_discord_account
 
   @typedoc """
-  Why a follow failed: the step the server or Discord refused, and why; a failure that may pass with no time left to
+  Why a follow failed: the server names no post for the event once its
+  post was drawn (`:post_not_recorded`); the step the server or Discord
+  refused, and why; a failure that may pass with no time left to
   retry; or why the drawing of the post it handed over failed.
   """
   @type failure ::
-          {:read_event | :read_discord_account | :mention | :reopen_post, reason :: term()}
+          :post_not_recorded
+          | {:read_event | :read_discord_account | :mention | :reopen_post, reason :: term()}
           | {:no_time_to_retry, failure()}
           | DrawEventPost.failure()
 
@@ -117,9 +120,11 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # the post, so the follow after it finds it recorded.
   defp draw_then_follow(ports, event_id, person_id) do
     with {:ok, _drawn} <- DrawEventPost.run(ports, event_id) do
-      ports
-      |> follow_with_retry(event_id, person_id)
-      |> cancelled_since(ports, event_id)
+      case follow_with_retry(ports, event_id, person_id) do
+        # The server should name the post the drawing recorded.
+        :draw_post -> {:error, :post_not_recorded}
+        result -> cancelled_since(result, ports, event_id)
+      end
     end
   end
 

@@ -367,7 +367,9 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
         {{:no_time_to_retry, {:read_event, :unavailable}},
          "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"},
         {{:read_discord_account, :rejected},
-         "the server failed at read_discord_account: :rejected"}
+         "the server failed at read_discord_account: :rejected"},
+        {:post_not_recorded,
+         "the server named no post for the event once its post was drawn and recorded; the retry of the frozen event follows again"}
       ] do
     test "says why a run failed: #{inspect(failure)}" do
       assert EventPosts.describe(unquote(Macro.escape(failure))) == unquote(expected)

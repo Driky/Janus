@@ -144,6 +144,11 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def describe({:no_status_tag, status}),
     do: "the event has no post yet and its status, #{status}, has no tag to create one with"
 
+  def describe(:post_not_recorded),
+    do:
+      "the server named no post for the event once its post was drawn and recorded; the " <>
+        "retry of the frozen event follows again"
+
   def describe({step, reason}) when step in [:read_event, :read_discord_account, :record_post],
     do: "the server failed at #{step}: #{inspect(reason)}"
 
