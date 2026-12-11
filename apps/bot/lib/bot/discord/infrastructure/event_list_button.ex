@@ -96,9 +96,31 @@ defmodule Bot.Discord.Infrastructure.EventListButton do
     message = %{content: EventList.not_redrawn(reason), flags: 64}
 
     # Nostrum answers {:ok} when it does not wait for the created message.
-    case discord_api().create_followup_message(interaction, message) do
-      {:ok} -> {:refused, reason}
-      {:ok, _message} -> {:refused, reason}
+    case DiscordCall.guarded(fn ->
+           discord_api().create_followup_message(interaction, message)
+         end) do
+      {:ok} ->
+        {:refused, reason}
+
+      {:ok, _message} ->
+        {:refused, reason}
+
+      {:error, why} ->
+        Logger.error(
+          "Could not say that the event list of the button interaction #{interaction.id} " <>
+            "was not updated: #{inspect(why)}"
+        )
+
+        {:answer_failed, {:refused, reason}}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that says the event list of the button interaction " <>
+            "#{interaction.id} was not updated crashed, so whether Discord got it is unknown: " <>
+            crash
+        )
+
+        {:answer_unknown, {:refused, reason}}
     end
   end
 
