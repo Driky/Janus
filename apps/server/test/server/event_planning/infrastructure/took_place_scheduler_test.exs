@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
 
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.FailingEventRepository
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.TookPlaceScheduler
@@ -49,6 +50,38 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
           TookPlaceScheduler.mark(now: @after_their_end, batch_size: @batch_size)
         end)
 
+      assert log =~ expected_line
+    end
+
+    # Postgres goes away after the first batch committed: the event marked
+    # before the read that failed is stored, so it is logged and counted
+    # all the same, beside the warning about the read.
+    test "logs and counts the events a run marked before a read failed" do
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [@marked_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      previous_level = Logger.level()
+      Logger.configure(level: :info)
+      on_exit(fn -> Logger.configure(level: previous_level) end)
+      batch_size = 1
+      reads_before = 1
+      read_failure = %DBConnection.ConnectionError{message: "the connection to Postgres was lost"}
+      _events = [publish!(), publish!()]
+      :ok = FailingEventRepository.fail_reading(reads_before, fn -> raise read_failure end)
+
+      expected_line =
+        "[info] marked 1 scheduled events as took place, their end having passed at " <>
+          DateTime.to_iso8601(@after_their_end)
+
+      log =
+        capture_log([level: :info], fn ->
+          TookPlaceScheduler.mark(
+            now: @after_their_end,
+            batch_size: batch_size,
+            events: FailingEventRepository
+          )
+        end)
+
+      assert_received {@marked_event, ^telemetry_ref, %{count: 1}, _metadata}
       assert log =~ expected_line
     end
 
