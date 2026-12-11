@@ -29,13 +29,17 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
     stub_guild_without_admin_rights()
   end
 
-  # The list stays as it is: the view opens in a new private reply, as
-  # Details and /event view open it, its Refresh included.
+  # The pick is acknowledged as an update of the list, which it does not
+  # replace: the view opens in a private follow-up, as Details and /event
+  # view show it, its Refresh included.
   test "opens the picker's personal event view of the event picked, privately, on its Overview tab, and ends done" do
     interaction = select_interaction(@custom_id, [@event_id])
     view = view(@discord_server_id)
-    expected_acknowledgement = %{type: 5, data: %{flags: 64}}
-    expected_edit = view |> OverviewTab.card() |> OverviewTabMessage.edit()
+    expected_acknowledgement = %{type: 6}
+
+    expected_follow_up =
+      view |> OverviewTab.card() |> OverviewTabMessage.edit() |> Map.put(:flags, 64)
+
     test_pid = self()
 
     expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
@@ -48,8 +52,8 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
       {:ok, view}
     end)
 
-    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
-      send(test_pid, {:edited, edit})
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
       {:ok, %{}}
     end)
 
@@ -60,7 +64,7 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
 
     assert_received {:acknowledged, ^expected_acknowledgement}
     assert_received {:read_for, @person_id}
-    assert_received {:edited, ^expected_edit}
+    assert_received {:followed_up, ^expected_follow_up}
     assert ended == :done
   end
 
@@ -69,14 +73,14 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
   # answered as an event no longer there, without asking the server.
   test "answers privately that the event is no longer available, and ends refused, for a value that is no event ID, without asking the server" do
     interaction = select_interaction(@custom_id, ["Picnic by the lake"])
-    expected_edit = %{content: OverviewTab.no_longer_available()}
+    expected_follow_up = %{content: OverviewTab.no_longer_available(), flags: 64}
     test_pid = self()
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
     expect(Bot.ServerMock, :get_personal_event_view, 0, fn _event_id, _person_id -> :unused end)
 
-    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
-      send(test_pid, {:edited, edit})
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
       {:ok, %{}}
     end)
 
@@ -85,7 +89,7 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
         Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
       end)
 
-    assert_received {:edited, ^expected_edit}
+    assert_received {:followed_up, ^expected_follow_up}
     assert ended == {:refused, :not_found}
   end
 
@@ -94,7 +98,7 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
   test "answers privately that the event is no longer available, and ends refused, for an event of another Discord server" do
     other_discord_server_id = "1100000000000000099"
     interaction = select_interaction(@custom_id, [@event_id])
-    expected_edit = %{content: OverviewTab.no_longer_available()}
+    expected_follow_up = %{content: OverviewTab.no_longer_available(), flags: 64}
     test_pid = self()
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
@@ -103,8 +107,8 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
       {:ok, view(other_discord_server_id)}
     end)
 
-    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
-      send(test_pid, {:edited, edit})
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
       {:ok, %{}}
     end)
 
@@ -113,12 +117,13 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
         Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
       end)
 
-    assert_received {:edited, ^expected_edit}
+    assert_received {:followed_up, ^expected_follow_up}
     assert ended == {:refused, :not_found}
   end
 
   # The list is a snapshot: by the pick, the server may find no event
-  # the member may see, or fail, as for Details.
+  # the member may see, or fail, answered as for Details, in a private
+  # follow-up.
   for {label, read, expected_content, expected_ending} <- [
         {"no event the member may see", {:error, :not_found},
          "This event is no longer available.", {:refused, :not_found}},
@@ -132,15 +137,15 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
     test "answers privately as Details does for #{label}" do
       interaction = select_interaction(@custom_id, [@event_id])
       read = unquote(Macro.escape(read))
-      expected_edit = %{content: unquote(expected_content)}
+      expected_follow_up = %{content: unquote(expected_content), flags: 64}
       expected_ending = unquote(Macro.escape(expected_ending))
       test_pid = self()
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
       stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id -> read end)
 
-      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
-        send(test_pid, {:edited, edit})
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
         {:ok, %{}}
       end)
 
@@ -149,7 +154,7 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
-      assert_received {:edited, ^expected_edit}
+      assert_received {:followed_up, ^expected_follow_up}
       assert ended == expected_ending
     end
   end
