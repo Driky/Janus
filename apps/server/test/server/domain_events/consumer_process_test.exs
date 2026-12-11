@@ -12,6 +12,9 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
   # Long enough that no poll comes during a test that waits for something
   # else to make the consumer read.
   @no_poll 60_000
+  # A PubSub no command announces its commits on, so a consumer
+  # subscribed to it is never woken.
+  @quiet_pubsub Server.DomainEvents.ConsumerProcessTest.QuietPubSub
 
   test "hands the domain events recorded before it started to its handler once it starts" do
     consumer = new_consumer()
@@ -41,6 +44,35 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
     pid =
       start_supervised!(
         {Consumer, consumer: consumer, handler: ConsumerSpy, poll_interval: @no_poll}
+      )
+
+    _state = :sys.get_state(pid)
+
+    {:ok, _note_ids, [written]} =
+      DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]))
+
+    expected_envelope_id = written.event_id
+
+    assert_receive {:handled, %{event_id: ^expected_envelope_id}}
+  end
+
+  # The wake-up is best effort: it reaches only the nodes connected to
+  # the one that committed, and none after a restart of the PubSub. The
+  # poll is what makes the consumer durable.
+  test "reads again at each poll interval with no wake-up" do
+    consumer = new_consumer()
+    notebook = new_notebook_reported()
+    poll_interval = 50
+    :ok = ConsumerPositions.save(consumer, Feed.last_position())
+    _pubsub = start_supervised!({Phoenix.PubSub, name: @quiet_pubsub})
+
+    pid =
+      start_supervised!(
+        {Consumer,
+         consumer: consumer,
+         handler: ConsumerSpy,
+         poll_interval: poll_interval,
+         pubsub: @quiet_pubsub}
       )
 
     _state = :sys.get_state(pid)
