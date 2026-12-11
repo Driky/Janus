@@ -1,6 +1,29 @@
 defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   @moduledoc """
-  Marks the scheduled events whose end has passed as took place.
+  Marks the scheduled events whose end, their start plus their duration,
+  has passed as took place, for the scheduler: no Person acts. Each event
+  becomes Took place and records `EventTookPlace` in the same
+  transaction, by `Server.EventPlanning.Domain.Event.mark_took_place/2`,
+  so the follow-ups it unlocks, such as remaining expenses, can start.
+  Only scheduled events are marked: an event gauging interest, a tentative
+  date included, picking a date, a draft, a cancelled event and one past
+  Took place never are.
+
+  A run reads the candidates through the repository a batch at a time,
+  oldest end first, each batch past the last event the one before read,
+  until a batch reads fewer than its size, and marks each event in a
+  transaction of its own. One whose marking fails (it raises, throws or
+  exits) does not stop the others: it is reported in the outcome, with
+  what it failed with, for the caller to log, and stays scheduled, so the
+  next run reads it again; the paging past it keeps this run from reading
+  it over and over.
+
+  The repository stores a mark only while the stored event is still
+  scheduled, with the date the run read, in one conditional statement: an
+  event another run marked first (two servers side by side during a
+  rolling deploy), a cancel took first, or whose date changed since the
+  read, is skipped, recording nothing, and counts neither as marked nor
+  as failed.
   """
 
   alias Server.EventPlanning.Domain.Event

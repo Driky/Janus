@@ -13,6 +13,10 @@ defmodule Server.EventPlanning.Domain.Event do
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`).
 
+  Once scheduled, it is marked as took place (`mark_took_place/2`) when
+  its end has passed, by the scheduler; cancelling it is refused from
+  then on.
+
   Its place, where it takes place as its organizers write it, is nil while
   none is set, and nothing sets one yet: the story that lets the
   organizers set it gives it its rules. The commitment deadline, settings
