@@ -138,6 +138,23 @@ defmodule Server.DomainEventsTest do
                {domain_event, event_version, event_version}
     end
 
+    # The guard that keeps a later command from forgetting the version: the
+    # command rolls back rather than record a domain event about an Event
+    # that no version orders.
+    test "rolls back a command that records a domain event about an Event without its Event version" do
+      notebook = Fixture.create_notebook!()
+      payload = %{"event_id" => Ecto.UUID.generate(), "notebook" => notebook}
+      advice = ~r/VersionedDomainEvent/
+
+      work = fn ->
+        Fixture.write_note(notebook, "Bring the tent")
+        {:ok, :recorded, [WireEvent.new("RosterChanged", payload)]}
+      end
+
+      assert_raise ArgumentError, advice, fn -> DomainEvents.transact(work) end
+      assert {Fixture.notes(notebook), Fixture.outbox(notebook)} == {[], []}
+    end
+
     test "gives each published domain event a UUIDv7 envelope ID" do
       notebook = Fixture.create_notebook!()
       uuid_version = 7
