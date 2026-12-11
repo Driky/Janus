@@ -44,6 +44,22 @@ defmodule Mix.Tasks.Api.DriftTest do
     assert_received {:mix_shell, :info, [^expected_message]}
   end
 
+  # A git hook sets GIT_DIR, absolute in a linked worktree, which would
+  # make git take the folder the task runs in as the root of the repository
+  # it names, so every generated file would read as deleted.
+  @tag :tmp_dir
+  test "compares with the repository that holds the folder even when GIT_DIR names it", %{
+    tmp_dir: tmp_dir
+  } do
+    expected_message = "The spec and the generated clients match the last commit."
+    server_directory = commit_repository(tmp_dir)
+    System.put_env("GIT_DIR", Path.join(tmp_dir, ".git"))
+
+    Drift.run([server_directory])
+
+    assert_received {:mix_shell, :info, [^expected_message]}
+  end
+
   @tag :tmp_dir
   test "fails and prints the diff when a committed file differs", %{tmp_dir: tmp_dir} do
     regenerated_spec = ~s({"openapi": "3.0.0", "paths": {}}\n)
