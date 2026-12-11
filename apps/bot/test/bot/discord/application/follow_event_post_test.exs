@@ -246,6 +246,25 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     end
   end
 
+  # A moderator deleted the post between the refused mention and the
+  # reopen: gone, as when the mention itself finds it gone.
+  test "fails, naming the post gone, when Discord no longer has the post it would reopen" do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> {:error, :unknown_channel} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+             {:error, {:post_gone, @post_id}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
