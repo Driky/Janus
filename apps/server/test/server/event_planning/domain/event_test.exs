@@ -33,6 +33,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
     duration: EventDuration.new!(180)
   }
   @now ~U[2026-12-06 12:00:00Z]
+  @forum_channel_id ChannelId.new!("1578694137836732401")
   @seconds_in_a_day 86_400
   @seconds_in_two_minutes 120
   # What the property's model knows of a fresh draft.
@@ -551,6 +552,29 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # A call for interest, published, then its date set, cancelled or set
+  # again, in any order: its date is fixed once, recording one
+  # EventScheduled at most, and only while it gauges interest; it stays
+  # tentative until then, and fixed from then on, whatever comes after.
+  property "fixes a call for interest's date at most once, tentative until then, whatever is asked" do
+    command = member_of([{:publish_call}, {:set_date}, {:cancel}])
+
+    check all commands <- list_of(command, max_length: 8) do
+      {event, _event_drafted} = draft(:call_for_interest)
+
+      {final, {_status, date_set?}} =
+        Enum.reduce(commands, {event, {:draft, false}}, fn command, {event, model} ->
+          {expected_outcome, model} = date_model(model, command)
+          result = apply_date_command(event, command)
+
+          assert outcome(result) == expected_outcome
+          {changed(event, result), model}
+        end)
+
+      assert {final.date_set, Event.tentative_date?(final)} == {date_set?, not date_set?}
+    end
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
@@ -727,6 +751,41 @@ defmodule Server.EventPlanning.Domain.EventTest do
   defp apply_command(event, {:mark_took_place, now}), do: Event.mark_took_place(event, now)
 
   defp apply_command(event, {:archive}), do: Event.archive(event)
+
+  defp apply_date_command(event, {:publish_call}) do
+    with {:ok, published, event_published} <- Event.publish(event, @forum_channel_id, @now),
+         do: {:ok, published, [event_published]}
+  end
+
+  defp apply_date_command(event, {:set_date}), do: Event.set_date(event, @schedule, @drafter)
+  defp apply_date_command(event, {:cancel}), do: Event.cancel(event, @drafter)
+
+  defp changed(_event, {:ok, changed, _recorded}), do: changed
+  defp changed(event, {:error, _reason}), do: event
+
+  # The model of a call for interest's date: its status, and whether its
+  # date was set.
+  defp date_model({:draft, date_set?}, {:publish_call}),
+    do: {{:ok, [EventPublished]}, {:gauging_interest, date_set?}}
+
+  defp date_model(model, {:publish_call}), do: {{:error, :not_a_draft}, model}
+
+  defp date_model({:gauging_interest, _date_set?}, {:set_date}),
+    do: {{:ok, [EventScheduled]}, {:scheduled, true}}
+
+  defp date_model({:draft, _date_set?} = model, {:set_date}),
+    do: {{:error, :not_published}, model}
+
+  defp date_model({:scheduled, _date_set?} = model, {:set_date}),
+    do: {{:error, :already_scheduled}, model}
+
+  defp date_model({:cancelled, _date_set?} = model, {:set_date}),
+    do: {{:error, :already_cancelled}, model}
+
+  defp date_model({:cancelled, _date_set?} = model, {:cancel}), do: {{:ok, []}, model}
+
+  defp date_model({_status, date_set?}, {:cancel}),
+    do: {{:ok, [EventCancelled]}, {:cancelled, date_set?}}
 
   defp outcome({:ok, _changed, recorded}), do: {:ok, Enum.map(recorded, & &1.__struct__)}
   defp outcome({:error, reason}), do: {:error, reason}
