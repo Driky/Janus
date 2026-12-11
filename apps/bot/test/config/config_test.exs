@@ -46,6 +46,19 @@ defmodule Bot.ConfigTest do
              expected_timeout
   end
 
+  # A claim of a confirm request outlasts the run, which the handler
+  # timeout ends, by 10 seconds for its last Discord requests to land
+  # (Nostrum holds a request up to 5 seconds on a 429), and ends before
+  # the server's first retry of a frozen Event, 30 seconds after a
+  # failure, so that retry resumes it rather than being held off.
+  test "holds a confirm request's claim 10 seconds past the handler timeout" do
+    margin = 10_000
+    handler_timeout = Application.fetch_env!(:bot, :domain_event_stream)[:handler_timeout]
+
+    assert Application.fetch_env!(:bot, :event_post)[:confirm_request_lease] ==
+             handler_timeout + margin
+  end
+
   # The rate-limit spike's finding: a forum post takes 1 edit per second
   # once its burst of 5 is spent, so a card is edited every 2 seconds at
   # most. The budget of 20 Discord requests a second, 40 percent of
