@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
@@ -172,6 +173,67 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       )
 
     assert {tally, stored, recorded} == {expected_results, expected_stored, expected_recorded}
+  end
+
+  # A participant clicking Going twice at once, or the bot and the web app:
+  # each confirmation reads the participation Interested, but the stored
+  # one changes from Interested once only, so one AttendanceConfirmed and
+  # one RosterChanged are recorded, in that order, and every confirmation
+  # is answered with the participant Going.
+  test "confirmations of attendance of one participant at once store Going once and record one AttendanceConfirmed and one RosterChanged" do
+    confirmations = 10
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a97"
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    input = %{event_id: event_id, acting_person_id: person_id}
+
+    {:ok, _interested} =
+      DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+    expected_results = %{going: confirmations}
+
+    expected_recorded = [
+      {"AttendanceConfirmed", %{"event_id" => event_id, "person_id" => person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
+    ]
+
+    results =
+      1..confirmations
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, input)
+        end)
+      end)
+      |> Task.await_many()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, participation} -> participation.status
+        {:error, reason} -> reason
+      end)
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type in ["AttendanceConfirmed", "RosterChanged"] and
+              fragment("?->>'event_id'", row.payload) == ^event_id,
+          order_by: [row.transaction_id, row.sequence],
+          select: {row.type, row.payload}
+      )
+      # The declaration of interest recorded the first RosterChanged.
+      |> Enum.drop(1)
+
+    assert {tally, recorded} == {expected_results, expected_recorded}
   end
 
   # Two clicks on Yes, cancel it at once, or two organizers, or the bot and
