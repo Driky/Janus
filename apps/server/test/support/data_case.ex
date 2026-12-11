@@ -40,19 +40,9 @@ defmodule Server.DataCase do
 
   @doc """
   Sets up the sandbox based on the test tags.
-
-  A test whose code opens a transaction at an isolation level of its own
-  tags itself `sandbox_isolation: "REPEATABLE READ"`, say: the sandbox
-  wraps each test in a transaction, so the code's runs in a savepoint,
-  where Postgres refuses to change the level unless the sandbox's is
-  already the one asked.
   """
   def setup_sandbox(tags) do
-    pid =
-      Sandbox.start_owner!(Server.Repo,
-        shared: not tags[:async],
-        isolation: tags[:sandbox_isolation]
-      )
+    pid = Sandbox.start_owner!(Server.Repo, shared: not tags[:async])
 
     on_exit(fn -> Sandbox.stop_owner(pid) end)
   end

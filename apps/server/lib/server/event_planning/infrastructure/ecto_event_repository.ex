@@ -311,84 +311,97 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # may see lies between a cursor and the page read from it, so what lies
   # beyond on the cursor's side is whatever the reader may see from the
   # cursor on. The index of the events by Discord server and ID serves
-  # both reads, in either direction. The first page is one statement, so
-  # one snapshot; a page from a cursor makes two reads, run in one
-  # read-only transaction at REPEATABLE READ so they share one snapshot
-  # too, and what the page says lies beyond it is what lay beyond it when
-  # it was read.
+  # every read, in either direction. Each page is one statement, so one
+  # snapshot at any isolation level, inside a caller's transaction or not:
+  # a page from a cursor reads its events and checks what lies beyond the
+  # cursor in a UNION ALL of the two reads, and what the page says lies
+  # beyond it is what lay beyond it when it was read.
   @impl true
   @spec list_page(DiscordServerId.t(), PersonId.t(), EventRepository.page(), pos_integer()) ::
           EventRepository.event_page()
   def list_page(discord_server_id, reader, :first, limit) do
-    {events, has_older} = read_page(discord_server_id, reader, dynamic(true), :desc, limit)
-    %{events: events, has_older: has_older, has_newer: false}
+    {events, has_older} =
+      discord_server_id
+      |> page_read(reader, dynamic(true), :desc, limit)
+      |> Repo.all()
+      |> Enum.map(&to_domain/1)
+      |> Enum.split(limit)
+
+    %{events: events, has_older: has_older != [], has_newer: false}
   end
 
   def list_page(discord_server_id, reader, {:older_than, %EventId{value: cursor}}, limit) do
-    in_one_snapshot(fn ->
-      {events, has_older} =
-        read_page(discord_server_id, reader, dynamic([event], event.id < ^cursor), :desc, limit)
+    {events, has_older, has_newer} =
+      read_from_cursor(discord_server_id, reader, cursor, :desc, limit)
 
-      has_newer =
-        any_visible?(discord_server_id, reader, dynamic([event], event.id >= ^cursor), :asc)
-
-      %{events: events, has_older: has_older, has_newer: has_newer}
-    end)
+    %{events: events, has_older: has_older, has_newer: has_newer}
   end
 
   # Read oldest first from the cursor, so the page is the events right
   # before it, then turned newest first.
   def list_page(discord_server_id, reader, {:newer_than, %EventId{value: cursor}}, limit) do
-    in_one_snapshot(fn ->
-      {events, has_newer} =
-        read_page(discord_server_id, reader, dynamic([event], event.id > ^cursor), :asc, limit)
+    {events, has_newer, has_older} =
+      read_from_cursor(discord_server_id, reader, cursor, :asc, limit)
 
-      has_older =
-        any_visible?(discord_server_id, reader, dynamic([event], event.id <= ^cursor), :desc)
-
-      %{events: Enum.reverse(events), has_older: has_older, has_newer: has_newer}
-    end)
+    %{events: Enum.reverse(events), has_older: has_older, has_newer: has_newer}
   end
 
-  # Postgres takes a transaction's level only before its first query, and
-  # refuses another level in a savepoint: called inside a transaction at a
-  # lower level, this raises rather than read two snapshots.
-  defp in_one_snapshot(reads) do
-    {:ok, result} =
-      Repo.transaction(fn ->
-        _set = Repo.query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        reads.()
-      end)
-
-    result
-  end
-
-  # At most `limit` events in the ID's `direction`, and whether more lie
-  # beyond them.
-  defp read_page(discord_server_id, reader, condition, direction, limit) do
-    {events, beyond} =
-      discord_server_id
-      |> visible_in(reader, condition)
-      |> order_by([event], [{^direction, event.id}])
-      |> limit(^(limit + 1))
-      |> Repo.all()
-      |> Enum.map(&to_domain/1)
-      |> Enum.split(limit)
-
-    {events, beyond != []}
-  end
-
-  # Read from the cursor outward, by ID in `direction`, so the index of
-  # the events by Discord server and ID serves the check and it stops at
-  # the first event the reader may see; unordered, the planner may scan
-  # the Discord server's events in another index's order instead,
-  # reaching those beyond the cursor last.
-  defp any_visible?(discord_server_id, reader, condition, direction) do
+  # At most `limit + 1` events in the ID's `direction`: the page, and
+  # whether more lie beyond it.
+  defp page_read(discord_server_id, reader, condition, direction, limit) do
     discord_server_id
     |> visible_in(reader, condition)
     |> order_by([event], [{^direction, event.id}])
-    |> Repo.exists?()
+    |> limit(^(limit + 1))
   end
+
+  # The page past `cursor` in the ID's `direction`, at most `limit`
+  # events, whether more lie beyond it, and whether any event the reader
+  # may see lies on the cursor's side, from the cursor on, read in one
+  # statement: a UNION ALL of the page's read and the check, each in a
+  # subquery that keeps its own order and limit. The check reads from the
+  # cursor outward, the other way, so the index serves it and it stops at
+  # the first event the reader may see; unordered, the planner may scan
+  # the Discord server's events in another index's order instead,
+  # reaching those beyond the cursor last. The union promises no order,
+  # so its rows are told apart by the side of the cursor they lie on,
+  # comparing IDs as strings, which in their canonical lowercase form
+  # order as Postgres orders UUIDs, and the page's put back in order.
+  defp read_from_cursor(discord_server_id, reader, cursor, direction, limit) do
+    page = page_read(discord_server_id, reader, past(cursor, direction), direction, limit)
+
+    cursor_side =
+      discord_server_id
+      |> visible_in(reader, up_to(cursor, direction))
+      |> order_by([event], [{^opposite(direction), event.id}])
+      |> limit(1)
+
+    {page_rows, cursor_side_rows} =
+      from(event in subquery(page))
+      |> union_all(^from(event in subquery(cursor_side)))
+      |> Repo.all()
+      |> Enum.split_with(&past?(&1.id, cursor, direction))
+
+    {events, beyond} =
+      page_rows
+      |> Enum.sort_by(& &1.id, direction)
+      |> Enum.map(&to_domain/1)
+      |> Enum.split(limit)
+
+    {events, beyond != [], cursor_side_rows != []}
+  end
+
+  defp past(cursor, :desc), do: dynamic([event], event.id < ^cursor)
+  defp past(cursor, :asc), do: dynamic([event], event.id > ^cursor)
+
+  defp up_to(cursor, :desc), do: dynamic([event], event.id >= ^cursor)
+  defp up_to(cursor, :asc), do: dynamic([event], event.id <= ^cursor)
+
+  defp past?(id, cursor, :desc), do: id < cursor
+  defp past?(id, cursor, :asc), do: id > cursor
+
+  defp opposite(:desc), do: :asc
+  defp opposite(:asc), do: :desc
 
   # The events of the Discord server the reader may see that meet
   # `condition`, which every read of a Discord server's events starts

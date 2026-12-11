@@ -1,10 +1,6 @@
 defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   use Server.DataCase, async: true
 
-  # Listing events opens a transaction at REPEATABLE READ: see
-  # Server.DataCase.setup_sandbox/1.
-  @moduletag sandbox_isolation: "REPEATABLE READ"
-
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
@@ -468,8 +464,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
           limit
         )
 
-      # The page's read comes first, before the check of what lies beyond.
-      [{sql, params} | _beyond] = Enum.filter(received_queries(), &read?/1)
+      [{sql, params}] = Enum.filter(received_queries(), &read?/1)
       _set = Repo.query!("SET LOCAL enable_seqscan = off")
       _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
       _set = Repo.query!("SET LOCAL enable_sort = off")
@@ -522,7 +517,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
           limit
         )
 
-      [{sql, params} | _later_reads] = Enum.filter(received_queries(), &read?/1)
+      [{sql, params}] = Enum.filter(received_queries(), &read?/1)
       _set = Repo.query!("SET LOCAL enable_seqscan = off")
       _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
       _set = Repo.query!("SET LOCAL enable_sort = off")
@@ -579,7 +574,6 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # A caller may read a page inside a transaction of its own that has
   # read already, at Postgres's default level, as a transaction outside
   # the tests runs; the page then reads in that transaction's snapshot.
-  @tag sandbox_isolation: nil
   test "lists the older events after a cursor inside a transaction that has read already" do
     discord_server_id = unique_snowflake()
     limit = 25
@@ -798,8 +792,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
-  # A read is told apart from the transaction's own statements by its
-  # verb alone.
+  # A read is told apart from any other statement, as a transaction's
+  # begin or commit, by its verb alone.
   defp statement({"SELECT " <> _read, _params}), do: "SELECT"
   defp statement({sql, _params}), do: sql
 
