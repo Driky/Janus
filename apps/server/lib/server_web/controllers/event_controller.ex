@@ -318,14 +318,14 @@ defmodule ServerWeb.EventController do
     operation_id: "declareInterest",
     summary: "Declare interest in a published event, joining its roster as Interested",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and records the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person declaring interest", "application/json", DeclareInterestRequest,
        required: true},
     responses: [
       ok:
-        {"The Person is Interested, on the event's roster: newly, or as they were already",
+        {"The Person is Interested, on the event's roster: newly, again after being Going, or as they were already",
          "application/json", Participation},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       not_found:

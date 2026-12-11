@@ -89,7 +89,7 @@ defmodule Janus.Client.Operations do
   @doc """
   Declare interest in a published event, joining its roster as Interested
 
-  Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
+  Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and records the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
 
   ## Request Body
 

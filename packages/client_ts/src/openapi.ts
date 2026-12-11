@@ -194,7 +194,7 @@ export interface paths {
     put?: never;
     /**
      * Declare interest in a published event, joining its roster as Interested
-     * @description Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
+     * @description Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and records the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
      */
     post: operations["declareInterest"];
     delete?: never;
@@ -2030,7 +2030,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The Person is Interested, on the event's roster: newly, or as they were already */
+      /** @description The Person is Interested, on the event's roster: newly, again after being Going, or as they were already */
       200: {
         headers: {
           [name: string]: unknown;
