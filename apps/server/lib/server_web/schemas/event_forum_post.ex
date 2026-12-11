@@ -10,7 +10,7 @@ defmodule ServerWeb.Schemas.EventForumPost do
     %{
       title: "EventForumPost",
       description:
-        "Where a published event is posted in Discord, its forum post reference, or null for a draft: the forum channel, fixed when the event was published (a later /setup that picks another forum does not move it), and the forum post, null until the bot records the post it created there. The first post recorded stays.",
+        "Where a published event is posted in Discord, its forum post reference, or null for an event never published (a draft, or a draft cancelled before it was published): the forum channel, fixed when the event was published (a later /setup that picks another forum does not move it), and the forum post, null until the bot records the post it created there. The first post recorded stays.",
       type: :object,
       nullable: true,
       properties: %{

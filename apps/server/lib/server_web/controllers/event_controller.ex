@@ -192,7 +192,7 @@ defmodule ServerWeb.EventController do
     responses: [
       ok: {"The event, as the acting Person may see it", "application/json", Event},
       not_found:
-        {"No event has this ID, or it is a draft the reader may not see: a draft is private to its organizers until it is published, so a reader acting for no Person sees none",
+        {"No event has this ID, or it is a draft, cancelled or not, the reader may not see: a draft is private to its organizers until it is published, and stays so when it is cancelled first, so a reader acting for no Person sees none",
          "application/json", ErrorResponse},
       unprocessable_entity:
         {"The event ID or the acting Person ID is not a UUID, or the acting Person does not exist",
@@ -240,7 +240,7 @@ defmodule ServerWeb.EventController do
          "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       not_found:
-        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published, and being Discord server admin of its Discord server makes nobody an organizer",
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published, and being Discord server admin of its Discord server makes nobody an organizer",
          "application/json", ErrorResponse},
       conflict:
         {"The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), its start has passed (reason start_passed), or its Discord server has no forum channel yet, which a Discord server admin sets with /setup (reason no_forum_channel). The reasons are checked in that order",
@@ -407,7 +407,7 @@ defmodule ServerWeb.EventController do
         {"The acting Person does not organize the event, which they may see since it is published: only its organizers cancel it, whatever their role in its Discord server. Nothing is recorded",
          "application/json", ErrorResponse},
       not_found:
-        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
         {"The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place)",

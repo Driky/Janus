@@ -640,7 +640,7 @@ export interface components {
     };
     /**
      * EventForumPost
-     * @description Where a published event is posted in Discord, its forum post reference, or null for a draft: the forum channel, fixed when the event was published (a later /setup that picks another forum does not move it), and the forum post, null until the bot records the post it created there. The first post recorded stays.
+     * @description Where a published event is posted in Discord, its forum post reference, or null for an event never published (a draft, or a draft cancelled before it was published): the forum channel, fixed when the event was published (a later /setup that picks another forum does not move it), and the forum post, null until the bot records the post it created there. The first post recorded stays.
      */
     EventForumPost: {
       /** @description The forum channel the event is posted in: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
@@ -1668,7 +1668,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description No event has this ID, or it is a draft the reader may not see: a draft is private to its organizers until it is published, so a reader acting for no Person sees none */
+      /** @description No event has this ID, or it is a draft, cancelled or not, the reader may not see: a draft is private to its organizers until it is published, and stays so when it is cancelled first, so a reader acting for no Person sees none */
       404: {
         headers: {
           [name: string]: unknown;
@@ -1752,7 +1752,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
       404: {
         headers: {
           [name: string]: unknown;
@@ -2104,7 +2104,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published, and being Discord server admin of its Discord server makes nobody an organizer */
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published, and being Discord server admin of its Discord server makes nobody an organizer */
       404: {
         headers: {
           [name: string]: unknown;
