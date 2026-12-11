@@ -41,7 +41,10 @@ defmodule Server.DataCase do
   @doc """
   Sets up the sandbox based on the test tags, and registers the check of
   the Event versions every test ends with (`Server.EventVersionGuard`),
-  unless the test is tagged `:writes_past_the_event_version`.
+  unless the test opts out with one of the guard's tags:
+  `:writes_past_the_event_version`, for a test that records or changes
+  Event versions past the repositories, or `:takes_a_table_away`, for one
+  that renames the outbox or the events table in its transaction.
   """
   def setup_sandbox(tags) do
     pid = Sandbox.start_owner!(Server.Repo, shared: not tags[:async])
