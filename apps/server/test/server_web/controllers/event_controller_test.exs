@@ -1512,6 +1512,31 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @cancel_operation_id)
   end
 
+  # Cancelled is reachable only before Took place.
+  test "POST /api/events/:event_id/cancel answers the 409 the API spec describes, saying the event took place, recording nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
+    [organizer_id] = published["organizer_ids"]
+    took_place!(published["event_id"])
+
+    expected_body = %{
+      "errors" => %{
+        "detail" => "The event already took place: it can no longer be cancelled.",
+        "reason" => "already_took_place"
+      }
+    }
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/cancel",
+        cancel_request(organizer_id)
+      )
+
+    assert {json_response(conn, 409), cancelled_count()} == {expected_body, 0}
+    assert_operation_response(conn, @cancel_operation_id)
+  end
+
   defp put_json(conn, path, request) do
     conn
     |> put_req_header("content-type", "application/json")
@@ -1637,6 +1662,16 @@ defmodule ServerWeb.EventControllerTest do
         ),
         set: [place: place]
       )
+  end
+
+  # How many EventCancelled the outbox holds.
+  defp cancelled_count do
+    import Ecto.Query
+
+    Server.Repo.aggregate(
+      from(row in Server.DomainEvents.OutboxRow, where: row.type == "EventCancelled"),
+      :count
+    )
   end
 
   # How many InterestDeclared the outbox holds.
