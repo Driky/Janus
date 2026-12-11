@@ -282,6 +282,25 @@ defmodule Server.DomainEvents.FrozenEventsTest do
               FrozenEvents.hold(consumer, record!(gathering_id), gathering_id)} ==
                {"resumed", true, {:ok, :not_frozen}}
     end
+
+    test "emits a telemetry event naming the consumer and the Event once it resumed, with how long it was frozen" do
+      resumed_event = [:server, :domain_events, :frozen_event, :resumed]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [resumed_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      expected_metadata = %{consumer: consumer, event_id: gathering_id}
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 1, :handled)
+
+      assert_received {^resumed_event, ^telemetry_ref, %{count: 1, duration: duration},
+                       ^expected_metadata}
+
+      assert duration >= 0
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
