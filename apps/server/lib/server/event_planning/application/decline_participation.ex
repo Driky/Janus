@@ -1,8 +1,50 @@
 defmodule Server.EventPlanning.Application.DeclineParticipation do
   @moduledoc """
   Declines the acting Person's participation in an event, Can't make it:
-  they become Declined. It records `ParticipationDeclined` (see
-  `Server.EventPlanning.Domain.Participation`).
+  they become Declined, a participant off its roster. A Person with no
+  participation records `ParticipationDeclined` alone, since they never
+  were on the roster; a participant Interested or Going leaves it, and
+  records `ParticipationDeclined`, then `RosterChanged`, in the same
+  transaction, as every change to the roster does (see
+  `Server.EventPlanning.Domain.Participation`). The bot reads both from
+  the domain event stream to redraw the event's status card, whose
+  Declined count a decline changes either way. A participant who declined
+  comes back by declaring interest, as anyone joins.
+
+  It is refused, recording nothing, in this order: an event the acting
+  Person may not see, or an ID that is no EventId, is not found
+  (`:not_found`), as for declaring interest, a draft being private to its
+  organizers; a draft its organizer sees is not published
+  (`:not_published`); and an event that took place, is settling up, done
+  or cancelled is no longer open (`:no_longer_open`) (see
+  `Server.EventPlanning.Domain.Event.takes_decline/1`). A Person already
+  Declined is answered with their participation, and nothing is recorded,
+  so a repeat click reads as the first one did.
+
+  Whether the acting Person exists is not checked here: the web layer asks
+  the Identity and Access context before it calls this use case, so the
+  acting Person's ID is trusted to be a PersonId.
+
+  The event's status is read, and checked, before the participation
+  repository's transaction opens, and checked again inside it, under a
+  lock on the event's row: a cancel, or the event taking place, committed
+  in between refuses the decline as no longer open, so a Declined
+  participation and its domain events never land on an event that no
+  longer takes it. A new participation is stored only when the Person has
+  none, and a change only from the status it was read in, Interested or
+  Going: of two answers of the same Person racing, the second stores
+  nothing, and its decline is decided again from the participation
+  stored, which answers one Declined already with it, recording nothing,
+  or records Declined from the status another request left, so no domain
+  event is ever recorded for a change that did not happen.
+
+  The decision is made again as often as the write loses, with no cap: a
+  cap would have to answer with a status this request did not produce.
+  The loop ends because each new decision follows a change another
+  request committed to the same participation between this request's read
+  and its write. It goes round only while other requests keep committing
+  changes to that participation, and each round makes progress for one
+  of them: the request that won stored its change.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -13,15 +55,20 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
   @typedoc "The event to decline, and the acting Person."
   @type input :: %{event_id: String.t(), acting_person_id: String.t()}
 
+  @typedoc "Why a decline was refused, nothing being recorded."
+  @type error :: :not_found | :not_published | :no_longer_open
+
   @doc """
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`, and `participations`,
   one of `Server.EventPlanning.Domain.ParticipationRepository`.
   """
-  @spec run(module(), module(), input()) :: {:ok, Participation.t()} | {:error, term()}
+  @spec run(module(), module(), input()) :: {:ok, Participation.t()} | {:error, error()}
   def run(events, participations, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
+    # Read outside the transaction that stores the participation, which
+    # checks the status again (see the moduledoc).
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
