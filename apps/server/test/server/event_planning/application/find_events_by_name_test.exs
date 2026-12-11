@@ -121,6 +121,18 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     assert found == expected_event_ids
   end
 
+  # Discord takes at most 25 choices in an autocomplete's answer.
+  test "finds at most 25 events, the newest drafted", %{discord_server_id: discord_server_id} do
+    name = "night"
+    limit = 25
+    published = for number <- 1..(limit + 1), do: publish!(discord_server_id, "Night #{number}")
+    expected_event_ids = published |> Enum.reverse() |> Enum.take(limit) |> Enum.map(& &1.id)
+
+    found = found_ids(discord_server_id, @reader_id, name)
+
+    assert found == expected_event_ids
+  end
+
   defp found_ids(discord_server_id, acting_person_id, name) do
     {:ok, found} = find(discord_server_id, acting_person_id, name)
     Enum.map(found, & &1.event.id)
