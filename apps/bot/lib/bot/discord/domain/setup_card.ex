@@ -9,7 +9,10 @@ defmodule Bot.Discord.Domain.SetupCard do
   a danger button, on every status before Took place, which asks the
   organizer to confirm privately (Yes, cancel it, or Keep it) before the
   event is cancelled. Once the event is cancelled, or took place, the
-  card offers Refresh alone and shows the status. A call for
+  card offers Refresh alone and shows the status. While the event is
+  frozen (the bot holds back its domain events behind a failed critical
+  handler), its description is led by the line saying its updates are
+  paused while a problem is fixed and nothing anyone does is lost. A call for
   interest with no date shows that it has no date yet in place of its
   start, end and duration. Only the organizer sees it, so it is a
   snapshot. Discord lets the bot edit it for 15 minutes after the
@@ -116,7 +119,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   def card(%Event{} = event, %DateTime{} = now) do
     %{
       title: EventCard.title(event.title),
-      description: EventCard.description(event.description),
+      description: description(event),
       fields: schedule_fields(event.mode, event.schedule) ++ forum_post_fields(event.forum_post),
       footer: footer(event.status),
       controls: controls(event, now)
@@ -345,6 +348,15 @@ defmodule Bot.Discord.Domain.SetupCard do
     do: [control("Draft again", @draft_again, event_id)]
 
   def publish_failure_controls(_reason, _event_id), do: []
+
+  # A frozen event's description is led by the line saying its updates are
+  # paused while a problem is fixed.
+  defp description(%Event{description: description} = event) do
+    case EventCard.paused_lines(event) do
+      [] -> EventCard.description(description)
+      lines -> EventCard.description(Enum.join(lines, "\n\n"), description)
+    end
+  end
 
   # Where a published event is posted, as a channel mention, which Discord
   # shows as the post's title and links to. A draft has no post.
