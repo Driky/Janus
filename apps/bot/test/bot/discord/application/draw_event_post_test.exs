@@ -755,6 +755,60 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     end
   end
 
+  # The read after the reopen is what tells a run that the event was
+  # cancelled since it first read it: refused for good, the run fails
+  # with it, and the next run for the event repairs the post.
+  test "fails with the read's step when the server refuses the read after it reopened the post" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    closed = %{post(@post_id, @bot_user_id, published.title) | archived?: true}
+    reason = :rejected
+
+    stub_no_other_posts()
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, reason} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:error, {:read_event, reason}}
+  end
+
+  # The server away for a moment when the run reads the event after the
+  # reopen: the run runs again, whole, reads the event cancelled since,
+  # and so draws its post as cancelled and closes and locks it.
+  test "runs again when the read after the reopen fails for a moment, closing the post of an event cancelled since" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    cancelled = %{published | status: "cancelled"}
+    closed = %{post(@post_id, @bot_user_id, published.title) | archived?: true}
+    test_pid = self()
+
+    stub_no_other_posts()
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, %{closed | archived?: false}} end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+    expect(Bot.ForumPostsMock, :edit_first_message, 2, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+    assert_received :closed_and_locked
+  end
+
   # An event retitled, or whose status moved on, since the post was drawn.
   for {label, post_title, post_tag_ids} <- [
         {"a title that changed", "Picnic", ["1578694137836731003"]},
