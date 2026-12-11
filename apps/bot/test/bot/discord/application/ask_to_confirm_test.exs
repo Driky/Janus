@@ -453,6 +453,38 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert_received {:not_read_again, {:read_event, :rejected}}
   end
 
+  # The read after a failure that may pass (the server away for a moment)
+  # is tried once more, alone, the request being posted and completed:
+  # an event cancelled meanwhile still gets its post closed again.
+  test "reads the event once more after a failure that may pass, closing the post of one cancelled meanwhile" do
+    test_pid = self()
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
+
+    # The drawing reads the event twice and the request once before it
+    # posts: the fourth read, after, fails for a moment, and the cancel
+    # has committed by the fifth.
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      reads = Process.get(:event_reads, 0) + 1
+      Process.put(:event_reads, reads)
+
+      case reads do
+        4 -> {:error, :unavailable}
+        later when later > 4 -> {:ok, event(%{status: "cancelled"})}
+        _before -> {:ok, event(%{})}
+      end
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
+    assert_received :closed_and_locked
+  end
+
   # A failure that may pass (the server away for a moment) runs the
   # request once more, whole: it reads again whom it asked, so the retry
   # posts only what the first attempt did not.
