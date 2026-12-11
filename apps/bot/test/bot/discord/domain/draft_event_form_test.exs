@@ -6,9 +6,10 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
   alias Bot.Discord.Domain.DraftEventForm
 
   # Discord keeps nothing of a form but its custom ID, which a submission
-  # hands back: the router routes exactly this action, so this pins it.
-  test "the form's action is draft_event" do
-    assert DraftEventForm.action() == "draft_event"
+  # hands back: the router routes exactly these actions, so this pins them.
+  test "the New event form's action is draft_event, and the Call for interest form's draft_call_for_interest" do
+    assert {DraftEventForm.action(:fixed_date), DraftEventForm.action(:call_for_interest)} ==
+             {"draft_event", "draft_call_for_interest"}
   end
 
   # The Draft again form's action, tied to the draft, which the router

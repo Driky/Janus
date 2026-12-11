@@ -1,20 +1,23 @@
 defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   @moduledoc """
-  The handler of a submitted New event form (action `draft_event`, see
-  `Bot.Discord.Domain.DraftEventForm`), and of the same form opened by
-  Draft again (`draft_again:<event_id>`, tied to the draft it is
-  prefilled from): it acknowledges the submission with a private deferred
-  reply, since drafting asks the server, then, once the interaction
-  handling resolved the acting Person, drafts the event the form asks for
-  (`Bot.Discord.Application.DraftEvent`) under the idempotency key
-  `discord-interaction:<the submission's interaction ID>`, and edits the
-  reply into the event's setup card (`Bot.Discord.Domain.SetupCard`).
+  The handler of a submitted form that drafts an event (see
+  `Bot.Discord.Domain.DraftEventForm`): the New event form (action
+  `draft_event`), which drafts a fixed date, the Call for interest form
+  (`draft_call_for_interest`), and the New event form opened by Draft
+  again (`draft_again:<event_id>`, tied to the draft it is prefilled
+  from). It acknowledges the submission with a private deferred reply,
+  since drafting asks the server, then, once the interaction handling
+  resolved the acting Person, drafts the event the form asks for, in the
+  form's mode (`Bot.Discord.Application.DraftEvent`), under the
+  idempotency key `discord-interaction:<the submission's interaction ID>`,
+  and edits the reply into the event's setup card
+  (`Bot.Discord.Domain.SetupCard`).
 
-  Both forms are drafted alike: a new event, with its own EventId, the
-  draft drafted again from staying a draft. They differ only in the Try
-  again button on a failure reply (`Bot.Discord.Domain.DraftEventReply`),
-  which opens the form submitted again: the New event form for the one,
-  and for the other the Draft again form, prefilled from the draft again.
+  Every form drafts a new event, with its own EventId, a draft drafted
+  again from staying a draft. The Try again button on a failure reply
+  (`Bot.Discord.Domain.DraftEventReply`) opens the form submitted again:
+  the button of its mode for a new event's form, and for a Draft again
+  form the Draft again button, which reads the draft again.
   """
 
   @behaviour Bot.Discord.Infrastructure.ModalHandler
