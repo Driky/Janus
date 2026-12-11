@@ -749,6 +749,50 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {{:ok, :replay_in_flight}, nil}
     end
 
+    # The consumer asked while a lower Event version of the Event is still
+    # ahead of it: replaying the head now would hand it on before that
+    # version, so the retry job waits, as for any retry, and the ask stays
+    # for when the head is ready.
+    test "has the retry job ask for no replay of a head while an outbox row of its Event with a lower version lies past the checkpoint, keeping the ask" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      _awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+
+      requested = FrozenEvents.retry_due(now)
+
+      head = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+      waiting = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {requested, head.status, waiting.retry_asked_at} == {0, "open", now}
+    end
+
+    # The head is the held stream message with the lowest Event version,
+    # whatever its position: the ask replays it first, as the retry job
+    # would.
+    test "has the retry job ask for the replay of the head with the lowest Event version as a retry asked for, once the consumer reached it" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
+      [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+
+      1 = FrozenEvents.retry_due(now)
+
+      replaying = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, status: "replaying")
+
+      assert {Position.of(replaying), replaying.replay_requested_by} ==
+               {awaited, FrozenEvents.retry_asked_for()}
+    end
+
     # A retry asked for now is no automatic retry: the alert threshold
     # counts the failed automatic retries of the head, and the delay
     # doubles from them, so an organizer's repeated Refresh clicks never
