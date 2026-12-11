@@ -271,6 +271,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
          %{archived: false, locked: false}},
         {"reopen_closed_post opens the post and leaves its lock as it is",
          quote(do: ForumThreads.reopen_closed_post(@post_id)), %{archived: false}},
+        {"close_and_lock_post closes and locks the post",
+         quote(do: ForumThreads.close_and_lock_post(@post_id)), %{archived: true, locked: true}},
         {"set_post_flags sends the post's flags",
          quote(do: ForumThreads.set_post_flags(@post_id, 6)), %{flags: 6}}
       ] do
