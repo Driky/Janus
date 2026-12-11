@@ -382,7 +382,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # first. The title's match, a substring in any case, no B-tree serves,
   # so the read filters the index's rows by it. Planned as above, with no
   # values and sequential scans turned off, for a reader with a Person,
-  # whose visibility adds their drafts.
+  # whose visibility adds their drafts. Sorts and bitmap scans are turned
+  # off too: on the few rows a test database holds, whatever its other
+  # tests left in its statistics, reading the index of the events by
+  # Discord server and time then sorting them can cost less, while the
+  # read must never need a sort, which is what this asks.
   test "finds events by title along the index of the events by their Discord server and ID, under a generic plan" do
     index = "events_by_discord_server_index"
     limit = 25
@@ -409,6 +413,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
     assert_received {:query, sql, params}
     _set = Repo.query!("SET LOCAL enable_seqscan = off")
+    _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
+    _set = Repo.query!("SET LOCAL enable_sort = off")
     _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
     _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
     no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
