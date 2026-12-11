@@ -216,11 +216,17 @@ defmodule Bot.Discord.Application.DrawEventPost do
          {:ok, tag_ids} <- tag_ids(forum, event, post),
          :ok <- reopen(ports, post) do
       case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
-        :ok -> retitle(ports, event, post, tag_ids)
+        :ok ->
+          with {:ok, :drawn} <- retitle(ports, event, post, tag_ids),
+               do: close(ports, event, post_id)
+
         # A moderator deleted the status card, which can never be edited
         # again: the post is left as it is.
-        {:error, :unknown_message} -> {:ok, {:post_gone, post_id}}
-        {:error, reason} -> {:error, {:edit_status_card, reason}}
+        {:error, :unknown_message} ->
+          {:ok, {:post_gone, post_id}}
+
+        {:error, reason} ->
+          {:error, {:edit_status_card, reason}}
       end
     end
   end
@@ -233,6 +239,15 @@ defmodule Bot.Discord.Application.DrawEventPost do
     do: step(:reopen_post, ports.posts.reopen_closed_post(post_id))
 
   defp reopen(_ports, %ForumPost{archived?: false}), do: :ok
+
+  # A cancelled event's post is closed and locked once drawn, since
+  # Discord refuses to edit a closed post.
+  defp close(ports, %Event{status: "cancelled"}, post_id) do
+    with :ok <- step(:close_and_lock_post, ports.posts.close_and_lock_post(post_id)),
+         do: {:ok, :drawn}
+  end
+
+  defp close(_ports, _event, _post_id), do: {:ok, :drawn}
 
   # Discord allows two renames of a channel in 10 minutes, and Nostrum
   # would wait out the limit, so a post already right is left alone.
