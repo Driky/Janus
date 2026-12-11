@@ -97,6 +97,26 @@ defmodule ServerWeb.OneTimeEffectControllerTest do
       assert_operation_response(refused, "completeOneTimeEffect")
       assert json_response(claimed_again, 200) == %{"claim" => "held"}
     end
+
+    test "answers the 422 the API spec describes to a body that names no effect of a domain event",
+         %{conn: conn} do
+      expected_pointers = ["/effect", "/event_version"]
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/domain-events/consumers/#{@consumer}/one-time-effects/completions",
+          %{
+            "effect" => "Confirm request",
+            "event_id" => Ecto.UUID.generate(),
+            "event_version" => 0
+          }
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert fields |> Enum.map(& &1["pointer"]) |> Enum.sort() == expected_pointers
+      assert_operation_response(conn, "completeOneTimeEffect")
+    end
   end
 
   defp claim(conn, consumer, event_id, claimant),
