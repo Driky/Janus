@@ -184,6 +184,41 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
     assert log =~ expected_line
   end
 
+  # Nothing to draw: a reader acting for no Person does not see an event
+  # that is not published, so the server answers 404, and the draw
+  # returns ok. No retry could draw anything, so the Event never freezes.
+  test "has the dispatcher return ok for an event that is not published" do
+    position = "7421-37"
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
+
+    result = dispatch(event_cancelled(), position, task_supervisor)
+
+    assert result == :ok
+  end
+
+  # Nothing to draw: a moderator deleted the recorded post, which the
+  # bot leaves be (the server keeps the first post recorded), and the
+  # draw logs it and returns ok. No retry could draw it, so the Event
+  # never freezes.
+  test "has the dispatcher return ok for an event whose recorded post is gone" do
+    with_post = %{
+      event()
+      | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    position = "7421-38"
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, with_post} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :unknown_channel} end)
+
+    {result, _log} = with_log(fn -> dispatch(event_cancelled(), position, task_supervisor) end)
+
+    assert result == :ok
+  end
+
   # The stream hands every domain event to every handler.
   test "leaves every other domain event alone" do
     published = %Janus.Client.EventPublished{
@@ -194,6 +229,14 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
     }
 
     assert EventCancelledHandler.handle_event(published) == :ok
+  end
+
+  defp dispatch(domain_event, position, task_supervisor) do
+    DomainEventDispatcher.dispatch(domain_event, position,
+      handlers: [EventCancelledHandler],
+      task_supervisor: task_supervisor,
+      timeout: 15_000
+    )
   end
 
   defp event_cancelled do
