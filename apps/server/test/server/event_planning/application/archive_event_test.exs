@@ -76,6 +76,16 @@ defmodule Server.EventPlanning.Application.ArchiveEventTest do
              {{:ok, :already_done}, expected_recorded_count}
   end
 
+  # The policy archives the event an EventTookPlace names, and only a row
+  # written past the repository could name one by an ID that is no
+  # EventId: the domain refuses it as it refuses an ID no event has, so
+  # the policy logs it and moves past it rather than crash on it.
+  test "finds no event to archive under an ID that is not an EventId" do
+    not_an_event_id = "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
+
+    assert archive(not_an_event_id) == {:error, :not_found}
+  end
+
   defp archive(event_id), do: ArchiveEvent.run(EctoEventRepository, %{event_id: event_id})
 
   defp stored_status(event) do
