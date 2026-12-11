@@ -186,6 +186,34 @@
         "title": "ClaimOneTimeEffectResponse",
         "type": "object"
       },
+      "CompleteOneTimeEffectRequest": {
+        "additionalProperties": false,
+        "description": "A one-time effect of a domain event about an Event that a run of the consumer claimed and has done whole.",
+        "properties": {
+          "effect": {
+            "description": "The effect's name, as the consumer named it in its claim.",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "The Event the domain event is about (its EventId).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_version": {
+            "description": "The Event version the domain event produced.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "effect",
+          "event_id",
+          "event_version"
+        ],
+        "title": "CompleteOneTimeEffectRequest",
+        "type": "object"
+      },
       "ConfirmAttendanceConflict": {
         "additionalProperties": false,
         "description": "Why the Person cannot be Going, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
@@ -3304,6 +3332,81 @@
           }
         },
         "summary": "Claim a one-time effect of a domain event before doing it",
+        "tags": []
+      }
+    },
+    "/api/domain-events/consumers/{consumer}/one-time-effects/completions": {
+      "post": {
+        "callbacks": {},
+        "description": "The run that claimed the effect did all of it: every later claim of it answers completed, so no run does any of it again, however late. A run completes an effect only after it claimed it; when the effect has no claim, or is completed already, nothing changes.",
+        "operationId": "completeOneTimeEffect",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteOneTimeEffectRequest"
+              }
+            }
+          },
+          "description": "The effect and the domain event it is of",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The effect is done whole, or has no claim to complete"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          }
+        },
+        "summary": "Record a claimed one-time effect of a domain event as done whole",
         "tags": []
       }
     },

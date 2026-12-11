@@ -6,6 +6,7 @@ defmodule ServerWeb.OneTimeEffectController do
   alias Server.DomainEvents.OneTimeEffects
   alias ServerWeb.Schemas.ClaimOneTimeEffectRequest
   alias ServerWeb.Schemas.ClaimOneTimeEffectResponse
+  alias ServerWeb.Schemas.CompleteOneTimeEffectRequest
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.ValidationErrorResponse
 
@@ -52,5 +53,24 @@ defmodule ServerWeb.OneTimeEffectController do
       )
 
     json(conn, %{claim: Atom.to_string(claim)})
+  end
+
+  operation :complete,
+    operation_id: "completeOneTimeEffect",
+    summary: "Record a claimed one-time effect of a domain event as done whole",
+    description:
+      "The run that claimed the effect did all of it: every later claim of it answers completed, so no run does any of it again, however late. A run completes an effect only after it claimed it; when the effect has no claim, or is completed already, nothing changes.",
+    parameters: [consumer: @consumer_parameter],
+    request_body:
+      {"The effect and the domain event it is of", "application/json",
+       CompleteOneTimeEffectRequest, required: true},
+    responses: [
+      no_content: "The effect is done whole, or has no claim to complete"
+    ]
+
+  def complete(%{body_params: request} = conn, _params) do
+    %{consumer: consumer} = conn.private.open_api_spex.params
+    :ok = OneTimeEffects.complete(consumer, request)
+    send_resp(conn, :no_content, "")
   end
 end

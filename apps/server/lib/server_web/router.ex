@@ -120,6 +120,10 @@ defmodule ServerWeb.Router do
          OneTimeEffectController,
          :claim
 
+    post "/domain-events/consumers/:consumer/one-time-effects/completions",
+         OneTimeEffectController,
+         :complete
+
     put "/domain-events/consumers/:consumer/parked/:position/replay",
         ParkedStreamMessageController,
         :report_replay

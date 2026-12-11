@@ -85,6 +85,42 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Record a claimed one-time effect of a domain event as done whole
+
+  The run that claimed the effect did all of it: every later claim of it answers completed, so no run does any of it again, however late. A run completes an effect only after it claimed it; when the effect has no claim, or is completed already, nothing changes.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The effect and the domain event it is of
+  """
+  @spec complete_one_time_effect(
+          consumer :: String.t(),
+          body :: Janus.Client.CompleteOneTimeEffectRequest.t(),
+          opts :: keyword
+        ) :: :ok | {:error, Janus.Client.Error.t()}
+  def complete_one_time_effect(consumer, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, body: body],
+      call: {Janus.Client.Operations, :complete_one_time_effect},
+      url: "/api/domain-events/consumers/#{consumer}/one-time-effects/completions",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.CompleteOneTimeEffectRequest, :t}}],
+      response: [
+        {204, :null},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Confirm attendance at a scheduled event, a participant on its roster becoming Going
 
   Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first, a participant who declined included. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.

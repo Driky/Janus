@@ -161,6 +161,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/domain-events/consumers/{consumer}/one-time-effects/completions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record a claimed one-time effect of a domain event as done whole
+     * @description The run that claimed the effect did all of it: every later claim of it answers completed, so no run does any of it again, however late. A run completes an effect only after it claimed it; when the effect has no claim, or is completed already, nothing changes.
+     */
+    post: operations["completeOneTimeEffect"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/domain-events/consumers/{consumer}/parked/{position}/replay": {
     parameters: {
       query?: never;
@@ -663,6 +683,21 @@ export interface components {
        * @enum {string}
        */
       claim: "first" | "resumed" | "held" | "completed";
+    };
+    /**
+     * CompleteOneTimeEffectRequest
+     * @description A one-time effect of a domain event about an Event that a run of the consumer claimed and has done whole.
+     */
+    CompleteOneTimeEffectRequest: {
+      /** @description The effect's name, as the consumer named it in its claim. */
+      effect: string;
+      /**
+       * Format: uuid
+       * @description The Event the domain event is about (its EventId).
+       */
+      event_id: string;
+      /** @description The Event version the domain event produced. */
+      event_version: number;
     };
     /**
      * ConfirmAttendanceConflict
@@ -2487,6 +2522,61 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  completeOneTimeEffect: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The consumer, named after the API client that reads the stream, such as bot. */
+        consumer: string;
+      };
+      cookie?: never;
+    };
+    /** @description The effect and the domain event it is of */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CompleteOneTimeEffectRequest"];
+      };
+    };
+    responses: {
+      /** @description The effect is done whole, or has no claim to complete */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };
