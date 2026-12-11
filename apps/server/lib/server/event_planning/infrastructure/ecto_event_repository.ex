@@ -5,6 +5,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   their records, `EventRecord` and `DraftRequestRecord`, and records the
   domain events of a draft in the outbox, in the same transaction, through
   `Server.DomainEvents.transact/2`.
+
+  Finding events by title reads a Discord server's events newest drafted
+  first, along `events_by_discord_server_index`, and filters them by the
+  title, which no B-tree serves: a name that matches few titles reads
+  every event of the Discord server, fine at a Discord server's scale. A
+  `pg_trgm` GIN index on the title is the step should one grow large.
   """
 
   @behaviour Server.EventPlanning.Domain.EventRepository
@@ -283,7 +289,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
   # The index events_by_discord_server_index, the Discord server then the
   # ID, serves it, read backward so it stops at the limit; the title and
-  # the visibility filter its rows.
+  # the visibility filter its rows. The
+  # name is what a member typed, so Ecto does not log the query, whose
+  # debug line would carry it; its telemetry event is still sent.
   @impl true
   @spec find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t(), pos_integer()) ::
           [Event.t()]
@@ -298,7 +306,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       limit: ^limit
     )
     |> where(^visible_to(reader))
-    |> Repo.all()
+    |> Repo.all(log: false)
     |> Enum.map(&to_domain/1)
   end
 
