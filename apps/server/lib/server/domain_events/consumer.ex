@@ -28,6 +28,7 @@ defmodule Server.DomainEvents.Consumer do
 
   @default_batch_size 100
   @default_poll_interval 5_000
+  @default_held_back_retry 50
   @default_failure_backoff 1_000
   @default_max_failure_backoff 60_000
 
@@ -35,10 +36,11 @@ defmodule Server.DomainEvents.Consumer do
   @crash_event [:server, :domain_events, :consumer, :crash]
 
   @typedoc """
-  How a catch-up ended: every domain event read, or stopped at a crash of
-  the handler, at its position, or at the database away.
+  How a catch-up ended: every domain event read, with what the last read
+  said of the visibility horizon, or stopped at a crash of the handler, at
+  its position, or at the database away.
   """
-  @type outcome :: :caught_up | {:crashed, Position.t()} | :database_away
+  @type outcome :: {:caught_up, Feed.horizon()} | {:crashed, Position.t()} | :database_away
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(options), do: GenServer.start_link(__MODULE__, options)
@@ -56,7 +58,10 @@ defmodule Server.DomainEvents.Consumer do
       failure_backoff: Keyword.get(options, :failure_backoff, @default_failure_backoff),
       max_failure_backoff:
         Keyword.get(options, :max_failure_backoff, @default_max_failure_backoff),
+      held_back_retry: Keyword.get(options, :held_back_retry, @default_held_back_retry),
+      catch_up_options: Keyword.take(options, [:batch_size, :feed]),
       backoff: nil,
+      retry_after: nil,
       timer: nil
     }
 
@@ -78,10 +83,26 @@ defmodule Server.DomainEvents.Consumer do
   def handle_info({:read, _stale_timer}, state), do: {:noreply, state}
 
   defp read(state) do
-    case catch_up(state.consumer, state.handler) do
-      :caught_up -> {:noreply, read_again_in(%{state | backoff: nil}, state.poll_interval)}
-      _stopped -> {:noreply, back_off(state)}
+    case catch_up(state.consumer, state.handler, state.catch_up_options) do
+      {:caught_up, horizon} -> {:noreply, state |> Map.put(:backoff, nil) |> next_read(horizon)}
+      _stopped -> {:noreply, back_off(%{state | retry_after: nil})}
     end
+  end
+
+  # Held back rows wait for an older transaction to end, and nothing wakes
+  # the consumer when it does unless it recorded a domain event: most such
+  # transactions are short, so the consumer reads again soon, after a delay
+  # that doubles up to the poll interval while it stays held back.
+  defp next_read(state, :clear),
+    do: read_again_in(%{state | retry_after: nil}, state.poll_interval)
+
+  defp next_read(state, {:held_back, _xmin}) do
+    retry_after =
+      if state.retry_after,
+        do: min(state.retry_after * 2, state.poll_interval),
+        else: min(state.held_back_retry, state.poll_interval)
+
+    read_again_in(%{state | retry_after: retry_after}, retry_after)
   end
 
   # A catch-up that stopped (the database away, a crash of the handler)
@@ -119,6 +140,7 @@ defmodule Server.DomainEvents.Consumer do
   @spec catch_up(String.t(), module(), keyword()) :: outcome()
   def catch_up(consumer, handler, options \\ []) do
     batch_size = Keyword.get(options, :batch_size, @default_batch_size)
+    feed = Keyword.get(options, :feed, Feed)
 
     position =
       case ConsumerPositions.fetch(consumer) do
@@ -126,18 +148,18 @@ defmodule Server.DomainEvents.Consumer do
         :none -> Position.start()
       end
 
-    read_from(consumer, handler, position, batch_size)
+    read_from(consumer, handler, feed, position, batch_size)
   end
 
-  defp read_from(consumer, handler, position, batch_size) do
+  defp read_from(consumer, handler, feed, position, batch_size) do
     case replay(consumer, handler) do
-      :ok -> read_batch(consumer, handler, position, batch_size)
+      :ok -> read_batch(consumer, handler, feed, position, batch_size)
       :database_away -> :database_away
     end
   end
 
-  defp read_batch(consumer, handler, position, batch_size) do
-    {events, _horizon} = Feed.list_after(position, batch_size)
+  defp read_batch(consumer, handler, feed, position, batch_size) do
+    {events, horizon} = feed.list_after(position, batch_size)
 
     handled =
       Enum.reduce_while(events, {:ok, position}, fn event, _handled ->
@@ -152,10 +174,10 @@ defmodule Server.DomainEvents.Consumer do
 
     case handled do
       {:ok, position} when length(events) == batch_size ->
-        read_from(consumer, handler, position, batch_size)
+        read_from(consumer, handler, feed, position, batch_size)
 
       {:ok, _position} ->
-        :caught_up
+        {:caught_up, horizon}
 
       {:crashed, _position} = crashed ->
         crashed
