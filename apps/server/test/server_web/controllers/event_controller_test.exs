@@ -56,7 +56,7 @@ defmodule ServerWeb.EventControllerTest do
           "discord_user_id" => discord_user_id
         }
       ],
-      "participation_counts" => %{"interested" => 0, "going" => 0}
+      "participation_counts" => %{"interested" => 0, "going" => 0, "declined" => 0}
     }
 
     conn = post_json(conn, ~p"/api/events", draft_request(acting_person_id, discord_server_id))
@@ -576,7 +576,7 @@ defmodule ServerWeb.EventControllerTest do
        %{conn: conn, discord_server_id: discord_server_id} do
     first_discord_user_id = unique_snowflake()
     second_discord_user_id = unique_snowflake()
-    expected_counts = %{"interested" => 2, "going" => 0}
+    expected_counts = %{"interested" => 2, "going" => 0, "declined" => 0}
     published = publish!(conn, discord_server_id)
     declare_interest_path = ~p"/api/events/#{published["event_id"]}/declare-interest"
 
@@ -604,7 +604,7 @@ defmodule ServerWeb.EventControllerTest do
   # not exist, redrawn from this read.
   test "GET /api/events/:event_id counts the participants Going apart from those Interested, as the API spec describes",
        %{conn: conn, discord_server_id: discord_server_id} do
-    expected_counts = %{"interested" => 1, "going" => 1}
+    expected_counts = %{"interested" => 1, "going" => 1, "declined" => 0}
     published = publish!(conn, discord_server_id)
     interested = register_person!()
     going = register_person!()

@@ -39,7 +39,11 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
     declare_interest!(conn, published["event_id"], viewer)
 
     expected_event =
-      Map.put(published, "participation_counts", %{"interested" => 2, "going" => 0})
+      Map.put(published, "participation_counts", %{
+        "interested" => 2,
+        "going" => 0,
+        "declined" => 0
+      })
 
     expected_body = %{
       "event" => expected_event,

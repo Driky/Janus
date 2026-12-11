@@ -6,6 +6,7 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.CountParticipations
   alias Server.EventPlanning.Application.DeclareInterest
+  alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.ForumChannelsStubs
@@ -23,7 +24,7 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
     declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a51")
     declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
     declare!(other_event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a53")
-    expected_counts = %{interested: 2, going: 0}
+    expected_counts = %{interested: 2, going: 0, declined: 0}
 
     counts = CountParticipations.run(EctoParticipationRepository, event_id)
 
@@ -37,7 +38,23 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
     declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a51")
     declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
     confirm!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
-    expected_counts = %{interested: 1, going: 1}
+    expected_counts = %{interested: 1, going: 1, declined: 0}
+
+    counts = CountParticipations.run(EctoParticipationRepository, event_id)
+
+    assert counts == expected_counts
+  end
+
+  # The status card shows how many said they are not coming: those who
+  # declined, whether or not they were on the roster before, counted apart
+  # from the roster.
+  test "counts the participants Declined in the event apart from those Interested and Going" do
+    event_id = publish!()
+    declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a51")
+    declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
+    decline!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
+    decline!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a53")
+    expected_counts = %{interested: 1, going: 0, declined: 2}
 
     counts = CountParticipations.run(EctoParticipationRepository, event_id)
 
@@ -45,9 +62,9 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
   end
 
   # A draft takes no interest, and a published event starts with nobody.
-  test "counts nobody Interested or Going in an event nobody declared interest in" do
+  test "counts nobody Interested, Going or Declined in an event nobody declared interest in" do
     event_id = publish!()
-    expected_counts = %{interested: 0, going: 0}
+    expected_counts = %{interested: 0, going: 0, declined: 0}
 
     counts = CountParticipations.run(EctoParticipationRepository, event_id)
 
@@ -57,6 +74,14 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
   defp confirm!(event_id, person_id) do
     {:ok, _participation} =
       ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
+        event_id: event_id,
+        acting_person_id: person_id
+      })
+  end
+
+  defp decline!(event_id, person_id) do
+    {:ok, _participation} =
+      DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
         event_id: event_id,
         acting_person_id: person_id
       })
