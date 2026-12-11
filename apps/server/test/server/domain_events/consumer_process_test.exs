@@ -154,6 +154,36 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
     assert crashes == expected_crashes
   end
 
+  # The handler runs in the consumer's process, so a stray reply or :DOWN
+  # a library call left behind can reach it: a crash would restart it, and
+  # count toward the restart intensity of the supervisor it shares with
+  # the endpoint.
+  test "ignores a stray message, with a warning naming its kind, and lives on" do
+    consumer = new_consumer()
+    stray = {:stray_reply, %{"body" => "Bring the tent"}}
+
+    expected_line =
+      "[warning] consumer #{consumer} ignored a message it does not expect, a tuple tagged " <>
+        ":stray_reply"
+
+    {pid, log} =
+      with_log(fn ->
+        pid =
+          start_supervised!(
+            {Consumer, consumer: consumer, handler: ConsumerSpy, poll_interval: @no_poll}
+          )
+
+        _state = :sys.get_state(pid)
+        send(pid, stray)
+        _state = :sys.get_state(pid)
+        pid
+      end)
+
+    ref = Process.monitor(pid)
+    refute_received {:DOWN, ^ref, :process, ^pid, _reason}
+    assert {log =~ expected_line, log =~ "Bring the tent"} == {true, false}
+  end
+
   # Committed rows wait behind an older transaction still open, and
   # nothing wakes the consumer when it ends unless it recorded domain
   # events: most are short, so the consumer reads again soon.
