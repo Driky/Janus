@@ -202,16 +202,17 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
-  # Interested and Going are a participant's RSVP answers, clicked in any
-  # order: whatever the sequence, the participant stands where the last
-  # answer put them, and an answer records its fact, then RosterChanged,
-  # exactly when it changes their status, so the consumers of the outbox
-  # follow the roster change by change. Going before any Interested is
-  # refused, changing nothing.
-  property "leaves a participant where their last answer put them, recording its fact, then RosterChanged, for each change only" do
+  # Interested, Going and Can't make it are a Person's RSVP answers,
+  # clicked in any order: whatever the sequence, the participant stands
+  # where the last answer put them, and an answer records its fact exactly
+  # when it changes their status, followed by RosterChanged exactly when it
+  # changes the roster, so the consumers of the outbox follow the roster
+  # change by change. Going off the roster, before any Interested or after
+  # a decline, is refused, changing nothing.
+  property "leaves a participant where their last answer put them, recording its fact for each change, then RosterChanged for each change to the roster" do
     event = event(:scheduled)
 
-    check all answers <- list_of(member_of([:interested, :going]), max_length: 20) do
+    check all answers <- list_of(member_of([:interested, :going, :declined]), max_length: 20) do
       {participation, recorded} =
         Enum.reduce(answers, {nil, []}, fn answer, {participation, recorded} ->
           case answer(answer, event, participation) do
@@ -338,18 +339,27 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
   defp answer(:going, event, participation),
     do: Participation.confirm_attendance(event, @person, participation)
 
+  defp answer(:declined, event, participation),
+    do: Participation.decline_participation(event, @person, participation)
+
   # The reference: the status after each answer, and what each change of
-  # status records, written out by hand.
+  # status records, written out by hand. Only Interested and Going are on
+  # the roster.
   defp model(answers) do
     Enum.reduce(answers, {nil, []}, fn
-      :going, {nil, recorded} -> {nil, recorded}
+      :going, {status, recorded} when status in [nil, :declined] -> {status, recorded}
       answer, {answer, recorded} -> {answer, recorded}
-      answer, {_status, recorded} -> {answer, recorded ++ [fact(answer), roster_changed()]}
+      answer, {status, recorded} -> {answer, recorded ++ records(status, answer)}
     end)
   end
 
+  # Declined from no participation leaves the roster as it was.
+  defp records(nil, :declined), do: [fact(:declined)]
+  defp records(_status, answer), do: [fact(answer), roster_changed()]
+
   defp fact(:interested), do: %InterestDeclared{event_id: @event_id, person_id: @person}
   defp fact(:going), do: %AttendanceConfirmed{event_id: @event_id, person_id: @person}
+  defp fact(:declined), do: %ParticipationDeclined{event_id: @event_id, person_id: @person}
 
   defp roster_changed, do: %RosterChanged{event_id: @event_id}
 
