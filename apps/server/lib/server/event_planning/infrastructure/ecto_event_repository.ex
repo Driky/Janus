@@ -29,6 +29,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
@@ -54,6 +55,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
   # The statuses an event is cancelled from: every one before Took place.
   @cancellable [:draft, :gauging_interest, :picking_a_date, :scheduled]
+
+  # The statuses an event takes a place in: every one before Took place,
+  # cancelled excluded.
+  @takes_a_place [:draft, :gauging_interest, :picking_a_date, :scheduled]
 
   # The one source of new EventIds: Postgres never makes one up.
   @impl true
@@ -159,6 +164,38 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # The place changes only while the stored event takes one, before Took
+  # place and not cancelled, in one conditional statement: a cancel or a
+  # marking as took place that committed since the caller read the event
+  # leaves the row out, so the place is not written and the transaction
+  # rolls back, recording no PlaceSet. Only the place is written, and the
+  # statement returns the row it changed, so the event answered is the one
+  # stored, with the forum channel of a publish that committed since the
+  # caller read it.
+  @impl true
+  @spec set_place(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :place_not_settable}
+  def set_place(%Event{} = event, events) do
+    result =
+      DomainEvents.transact(fn ->
+        query =
+          from record in EventRecord,
+            where: record.id == ^event.id.value and record.status in ^@takes_a_place,
+            select: record
+
+        case Repo.update_all(query,
+               set: [place: event.place && event.place.value, updated_at: DateTime.utc_now()]
+             ) do
+          {1, [stored]} -> {:ok, to_domain(stored), events}
+          {0, []} -> {:error, :place_not_settable}
+        end
+      end)
+
+    case result do
+      {:ok, stored, _published} -> {:ok, stored}
+      {:error, :place_not_settable} -> {:error, :place_not_settable}
+    end
+  end
+
   # The partial index events_scheduled_by_end_index serves it: the
   # expression of the end is the index's, word for word, and the status
   # is the literal of its predicate, not a parameter, so the planner can
@@ -256,6 +293,32 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     case result do
       {:ok, :marked, _published} -> :ok
       {:error, :not_scheduled} -> {:error, :not_scheduled}
+    end
+  end
+
+  # The status changes only from Took place, in one conditional statement:
+  # of two archivings of one event at once (a replay, two servers side by
+  # side during a rolling deploy), the second waits for the first one's
+  # row lock, then finds the row done, updates nothing and rolls back, so
+  # exactly one EventArchived is recorded.
+  @impl true
+  @spec archive(Event.t(), [struct()]) :: :ok | {:error, :not_took_place}
+  def archive(%Event{} = event, events) do
+    result =
+      DomainEvents.transact(fn ->
+        query =
+          from record in EventRecord,
+            where: record.id == ^event.id.value and record.status == ^:took_place
+
+        case Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()]) do
+          {1, nil} -> {:ok, :archived, events}
+          {0, nil} -> {:error, :not_took_place}
+        end
+      end)
+
+    case result do
+      {:ok, :archived, _published} -> :ok
+      {:error, :not_took_place} -> {:error, :not_took_place}
     end
   end
 
@@ -468,7 +531,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       description: Description.new!(record.description),
       mode: record.mode,
       schedule: schedule(record),
-      place: record.place,
+      place: record.place && Place.new!(record.place),
       organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1),
       forum_post: forum_post(record)
     }
@@ -485,7 +548,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       mode: record.mode,
       starts_at: record.starts_at,
       time_zone: record.time_zone,
-      duration_minutes: record.duration_minutes
+      duration_minutes: record.duration_minutes,
+      drafted_again_from: record.drafted_again_from
     }
   end
 
@@ -519,7 +583,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
         title: event.title.value,
         description: event.description.value,
         mode: event.mode,
-        place: event.place,
+        place: event.place && event.place.value,
         organizer_ids: Enum.map(event.organizer_ids, & &1.value)
       },
       schedule_columns(event.schedule)
@@ -549,6 +613,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       starts_at: request.starts_at,
       time_zone: request.time_zone,
       duration_minutes: request.duration_minutes,
+      drafted_again_from: request.drafted_again_from,
       inserted_at: DateTime.utc_now()
     }
   end

@@ -60,13 +60,17 @@ defmodule Bot.Discord.Application.Server do
   @typedoc """
   A draft to record: the acting Person, the member (the Discord server they
   act in and their admin rights there), the idempotency key that makes a
-  retried request draft once, and what the form asks for.
+  retried request draft once, what the form asks for, and the draft a
+  Draft again form drafts again from, by its event ID, nil for a new
+  event: the server gives the new draft that draft's place, which the
+  form cannot carry.
   """
   @type draft_request :: %{
           person_id: String.t(),
           member: DiscordMember.t(),
           idempotency_key: String.t(),
-          draft: DraftEventForm.draft()
+          draft: DraftEventForm.draft(),
+          drafted_again_from: String.t() | nil
         }
 
   @typedoc """
@@ -249,6 +253,45 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback cancel_event(event_id :: String.t(), cancel_request()) ::
               {:ok, Event.t()} | {:error, cancel_failure()}
+
+  @typedoc """
+  Who sets the place, and the place: the acting Person, and the place as
+  typed, or nil to clear it. Only the event's organizers set it, whatever
+  their role in its Discord server, so the Discord server the member acts
+  in does not go with it.
+  """
+  @type set_place_request :: %{person_id: String.t(), place: String.t() | nil}
+
+  @typedoc """
+  Why the server did not set the place: no event the Person may see
+  (`:not_found`); the Person does not organize the event
+  (`:not_an_organizer`); the event took place, is settling up or done
+  (`:already_took_place`); it is cancelled (`:already_cancelled`); the
+  place is over the 1024 characters the server keeps
+  (`:place_too_long`); the server could not be reached, timed out,
+  failed, gave up waiting for the request or limited the bot's rate
+  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  """
+  @type set_place_failure ::
+          :not_found
+          | :not_an_organizer
+          | :already_took_place
+          | :already_cancelled
+          | :place_too_long
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Sets the place of the event `event_id`, or clears it. The place it
+  already has is answered with the event as the server stores it, the
+  server recording nothing. Returns the event as the server stored it, or
+  a coarse reason, the implementation having logged the whole cause,
+  naming the event and the Person, never the place the request carried;
+  like any call's, it quotes the start of an error answer's body, or of
+  an answer it cannot decode, which could hold the place.
+  """
+  @callback set_place(event_id :: String.t(), set_place_request()) ::
+              {:ok, Event.t()} | {:error, set_place_failure()}
 
   @typedoc """
   Why the server did not record the Person's interest: no event the

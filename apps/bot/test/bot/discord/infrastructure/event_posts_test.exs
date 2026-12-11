@@ -106,7 +106,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       {:error, :unknown_channel}
     end)
 
-    {{result, _spent}, log} = with_log(fn -> EventPosts.update_status_card(@event_id) end)
+    {{result, _spent}, log} = with_log(fn -> EventPosts.update_status_card(@event_id, :draw) end)
 
     assert {result, log =~ expected_line} == {:ok, true}
   end
@@ -138,7 +138,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
-    {result, %{requests: requests}} = EventPosts.update_status_card(@event_id)
+    {result, %{requests: requests}} = EventPosts.update_status_card(@event_id, :draw)
 
     assert {result, requests} == {:ok, expected_requests}
   end
@@ -168,7 +168,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
-    {result, %{requests: requests}} = EventPosts.update_status_card(@event_id)
+    {result, %{requests: requests}} = EventPosts.update_status_card(@event_id, :draw)
 
     assert {result, requests} == {:ok, expected_requests}
   end
@@ -180,7 +180,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> raise ArgumentError end)
 
-    assert_raise ArgumentError, fn -> EventPosts.update_status_card(@event_id) end
+    assert_raise ArgumentError, fn -> EventPosts.update_status_card(@event_id, :draw) end
     assert Process.get_keys() == keys_before
   end
 
@@ -204,7 +204,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
-    {result, spent} = EventPosts.update_status_card(@event_id)
+    {result, spent} = EventPosts.update_status_card(@event_id, :draw)
 
     assert {result, spent[:discord_server_id]} == {:ok, discord_server_id}
   end
@@ -255,7 +255,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, unrecorded} end)
 
-    {result, %{requests: requests}} = EventPosts.update_status_card(@event_id)
+    {result, %{requests: requests}} = EventPosts.update_status_card(@event_id, :draw)
 
     assert {result, requests} == {:ok, expected_requests}
   end

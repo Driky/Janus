@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventArchived
   alias Server.EventPlanning.Domain.EventCancelled
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
@@ -16,6 +17,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.PlaceSet
 
   @doc "A new, unused EventId, so an event has its ID before it is stored."
   @callback next_id() :: EventId.t()
@@ -50,6 +52,19 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   """
   @callback cancel(Event.t(), [EventCancelled.t()], only_while_draft: boolean()) ::
               {:ok, Event.t()} | {:error, :not_cancellable}
+
+  @doc """
+  Stores the place of an event and the domain events setting it
+  recorded, all or nothing, provided the stored event still takes a
+  place: before Took place and not cancelled, and answers the event as
+  stored: only its place is written, so a write that committed since the
+  caller read it, such as a publish fixing its forum channel, shows.
+  Refused when it does not take one,
+  which happens when a cancel or the marking as took place committed
+  since the caller read it: nothing is stored then.
+  """
+  @callback set_place(Event.t(), [PlaceSet.t()]) ::
+              {:ok, Event.t()} | {:error, :place_not_settable}
 
   @typedoc """
   Where a read of the ended scheduled events stopped: the end and the ID
@@ -89,6 +104,15 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   caller read it: nothing is stored then.
   """
   @callback mark_took_place(Event.t(), [EventTookPlace.t()]) :: :ok | {:error, :not_scheduled}
+
+  @doc """
+  Stores the archiving of an event, its new status, Done, and the domain
+  events archiving it recorded, all or nothing, provided the stored event
+  still took place. Refused when it does not, which happens when two
+  archivings of one event race (a replay, two servers side by side):
+  nothing is stored then.
+  """
+  @callback archive(Event.t(), [EventArchived.t()]) :: :ok | {:error, :not_took_place}
 
   @doc """
   Stores `post_id` as the forum post of the published event with the ID,

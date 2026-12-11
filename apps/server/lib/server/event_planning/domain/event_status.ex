@@ -10,13 +10,14 @@ defmodule Server.EventPlanning.Domain.EventStatus do
     * `:took_place`: its end has passed, the scheduler marked it, and remaining
       expenses are recorded;
     * `:settling_up`: transfers are proposed, sent and confirmed;
-    * `:done`: its post is closed and locked;
+    * `:done`: archived, over for good, its post closed and locked;
     * `:cancelled`: an organizer cancelled it, before it took place.
 
   An event starts as a draft; publishing makes it scheduled or gauging
-  interest, cancelling cancelled, and the scheduler marks a scheduled one
-  took place once its end has passed. The other statuses come with the
-  stories that reach them.
+  interest, cancelling cancelled, the scheduler marks a scheduled one
+  took place once its end has passed, and the server's policy archives one
+  that took place with no expenses (so far every one) as done. The other
+  statuses come with the stories that reach them.
   """
 
   @type t ::

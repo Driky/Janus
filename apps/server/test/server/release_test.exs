@@ -269,6 +269,33 @@ defmodule Server.ReleaseTest do
              {expected_output, "replaying"}
   end
 
+  # A consumer that runs in the server has no stream: it claims the replay
+  # at its next read, which a backoff holds back while the database fails.
+  test "replay_parked_stream_message prints when a consumer that runs in the server picks the replay up" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "server:archive_when_took_place"
+    position = Position.of(record!(WireEvent.roster_changed()))
+    token = Position.to_string(position)
+    _parked = ParkedStreamMessages.park(consumer, position, "** (RuntimeError)", 3)
+
+    expected_output = """
+    Asked for replay 1 of the parked stream message at position #{token} of consumer \
+    server:archive_when_took_place. The consumer runs in the server: it hands it to its \
+    handler at its next read, within its poll interval, or once its backoff ends, up to a \
+    minute, while its catch-ups keep stopping (the database away, or its handler crashing), \
+    and reports how it went: list the parked stream messages to see it replayed, or open again.
+    """
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn -> Release.replay_parked_stream_message(consumer, token, "ada") end)
+      end)
+
+    assert output == expected_output
+  end
+
   # The consumer may still be handling the replay sent before.
   test "replay_parked_stream_message prints that the replay sent before has no outcome yet" do
     owner = Sandbox.start_owner!(Server.Repo, shared: true)

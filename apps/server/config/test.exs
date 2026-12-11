@@ -32,6 +32,10 @@ config :janus_server, Server.DomainEvents.FrozenEventRetries, enabled: false
 # need: a run of the application's own would mark their events.
 config :janus_server, Server.EventPlanning.Infrastructure.TookPlaceScheduler, enabled: false
 
+# The tests run the durable consumers of the outbox themselves: one of the
+# application's own would archive their events and save checkpoints.
+config :janus_server, Server.DomainEvents.Consumer, enabled: false
+
 # The API tokens of the two clients, fixed so tests never read them from the
 # environment.
 config :janus_server, :api_tokens,

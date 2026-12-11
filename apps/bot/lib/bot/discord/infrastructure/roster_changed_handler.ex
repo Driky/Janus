@@ -9,11 +9,11 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   waited for the redraw would keep the changes that follow from
   collapsing into it. The status card edits redraw the card at once after
   a quiet spell, then at most once a window, from the event as the server
-  gives it then. The redraw of a cancelled event's card draws its whole
-  post, which closes and locks it again, and so does a redraw that read
-  the event before the cancel and reopened the post the cancel closed,
-  once it reads the event again, so a change handled after the cancel, or
-  at the same time, never leaves the post open (see
+  gives it then. The redraw of a cancelled or done event's card draws its
+  whole post, which closes and locks it again, and so does a redraw that
+  read the event before the cancel or the archiving and reopened the post
+  that closed, once it reads the event again, so a change handled after
+  it, or at the same time, never leaves the post open (see
   `Bot.Discord.Application.UpdateStatusCard`). Every other domain event
   is left alone.
 
@@ -35,9 +35,9 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   before it started. A redraw that fails is logged by the status card
   edits, with what fixes it, never here: this handler has returned by
   then. A change marked but not redrawn when the bot stops is not
-  redrawn until the next change to the event's counts or the organizer's
-  Refresh on the setup card, which draws the whole post, since the
-  stream's checkpoint has moved past it.
+  redrawn until the next change to the event's counts or place, or the
+  organizer's Refresh on the setup card, which draws the whole post,
+  since the stream's checkpoint has moved past it.
 
   It is not critical (see `Bot.Discord.Infrastructure.DomainEventHandler`)
   and leaves `critical?/0` out: it fails only when marking fails, and

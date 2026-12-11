@@ -170,11 +170,14 @@ config :bot, :status_card_edits,
 # mention away; a RosterChanged or a ParticipationDeclined marks its
 # status card changed in the status card edits (see :status_card_edits
 # above), which redraw the card with the counts the server gives then,
-# collapsing the changes of a window into one edit; and an EventCancelled
+# collapsing the changes of a window into one edit; an EventCancelled
 # draws the event's whole post, which says it is off, then closes and
-# locks it. ParticipationDeclined has one because a decline by a Person
-# who had no participation records no RosterChanged, yet changes the
-# Declined count. AttendanceConfirmed has none: the RosterChanged
+# locks it; a PlaceSet marks the status card changed as a RosterChanged
+# does, so it shows the place; and an EventArchived draws the event's
+# whole post, which says it took place, with the Done tag, then closes
+# and locks it. ParticipationDeclined has one because a decline by a
+# Person who had no participation records no RosterChanged, yet changes
+# the Declined count. AttendanceConfirmed has none: the RosterChanged
 # recorded after it has the card redrawn, so such a click costs at most
 # one redraw, and a Person Going was Interested first, so they follow the
 # post already. Every draw of an event's post draws it again
@@ -200,7 +203,9 @@ config :bot,
     Bot.Discord.Infrastructure.InterestDeclaredHandler,
     Bot.Discord.Infrastructure.RosterChangedHandler,
     Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
-    Bot.Discord.Infrastructure.EventCancelledHandler
+    Bot.Discord.Infrastructure.EventCancelledHandler,
+    Bot.Discord.Infrastructure.PlaceSetHandler,
+    Bot.Discord.Infrastructure.EventArchivedHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the

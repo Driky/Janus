@@ -2,7 +2,8 @@ defmodule Bot.Discord.Domain.EventCard do
   @moduledoc """
   What the setup card and the status card both write of an event, written
   once so the two cannot drift: its description, or a line saying it has
-  none, and when it takes place, in its own time zone and in each
+  none, where it takes place, as the Overview tab writes it too, and when
+  it takes place, in its own time zone and in each
   viewer's (Discord timestamp markup), and how long it lasts, marked
   tentative for a call for interest; and how a field lists people, so
   that it stays within Discord's limits.
@@ -27,6 +28,10 @@ defmodule Bot.Discord.Domain.EventCard do
   @max_title 256
   @max_description 4096
   @max_field_value 1024
+
+  # Discord's limit on an embed's title, description, field names and
+  # values, and footer, all counted together.
+  @max_embed 6000
 
   @doc """
   The card's title: the event's, cut to the 256 characters Discord takes
@@ -71,6 +76,33 @@ defmodule Bot.Discord.Domain.EventCard do
   @spec description(String.t(), String.t()) :: String.t()
   def description(line, description),
     do: DiscordText.cut(line <> "\n\n" <> description(description), @max_description)
+
+  @doc """
+  Where the event takes place, as a card's field shows it: the place as
+  its organizers wrote it, or a line saying none is set yet. The server
+  keeps no blank place, but Discord refuses a field whose value is empty
+  once trimmed, so a blank one is shown as none too. The server caps a
+  place at 1024 graphemes, which can be more than a field's 1024
+  characters: `field/2` cuts it to them.
+  """
+  @spec place(String.t() | nil) :: String.t()
+  def place(place) do
+    if is_nil(place) or String.trim(place) == "", do: "No place set yet.", else: place
+  end
+
+  @doc """
+  How many characters an embed's description has room for beside
+  `parts`, the embed's other texts (its title, field names and values,
+  and footer): Discord refuses an embed whose texts add up to more than
+  6000 characters. It is at most the 4096 characters Discord takes in a
+  description, and at least one, for the ellipsis of a description cut
+  to nothing, which no card's bounded parts come near.
+  """
+  @spec description_room([String.t()]) :: pos_integer()
+  def description_room(parts) do
+    left = @max_embed - DiscordText.character_count(Enum.join(parts))
+    max(min(@max_description, left), 1)
+  end
 
   @doc "Whether `value` fits whole in a field: Discord takes 1024 characters."
   @spec fits_in_field?(String.t()) :: boolean()

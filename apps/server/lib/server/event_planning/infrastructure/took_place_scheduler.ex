@@ -4,8 +4,9 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   start plus their duration, has passed as took place, through
   `Server.EventPlanning.Application.MarkEventsTookPlace`, which records
   `EventTookPlace` for each, in the transaction that stores its status.
-  The follow-ups an event that took place unlocks, such as remaining
-  expenses, read it from there.
+  The follow-ups an event that took place unlocks read it from there: so
+  far its archiving, by `ArchiveWhenTookPlace`, a durable consumer of the
+  outbox.
 
   A run reads the scheduled events whose end has passed at the current
   instant, oldest end first, at most `:batch_size` at a time along the
