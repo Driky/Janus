@@ -58,6 +58,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.ForumChannelResponse
   alias Janus.Client.FreezeEventRequest
   alias Janus.Client.FreezeEventResponse
+  alias Janus.Client.HoldStreamMessageRequest
+  alias Janus.Client.HoldStreamMessageResponse
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
@@ -820,6 +822,32 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           action: "Freezing Event #{event_id} for consumer #{consumer} at position #{position}",
           response: "FreezeEventResponse",
           serves: "freezes no Events"
+        }
+
+        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
+    end
+  end
+
+  @impl Bot.Discord.Infrastructure.FrozenEvents
+  def hold_stream_message(consumer, position, event_id, connection) do
+    options = stream_options(connection)
+    request = %HoldStreamMessageRequest{position: position, event_id: event_id}
+
+    case Operations.hold_stream_message(consumer, request, options) do
+      {:ok, %HoldStreamMessageResponse{outcome: "held"}} ->
+        {:ok, :held}
+
+      {:ok, %HoldStreamMessageResponse{outcome: "not_frozen"}} ->
+        {:ok, :not_frozen}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Holding back the stream message at position #{position} of consumer " <>
+              "#{consumer}, about Event #{event_id}",
+          response: "HoldStreamMessageResponse",
+          serves: "holds back no stream messages"
         }
 
         Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
