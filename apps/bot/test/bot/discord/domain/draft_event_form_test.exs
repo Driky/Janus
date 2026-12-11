@@ -84,6 +84,76 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.form(:fixed_date, %{time_zone: time_zone}) == expected_form
   end
 
+  # A call for interest's date is tentative and optional, which its
+  # labels say within Discord's 45 characters, and the start's example
+  # says how to leave the date out, since drafting again prefills the
+  # duration. The time zone is prefilled with the zone the server
+  # suggests.
+  test "the call for interest form asks for a title, a description, and a tentative start, duration and time zone all optional" do
+    time_zone = "Europe/Paris"
+    {:ok, expected_form_id} = ButtonId.new("draft_call_for_interest")
+
+    expected_form = %{
+      form_id: expected_form_id,
+      title: "Call for interest",
+      fields: [
+        %{
+          id: "title",
+          label: "Title",
+          style: :short,
+          required?: true,
+          min_length: 1,
+          max_length: 100,
+          placeholder: nil,
+          value: nil
+        },
+        %{
+          id: "description",
+          label: "Description",
+          style: :paragraph,
+          required?: false,
+          min_length: 0,
+          max_length: 4000,
+          placeholder: nil,
+          value: nil
+        },
+        %{
+          id: "start",
+          label: "Tentative start, optional (YYYY-MM-DD HH:MM)",
+          style: :short,
+          required?: false,
+          min_length: 16,
+          max_length: 20,
+          placeholder:
+            "24h, such as 2027-03-14 19:30. Leave it and Duration empty for no date yet",
+          value: nil
+        },
+        %{
+          id: "duration",
+          label: "Tentative duration, optional (such as 2h30)",
+          style: :short,
+          required?: false,
+          min_length: 2,
+          max_length: 20,
+          placeholder: "2h30",
+          value: nil
+        },
+        %{
+          id: "time_zone",
+          label: "Time zone, optional (IANA, e.g. Europe/Paris)",
+          style: :short,
+          required?: false,
+          min_length: 1,
+          max_length: 64,
+          placeholder: "Europe/Paris",
+          value: time_zone
+        }
+      ]
+    }
+
+    assert DraftEventForm.form(:call_for_interest, %{time_zone: time_zone}) == expected_form
+  end
+
   # The Draft again form is the New event form, prefilled the same way,
   # under its own custom ID, tied to the draft it is prefilled from, so a
   # refused submission's Try again can draft again from that draft.
