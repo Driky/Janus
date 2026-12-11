@@ -72,9 +72,11 @@ defmodule Server.EventVersionGuard do
   end
 
   # A test whose sandbox connection was lost (a process killed while it
-  # ran a query on it disconnects it, which the pool may notice only once
-  # this check is allowed on it) has had its transaction rolled back with
-  # everything it wrote: there is nothing left to check.
+  # ran a query on it disconnects it) has had its transaction rolled back
+  # with everything it wrote: there is nothing left to check. The pool may
+  # notice the loss only once this check is allowed on the connection,
+  # refusing the ownership, or only once the check's query checks it out,
+  # finding the connection's holder gone (an exit, not an exception).
   defp check_on(owner) do
     case Sandbox.allow(Repo, owner, self()) do
       :not_found -> :ok
@@ -82,6 +84,8 @@ defmodule Server.EventVersionGuard do
     end
   rescue
     DBConnection.OwnershipError -> :ok
+  catch
+    :exit, {_reason, {DBConnection.Holder, :checkout, _arguments}} -> :ok
   end
 
   defp describe([event_id, version, highest, count, distinct]) do
