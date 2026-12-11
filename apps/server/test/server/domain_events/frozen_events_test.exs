@@ -249,6 +249,31 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {{:ok, :held}, "held", "open", gathering_id, "out_of_order"}
     end
 
+    test "emits the frozen telemetry event with the cause out_of_order for a freeze for order" do
+      frozen_event = [:server, :domain_events, :frozen_event, :frozen]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [frozen_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      _awaited = record_version!(gathering_id, 1)
+
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+
+      held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      expected_metadata = %{
+        consumer: consumer,
+        event_id: gathering_id,
+        cause: "out_of_order",
+        position: Position.to_string(early),
+        type: "RosterChanged",
+        envelope_id: held.envelope_id
+      }
+
+      assert_received {^frozen_event, ^telemetry_ref, %{count: 1}, ^expected_metadata}
+    end
+
     # The order a crash report takes the locks in too (see "a crash parked
     # at a held stream message"), so the two never wait in a circle.
     test "locks the frozen record, then the checkpoint and the crash record, before the parked record" do
