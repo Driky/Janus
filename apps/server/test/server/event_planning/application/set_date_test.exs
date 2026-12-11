@@ -61,6 +61,17 @@ defmodule Server.EventPlanning.Application.SetDateTest do
     assert {result, recorded("EventScheduled")} == {{:error, :not_found}, []}
   end
 
+  # The API spec takes any UUID, and EventIds are UUIDv7s only.
+  for {label, event_id} <- [
+        {"no event has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"},
+        {"is a UUID of another version, which no event has",
+         "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"}
+      ] do
+    test "finds no event to set the date of under an ID #{label}" do
+      assert set_date(unquote(event_id), @organizer_id, @stated_schedule) == {:error, :not_found}
+    end
+  end
+
   defp set_date(event_id, acting_person_id, schedule),
     do:
       SetDate.run(
