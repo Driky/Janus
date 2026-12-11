@@ -336,9 +336,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # place but Cancelled, as the server's rule has it. The custom IDs
   # already posted keep their action, so this pins it.
   for status <- ["draft", "gauging_interest", "picking_a_date", "scheduled"] do
-    test "has Set place, set_place:<event_id>, after Refresh and before Cancel event for an event that is #{status}" do
+    test "has Set place, set_place:<event_id>, right before Cancel event for an event that is #{status}" do
       expected_controls = [
-        {"Refresh", "refresh_setup_card:#{@event_id}"},
         {"Set place", "set_place:#{@event_id}"},
         {"Cancel event", "cancel_event:#{@event_id}"}
       ]
@@ -347,7 +346,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
         for control <- SetupCard.card(event(%{status: unquote(status)}), @drawn_at).controls,
             do: {control.label, ButtonId.encode(control.button_id)}
 
-      assert Enum.take(controls, -3) == expected_controls
+      assert Enum.take(controls, -2) == expected_controls
     end
   end
 
