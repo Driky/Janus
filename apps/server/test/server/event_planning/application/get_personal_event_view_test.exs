@@ -40,12 +40,13 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
   end
 
   # Going keeps a participant on the roster, in the place they took when
-  # they joined: the first to join is Going, after which the viewer joins.
+  # they joined: the first to join becomes Going only after the viewer
+  # joined, and still comes first.
   test "lists the participants Going on the roster with those Interested, in the order they joined, and gives a Going Person their participation" do
     published = publish!()
     {:ok, _first_interested} = declare(published.id.value, @first_to_join_id)
-    {:ok, first_to_join} = confirm(published.id.value, @first_to_join_id)
     {:ok, _viewer_interested} = declare(published.id.value, @viewer_id)
+    {:ok, first_to_join} = confirm(published.id.value, @first_to_join_id)
     {:ok, viewer} = confirm(published.id.value, @viewer_id)
 
     expected_view = %{
