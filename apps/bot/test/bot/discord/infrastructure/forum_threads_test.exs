@@ -521,6 +521,20 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.edit_first_message_text(@post_id, text) == :ok
   end
 
+  # The mention is edited away once the Person follows: an edit that lists
+  # no user resolves no mention at all, Nostrum's `:none` being Discord's
+  # `parse: []`, so it pulls nobody in.
+  test "edit_first_message_text resolves no mention when it lists no user" do
+    text = %{content: "", mentions: []}
+    expected_changes = %{content: "", allowed_mentions: :none}
+
+    expect(Bot.DiscordApiMock, :edit_message, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_001, ^expected_changes -> {:ok, %{}}
+    end)
+
+    assert ForumThreads.edit_first_message_text(@post_id, text) == :ok
+  end
+
   # An open post of the channel `parent_id`, with no flags and no tags.
   defp open_thread(id, parent_id) do
     %{
