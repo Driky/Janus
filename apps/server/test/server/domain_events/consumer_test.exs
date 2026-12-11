@@ -137,6 +137,28 @@ defmodule Server.DomainEvents.ConsumerTest do
       assert {outcome, ConsumerPositions.fetch(consumer), crash_records(consumer)} ==
                {:database_away, {:ok, checkpoint}, []}
     end
+
+    # The crash record says what failed; the log says where, and whether
+    # the consumer moved past it.
+    test "logs an error naming the consumer, the position, the domain event and how many crashes in a row" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["crash"]
+      :ok = ConsumerPositions.save(consumer, Feed.last_position())
+
+      {:ok, _note_ids, [crashing]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      expected_line =
+        "[error] consumer #{consumer} crashed handling the domain event at position " <>
+          "#{Position.to_string(Position.of(crashing))}, NoteWritten, envelope ID " <>
+          "#{crashing.event_id}, crash 1 in a row, so it stops there and tries it again: " <>
+          "** (RuntimeError) the consumer spy crashed, as asked"
+
+      {_outcome, log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
+
+      assert log =~ expected_line
+    end
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
