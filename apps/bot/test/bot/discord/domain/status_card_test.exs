@@ -216,6 +216,38 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert card.description == expected_description
   end
 
+  # Holding back an Event's domain events pauses its updates, not what
+  # its card offers: the counts the server gave stay, and the answer
+  # buttons stay, since the server still records every answer.
+  test "keeps the counts and the Interested, Going, Can't make it and Details buttons of a frozen scheduled event" do
+    {:ok, interested_button_id} = ButtonId.decode("declare_interest:#{@event_id}")
+    {:ok, going_button_id} = ButtonId.decode("confirm_attendance:#{@event_id}")
+    {:ok, decline_button_id} = ButtonId.decode("decline_participation:#{@event_id}")
+    {:ok, details_button_id} = ButtonId.decode("open_event_view:#{@event_id}")
+
+    expected_counts = [
+      %{name: "Going", value: "3"},
+      %{name: "Interested", value: "2"},
+      %{name: "Declined", value: "4"}
+    ]
+
+    expected_controls = [
+      %{label: "Interested", button_id: interested_button_id},
+      %{label: "Going", button_id: going_button_id},
+      %{label: "Can't make it", button_id: decline_button_id},
+      %{label: "Details", button_id: details_button_id}
+    ]
+
+    card =
+      StatusCard.card(
+        event(%{frozen: true, interested_count: 2, going_count: 3, declined_count: 4})
+      )
+
+    counts = Enum.filter(card.fields, &(&1.name in ["Going", "Interested", "Declined"]))
+
+    assert {counts, card.controls} == {expected_counts, expected_controls}
+  end
+
   # A cancelled event takes no more interest, so its card offers no
   # Interested button; Details still shows the clicker what the event was.
   test "has only Details, open_event_view:<event_id>, once the event is cancelled" do
@@ -365,7 +397,11 @@ defmodule Bot.Discord.Domain.StatusCardTest do
         event(%{
           title: String.duplicate("e\u0301\u0302\u0303", 100),
           description: String.duplicate("e\u0301", 4000),
-          organizers: organizers
+          organizers: organizers,
+          frozen: true,
+          interested_count: 999_999,
+          going_count: 999_999,
+          declined_count: 999_999
         })
       )
 
