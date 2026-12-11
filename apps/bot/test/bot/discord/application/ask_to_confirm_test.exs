@@ -250,6 +250,21 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert received_in_order(3) == [:post_tried, :reopened, :post_tried]
   end
 
+  # A moderator deleted the post between its drawing and the request:
+  # nobody can be asked in it, now or on a retry, so the run does not
+  # fail.
+  test "asks nobody, failing nothing, when a moderator deleted the post before the request" do
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message ->
+      {:error, :unknown_channel}
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:post_gone, @post_id}}
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
