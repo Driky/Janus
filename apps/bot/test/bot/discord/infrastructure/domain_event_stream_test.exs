@@ -684,6 +684,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert :sys.get_state(stream).position == position
     end
 
+    # The handlers log why they failed; only the stream knows the server
+    # froze the Event, and an operator reading the bot's log learns it
+    # here.
+    @tag :capture_log
+    test "warns that the server froze the Event, retries it and holds back its later stream messages",
+         context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000004502")
+      position = "7421-46"
+
+      expected_line =
+        "The server froze Event #{event.event_id} at position #{position} (RosterChanged, " <>
+          "envelope ID #{event.id}): a critical handler failed on it. The server retries it " <>
+          "with a growing delay, and holds back the Event's later stream messages until then."
+
+      stub(Bot.CriticalDomainEventHandlerMock, :critical?, fn -> true end)
+      stub(Bot.CriticalDomainEventHandlerMock, :handle_event, fn _event -> {:error, :refused} end)
+      stub(Bot.FrozenEventsMock, :freeze_event, fn "bot", _position, _id, _error, _c -> :ok end)
+
+      serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+      LogForwarder.forward_to_self()
+
+      _stream = start_stream(context, handlers: [Bot.CriticalDomainEventHandlerMock])
+
+      assert_receive {:log, :warning, ^expected_line}, @network_wait
+      finish(context)
+    end
+
     # The Event's later stream messages wait behind the one that failed,
     # in order: the stream asks the server to hold each back and hands it
     # to no handler, and the server saves the checkpoint at it.
