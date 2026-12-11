@@ -181,6 +181,23 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     end
   end
 
+  # The contract says exactly what each variant carries: a later domain
+  # event about no Event has no event_id at envelope level, rather than one
+  # that may be null on every variant.
+  test "variant_schema/4 gives a variant about no Event no event_id" do
+    title = "ForumChannelSet"
+    description = "A Discord server's forum channel was set."
+    # Any payload schema stands in for the new domain event's own.
+    data_module = ServerWeb.Schemas.RosterChangedData
+    expected_required = [:type, :id, :occurred_at, :data]
+
+    variant =
+      DomainEvent.variant_schema(title, description, data_module, :no_event)
+
+    assert {Map.has_key?(variant.properties, :event_id), variant.required} ==
+             {false, expected_required}
+  end
+
   defp properties(schema), do: Map.to_list(schema.properties || %{})
 
   # A valid payload for `data_schema`, as JSON decodes it: open_api_spex's
