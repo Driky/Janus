@@ -225,6 +225,39 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
              {{:ok, expected_participation}, expected_declined_count}
   end
 
+  # A Person with no participation clicks Interested and Can't make it at
+  # once: the declaration stores them Interested between this decline's
+  # read, none, and its insert, which then stores nothing. Decided again
+  # from the participation stored, the decline takes them off the roster,
+  # so the bot hears of both answers, each with its RosterChanged.
+  test "declines a Person whose first decline lost the race to their first declaration of interest, recording ParticipationDeclined, then RosterChanged" do
+    event_id = publish!()
+
+    expected_participation = %Participation{
+      event_id: EventId.new!(event_id),
+      person_id: PersonId.new!(@person_id),
+      status: :declined
+    }
+
+    expected_recorded = [
+      {"InterestDeclared", %{"event_id" => event_id, "person_id" => @person_id}},
+      {"RosterChanged", %{"event_id" => event_id}},
+      {"ParticipationDeclined", %{"event_id" => event_id, "person_id" => @person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
+    ]
+
+    LateParticipationRepository.compete_before_add(fn ->
+      answer!([DeclareInterest], event_id, @person_id)
+    end)
+
+    result = decline_late(event_id, @person_id)
+
+    assert {result,
+            EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
+            recorded()} ==
+             {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
+  end
+
   defp arrange(:own_draft), do: {draft!(:fixed_date).id.value, @organizer_id}
 
   defp arrange(:cancelled) do
