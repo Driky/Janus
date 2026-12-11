@@ -561,13 +561,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   def after_closed(%FrozenEventRow{} = frozen, now) do
     case head(frozen.id) do
       %ParkedStreamMessageRow{status: "open"} = next ->
-        {:ok, _replaying} = ParkedStreamMessages.request_held_replay(next, @resume, now)
-
-        frozen
-        |> Ecto.Changeset.change(retries: 0, next_retry_at: nil, updated_at: now)
-        |> Repo.update!()
-
-        :next_requested
+        request_next(frozen, next, now)
 
       nil ->
         resumed =
@@ -582,6 +576,26 @@ defmodule Server.DomainEvents.FrozenEvents do
 
         {:resumed, resumed}
     end
+  end
+
+  # The next held record's retries start over. Should its replay be
+  # refused (its outbox row deleted by hand), it waits for its first retry,
+  # which warns of it, rather than fail the outcome of the head.
+  defp request_next(frozen, next, now) do
+    {next_retry_at, followup} =
+      case ParkedStreamMessages.request_held_replay(next, @resume, now) do
+        {:ok, _replaying} ->
+          {nil, :next_requested}
+
+        {:error, _refusal} ->
+          {DateTime.add(now, setting(:first_retry_delay), :millisecond), :none}
+      end
+
+    frozen
+    |> Ecto.Changeset.change(retries: 0, next_retry_at: next_retry_at, updated_at: now)
+    |> Repo.update!()
+
+    followup
   end
 
   # The first delay, doubled for each automatic retry of the head so far,
