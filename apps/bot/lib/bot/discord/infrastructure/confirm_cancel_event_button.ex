@@ -21,10 +21,15 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   confirmation turns into the one for the event read again for the
   Person, led by a line saying it was published since
   (`Bot.Discord.Domain.SetupCard.published_since_confirmation/1`), so the
-  organizer consents to the public cancel or not; a read that fails or
-  crashes, logged without its arguments, leaves that line and says the
-  setup card's Cancel event asks again
-  (`Bot.Discord.Domain.SetupCard.published_since/0`), with no button.
+  organizer consents to the public cancel or not; no event the Person may
+  see says it is no longer available; a read that fails, or a crash
+  reading the event or drawing the confirmation, logged without its
+  arguments, leaves that line and says the setup card's Cancel event asks
+  again (`Bot.Discord.Domain.SetupCard.published_since/0`), with no
+  button. A draft-only cancel answered with an event that has a forum
+  post, published then cancelled by someone else before the click, says
+  this click cancelled nothing and the event was cancelled already
+  (`Bot.Discord.Domain.SetupCard.cancelled_already_by_another/0`).
 
   The confirmation says instead, with no button left, that the event is
   no longer available when there is no event the Person may see, and why
