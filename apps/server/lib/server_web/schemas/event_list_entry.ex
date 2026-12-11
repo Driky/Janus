@@ -44,9 +44,9 @@ defmodule ServerWeb.Schemas.EventListEntry do
         participation_status: %Schema{
           type: :string,
           nullable: true,
-          enum: ["interested", "going", "declined", nil],
+          enum: ["interested", "going", "declined", "withdrawn", nil],
           description:
-            "The reading Person's own Participation status in the event, or null while they have no participation in it, or no Person yet. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. declined: answered Can't make it, off the roster. Withdrawn and Removed arrive with the stories that add them."
+            "The reading Person's own Participation status in the event, or null while they have no participation in it, or no Person yet. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. declined: answered Can't make it, off the roster. withdrawn: withdrew from the event, off the roster. Removed arrives with the story that adds it."
         }
       },
       required: [:event_id, :title, :status, :mode, :schedule, :participation_status],
