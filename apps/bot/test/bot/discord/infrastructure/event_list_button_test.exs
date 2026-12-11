@@ -86,6 +86,31 @@ defmodule Bot.Discord.Infrastructure.EventListButtonTest do
     assert ended == :done
   end
 
+  # Refresh is tied to no event: it shows the first page again, as
+  # /events shows it, an empty one included.
+  test "Refresh reads the first page again and redraws the list in place" do
+    interaction = button_interaction(EventList.refresh_action())
+    page = %EventListPage{entries: [], has_older: false, has_newer: false}
+    expected_edit = page |> EventList.card(:first) |> EventListMessage.edit()
+    test_pid = self()
+
+    expect(Bot.ServerMock, :list_events, fn server_id, person_id, which ->
+      send(test_pid, {:read, server_id, person_id, which})
+      {:ok, page}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:read, @discord_server_id, @person_id, :first}
+    assert_received {:edited, ^expected_edit}
+    assert ended == :done
+  end
+
   defp page(entries), do: %EventListPage{entries: entries, has_older: true, has_newer: true}
 
   defp entry do
