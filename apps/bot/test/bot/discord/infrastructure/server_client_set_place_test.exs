@@ -82,7 +82,10 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
     end
   end
 
-  describe "set_place gives a coarse reason and logs why the server did not set the place" do
+  # The warning names the event and the Person, never the place the
+  # request carried, which the member typed: none of these answers holds
+  # it, so the place never reaches the log on a refusal.
+  describe "set_place gives a coarse reason and logs why the server did not set the place, never the place it sent" do
     for {label, status, body, expected_reason} <- [
           {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
           {"a Person who does not organize the event", 403,
@@ -129,37 +132,20 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
             ServerClient.set_place(@event_id, %{person_id: @person_id, place: @place})
           end)
 
-        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+        assert {result, log =~ expected_line, log =~ @place} ==
+                 {{:error, expected_reason}, true, false}
       end
-    end
-
-    # What the member typed never reaches the log, whatever the server
-    # answered.
-    test "never logs the place", %{bypass: bypass} do
-      Bypass.expect_once(
-        bypass,
-        "PUT",
-        "/api/events/#{@event_id}/place",
-        &respond(&1, 503, ~s({"errors":{}}))
-      )
-
-      {_result, log} =
-        with_log(fn ->
-          ServerClient.set_place(@event_id, %{person_id: @person_id, place: @place})
-        end)
-
-      refute log =~ @place
     end
 
     test "when the server cannot be reached", %{bypass: bypass} do
       Bypass.down(bypass)
 
-      {result, _log} =
+      {result, log} =
         with_log(fn ->
           ServerClient.set_place(@event_id, %{person_id: @person_id, place: @place})
         end)
 
-      assert result == {:error, :unavailable}
+      assert {result, log =~ @place} == {{:error, :unavailable}, false}
     end
   end
 
