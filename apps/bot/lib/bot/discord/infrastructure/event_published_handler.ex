@@ -10,11 +10,15 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   post marker, and redraws it. The draw's outcomes with nothing to draw,
   now or ever, return `:ok`, so they never freeze the Event: the event is
   not published, or its post is gone, which the draw returns as done; or
-  the event has no post and its status has no tag to create one with
-  (`{:no_status_tag, status}`, Took place, which a locked forum refuses
-  a post without), which no retry can change, since the status never
-  goes back to one with a tag: the handler logs a warning saying the
-  event will not get a post.
+  the event has no post and took place (`{:no_status_tag, status}` for a
+  status `Bot.Discord.Domain.ForumLock.never_tagged?/1` says), which no
+  retry can change: Took place has no tag, which a locked forum refuses a
+  post without, and the status never goes back to one with a tag. The
+  handler then logs a warning saying the event will not get a post. Any
+  other status without a tag is a failure, so the Event freezes until a
+  later bot that has a tag for it heals it on a retry (the generated
+  client refuses a status it does not know before the draw, which is a
+  failure too).
 
   It is critical (see `Bot.Discord.Infrastructure.DomainEventHandler`):
   skipping a failed draw loses the post for good in practice. No later
@@ -43,6 +47,7 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
 
+  alias Bot.Discord.Domain.ForumLock
   alias Bot.Discord.Infrastructure.EventPosts
   alias Janus.Client.EventPublished
 
@@ -54,16 +59,21 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   @impl true
   def handle_event(%EventPublished{data: %{event_id: event_id}}) do
     case EventPosts.draw(event_id) do
-      {:error, {:no_status_tag, status}} -> no_post_ever(event_id, status)
-      drawn -> logged(drawn, event_id)
+      {:error, {:no_status_tag, status}} = drawn ->
+        if ForumLock.never_tagged?(status),
+          do: no_post_ever(event_id, status),
+          else: logged(drawn, event_id)
+
+      drawn ->
+        logged(drawn, event_id)
     end
   end
 
   def handle_event(_domain_event), do: :ok
 
   # No retry can create the post: a locked forum requires a tag on every
-  # post, and the status never goes back to one that has a tag. Nothing
-  # can be drawn, ever, so the Event does not freeze.
+  # post, and a status that is never tagged never goes back to one that
+  # has a tag. Nothing can be drawn, ever, so the Event does not freeze.
   defp no_post_ever(event_id, status) do
     Logger.warning(
       "The event #{event_id} has no forum post, and its status, #{status}, has no tag to " <>
