@@ -4,6 +4,7 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
@@ -89,6 +90,43 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
     end
   end
 
+  # The event's own refusals, in the order the domain checks them, before
+  # the participation: a draft its organizer sees (only the API lets them
+  # ask, a draft has no post), an event cancelled after the Person joined
+  # it, and a call for interest, whose date is not fixed yet.
+  for {label, arrangement, expected_reason} <- [
+        {"a draft its organizer sees", :own_draft, :not_published},
+        {"an event cancelled after the Person declared interest", :cancelled, :no_longer_open},
+        {"an event gauging interest", :gauging_interest, :not_scheduled}
+      ] do
+    test "refuses Going in #{label} as #{expected_reason}, recording no AttendanceConfirmed" do
+      {event_id, person_id} = arrange(unquote(arrangement))
+      expected_reason = unquote(expected_reason)
+
+      result = confirm(event_id, person_id)
+
+      assert {result, confirmed()} == {{:error, expected_reason}, []}
+    end
+  end
+
+  defp arrange(:own_draft), do: {draft!(:fixed_date).id.value, @organizer_id}
+
+  defp arrange(:cancelled) do
+    event_id = publish!()
+    declare!(event_id, @person_id)
+
+    {:ok, _cancelled} =
+      CancelEvent.run(EctoEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
+
+    {event_id, @person_id}
+  end
+
+  defp arrange(:gauging_interest) do
+    event_id = publish!(:call_for_interest)
+    declare!(event_id, @person_id)
+    {event_id, @person_id}
+  end
+
   defp event_id(:draft), do: draft!(:fixed_date).id.value
   defp event_id(:no_event), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   defp event_id(:other_version), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
@@ -120,6 +158,11 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
     )
   end
 
+  # The AttendanceConfirmed rows of the outbox.
+  defp confirmed do
+    Repo.all(from row in OutboxRow, where: row.type == "AttendanceConfirmed", select: row.payload)
+  end
+
   # The domain events recorded after the declaration of interest, in the
   # outbox, oldest first: the declaration records InterestDeclared and
   # RosterChanged, and drafting and publishing record others.
@@ -129,10 +172,11 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
     |> Enum.drop(2)
   end
 
-  # A draft by the organizer, published in its Discord server's forum
-  # channel: Scheduled.
-  defp publish! do
-    draft = draft!(:fixed_date)
+  # A draft by the organizer in `mode`, published in its Discord server's
+  # forum channel: a fixed date is Scheduled, a call for interest Gauging
+  # interest.
+  defp publish!(mode \\ :fixed_date) do
+    draft = draft!(mode)
 
     {:ok, _published} =
       PublishEvent.run(
