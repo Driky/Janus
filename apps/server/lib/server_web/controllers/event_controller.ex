@@ -756,9 +756,16 @@ defmodule ServerWeb.EventController do
       schedule: request.schedule
     }
 
-    case Server.EventPlanning.set_date(input) do
-      {:ok, event} -> json(conn, EventBody.event(event))
-      {:error, reason} -> date_not_set(conn, reason)
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, event} <- Server.EventPlanning.set_date(input) do
+      json(conn, EventBody.event(event))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        date_not_set(conn, reason)
     end
   end
 
