@@ -5,7 +5,9 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
@@ -57,6 +59,26 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
            } == expected
 
     assert EctoEventRepository.fetch(event.id) == {:ok, event}
+  end
+
+  # Draft again reuses what the organizer typed on the draft it drafts
+  # again from. The place does not fit the form, so the server copies it
+  # from that draft, as it holds it when the request is drafted.
+  test "drafts again from a draft with the place that draft holds",
+       %{idempotency_key: idempotency_key} do
+    place = "The boathouse, north shore"
+    source = drafted_with_place!(place)
+
+    {:ok, event, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: source.id.value}),
+        @now
+      )
+
+    assert {event.place, EctoEventRepository.fetch(event.id)} ==
+             {Place.new!(place), {:ok, event}}
   end
 
   # A call for interest: the organizer gauges interest before fixing a
@@ -488,6 +510,29 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       changes
     )
     |> Map.update!(:schedule, &schedule(&1, schedule_changes))
+  end
+
+  # A draft of the acting Person, drafted under a key of its own, whose
+  # place they then set to `place`.
+  defp drafted_with_place!(place, acting_person_id \\ @acting_person_id) do
+    {:ok, source, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request("discord-interaction:" <> unique_snowflake(), %{
+          acting_person_id: acting_person_id
+        }),
+        @now
+      )
+
+    {:ok, source} =
+      SetPlace.run(EctoEventRepository, %{
+        event_id: source.id.value,
+        acting_person_id: acting_person_id,
+        place: place
+      })
+
+    source
   end
 
   defp schedule(_schedule, nil = _no_schedule), do: nil
