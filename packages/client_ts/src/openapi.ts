@@ -141,6 +141,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/domain-events/consumers/{consumer}/one-time-effects/claims": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Claim a one-time effect of a domain event before doing it
+     * @description A one-time effect, such as the bot's confirm request, must be done once per domain event even when two runs handle that domain event at once (two bots of an overlapping deploy, both live on the stream). A run claims it first, with one statement, so two claims at once never both take it.
+     */
+    post: operations["claimOneTimeEffect"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/domain-events/consumers/{consumer}/parked/{position}/replay": {
     parameters: {
       query?: never;
@@ -613,6 +633,36 @@ export interface components {
       acting_person_id: string;
       /** @description Whether the cancel was consented to only while the event is a draft, private to its organizers, as on the bot's confirmation drawn for a draft: true refuses it, recording nothing, once the event was published (409, reason no_longer_a_draft), since cancelling it would then be public. An event cancelled already is still answered as it is. False, or left out, cancels the event whatever its status before Took place. */
       only_while_draft?: boolean;
+    };
+    /**
+     * ClaimOneTimeEffectRequest
+     * @description A run of the consumer about to do a one-time effect of a domain event about an Event (the bot's confirm request of an EventScheduled), asking whether it may, and for how long it holds the effect.
+     */
+    ClaimOneTimeEffectRequest: {
+      /** @description The run that claims, a name it makes up once per run (the bot sends a random UUID): a claim by the run that holds the effect answers resumed, so a run that tries once more after a failure that may pass is not held off by its own claim. */
+      claimant: string;
+      /** @description The effect's name, as the consumer names it (the bot's confirm request is confirm_request), so that two effects of one domain event are claimed apart. */
+      effect: string;
+      /**
+       * Format: uuid
+       * @description The Event the domain event is about (its EventId), as its envelope's event_id names it.
+       */
+      event_id: string;
+      /** @description The Event version the domain event produced, as its envelope's event_version names it: with event_id, it names exactly that domain event. */
+      event_version: number;
+      /** @description How long the claim holds the effect from now, in seconds, past which another run may resume it. It outlasts the longest the run may take, with a margin for its last requests to land (the bot's handler timeout is 15 seconds, and it sends 25). */
+      lease_seconds: number;
+    };
+    /**
+     * ClaimOneTimeEffectResponse
+     * @description What the server answered a run that claimed a one-time effect.
+     */
+    ClaimOneTimeEffectResponse: {
+      /**
+       * @description first: no run claimed the effect before, so none can have done any of it; the run holds it now and does it whole, without looking for what was done. resumed: a run claimed it and never completed it, and its lease is over (or the run is the one that claimed it); the run holds it now, and may find part of the effect done, so it does only what is missing. held: another run holds it and its lease is not over; it may be doing it right now, so this run does nothing of it and fails, to be retried. completed: a run did it whole; this run does nothing of it.
+       * @enum {string}
+       */
+      claim: "first" | "resumed" | "held" | "completed";
     };
     /**
      * ConfirmAttendanceConflict
@@ -2357,6 +2407,63 @@ export interface operations {
       };
       /** @description Nothing is held back: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer may ask again. */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  claimOneTimeEffect: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The consumer, named after the API client that reads the stream, such as bot. */
+        consumer: string;
+      };
+      cookie?: never;
+    };
+    /** @description The effect, the domain event it is of, the run and its lease */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ClaimOneTimeEffectRequest"];
+      };
+    };
+    responses: {
+      /** @description What the run may do */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ClaimOneTimeEffectResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
         headers: {
           [name: string]: unknown;
         };

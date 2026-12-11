@@ -25,6 +25,7 @@ defmodule Server do
       DomainEvents.Feed,
       DomainEvents.FrozenEventRow,
       DomainEvents.FrozenEvents,
+      DomainEvents.OneTimeEffects,
       DomainEvents.ParkedStreamMessageRow,
       DomainEvents.ParkedStreamMessages,
       DomainEvents.Position,

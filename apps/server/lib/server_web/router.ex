@@ -116,6 +116,10 @@ defmodule ServerWeb.Router do
          FrozenEventController,
          :retry
 
+    post "/domain-events/consumers/:consumer/one-time-effects/claims",
+         OneTimeEffectController,
+         :claim
+
     put "/domain-events/consumers/:consumer/parked/:position/replay",
         ParkedStreamMessageController,
         :report_replay

@@ -1,0 +1,45 @@
+defmodule ServerWeb.OneTimeEffectController do
+  use ServerWeb, :controller
+  use OpenApiSpex.ControllerSpecs
+
+  alias OpenApiSpex.Schema
+  alias Server.DomainEvents.OneTimeEffects
+  alias ServerWeb.Schemas.ClaimOneTimeEffectRequest
+  alias ServerWeb.Schemas.ClaimOneTimeEffectResponse
+
+  plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
+
+  @consumer_parameter [
+    in: :path,
+    required: true,
+    description: "The consumer, named after the API client that reads the stream, such as bot.",
+    schema: %Schema{type: :string}
+  ]
+
+  operation :claim,
+    operation_id: "claimOneTimeEffect",
+    summary: "Claim a one-time effect of a domain event before doing it",
+    description:
+      "A one-time effect, such as the bot's confirm request, must be done once per domain event even when two runs handle that domain event at once (two bots of an overlapping deploy, both live on the stream). A run claims it first, with one statement, so two claims at once never both take it.",
+    parameters: [consumer: @consumer_parameter],
+    request_body:
+      {"The effect, the domain event it is of, the run and its lease", "application/json",
+       ClaimOneTimeEffectRequest, required: true},
+    responses: [
+      ok: {"What the run may do", "application/json", ClaimOneTimeEffectResponse}
+    ]
+
+  def claim(%{body_params: request} = conn, _params) do
+    %{consumer: consumer} = conn.private.open_api_spex.params
+
+    {:ok, claim} =
+      OneTimeEffects.claim(
+        consumer,
+        Map.take(request, [:effect, :event_id, :event_version]),
+        request.claimant,
+        :timer.seconds(request.lease_seconds)
+      )
+
+    json(conn, %{claim: Atom.to_string(claim)})
+  end
+end

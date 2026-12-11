@@ -123,6 +123,69 @@
         "title": "CancelEventRequest",
         "type": "object"
       },
+      "ClaimOneTimeEffectRequest": {
+        "additionalProperties": false,
+        "description": "A run of the consumer about to do a one-time effect of a domain event about an Event (the bot's confirm request of an EventScheduled), asking whether it may, and for how long it holds the effect.",
+        "properties": {
+          "claimant": {
+            "description": "The run that claims, a name it makes up once per run (the bot sends a random UUID): a claim by the run that holds the effect answers resumed, so a run that tries once more after a failure that may pass is not held off by its own claim.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "effect": {
+            "description": "The effect's name, as the consumer names it (the bot's confirm request is confirm_request), so that two effects of one domain event are claimed apart.",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "The Event the domain event is about (its EventId), as its envelope's event_id names it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_version": {
+            "description": "The Event version the domain event produced, as its envelope's event_version names it: with event_id, it names exactly that domain event.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "lease_seconds": {
+            "description": "How long the claim holds the effect from now, in seconds, past which another run may resume it. It outlasts the longest the run may take, with a margin for its last requests to land (the bot's handler timeout is 15 seconds, and it sends 25).",
+            "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "effect",
+          "event_id",
+          "event_version",
+          "claimant",
+          "lease_seconds"
+        ],
+        "title": "ClaimOneTimeEffectRequest",
+        "type": "object"
+      },
+      "ClaimOneTimeEffectResponse": {
+        "additionalProperties": false,
+        "description": "What the server answered a run that claimed a one-time effect.",
+        "properties": {
+          "claim": {
+            "description": "first: no run claimed the effect before, so none can have done any of it; the run holds it now and does it whole, without looking for what was done. resumed: a run claimed it and never completed it, and its lease is over (or the run is the one that claimed it); the run holds it now, and may find part of the effect done, so it does only what is missing. held: another run holds it and its lease is not over; it may be doing it right now, so this run does nothing of it and fails, to be retried. completed: a run did it whole; this run does nothing of it.",
+            "enum": [
+              "first",
+              "resumed",
+              "held",
+              "completed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim"
+        ],
+        "title": "ClaimOneTimeEffectResponse",
+        "type": "object"
+      },
       "ConfirmAttendanceConflict": {
         "additionalProperties": false,
         "description": "Why the Person cannot be Going, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
@@ -3139,6 +3202,88 @@
           }
         },
         "summary": "Hold back a stream message about an Event frozen for the consumer, or an early one",
+        "tags": []
+      }
+    },
+    "/api/domain-events/consumers/{consumer}/one-time-effects/claims": {
+      "post": {
+        "callbacks": {},
+        "description": "A one-time effect, such as the bot's confirm request, must be done once per domain event even when two runs handle that domain event at once (two bots of an overlapping deploy, both live on the stream). A run claims it first, with one statement, so two claims at once never both take it.",
+        "operationId": "claimOneTimeEffect",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimOneTimeEffectRequest"
+              }
+            }
+          },
+          "description": "The effect, the domain event it is of, the run and its lease",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimOneTimeEffectResponse"
+                }
+              }
+            },
+            "description": "What the run may do"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          }
+        },
+        "summary": "Claim a one-time effect of a domain event before doing it",
         "tags": []
       }
     },

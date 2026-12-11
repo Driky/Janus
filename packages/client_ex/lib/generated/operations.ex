@@ -47,6 +47,42 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Claim a one-time effect of a domain event before doing it
+
+  A one-time effect, such as the bot's confirm request, must be done once per domain event even when two runs handle that domain event at once (two bots of an overlapping deploy, both live on the stream). A run claims it first, with one statement, so two claims at once never both take it.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The effect, the domain event it is of, the run and its lease
+  """
+  @spec claim_one_time_effect(
+          consumer :: String.t(),
+          body :: Janus.Client.ClaimOneTimeEffectRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.ClaimOneTimeEffectResponse.t()} | {:error, Janus.Client.Error.t()}
+  def claim_one_time_effect(consumer, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, body: body],
+      call: {Janus.Client.Operations, :claim_one_time_effect},
+      url: "/api/domain-events/consumers/#{consumer}/one-time-effects/claims",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.ClaimOneTimeEffectRequest, :t}}],
+      response: [
+        {200, {Janus.Client.ClaimOneTimeEffectResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Confirm attendance at a scheduled event, a participant on its roster becoming Going
 
   Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first, a participant who declined included. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.
