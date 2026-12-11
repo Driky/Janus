@@ -356,6 +356,29 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert event.interested_count == expected_interested_count
   end
 
+  # The status card shows how many participants are Going, the headcount
+  # while plus-ones do not exist.
+  test "get_event gives how many participants are Going to the event", %{bypass: bypass} do
+    expected_going_count = 2
+
+    counted_body =
+      @event_body
+      |> JSON.decode!()
+      |> Map.put("participation_counts", %{"interested" => 3, "going" => expected_going_count})
+      |> JSON.encode!()
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 200, counted_body)
+    )
+
+    {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+    assert event.going_count == expected_going_count
+  end
+
   # The personal event view shows where the event takes place.
   test "get_event gives the event's place", %{bypass: bypass} do
     expected_place = "The boathouse, north shore"
