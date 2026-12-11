@@ -204,6 +204,29 @@ defmodule Server.Repo.AddEventVersionMigrationTest do
     assert error.postgres.constraint == expected_constraint
   end
 
+  # During the forward deploy the older server still serves until the new
+  # one is healthy: its freeze writes no cause, and must still be
+  # recorded, as a critical failure, the only cause it knows.
+  test "records a freeze that names no cause, as an older server writes it, as a critical failure" do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    expected_causes = [["critical_failure"]]
+
+    {:ok, causes, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+        repo.query!("""
+        INSERT INTO domain_events.frozen_events
+          (consumer, event_id, status, frozen_at, updated_at)
+        VALUES ('bot', '#{event_id}', 'frozen', now(), now())
+        """)
+
+        repo.query!("SELECT cause FROM domain_events.frozen_events").rows
+      end)
+
+    assert causes == expected_causes
+  end
+
   defp insert_event!(repo, event_id) do
     repo.query!("""
     INSERT INTO event_planning.events
