@@ -38,9 +38,11 @@ defmodule Server.DomainEvents.Consumer do
   @typedoc """
   How a catch-up ended: every domain event read, with what the last read
   said of the visibility horizon, or stopped at a crash of the handler, at
-  its position, or at the database away.
+  its position, or at the database away, or at another failure outside
+  the handler, which it logged.
   """
-  @type outcome :: {:caught_up, Feed.horizon()} | {:crashed, Position.t()} | :database_away
+  @type outcome ::
+          {:caught_up, Feed.horizon()} | {:crashed, Position.t()} | :database_away | :failed
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(options), do: GenServer.start_link(__MODULE__, options)
@@ -142,13 +144,40 @@ defmodule Server.DomainEvents.Consumer do
     batch_size = Keyword.get(options, :batch_size, @default_batch_size)
     feed = Keyword.get(options, :feed, Feed)
 
-    position =
-      case ConsumerPositions.fetch(consumer) do
-        {:ok, position} -> position
-        :none -> Position.start()
-      end
+    try do
+      position =
+        case ConsumerPositions.fetch(consumer) do
+          {:ok, position} -> position
+          :none -> Position.start()
+        end
 
-    read_from(consumer, handler, feed, position, batch_size)
+      read_from(consumer, handler, feed, position, batch_size)
+    catch
+      kind, reason -> report_failure(consumer, kind, reason, __STACKTRACE__)
+    end
+  end
+
+  # What failed outside the handler (a read of the outbox or of the
+  # checkpoint, a save of it, a crash report) stops the catch-up rather
+  # than crash the process, which would only restart it to fail the same
+  # way: the database away is a warning, anything else (a missing table
+  # or grant) an error, and the process tries again later.
+  defp report_failure(consumer, kind, reason, stacktrace) do
+    if database_away?(kind, reason) do
+      Logger.warning(
+        "consumer #{consumer} could not catch up with the outbox, the database is away; " <>
+          "it tries again later: " <> cause(kind, reason)
+      )
+
+      :database_away
+    else
+      Logger.error(
+        "consumer #{consumer} could not catch up with the outbox; it tries again later: " <>
+          Exception.format(kind, reason, without_arguments(stacktrace))
+      )
+
+      :failed
+    end
   end
 
   defp read_from(consumer, handler, feed, position, batch_size) do
