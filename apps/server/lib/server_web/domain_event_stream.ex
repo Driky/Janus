@@ -6,7 +6,8 @@ defmodule ServerWeb.DomainEventStream do
   Each domain event goes out as one stream message: its `id` is the
   domain event's position in the outbox (`Server.DomainEvents.Position`),
   written as one opaque token by `ServerWeb.StreamPosition`, its `data`
-  the `DomainEvent` envelope as JSON (`ServerWeb.Schemas.DomainEvent`), and
+  the `DomainEvent` envelope as JSON (`ServerWeb.Schemas.DomainEvent`),
+  which names the Event a domain event is about and its Event version, and
   it has no `event` field, so an SSE client sees the default `message`
   type and tells domain events apart by the envelope's `type`. The
   exceptions are a replay of a parked stream message (see "Replays"), and
@@ -16,8 +17,10 @@ defmodule ServerWeb.DomainEventStream do
   transactions that is the order in which they took their IDs, not the
   order in which they committed, so a domain event can go out before a
   domain event that caused it; the domain events of one transaction keep
-  their order (see `Server.DomainEvents.Feed`). A client must not infer
-  cause from the order of domain events of different transactions.
+  their order (see `Server.DomainEvents.Feed`). The order in which an
+  Event changed is the order of its Event versions, which a client reads
+  from the envelope, and the stream sends an early domain event as held so
+  the server hands it on in that order (see "Frozen Events").
   The stream starts with a `retry` field, the time a generic SSE client
   waits before it reconnects.
 
@@ -130,9 +133,16 @@ defmodule ServerWeb.DomainEventStream do
   a domain event about one of them as `event: held`, with its `id` and its
   envelope as data, so that a consumer that does not know the Event is
   frozen (it restarted, or it overlaps the one that froze it during a
-  deploy) holds it back rather than handle it. A consumer that does not
-  know `event: held` skips it and keeps its position, which is safe: only
-  one that knows it freezes an Event. The order and the horizon of the
+  deploy) holds it back rather than handle it. It sends an early domain
+  event the same way: one read before a domain event of its Event with a
+  lower Event version, which comes later in the outbox's order (the read
+  of the batch says it, `Server.DomainEvents.StoredEvent`'s `early`), so
+  the consumer holds it back, the server freezes the Event for order, and
+  replays its held stream messages in the order of their versions once
+  the consumer has reached the lower ones. A consumer that does not know
+  `event: held` skips it and keeps its position, so it would never handle
+  an early domain event: every consumer must know it. A stream served for
+  no consumer sends nothing as held. The order and the horizon of the
   feed are untouched.
 
   Before each batch, as for replays, the stream claims in one statement

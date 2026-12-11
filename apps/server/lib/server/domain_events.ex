@@ -63,7 +63,11 @@ defmodule Server.DomainEvents do
 
   When `work` returns `{:ok, result, events}`, one outbox row per domain
   event is appended, in list order, in the same transaction, which then
-  commits. Once it has committed, the published domain events go to the
+  commits. A domain event about an Event (one whose payload names an
+  `event_id`) comes as a `Server.DomainEvents.VersionedDomainEvent`, with
+  the Event version the command advanced the Event to, which its row
+  carries; one that comes without it, or a domain event about no Event
+  that comes with one, raises `ArgumentError`, so the command rolls back. Once it has committed, the published domain events go to the
   in-process handlers, and `transact/2` returns them with the result, so the
   command can use their identity (the envelope IDs, for example). Nothing
   that goes wrong in the dispatch, not even a dispatch that cannot run at

@@ -4,7 +4,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   `event_planning` schema. It maps the domain's Event and DraftRequest to
   their records, `EventRecord` and `DraftRequestRecord`, and records the
   domain events of a draft in the outbox, in the same transaction, through
-  `Server.DomainEvents.transact/2`.
+  `Server.DomainEvents.transact/2`. Every command that records domain
+  events about an Event advances its Event version in the statement that
+  changes it, under the row's lock, and pairs its domain events with their
+  versions (`Server.EventPlanning.Infrastructure.EventVersions`); recording
+  the forum post records none, and leaves the version as it is.
   """
 
   @behaviour Server.EventPlanning.Domain.EventRepository

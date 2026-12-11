@@ -5,6 +5,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   record, `ParticipationRecord`, and records the domain events of a new
   participation, or of a change of its status, in the outbox, in the same
   transaction, through `Server.DomainEvents.transact/2`.
+
+  Each such transaction starts with one statement that checks that the
+  event still takes the participation's status and advances its Event
+  version, under the event row's exclusive lock (see
+  `Server.EventPlanning.Infrastructure.EventVersions`): the commands on one
+  event, its participations' included, take turns, each a few
+  milliseconds, which serializes RSVP clicks on one event.
   """
 
   @behaviour Server.EventPlanning.Domain.ParticipationRepository

@@ -211,8 +211,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   A later stream message about an Event in that memory, or one the server
   sent as `event: held` (an Event frozen for the bot, which a restarted or
-  an overlapping bot does not know is frozen; the Event joins the memory),
-  goes to no handler: the process asks the server to hold it back, behind
+  an overlapping bot does not know is frozen, or an early domain event,
+  which a domain event of its Event with a lower Event version follows on
+  the stream, for which the server freezes the Event for order; the Event
+  joins the memory), goes to no handler: the process asks the server to hold it back, behind
   the head, in order, and the server saves the checkpoint at it. When the
   server answers that the Event is not frozen any more (it resumed
   meanwhile), the process forgets it and handles the stream message as any
@@ -237,6 +239,31 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   server answers as not frozen, which costs that one call. The memory of
   frozen Events is lost on a restart, which the server's `event: held`
   covers.
+
+  ## Event versions
+
+  Each domain event about an Event carries its Event version in its
+  envelope (`event_version`): the domain events recorded about an Event
+  are numbered 1, 2, 3... in the order the Event changed. The server
+  restores that order itself, by holding back early domain events (see
+  "Frozen Events"), so the bot buffers nothing. The process remembers,
+  per Event, the last Event version it dispatched, live or replayed, and
+  handled (`Bot.Discord.Infrastructure.RecentEventVersions`, at most
+  `:recent_event_versions` Events, the one seen least recently forgotten
+  first): a domain event a critical handler failed on does not count, so
+  its replay is not taken as late. A domain event whose envelope ID it
+  handled is a duplicate, skipped as above. One whose Event version is at
+  or below the last dispatched for its Event comes **late** (a parked
+  stream message replayed after its successors, or a domain event an
+  overlapping bot read before the Event froze): its successors already
+  ran, and skipping it would lose its effect, so it is dispatched all the
+  same, with a warning naming the Event, both versions, its type,
+  envelope ID and position, and `[:bot, :domain_event_stream, :late]`.
+  One past the next version expected follows a gap, expected whenever the
+  versions between were held back, parked, or handled before a restart:
+  it is dispatched, logged at debug. The handlers get the envelope with
+  its version. The memory is empty after a restart, and a domain event of
+  an Event it does not remember is taken as in order.
 
   ## Reconnecting
 

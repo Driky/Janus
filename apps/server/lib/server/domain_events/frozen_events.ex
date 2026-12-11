@@ -25,12 +25,31 @@ defmodule Server.DomainEvents.FrozenEvents do
     saved at its position, so the consumer moves past it, in one
     transaction; once it committed, a warning names the Event, the stream
     message and the error, and
-    `[:server, :domain_events, :frozen_event, :frozen]` is emitted. A new
-    frozen Event has its first retry due after `:first_retry_delay`.
+    `[:server, :domain_events, :frozen_event, :frozen]` is emitted, with
+    the cause `critical_failure` in its metadata. A new frozen Event has
+    its first retry due after `:first_retry_delay`, and its cause is
+    `critical_failure`, as is that of a frozen record found.
   - **Hold** (`hold/3`, `holdStreamMessage`): a later stream message of an
     Event frozen for the consumer is parked as a held stream message of it, behind
-    its head, and the checkpoint saved at it; one of an Event no longer
-    frozen is left to the consumer to handle (`:not_frozen`).
+    its head, and the checkpoint saved at it. For an Event not frozen for
+    the consumer, the server checks itself whether the stream message is
+    early (`Server.DomainEvents.Feed.early/1`: a domain event of its Event
+    with a lower Event version comes later in the outbox's order), never
+    taking the consumer's word for it: an early one **freezes the Event for
+    order**, finding or creating its frozen record with the cause
+    `out_of_order`, its first retry due at once, and holds it back the same
+    way, in one transaction and with the same lock order; once it
+    committed, an info line names the Event, the Event version held and
+    the one awaited, and `[:server, :domain_events, :frozen_event, :frozen]`
+    is emitted with the cause `out_of_order`. One neither frozen for nor
+    early is left to the consumer to handle (`:not_frozen`).
+  - **Readiness**: the retry job and the resume replay a head only once no
+    outbox row of its Event with a lower Event version lies past the
+    consumer's checkpoint: the consumer has reached every lower version,
+    so it held, parked or dealt with it. A head not ready yet is not
+    retried, which is no failed retry and counts toward no alert; the
+    resume leaves its next retry due at once, for the retry job to replay
+    it once it is ready.
 
   A freeze or a hold naming another Event than the one the outbox row at
   the position is about is refused (`t:other_event/0`), so a stream
@@ -61,7 +80,12 @@ defmodule Server.DomainEvents.FrozenEvents do
     `:alert_after_retries` automatic retries of the head failed, an error
     alerts the Janus admin, once per frozen Event, and
     `[:server, :domain_events, :frozen_event, :alert]`, the telemetry event
-    to alert on, is emitted.
+    to alert on, is emitted. A failed replay of an Event frozen for order
+    turns its cause into `critical_failure`, so its retry schedule and
+    alert are those of a critical failure from then on.
+  - **Frozen, for its organizers** (`frozen?/1`): only an Event frozen
+    after a critical failure; one frozen for order only resumes as soon as
+    the consumer reached its lower versions, and nothing failed.
   - **Dismissal** of the head by a Janus admin goes on with the resume as a
     handled replay does (`after_closed/2`); a replay or dismissal of a held
     record behind the head is refused (`require_head/2`).
