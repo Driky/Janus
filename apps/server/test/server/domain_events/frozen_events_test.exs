@@ -133,6 +133,24 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "hold/3" do
+    # A later stream message of a frozen Event waits behind its head, in
+    # position order, never handled before it.
+    test "holds back the stream message of an Event frozen for the consumer as an open held record of it" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      later = record!(gathering_id)
+
+      answer = FrozenEvents.hold(consumer, later, gathering_id)
+
+      held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: later.sequence)
+
+      assert {answer, held.reason, held.frozen_event_id, held.status, held.error} ==
+               {{:ok, :held}, "held", frozen.id, "open", nil}
+    end
+  end
+
   # Records one RosterChanged about the Event `gathering_id` in the outbox
   # and returns its position.
   defp record!(gathering_id) do
