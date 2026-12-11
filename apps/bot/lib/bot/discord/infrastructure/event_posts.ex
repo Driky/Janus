@@ -111,6 +111,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
       ports()
       |> Map.put(:messages, messages)
       |> Map.put(:drawn, &log_outcome(event_id, &1))
+      |> Map.put(:swept, fn _sweep -> :ok end)
 
     NotifyWithdrawal.run(ports, envelope_id, event_id, person_id)
   end

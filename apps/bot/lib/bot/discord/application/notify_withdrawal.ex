@@ -103,8 +103,10 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   (`Bot.Discord.Application.WithdrawalNoticeServer`); `messages`, which
   reads and posts the post's messages
   (`Bot.Discord.Application.PostMessages`); `drawn`, which gets how each
-  drawing of the post it runs ended, for the caller to log; and, for a
-  test, `clock` (see `Bot.Discord.Application.Retry`).
+  drawing of the post it runs ended, for the caller to log; `swept`,
+  which gets how the sweep for duplicates of the notice ended, for the
+  caller to log; and, for a test, `clock` (see
+  `Bot.Discord.Application.Retry`).
   """
   @type ports :: %{
           required(:server) => module(),
@@ -115,8 +117,19 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
           required(:deadline) => integer(),
           required(:attempt_time) => non_neg_integer(),
           required(:drawn) => (DrawEventPost.outcome() -> term()),
+          required(:swept) => (sweep() -> term()),
           optional(:clock) => (-> integer())
         }
+
+  @typedoc """
+  How the sweep for duplicates of the notice ended: nothing left but the
+  oldest notice; or, in the post, duplicates Discord refused to delete,
+  each with why, which stay until a moderator deletes them.
+  """
+  @type sweep ::
+          :swept
+          | {:duplicates_left, post_id :: String.t(),
+             [{message_id :: String.t(), reason :: term()}]}
 
   @typedoc """
   How a run ended: the notice is posted, or was posted already for this
@@ -311,14 +324,29 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # posts, and both post. Once posted, the post is searched again for
   # every notice of the domain event, and all but the oldest, the lowest
   # snowflake, are deleted, so every run that ends leaves the same one.
-  defp sweep(%{messages: messages} = ports, post_id, bot_user_id, envelope_id) do
+  # The notice is posted whatever the sweep meets: a duplicate Discord
+  # refuses to delete is handed to the ports' `swept`, for the caller to
+  # warn of, rather than fail the run, which would freeze the Event for a
+  # retry that posts nothing new.
+  defp sweep(%{messages: messages, swept: swept} = ports, post_id, bot_user_id, envelope_id) do
     search_from = WithdrawalNotice.search_from(envelope_id)
 
     case notices(ports, post_id, bot_user_id, envelope_id, search_from, []) do
-      {:ok, found} -> Enum.each(duplicates(found), &messages.delete_message(post_id, &1.id))
-      _stopped -> :ok
+      {:ok, found} ->
+        left =
+          for notice <- duplicates(found),
+              {:error, reason} <- [messages.delete_message(post_id, notice.id)],
+              do: {notice.id, reason}
+
+        swept.(swept(post_id, left))
+
+      _stopped ->
+        :ok
     end
   end
+
+  defp swept(_post_id, []), do: :swept
+  defp swept(post_id, left), do: {:duplicates_left, post_id, left}
 
   # Every notice but the oldest. Snowflakes are compared as numbers: a
   # newer one may be longer.
