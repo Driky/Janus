@@ -42,18 +42,23 @@ defmodule Bot.Discord.Domain.DateForm do
   @doc """
   What the form is prefilled with for an event whose schedule is
   `schedule`, its tentative date: the start on the wall clock of its own
-  zone, as the member would type it, its duration and its zone.
-  `suggested_zone`, the zone the server suggests for the member, is what
-  the Call for interest form would prefill.
+  zone, as the member would type it, its duration and its zone; the start
+  is left to type when the bot does not know the zone. An event with no
+  date (nil) gets what the Call for interest form prefills:
+  `suggested_zone`, the zone the server suggests for the member, nil for
+  none.
   """
-  @spec prefill(EventSchedule.t(), String.t() | nil) :: prefill()
-  def prefill(%EventSchedule{} = schedule, _suggested_zone) do
-    {:ok, local} = DateTime.shift_zone(schedule.starts_at, schedule.time_zone)
+  @spec prefill(EventSchedule.t() | nil, String.t() | nil) :: prefill()
+  def prefill(nil, suggested_zone), do: %{time_zone: suggested_zone}
 
-    %{
-      start: Calendar.strftime(local, "%Y-%m-%d %H:%M"),
-      duration_minutes: schedule.duration_minutes,
-      time_zone: schedule.time_zone
-    }
+  def prefill(%EventSchedule{} = schedule, _suggested_zone) do
+    dated = %{duration_minutes: schedule.duration_minutes, time_zone: schedule.time_zone}
+
+    # A zone the bot's time zone database does not know (the server's may
+    # be newer) gives no wall clock: the start is left to type.
+    case DateTime.shift_zone(schedule.starts_at, schedule.time_zone) do
+      {:ok, local} -> Map.put(dated, :start, Calendar.strftime(local, "%Y-%m-%d %H:%M"))
+      {:error, _reason} -> dated
+    end
   end
 end
