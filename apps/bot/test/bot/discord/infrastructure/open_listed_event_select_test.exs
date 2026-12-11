@@ -235,6 +235,84 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
     end
   end
 
+  # The answer is sent by then, so a list Discord will not draw again
+  # (a message deleted since) or whose call crashes leaves only the pick
+  # shown: logged, without the value picked, and the pick still done.
+  for {label, edited, expected_line} <- [
+        {"Discord refuses", {:error, :unknown_message},
+         "[error] Could not draw the event list of the dropdown interaction " <>
+           "1300000000000000012 again to clear its pick: "},
+        {"crashes", :exit,
+         "[error] Drawing the event list of the dropdown interaction 1300000000000000012 " <>
+           "again to clear its pick crashed, so whether Discord got it is unknown: " <>
+           "** (exit) time out"}
+      ] do
+    test "logs a redraw of the list whose call #{label}, without the value picked, and ends done" do
+      interaction = select_interaction(@custom_id, [@event_id])
+      edited = unquote(Macro.escape(edited))
+      expected_line = unquote(expected_line)
+      expected_ending = :done
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+      stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+        {:ok, view(@discord_server_id)}
+      end)
+
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> {:ok} end)
+
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+        discord_answer(edited)
+      end)
+
+      {ended, log} =
+        with_interaction_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert {log =~ expected_line, log =~ @event_id, ended} == {true, false, expected_ending}
+    end
+  end
+
+  # Discord refuses a follow-up once the pick's token expired; a call
+  # that exits may still have landed.
+  for {label, followed_up, expected_line, expected_ending} <- [
+        {"Discord refuses", {:error, :token_expired},
+         "[error] Could not send the private follow-up of the dropdown interaction " <>
+           "1300000000000000012 with the personal event view: ", {:answer_failed, :done}},
+        {"crashes", :exit,
+         "[error] The call to Discord that sends the private follow-up of the dropdown " <>
+           "interaction 1300000000000000012 with the personal event view crashed, so whether " <>
+           "Discord got it is unknown: ** (exit) time out", {:answer_unknown, :done}}
+      ] do
+    test "logs a view whose follow-up #{label}, without the value picked, and ends with its answer failed or unknown" do
+      interaction = select_interaction(@custom_id, [@event_id])
+      followed_up = unquote(Macro.escape(followed_up))
+      expected_line = unquote(expected_line)
+      expected_ending = unquote(Macro.escape(expected_ending))
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+      stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+        {:ok, view(@discord_server_id)}
+      end)
+
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message ->
+        discord_answer(followed_up)
+      end)
+
+      {ended, log} =
+        with_interaction_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert {log =~ expected_line, log =~ @event_id, ended} == {true, false, expected_ending}
+    end
+  end
+
+  defp discord_answer(:exit), do: exit(:timeout)
+  defp discord_answer(answer), do: answer
+
   defp view(discord_server_id) do
     %PersonalEventView{
       event: %Event{
