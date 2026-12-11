@@ -374,6 +374,22 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "ParkedStreamMessages.dismiss/4, of a head a lower Event version follows" do
+    # A dismissal hands nothing on, so it cannot put the head before the
+    # lower version: a Janus admin may settle an Event frozen for order so.
+    test "dismisses the head while an outbox row of its Event with a lower version lies past the checkpoint" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      _awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+
+      {:ok, dismissed} = ParkedStreamMessages.dismiss(consumer, early, @janus_admin, @reason)
+
+      assert dismissed.status == "dismissed"
+    end
+  end
+
   describe "retry_due/2, for an Event frozen for order" do
     # Nothing failed: the lower version is handled as soon as the consumer
     # has reached it, not after the delay a failure waits.
