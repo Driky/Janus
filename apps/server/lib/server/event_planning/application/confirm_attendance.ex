@@ -26,11 +26,35 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
-         current = current(participations, event.id, acting_person_id),
-         {:ok, participation, recorded} <-
-           Participation.confirm_attendance(event, acting_person_id, current),
-         :ok <- participations.update(participation, current.status, recorded) do
-      {:ok, participation}
+         do: confirm(participations, event, acting_person_id)
+  end
+
+  defp confirm(participations, event, person_id) do
+    current = current(participations, event.id, person_id)
+
+    with {:ok, participation, recorded} <-
+           Participation.confirm_attendance(event, person_id, current),
+         do: store(participations, event, current, participation, recorded)
+  end
+
+  # A participant already Going records nothing, and nothing changes.
+  defp store(_participations, _event, _current, participation, []), do: {:ok, participation}
+
+  defp store(participations, event, current, participation, recorded) do
+    case participations.update(participation, current.status, recorded) do
+      :ok ->
+        {:ok, participation}
+
+      # Another change of the same participation stored first, between the
+      # read above and this write, and recorded its own domain events: the
+      # confirmation is decided again from the participation stored, which
+      # answers one Going already with it, recording nothing.
+      {:error, :status_changed} ->
+        confirm(participations, event, participation.person_id)
+
+      # The event was cancelled, or took place, since it was read.
+      {:error, :no_longer_open} ->
+        {:error, :no_longer_open}
     end
   end
 
