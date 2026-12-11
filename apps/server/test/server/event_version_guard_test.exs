@@ -40,6 +40,19 @@ defmodule Server.EventVersionGuardTest do
     assert_raise ExUnit.AssertionError, expected, &EventVersionGuard.check!/0
   end
 
+  # A command that advanced the row by more than the domain events it
+  # recorded: the Event's version no longer counts them.
+  test "reports an Event whose row was advanced past the domain events recorded about it" do
+    event = drafted!()
+    expected = ~r/#{event.id.value}: version 3 on its row, 1 the highest of its outbox rows/
+
+    Repo.query!("UPDATE event_planning.events SET version = version + 2 WHERE id = $1", [
+      Ecto.UUID.dump!(event.id.value)
+    ])
+
+    assert_raise ExUnit.AssertionError, expected, &EventVersionGuard.check!/0
+  end
+
   defp drafted! do
     {event, event_drafted} =
       Event.draft(
