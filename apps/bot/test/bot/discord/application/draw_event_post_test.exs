@@ -507,6 +507,49 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert received_in_order(3) == expected_steps
   end
 
+  # A redraw after the post was closed and locked, a moderator's edit or
+  # a replayed EventCancelled: Discord refuses to edit a closed post, so
+  # it is reopened, its lock kept, redrawn, then closed and locked again.
+  test "reopens a cancelled event's closed and locked post, redraws it, then closes and locks it again" do
+    cancelled =
+      event(%{
+        status: "cancelled",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+    closed = %{
+      post(@post_id, @bot_user_id, cancelled.title)
+      | applied_tag_ids: [@cancelled_tag_id],
+        archived?: true,
+        locked?: true
+    }
+
+    test_pid = self()
+
+    stub_no_other_posts()
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id ->
+      send(test_pid, :reopened)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      send(test_pid, :card_redrawn)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+    assert received_in_order(3) == [:reopened, :card_redrawn, :closed_and_locked]
+  end
+
   # An event retitled, or whose status moved on, since the post was drawn.
   for {label, post_title, post_tag_ids} <- [
         {"a title that changed", "Picnic", ["1578694137836731003"]},
