@@ -457,6 +457,38 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {"held", frozen.id, "open", park_after_crashes, crash_error, second_retry_delay}
     end
 
+    # The head was handled, and the resume asked for the next held stream
+    # message's replay; then the consumer read the handled one again (its
+    # checkpoint cleared, say) and crashed on it three times in a row. It
+    # opens again as the head, but a replay of the frozen Event is in
+    # flight: no next retry is set, so only one replay of a frozen Event is
+    # ever in flight, and that replay's outcome goes on with the new head.
+    test "sets no next retry of its frozen Event while another held stream message of it is replaying" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      handled = record!(gathering_id)
+      next = record!(gathering_id)
+      crash_error = "** (RuntimeError) the server answered 500"
+      park_after_crashes = 3
+      {:ok, frozen} = FrozenEvents.freeze(consumer, handled, gathering_id, @error)
+      {:ok, :held} = FrozenEvents.hold(consumer, next, gathering_id)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      :ok = ParkedStreamMessages.report_replay(consumer, handled, 1, :handled)
+
+      for _crash <- 1..park_after_crashes,
+          do: {:ok, _report} = StreamCrashes.report(consumer, handled, crash_error)
+
+      reopened =
+        Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: handled.sequence)
+
+      replaying =
+        Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: next.sequence)
+
+      assert {reopened.reason, reopened.status, replaying.status,
+              Repo.get!(FrozenEventRow, frozen.id).next_retry_at} ==
+               {"held", "open", "replaying", nil}
+    end
+
     # The consumer reads a held stream message of a resumed Event again
     # (a Janus admin cleared its checkpoint, or a restore brought an older
     # one back) and crashes on it three times in a row: the Event is not
