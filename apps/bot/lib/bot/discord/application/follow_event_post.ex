@@ -16,7 +16,13 @@ defmodule Bot.Discord.Application.FollowEventPost do
   with `ports`, those of `Bot.Discord.Application.DrawEventPost`.
   """
   @spec run(DrawEventPost.ports(), String.t(), String.t()) ::
-          {:ok, :followed | :not_published | :cancelled | :no_person | :no_discord_account}
+          {:ok,
+           :followed
+           | {:mention_left, String.t(), term()}
+           | :not_published
+           | :cancelled
+           | :no_person
+           | :no_discord_account}
           | {:error, {:mention | :reopen_post, term()} | {:post_gone, String.t()}}
   def run(ports, event_id, person_id) do
     case follow(ports, event_id, person_id) do
@@ -58,8 +64,12 @@ defmodule Bot.Discord.Application.FollowEventPost do
          discord_user_id
        ) do
     with :ok <- mentioned(posts, post_id, Following.mention(discord_user_id)) do
-      :ok = posts.edit_first_message_text(post_id, Following.cleared())
-      {:ok, :followed}
+      case posts.edit_first_message_text(post_id, Following.cleared()) do
+        :ok -> {:ok, :followed}
+        # The Person follows already, and the redraw of the card on the
+        # RosterChanged recorded after InterestDeclared clears the text.
+        {:error, reason} -> {:ok, {:mention_left, post_id, reason}}
+      end
     end
   end
 
