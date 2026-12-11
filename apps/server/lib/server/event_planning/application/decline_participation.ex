@@ -22,10 +22,28 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
     with {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
-         {:ok, participation, recorded} <-
-           Participation.decline_participation(event, acting_person_id, nil),
-         :ok <- participations.add(participation, recorded) do
-      {:ok, participation}
+         do: decline(participations, event, acting_person_id)
+  end
+
+  defp decline(participations, event, person_id) do
+    current = current(participations, event.id, person_id)
+
+    with {:ok, participation, recorded} <-
+           Participation.decline_participation(event, person_id, current),
+         :ok <- store(participations, current, participation, recorded),
+         do: {:ok, participation}
+  end
+
+  defp store(participations, nil, participation, recorded),
+    do: participations.add(participation, recorded)
+
+  defp store(participations, current, participation, recorded),
+    do: participations.update(participation, current.status, recorded)
+
+  defp current(participations, event_id, person_id) do
+    case participations.fetch(event_id, person_id) do
+      {:ok, participation} -> participation
+      {:error, :not_found} -> nil
     end
   end
 end
