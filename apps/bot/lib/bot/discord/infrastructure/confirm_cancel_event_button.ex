@@ -43,6 +43,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
 
   alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRow
   alias Bot.Discord.Infrastructure.Crash
@@ -65,6 +66,13 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
           interaction,
           %{content: SetupCard.no_longer_available(), components: []},
           {:refused, :not_found}
+        )
+
+      {:error, :already_cancelled} ->
+        edit_reply(
+          interaction,
+          %{content: SetupCard.cancelled_already_by_another(), components: []},
+          {:refused, :already_cancelled}
         )
 
       # Yes on a draft's confirmation, once the draft was published: the
@@ -92,6 +100,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   defp cancelled(interaction, button_id, person) do
     with {:ok, event} <-
            server().cancel_event(ButtonId.event_id(button_id), cancel_request(button_id, person)),
+         :ok <- cancelled_by_this_click(button_id, event),
          do: {:ok, %{content: SetupCard.cancelled(event), components: []}}
   catch
     kind, reason ->
@@ -146,10 +155,23 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   defp not_asked_again,
     do: {%{content: SetupCard.published_since(), components: []}, {:refused, :no_longer_a_draft}}
 
+  # The server cancels a draft-only cancel only while the event is a
+  # draft, so one answered with a published event, which has its forum
+  # post, found it cancelled already: someone published it, then someone
+  # cancelled it, before this click, which cancelled nothing.
+  defp cancelled_by_this_click(button_id, %Event{forum_post: forum_post}) do
+    if draft_only?(button_id) and forum_post != nil,
+      do: {:error, :already_cancelled},
+      else: :ok
+  end
+
+  defp draft_only?(button_id),
+    do: ButtonId.action(button_id) == SetupCard.confirm_cancel_draft_action()
+
   # Yes on a draft's confirmation was consented to for a private draft
   # only, so the server cancels it only while it still is one.
   defp cancel_request(button_id, person) do
-    if ButtonId.action(button_id) == SetupCard.confirm_cancel_draft_action(),
+    if draft_only?(button_id),
       do: %{person_id: person.person_id, only_while_draft: true},
       else: %{person_id: person.person_id}
   end

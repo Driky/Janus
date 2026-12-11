@@ -169,6 +169,16 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   @doc """
   What Yes on a draft's confirmation is answered with, privately, in its
+  place, when the event was published and cancelled since the organizer
+  was asked, by someone else: this click cancelled nothing, as Keep it
+  says of an event cancelled already.
+  """
+  @spec cancelled_already_by_another() :: String.t()
+  def cancelled_already_by_another,
+    do: "Nothing was cancelled by this click: the event was cancelled already."
+
+  @doc """
+  What Yes on a draft's confirmation is answered with, privately, in its
   place, when `event` was published since the organizer was asked: nothing
   was cancelled, since they consented to cancel a private draft only, and
   the confirmation for the event as it is now asks again, with its Yes,
