@@ -2,9 +2,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   @moduledoc """
   `Server.EventPlanning.Domain.ParticipationRepository` over Postgres, in
   the `event_planning` schema. It maps the domain's Participation to its
-  record, `ParticipationRecord`, and records the domain events of a
-  declaration in the outbox, in the same transaction, through
-  `Server.DomainEvents.transact/2`.
+  record, `ParticipationRecord`, and records the domain events of a new
+  participation, or of a change of its status, in the outbox, in the same
+  transaction, through `Server.DomainEvents.transact/2`.
   """
 
   @behaviour Server.EventPlanning.Domain.ParticipationRepository

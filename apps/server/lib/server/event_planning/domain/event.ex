@@ -13,14 +13,18 @@ defmodule Server.EventPlanning.Domain.Event do
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`).
 
-  Once scheduled, it is marked as took place (`mark_took_place/2`) when
-  its end has passed, by the scheduler; cancelling it is refused from
-  then on.
+  Once published, it takes declarations of interest (`takes_interest/1`)
+  until it took place or is cancelled, and once scheduled, its date fixed
+  for good, confirmations of Going (`takes_going/1`) too. Once scheduled,
+  it is marked as took place (`mark_took_place/2`) when its end has
+  passed, by the scheduler; cancelling it is refused from then on.
 
   Its place, where it takes place as its organizers write it, is nil while
   none is set, and nothing sets one yet: the story that lets the
   organizers set it gives it its rules. The commitment deadline, settings
-  and invite links join it with the stories that use them.
+  and invite links join it with the stories that use them; until the
+  settings do, every event accepts new attendees and has no maximum
+  headcount, so neither refuses Going.
   """
 
   alias Server.EventPlanning.Domain.ChannelId

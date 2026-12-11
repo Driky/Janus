@@ -6,9 +6,12 @@ defmodule Server.EventPlanning.Domain.Participation do
   are Interested or Going.
 
   So far a Person becomes Interested by declaring interest
-  (`declare_interest/3`), which puts them on the roster. Going, Declined,
-  Withdrawn and Removed, and the plus-ones, join it with the stories that
-  add them.
+  (`declare_interest/3`), which puts them on the roster, and a participant
+  on it becomes Going, an attendee, by confirming attendance
+  (`confirm_attendance/3`) once the event is scheduled; a Going
+  participant who declares interest is Interested again, since both are
+  RSVP answers. Declined, Withdrawn and Removed, and the plus-ones, join it
+  with the stories that add them.
 
   Every change to the roster (a Person joining it or leaving it, or a
   participant's status changing between Interested and Going) records
@@ -55,8 +58,9 @@ defmodule Server.EventPlanning.Domain.Participation do
   participation in it, nil while they have none: the participation it
   leaves them with, Interested, and the domain events it records:
   `InterestDeclared`, then `RosterChanged`, since the Person joins the
-  roster. A Person already Interested stays so and records nothing, so a
-  repeat click is answered as the first one was. What
+  roster, or, Going already, goes back to Interested, a change of their
+  status on it. A Person already Interested stays so and records nothing,
+  so a repeat click is answered as the first one was. What
   `Server.EventPlanning.Domain.Event.takes_interest/1` refuses is
   refused, and nothing is recorded.
   """
@@ -102,9 +106,16 @@ defmodule Server.EventPlanning.Domain.Participation do
 
   @doc """
   Confirms the attendance of `person_id` at `event`, given their
-  participation in it: the participation it leaves them with, Going, and
-  the domain events it records: `AttendanceConfirmed`, then
-  `RosterChanged`, since their status on the roster changes.
+  participation in it, nil while they have none: the participation it
+  leaves them with, Going, and the domain events it records:
+  `AttendanceConfirmed`, then `RosterChanged`, since their status on the
+  roster changes from Interested. A participant already Going stays so and
+  records nothing, so a repeat click is answered as the first one was.
+  Refused, recording nothing, in this order: what
+  `Server.EventPlanning.Domain.Event.takes_going/1` refuses (a draft, an
+  event no longer open, one not scheduled yet), then a Person with no
+  participation, who is not on the roster (`:not_on_roster`): anyone
+  joins it as Interested first.
   """
   @spec confirm_attendance(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [AttendanceConfirmed.t() | RosterChanged.t()]}
