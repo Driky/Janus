@@ -4,7 +4,40 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandler do
   event, so the bot tells its organizers by a notice posted in the
   event's forum post that mentions them
   (`Bot.Discord.Application.NotifyWithdrawal`, run by
-  `Bot.Discord.Infrastructure.EventPosts`).
+  `Bot.Discord.Infrastructure.EventPosts`), the notice marked with the
+  domain event's envelope ID. Every other domain event is left alone; the
+  `RosterChanged` recorded after it has the status card redrawn by its
+  own handler.
+
+  **Critical.** The notice is a one-time message that no later domain
+  event of the Event repeats: no redraw of the status card tells the
+  organizers someone withdrew, so skipping a failed notice loses it for
+  good. So a failure freezes the Event (see
+  `Bot.Discord.Infrastructure.DomainEventHandler`), holding back its later
+  domain events until the server's retry posts it. Because of that, the
+  handler fails only when the notice could still be posted on a retry: a
+  read the notice needs or a post or reopen refused, a post not yet
+  recorded that cannot be drawn, too little time left, or a post this
+  run posted in on an event cancelled since that it could not close
+  again. Everything else succeeds: nothing to tell (an event a reader
+  acting for no Person does not see, a cancelled event, whose post is
+  closed and locked, an event that took place, is settling up or done,
+  no Person under the PersonId, or a participant no longer Withdrawn,
+  who came back since), or no organizer left to mention, is logged at
+  info; an organizer with no Discord account, whom only email, not built
+  yet, would reach, is logged at info by PersonId; a post a moderator
+  deleted, in which nobody can read a notice, now or on a retry, is
+  logged as a warning naming the event and the post; and a cancelled
+  event's post that an earlier run left open and this run could not read
+  or close is logged as a warning, since closing it is the
+  `EventCancelled` handler's job. Every line names Persons by PersonId
+  alone. Each drawing of the post the notice runs is logged as any
+  drawing is, through `Bot.Discord.Infrastructure.EventPosts`.
+
+  It is safe to replay as a whole domain event: the notice looks in the
+  post for the bot's notice of this envelope ID before it posts, so a
+  second delivery, a replay, a retry or a second bot during a deploy
+  posts nothing more.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

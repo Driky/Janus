@@ -2,7 +2,81 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   @moduledoc """
   Tells an event's organizers that a participant withdrew from it, by a
   notice posted in the event's forum post that mentions them (see
-  `Bot.Discord.Domain.WithdrawalNotice`).
+  `Bot.Discord.Domain.WithdrawalNotice`): notifications go by mentions in
+  the event post first, direct messages being opt-in, and nobody having
+  opted in, since notification preferences do not exist yet.
+
+  The notice runs while it still makes sense: the domain event may be
+  handled long after the click, by a replay or by the server's retry of a
+  frozen event, hours later.
+
+  1. It reads the event as a reader acting for no Person. One it does not
+     see (a draft, or gone) has no post: nothing to tell. An event that
+     took place or is settling up takes no more withdrawals, and its post
+     was likely closed for quiet: nothing to tell. A cancelled event's
+     post is closed and locked, as is a done one's, and reopening it to
+     tell the organizers would be wrong: nothing to tell. Its recorded
+     post is read all the same, one Discord request, since an earlier run
+     may have reopened it to post its notice and stopped before it closed
+     it again: found open, it has its whole post drawn by
+     `Bot.Discord.Application.DrawEventPost`, which closes and locks it;
+     found gone, nothing is left to close. A read refused, or a drawing
+     that fails, does not fail the run, which reports it
+     (`:cancelled_post_not_closed`): closing a cancelled or done event's
+     post is the `EventCancelled` or `EventArchived` handler's job.
+  2. It reads how the participant is named: their Discord account and
+     display name. No Person has the PersonId (a merge of two Persons will
+     leave one gone): nothing to tell.
+  3. It reads the participant's own participation status, from their
+     personal event view: one no longer Withdrawn came back since, by
+     clicking Interested, and is no news to the organizers.
+  4. It draws the notice. With no organizer left to mention (the only
+     organizer withdrew, or none has a Discord account) nothing is posted
+     nor read: a notice would notify nobody. An organizer with no Discord
+     account is given back by PersonId, for the caller to log.
+  5. An event with no post recorded has its whole post drawn by
+     `DrawEventPost` first, as every handler for an event makes sure its
+     post exists, then the notice runs again; an event that still names
+     no post then fails it (`:post_not_recorded`).
+  6. It looks in the post for the bot's notice of this domain event,
+     among the messages posted since a minute before it (see
+     `Bot.Discord.Domain.WithdrawalNotice.search_from/1`), a page of at
+     most 100 at a time, paging forward from the newest of each full page
+     until a shorter one: found, the notice was posted already, by an
+     earlier delivery, a replay or another bot, and nothing is posted
+     again. Each page is read only with an attempt's time left before the
+     deadline (`:out_of_time` otherwise): a run the stream kills between
+     its search and its post could post twice.
+  7. It posts the notice. A post Discord closed for quiet, or that a
+     moderator locked, is not read first to find it closed: Discord
+     refuses the message (`:post_closed`), and on that refusal the post is
+     reopened, its lock left as a moderator set it, and the notice posted
+     once more; a second refusal fails the run rather than reopen the post
+     again. A post a moderator deleted, found by the search or the post,
+     is reported, not failed: the reference is first writer wins, so no
+     other post can be recorded, and nobody can read a notice in this one,
+     now or on a retry.
+  8. The run may have read the event before it was cancelled or archived:
+     the post it reopened may be the one the cancel's run closed and
+     locked, and its notice may have landed on the open post after that
+     run drew it and before it closed it. So once the notice is posted,
+     it reads the event again, and has the whole post of one cancelled or
+     done since drawn by `DrawEventPost`, which closes and locks it, as
+     `Bot.Discord.Application.FollowEventPost` does. Should that read or
+     drawing fail, the run fails, and the retry of the frozen event finds
+     the notice posted and the event cancelled, and closes the post as in
+     1.
+
+  Any read the server or Discord refuses, and a post or reopen Discord
+  refuses, fail the run with the step and why, which a retry may get
+  past. Each attempt starts only with an attempt's time left before the
+  deadline (`:no_time_to_notify` otherwise). An attempt stopped by a
+  failure that may pass is run again once, whole, the retry started only
+  with an attempt's time left (see `Bot.Discord.Application.Retry`):
+  every step is idempotent. A drawing it hands over keeps its own rules,
+  and its failure is the run's, but for the closing of a cancelled event's
+  post the run did not reopen (see 1); how each drawing ended goes to the
+  ports' `drawn`, for the caller to log what only the log can say.
   """
 
   alias Bot.Discord.Application.DrawEventPost
