@@ -60,6 +60,26 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert event == expected_event
   end
 
+  # Drafting again from a draft carries its place over to the new draft,
+  # which is drafted with it: nothing sets it there afterwards.
+  test "drafts an event with the place it is drafted with" do
+    place = Place.new!("The boathouse, north shore")
+
+    {event, _event_drafted} =
+      Event.draft(
+        @event_id,
+        @discord_server_id,
+        @drafter,
+        @title,
+        @description,
+        :fixed_date,
+        @schedule,
+        place
+      )
+
+    assert event.place == place
+  end
+
   test "records that the event was drafted, naming it by its ID and its mode" do
     expected_event_drafted = %EventDrafted{event_id: @event_id, mode: :fixed_date}
 
