@@ -167,6 +167,16 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:error, :not_on_roster}
   end
 
+  # The event's refusals come before the participation's, so a Person who
+  # never clicked Interested learns first that Going is not open yet.
+  test "refuses Going to a Person not on the roster of an event gauging interest as not scheduled" do
+    event = event(:gauging_interest)
+
+    result = Participation.confirm_attendance(event, @person, nil)
+
+    assert result == {:error, :not_scheduled}
+  end
+
   # A repeat click, or the bot and the web app both: however often a
   # participant confirms, they are Going once, and the consumers hear of it
   # once. What the first confirmation records is pinned above.
