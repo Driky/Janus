@@ -123,13 +123,34 @@ defmodule Bot.Discord.Domain.EventChoiceTest do
   @graphemes ["a", " ", "é", "e\u0301", "👍🏽", "🇫🇷"]
   @statuses ["draft", "gauging_interest", "scheduled", "took_place", "settling_up", "cancelled"]
 
-  property "names every event within the 1 to 100 characters Discord takes, its date and status kept whole" do
+  # No date, a date in a zone the bot knows, and one in a zone it does
+  # not, whose date says UTC, the longest.
+  @schedules [
+    nil,
+    %EventSchedule{
+      starts_at: ~U[2026-12-12 18:00:00Z],
+      ends_at: ~U[2026-12-12 21:00:00Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 180
+    },
+    %EventSchedule{
+      starts_at: ~U[2026-12-12 18:00:00Z],
+      ends_at: ~U[2026-12-12 21:00:00Z],
+      time_zone: "Mars/Olympus_Mons",
+      duration_minutes: 180
+    }
+  ]
+
+  property "names every event, whatever its mode and date, within the 1 to 100 characters Discord takes, its date and status kept whole" do
     check all first <- member_of(@graphemes -- [" "]),
               rest <- list_of(member_of(@graphemes), max_length: 99),
-              status <- member_of(@statuses) do
-      entry = entry(%{title: Enum.join([first | rest]), status: status})
+              status <- member_of(@statuses),
+              mode <- member_of([:fixed_date, :call_for_interest]),
+              schedule <- member_of(@schedules) do
+      fields = %{status: status, mode: mode, schedule: schedule}
+      entry = entry(Map.put(fields, :title, Enum.join([first | rest])))
       # With an empty title, the name is the date and status alone.
-      date_and_status = EventChoice.choice(entry(%{title: "", status: status})).name
+      date_and_status = EventChoice.choice(entry(Map.put(fields, :title, ""))).name
 
       name = EventChoice.choice(entry).name
 
