@@ -48,11 +48,11 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   it calls this use case.
   """
 
+  alias Server.EventPlanning.Application.StatedSchedule
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
-  alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
@@ -60,16 +60,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
 
-  @typedoc """
-  The schedule as the organizer states it: the start on the wall clock of
-  the zone, `YYYY-MM-DDTHH:MM`, the zone's IANA name and the duration in
-  minutes.
-  """
-  @type schedule :: %{
-          starts_at_local: String.t(),
-          time_zone: String.t(),
-          duration_minutes: integer()
-        }
+  @typedoc "The schedule as the organizer states it (see `StatedSchedule`)."
+  @type schedule :: StatedSchedule.t()
 
   @typedoc """
   The draft request: its mode, `fixed_date` or `call_for_interest`, or
@@ -192,7 +184,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   end
 
   defp instant(schedule) do
-    with {:ok, local} <- starts_at_local(schedule.starts_at_local),
+    with {:ok, local} <- StatedSchedule.starts_at_local(schedule.starts_at_local),
          {:ok, time_zone} <- TimeZone.new(schedule.time_zone),
          {:ok, instant} <- Schedule.instant(local, time_zone) do
       instant
@@ -291,31 +283,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
 
   defp schedule(:call_for_interest, nil, _now), do: {:ok, nil}
 
-  defp schedule(_mode, schedule, now) do
-    with {:ok, starts_at_local} <- starts_at_local(schedule.starts_at_local),
-         {:ok, time_zone} <- valid([:schedule, :time_zone], TimeZone.new(schedule.time_zone)),
-         {:ok, duration} <-
-           valid([:schedule, :duration_minutes], EventDuration.new(schedule.duration_minutes)) do
-      valid(
-        [:schedule, :starts_at_local],
-        Schedule.from_local(starts_at_local, time_zone, duration, now)
-      )
-    end
-  end
-
-  # The spec's pattern lets through a day the calendar does not have, such
-  # as February 30.
-  defp starts_at_local(starts_at_local) do
-    case NaiveDateTime.from_iso8601(starts_at_local <> ":00") do
-      {:ok, naive} ->
-        {:ok, naive}
-
-      {:error, _reason} ->
-        {:error,
-         {:invalid, [:schedule, :starts_at_local],
-          "the start is a day and time of the calendar, YYYY-MM-DDTHH:MM"}}
-    end
-  end
+  defp schedule(_mode, schedule, now), do: StatedSchedule.parse(schedule, now)
 
   defp valid(_field_path, {:ok, value}), do: {:ok, value}
 
