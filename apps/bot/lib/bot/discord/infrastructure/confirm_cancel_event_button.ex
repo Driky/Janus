@@ -13,6 +13,19 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   (`Bot.Discord.Infrastructure.EventCancelledHandler`); the setup card
   shows it once refreshed.
 
+  It also answers Yes, cancel it on a draft's confirmation
+  (`confirm_cancel_draft:<event_id>`), whose cancel was consented to for a
+  private draft only: the request carries `only_while_draft: true`, so the
+  server cancels the event only while it is still a draft. Once it was
+  published since (`:no_longer_a_draft`), nothing is cancelled, and the
+  confirmation turns into the one for the event read again for the
+  Person, led by a line saying it was published since
+  (`Bot.Discord.Domain.SetupCard.published_since_confirmation/1`), so the
+  organizer consents to the public cancel or not; a read that fails or
+  crashes, logged without its arguments, leaves that line and says the
+  setup card's Cancel event asks again
+  (`Bot.Discord.Domain.SetupCard.published_since/0`), with no button.
+
   The confirmation says instead, with no button left, that the event is
   no longer available when there is no event the Person may see, and why
   it was not cancelled (`Bot.Discord.Domain.SetupCard.cancel_failure/1`)
