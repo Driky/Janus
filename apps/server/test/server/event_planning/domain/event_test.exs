@@ -301,6 +301,15 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.cancel(scheduled, other_person) == {:error, :not_an_organizer}
   end
 
+  for status <- [:took_place, :settling_up, :done] do
+    test "refuses to cancel an event that is #{status}, which already took place" do
+      {event, _event_drafted} = draft()
+      took_place = %{event | status: unquote(status)}
+
+      assert Event.cancel(took_place, @drafter) == {:error, :already_took_place}
+    end
+  end
+
   # The invariants the table's checks hold too: a forum post reference
   # exactly when the event is past the draft, and its first post kept
   # whatever is recorded after it. Each command answers as a model of the
