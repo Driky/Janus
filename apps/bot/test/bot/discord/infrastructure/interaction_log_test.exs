@@ -104,6 +104,21 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
 
   # Discord caps a custom ID at 100 characters, but the bot does not take
   # the gateway's word for it: a longer one must not flood the log.
+  # Discord sends an autocomplete on each keystroke, with what the member
+  # typed so far, which may name people or places: the line names the
+  # command it is for, never the text.
+  test "logs one info line naming an autocomplete and the command it is for, without what the member typed" do
+    typed = "Picnic at Ada's place"
+    interaction = autocomplete_interaction("event", "view", "name", typed)
+
+    expected_line =
+      ~r/\[info\] Interaction 1300000000000000008 \(autocomplete, command "event view"\) by member 80351110224678912 in Discord server 1100000000000000001 ended in \d+ ms: done\.\n/
+
+    log = capture_log(fn -> InteractionLog.run(interaction, fn -> :done end) end)
+
+    assert {log =~ expected_line, log =~ typed} == {true, false}
+  end
+
   test "names at most the first 100 characters of an overlong custom ID" do
     interaction = button_interaction(String.duplicate("a", 1_000))
     logged_part = String.duplicate("a", 100)

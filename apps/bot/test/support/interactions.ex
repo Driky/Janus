@@ -28,6 +28,8 @@ defmodule Bot.Test.Interactions do
   @message_component 3
   @button 2
   @modal_submit 5
+  @application_command_autocomplete 4
+  @string_option 3
   @action_row 1
   @text_input 4
 
@@ -117,6 +119,33 @@ defmodule Bot.Test.Interactions do
     }
 
     %{interaction | data: %{interaction.data | options: [option]}}
+  end
+
+  @doc """
+  What Discord sends as Ada types `typed` in the string option `option` of
+  the subcommand `subcommand` of the slash command `name`, in the guild,
+  such as the event's name in `/event view`: an application command
+  autocomplete interaction (type 4), the subcommand its one option, holding
+  the option she types in, focused, with what she typed so far.
+  """
+  def autocomplete_interaction(name, subcommand, option, typed) do
+    interaction = subcommand_interaction(name, subcommand)
+    [subcommand_option] = interaction.data.options
+
+    typed_option = %ApplicationCommandInteractionDataOption{
+      name: option,
+      type: @string_option,
+      value: typed,
+      focused: true
+    }
+
+    %{
+      interaction
+      | id: 1_300_000_000_000_000_008,
+        type: @application_command_autocomplete,
+        token: "autocomplete-interaction-token",
+        data: %{interaction.data | options: [%{subcommand_option | options: [typed_option]}]}
+    }
   end
 
   @doc """
