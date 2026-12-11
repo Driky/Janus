@@ -25,4 +25,17 @@ defmodule ServerWeb.TelemetryTest do
     assert %Telemetry.Metrics.Sum{description: ^expected_description} =
              Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
   end
+
+  # Counted by consumer: a crash of a durable consumer that runs in the
+  # server, before a third in a row parks the domain event.
+  test "counts the crashes of the handlers of durable consumers by consumer" do
+    metric_name = [:server, :domain_events, :consumer, :crash, :count]
+
+    expected_description =
+      "Crashes of the handler of a durable consumer that runs in the server, each one " <>
+        "counted before the third in a row parks the domain event"
+
+    assert %Telemetry.Metrics.Counter{description: ^expected_description, tags: [:consumer]} =
+             Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
+  end
 end
