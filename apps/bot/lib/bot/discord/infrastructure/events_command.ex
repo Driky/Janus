@@ -42,13 +42,23 @@ defmodule Bot.Discord.Infrastructure.EventsCommand do
         :done
 
       {:error, reason} ->
-        {:ok, _message} =
-          discord_api().edit_interaction_response(interaction, %{
-            content: EventList.not_shown(reason)
-          })
-
-        {:refused, reason}
+        say_not_shown(interaction, reason)
     end
+  end
+
+  # Without the Person, there is no list to read for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, {:unresolved, _member}), do: say_not_shown(interaction, :unavailable)
+  def handle(interaction, :error), do: say_not_shown(interaction, :crashed)
+
+  defp say_not_shown(interaction, reason) do
+    {:ok, _message} =
+      discord_api().edit_interaction_response(interaction, %{
+        content: EventList.not_shown(reason)
+      })
+
+    {:refused, reason}
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
