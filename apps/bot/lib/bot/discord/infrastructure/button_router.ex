@@ -79,7 +79,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     StatusCard.open_event_view_action() => {OpenEventViewButton, :event},
     OverviewTab.refresh_action() => {RefreshEventViewButton, :event},
     EventList.newer_action() => {EventListButton, :event},
-    EventList.older_action() => {EventListButton, :event}
+    EventList.older_action() => {EventListButton, :event},
+    EventList.refresh_action() => {EventListButton, :no_event}
   }
 
   # Every handler is a ButtonHandler, which the router runs through
