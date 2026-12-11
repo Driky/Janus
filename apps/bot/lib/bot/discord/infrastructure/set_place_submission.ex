@@ -35,149 +35,36 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.PlaceForm
-  alias Bot.Discord.Domain.SetupCard
-  alias Bot.Discord.Infrastructure.Crash
-  alias Bot.Discord.Infrastructure.DiscordCall
-  alias Bot.Discord.Infrastructure.SetupCardMessage
-
-  require Logger
+  alias Bot.Discord.Infrastructure.SetupCardChange
 
   @impl Bot.Discord.Infrastructure.ModalHandler
   def acknowledgement(_interaction, _form_id), do: {:answer_later, %{type: 6}}
 
   @impl Bot.Discord.Infrastructure.ModalHandler
   def handle(interaction, form_id, {:resolved, _member, person}) do
-    request = %{person_id: person.person_id, place: PlaceForm.read(submitted(interaction))}
+    place = PlaceForm.read(SetupCardChange.submitted(interaction))
+    event_id = ButtonId.event_id(form_id)
 
-    case set_place(interaction, ButtonId.event_id(form_id), request) do
-      {:ok, event} ->
-        case card(interaction, event) do
-          {:ok, edit} -> redraw_card(interaction, edit, :done)
-          :crashed -> say(interaction, PlaceForm.card_not_redrawn(), "is set", :done)
-        end
-
-      {:error, reason} ->
-        say_not_set(interaction, reason)
-    end
+    make = fn person_id -> server().set_place(event_id, %{person_id: person_id, place: place}) end
+    SetupCardChange.make(interaction, person.person_id, Map.put(change(), :make, make))
   end
 
   # Without the Person, the place cannot be set for them; the server
   # client and ActingPerson logged why. An unresolved Person is the
   # server's failure, and `:error` a crash of the resolution in the bot.
   def handle(interaction, _form_id, {:unresolved, _member}),
-    do: say_not_set(interaction, :unavailable)
+    do: SetupCardChange.not_made(interaction, change(), :unavailable)
 
-  def handle(interaction, _form_id, :error), do: say_not_set(interaction, :crashed)
+  def handle(interaction, _form_id, :error),
+    do: SetupCardChange.not_made(interaction, change(), :crashed)
 
-  # Drawing the card is a risky step too, apart from setting the place:
-  # once the server set it, a crash drawing the card must not say the
-  # place was not set.
-  defp card(interaction, event) do
-    {:ok, event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()}
-  catch
-    kind, reason ->
-      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
-
-      Logger.error(
-        "Drawing the setup card of event #{event.event_id}, whose place the form submission " <>
-          "#{interaction.id} set, crashed: #{crash}"
-      )
-
-      :crashed
-  end
-
-  # Setting the place is a risky step: a crash still gets the member an
-  # answer, and is logged without the arguments its stack frames carry,
-  # which hold what the member typed.
-  defp set_place(interaction, event_id, request) do
-    server().set_place(event_id, request)
-  catch
-    kind, reason ->
-      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
-
-      Logger.error(
-        "Setting the place of the event of the form submission #{interaction.id} crashed: " <>
-          crash
-      )
-
-      {:error, :crashed}
-  end
-
-  # The card stays as it was, still true as of its last draw: a private
-  # message beside it says why the place was not set. Editing the card
-  # instead would drop the event it shows for an error.
-  defp say_not_set(interaction, reason),
-    do: say(interaction, PlaceForm.failure(reason), "was not set", {:refused, reason})
-
-  # `how` says how the place went, for the log.
-  defp say(interaction, content, how, answer) do
-    message = %{content: content, flags: 64}
-
-    # Nostrum answers {:ok} when it does not wait for the created message.
-    case DiscordCall.guarded(fn ->
-           discord_api().create_followup_message(interaction, message)
-         end) do
-      {:ok} ->
-        answer
-
-      {:ok, _message} ->
-        answer
-
-      {:error, why} ->
-        Logger.error(
-          "Could not say that the place of the form submission #{interaction.id} " <>
-            "#{how}: #{inspect(why)}"
-        )
-
-        {:answer_failed, answer}
-
-      {:crashed, crash} ->
-        Logger.error(
-          "The call to Discord that says the place of the form submission " <>
-            "#{interaction.id} #{how} crashed, so whether Discord got it is unknown: " <>
-            crash
-        )
-
-        {:answer_unknown, answer}
-    end
-  end
-
-  # The submission is a new interaction, so Discord lets the bot edit the
-  # card the form was opened from for 15 minutes from now.
-  defp redraw_card(interaction, edit, answer) do
-    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
-      {:ok, _message} ->
-        answer
-
-      {:error, why} ->
-        Logger.error(
-          "Could not redraw the setup card of the form submission #{interaction.id} " <>
-            "after setting the place: #{inspect(why)}"
-        )
-
-        {:answer_failed, answer}
-
-      {:crashed, crash} ->
-        Logger.error(
-          "The call to Discord that redraws the setup card of the form submission " <>
-            "#{interaction.id} after setting the place crashed, so whether Discord got it " <>
-            "is unknown: " <> crash
-        )
-
-        {:answer_unknown, answer}
-    end
-  end
-
-  # What the member typed, by each text input's custom ID: Discord hands a
-  # form back as action rows of one text input each.
-  defp submitted(interaction) do
-    for row <- interaction.data.components || [],
-        input <- row.components || [],
-        into: %{},
-        do: {input.custom_id, input.value || ""}
-  end
+  # What the place change says, apart from how it is made.
+  defp change,
+    do: %{
+      what: "place",
+      failure: &PlaceForm.failure/1,
+      card_not_redrawn: PlaceForm.card_not_redrawn()
+    }
 
   defp server, do: Application.fetch_env!(:bot, :server)
-
-  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end
