@@ -108,7 +108,8 @@ defmodule Server.DomainEvents.FrozenEvents do
   alias Server.Repo
 
   # Emitted once per stream message that froze its Event, or found it
-  # frozen; ServerWeb.Telemetry counts it.
+  # frozen, after a critical failure or for order, with the cause in its
+  # metadata; ServerWeb.Telemetry counts it.
   @frozen_event [:server, :domain_events, :frozen_event, :frozen]
 
   # Why an Event is frozen: a critical handler failed, or the consumer met
@@ -285,6 +286,8 @@ defmodule Server.DomainEvents.FrozenEvents do
         "the Event's stream messages until the lower versions are dealt with, then they are " <>
         "replayed in the Event's order"
     )
+
+    emit_frozen(frozen, held, @out_of_order)
   end
 
   # The Event's frozen record for the consumer, locked, so that a hold, a
@@ -315,10 +318,17 @@ defmodule Server.DomainEvents.FrozenEvents do
         ~s|Events with bin/server eval 'Server.Release.frozen_events("#{consumer}")'|
     )
 
+    emit_frozen(frozen, held, @critical_failure)
+  end
+
+  # The cause of this freeze, not the record's: a freeze for order of an
+  # Event frozen after a critical failure leaves the record's as it is.
+  defp emit_frozen(frozen, held, cause) do
     :telemetry.execute(@frozen_event, %{count: 1}, %{
-      consumer: consumer,
+      consumer: frozen.consumer,
       event_id: frozen.event_id,
-      position: token,
+      cause: cause,
+      position: Position.to_string(Position.of(held)),
       type: held.type,
       envelope_id: held.envelope_id
     })

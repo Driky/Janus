@@ -149,7 +149,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert log =~ expected_command
     end
 
-    test "emits a telemetry event naming the consumer, the Event and the stream message" do
+    test "emits a telemetry event naming the consumer, the Event, the cause and the stream message" do
       frozen_event = [:server, :domain_events, :frozen_event, :frozen]
       telemetry_ref = :telemetry_test.attach_event_handlers(self(), [frozen_event])
       on_exit(fn -> :telemetry.detach(telemetry_ref) end)
@@ -164,6 +164,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       expected_metadata = %{
         consumer: consumer,
         event_id: gathering_id,
+        cause: "critical_failure",
         position: Position.to_string(position),
         type: "RosterChanged",
         envelope_id: held.envelope_id

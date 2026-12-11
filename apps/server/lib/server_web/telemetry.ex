@@ -107,9 +107,9 @@ defmodule ServerWeb.Telemetry do
           "Stream messages parked after crashing their consumer's stream too many times in a row: the one to alert on"
       ),
       counter("server.domain_events.frozen_event.frozen.count",
-        tags: [:consumer],
+        tags: [:consumer, :cause],
         description:
-          "Stream messages a critical handler of their consumer failed on, which froze their Event or found it frozen"
+          "Stream messages that froze their Event, or found it frozen: by cause, critical_failure (a critical handler of their consumer failed on it) or out_of_order (an early stream message the consumer held back)"
       ),
       counter("server.domain_events.frozen_event.resumed.count",
         tags: [:consumer],

@@ -27,20 +27,23 @@ defmodule ServerWeb.TelemetryTest do
   end
 
   # Counted as the parked stream messages are, by consumer: the freeze is
-  # visible at once, the alert is the one to alert on.
-  for {metric_name, expected_description} <- [
-        {[:server, :domain_events, :frozen_event, :frozen, :count],
-         "Stream messages a critical handler of their consumer failed on, which froze their Event or found it frozen"},
-        {[:server, :domain_events, :frozen_event, :resumed, :count],
+  # visible at once, the alert is the one to alert on. A freeze is counted
+  # by its cause too, since a freeze for order is expected whenever two
+  # commands on one Event race.
+  for {metric_name, expected_tags, expected_description} <- [
+        {[:server, :domain_events, :frozen_event, :frozen, :count], [:consumer, :cause],
+         "Stream messages that froze their Event, or found it frozen: by cause, critical_failure (a critical handler of their consumer failed on it) or out_of_order (an early stream message the consumer held back)"},
+        {[:server, :domain_events, :frozen_event, :resumed, :count], [:consumer],
          "Frozen Events that resumed, every stream message held back for them handled or dismissed"},
-        {[:server, :domain_events, :frozen_event, :alert, :count],
+        {[:server, :domain_events, :frozen_event, :alert, :count], [:consumer],
          "Frozen Events whose head failed too many automatic retries, once per frozen Event: the one to alert on"}
       ] do
-    test "counts #{Enum.join(metric_name, ".")} by consumer" do
+    test "counts #{Enum.join(metric_name, ".")} by #{Enum.join(expected_tags, " and ")}" do
       metric_name = unquote(metric_name)
+      expected_tags = unquote(expected_tags)
       expected_description = unquote(expected_description)
 
-      assert %Telemetry.Metrics.Counter{description: ^expected_description, tags: [:consumer]} =
+      assert %Telemetry.Metrics.Counter{description: ^expected_description, tags: ^expected_tags} =
                Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
     end
   end
