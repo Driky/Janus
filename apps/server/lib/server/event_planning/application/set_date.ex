@@ -33,7 +33,32 @@ defmodule Server.EventPlanning.Application.SetDate do
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
          {:ok, scheduled, recorded} <- Event.set_date(event, schedule, acting_person_id) do
-      events.set_date(scheduled, recorded)
+      store(events, scheduled, recorded, acting_person_id)
+    end
+  end
+
+  defp store(events, scheduled, recorded, acting_person_id) do
+    case events.set_date(scheduled, recorded) do
+      {:ok, stored} -> {:ok, stored}
+      {:error, :date_not_settable} -> as_it_is(events, scheduled, acting_person_id)
+    end
+  end
+
+  # Another set date, a cancel or any other write that moved the status
+  # on committed between the read above and the write: read again, the
+  # set is refused as the event now says. An event never goes back to
+  # gauging interest or picking a date, so the domain refuses it. Events
+  # are never deleted, so it is found; a repository that answered it
+  # missing would find no event to set the date of either.
+  defp as_it_is(events, scheduled, acting_person_id) do
+    case events.fetch(scheduled.id) do
+      {:ok, event} ->
+        case Event.set_date(event, scheduled.schedule, acting_person_id) do
+          {:error, reason} -> {:error, reason}
+        end
+
+      {:error, :not_found} ->
+        {:error, :not_found}
     end
   end
 
