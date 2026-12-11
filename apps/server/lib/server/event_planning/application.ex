@@ -17,6 +17,7 @@ defmodule Server.EventPlanning.Application do
       LatestTimeZone,
       MarkEventsTookPlace,
       PublishEvent,
-      RecordForumPost
+      RecordForumPost,
+      SetPlace
     ]
 end

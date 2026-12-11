@@ -19,6 +19,7 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
   alias ServerWeb.Schemas.RecordEventForumPostRequest
+  alias ServerWeb.Schemas.SetPlaceRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
   # Before the cast, so a client other than the bot gets 403 for any
@@ -28,7 +29,7 @@ defmodule ServerWeb.EventController do
   # a field the spec does not describe. An action added later runs it
   # unless it is listed here.
   plug ServerWeb.RequireBotForDiscordServer
-       when action not in [:publish, :declare_interest, :cancel]
+       when action not in [:publish, :declare_interest, :cancel, :set_place]
 
   # Before the cast too: only the bot creates forum posts, so any other
   # client gets 403 whatever it sends.
@@ -457,6 +458,35 @@ defmodule ServerWeb.EventController do
         reason: "already_took_place"
       }
     })
+  end
+
+  operation :set_place,
+    operation_id: "setPlace",
+    summary:
+      "Set the place of an event, change it or clear it, so that participants know where it happens",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its place: being Discord server admin of its Discord server makes nobody an organizer.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person setting the place, and the place", "application/json", SetPlaceRequest,
+       required: true},
+    responses: [
+      ok: {"The event, with its place", "application/json", Event}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning sets the place for that Person.
+  def set_place(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      place: request.place
+    }
+
+    {:ok, event} = Server.EventPlanning.set_place(input)
+    json(conn, EventBody.event(event))
   end
 
   operation :record_forum_post,

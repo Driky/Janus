@@ -37,6 +37,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.LatestTimeZone
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
+  alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -116,6 +117,15 @@ defmodule Server.EventPlanning do
   """
   @spec cancel_event(CancelEvent.input()) :: {:ok, Event.t()} | {:error, CancelEvent.error()}
   def cancel_event(input), do: CancelEvent.run(EctoEventRepository, input)
+
+  @doc """
+  Sets the place of an event before it took place, for one of its
+  organizers, or clears it, and records `PlaceSet`, or answers the place
+  it already has with the event as it is, recording nothing; see
+  `Server.EventPlanning.Application.SetPlace`.
+  """
+  @spec set_place(SetPlace.input()) :: {:ok, Event.t()} | {:error, SetPlace.error()}
+  def set_place(input), do: SetPlace.run(EctoEventRepository, input)
 
   @doc """
   How many participants the event `event_id`, read already, has in each
