@@ -576,7 +576,8 @@ defmodule Server.DomainEvents.FrozenEvents do
           |> Repo.update!()
 
         followup = after_outcome(counted, reopened, {:failed, why}, now)
-        {:unreplayable, reopened, frozen, why, followup}
+        head_position = frozen.id |> head() |> Position.of()
+        {:unreplayable, reopened, frozen, why, head_position, followup}
     end
   end
 
@@ -592,19 +593,33 @@ defmodule Server.DomainEvents.FrozenEvents do
     )
   end
 
-  defp warn_retried({:unreplayable, head, frozen, why, followup}) do
-    token = Position.to_string(Position.of(head))
+  defp warn_retried({:unreplayable, held, frozen, why, head_position, followup}) do
+    token = Position.to_string(Position.of(held))
+
+    dismiss =
+      "bin/server eval " <>
+        ~s|'Server.Release.dismiss_parked_stream_message("#{frozen.consumer}", "#{token}", | <>
+        ~s|"<Janus admin>", "<reason>")'|
 
     Logger.warning(
       "cannot replay the held stream message at position #{token} of Event " <>
         "#{frozen.event_id} of consumer #{frozen.consumer}: #{why}. It is open again, and the " <>
-        "Event stays frozen, retried on the schedule. It is the head: dismiss it with " <>
-        "bin/server eval " <>
-        ~s|'Server.Release.dismiss_parked_stream_message("#{frozen.consumer}", "#{token}", | <>
-        ~s|"<Janus admin>", "<reason>")'|
+        "Event stays frozen, retried on the schedule. " <>
+        dismiss_advice(Position.of(held), head_position, dismiss)
     )
 
     announce_followup(followup, [])
+  end
+
+  defp dismiss_advice(head_position, head_position, dismiss),
+    do: "It is the head: dismiss it with #{dismiss}"
+
+  # Only the head is dismissed, and the head below may be handled well: it
+  # is retried first, and this one waits its turn.
+  defp dismiss_advice(_held_position, head_position, dismiss) do
+    "It is not the head: the head is the stream message at position " <>
+      "#{Position.to_string(head_position)}, which is retried first. Once this one is the " <>
+      "head, dismiss it with #{dismiss}"
   end
 
   defp warn_retried({:scheduled, frozen}) do
