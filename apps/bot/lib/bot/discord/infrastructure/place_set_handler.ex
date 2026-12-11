@@ -1,6 +1,25 @@
 defmodule Bot.Discord.Infrastructure.PlaceSetHandler do
   @moduledoc """
-  The handler of `PlaceSet`.
+  The handler of `PlaceSet`: an organizer set the place of an event,
+  changed it or cleared it, so the event's status card must show the
+  place the server gives now. It marks the card as changed in
+  `Bot.Discord.Infrastructure.StatusCardEdits` and returns at once, as
+  `Bot.Discord.Infrastructure.RosterChangedHandler` does for a change to
+  the roster: the status card edits batch the redraws of a card, which
+  read the event as the server gives it when they run, so a place set
+  and a roster changed within a window cost one edit. A cancelled
+  event's card is redrawn by drawing its whole post, which keeps it
+  closed and locked (see `Bot.Discord.Application.UpdateStatusCard`).
+
+  A draft's place can be set too, and a draft has no post: its redraw
+  reads the event as a reader acting for no Person, which the server
+  answers that there is none, so it draws nothing, and nothing is
+  logged as failed. Every other domain event is left alone.
+
+  A change marked but not redrawn when the bot stops is not redrawn until
+  the next change to the event's place or roster, or the organizer's
+  Refresh on the setup card, which draws the whole post, since the
+  stream's checkpoint has moved past it.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
@@ -10,4 +29,6 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandler do
 
   @impl true
   def handle_event(%PlaceSet{data: %{event_id: event_id}}), do: StatusCardEdits.mark(event_id)
+
+  def handle_event(_domain_event), do: :ok
 end
