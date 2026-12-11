@@ -7,15 +7,21 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
   import Mox
 
   alias Bot.Discord.Domain.DraftEventReply
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.OverviewTab
+  alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.OverviewTabMessage
   alias Nostrum.Struct.WSState
 
   setup :set_mox_private
   setup :verify_on_exit!
 
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @discord_server_id "1100000000000000001"
 
   setup do
     stub(Bot.ServerMock, :resolve_person, fn _member ->
@@ -90,6 +96,59 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
 
     assert_received {:answered, ^expected_answer}
     assert ended == expected_ending
+  end
+
+  # The member picked a suggestion, whose value is the event's ID, so the
+  # view opens as Details opens it, privately, its Refresh included.
+  test "/event view shows the member their personal event view of the event they picked, privately, on its Overview tab, and ends done" do
+    interaction = subcommand_interaction("event", "view", [{"name", @event_id}])
+    view = view(@event_id, @discord_server_id)
+    expected_acknowledgement = %{type: 5, data: %{flags: 64}}
+    expected_edit = view |> OverviewTab.card() |> OverviewTabMessage.edit()
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:acknowledged, response})
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, person_id ->
+      send(test_pid, {:read_for, person_id})
+      {:ok, view}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+    assert_received {:acknowledged, ^expected_acknowledgement}
+    assert_received {:read_for, @person_id}
+    assert_received {:edited, ^expected_edit}
+    assert ended == :done
+  end
+
+  # A view of an event of the Discord server `discord_server_id`, as the
+  # server gives it to the member, who has no participation in it.
+  defp view(event_id, discord_server_id) do
+    %PersonalEventView{
+      event: %Event{
+        event_id: event_id,
+        title: "Board games night",
+        description: "",
+        status: "scheduled",
+        mode: :fixed_date,
+        schedule: nil,
+        discord_server_id: discord_server_id
+      },
+      participation_status: nil,
+      roster: []
+    }
   end
 
   defp defaults(:suggests_a_zone),

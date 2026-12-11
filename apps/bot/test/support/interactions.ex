@@ -108,17 +108,32 @@ defmodule Bot.Test.Interactions do
   @doc """
   The subcommand `subcommand` of the slash command `name`, as Ada runs it
   in the guild, such as `/event new`: a slash command whose one option is
-  the subcommand (option type 1), with no option of its own.
+  the subcommand (option type 1), with the string options (option type 3)
+  she gave it, `options` as `{name, value}` pairs, none by default.
   """
-  def subcommand_interaction(name, subcommand) do
+  def subcommand_interaction(name, subcommand, options \\ []) do
     interaction = command_interaction(name)
 
     option = %ApplicationCommandInteractionDataOption{
       name: subcommand,
-      type: CommandInvocation.subcommand_type()
+      type: CommandInvocation.subcommand_type(),
+      options: string_options(options)
     }
 
     %{interaction | data: %{interaction.data | options: [option]}}
+  end
+
+  # The string options a member gave a subcommand, as {name, value} pairs,
+  # or nil for none, as Discord leaves them out.
+  defp string_options([]), do: nil
+
+  defp string_options(options) do
+    for {name, value} <- options,
+        do: %ApplicationCommandInteractionDataOption{
+          name: name,
+          type: @string_option,
+          value: value
+        }
   end
 
   @doc """
