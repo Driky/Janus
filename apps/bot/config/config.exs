@@ -165,23 +165,24 @@ config :bot, :status_card_edits,
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
-# forum post, and a RosterChanged marks its status card changed in the
+# forum post; an InterestDeclared makes the Person who declared interest
+# follow it, mentioning them in the status card's text and editing the
+# mention away; a RosterChanged marks its status card changed in the
 # status card edits (see :status_card_edits above), which redraw the card
 # with the counts the server gives then, collapsing the changes of a
-# window into one edit, and an EventCancelled draws the event's whole
-# post, which says it is off, then closes and locks it. InterestDeclared
-# has none: the RosterChanged recorded after it has the card redrawn, so
-# a click costs at most one redraw. Every draw of an event's post draws it again
-# (Bot.Discord.Application.DrawEventPost), and every redraw of its card
-# edits it again (Bot.Discord.Application.UpdateStatusCard), so they
-# converge. None is critical (see Bot.Discord.Infrastructure.
-# DomainEventHandler): each converges, so a failure is logged and moved
-# past. A handler with a one-time effect that later handlers depend on, such
-# as a direct message, a mention or a confirm request, says it is critical
-# with critical?/0, and its failure then freezes the Event.
+# window into one edit; and an EventCancelled draws the event's whole
+# post, which says it is off, then closes and locks it. Every draw of an
+# event's post draws it again (Bot.Discord.Application.DrawEventPost),
+# and every redraw of its card edits it again
+# (Bot.Discord.Application.UpdateStatusCard), so they converge, and a
+# failure is logged and moved past. The InterestDeclared handler is
+# critical (see Bot.Discord.Infrastructure.DomainEventHandler): following
+# is a one-time effect no redraw repeats, so its failure freezes the
+# Event, holding back its later domain events until a retry follows.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
+    Bot.Discord.Infrastructure.InterestDeclaredHandler,
     Bot.Discord.Infrastructure.RosterChangedHandler,
     Bot.Discord.Infrastructure.EventCancelledHandler
   ]
