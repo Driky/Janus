@@ -275,8 +275,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
     posted =
       case post_each(ports, event.forum_post.post_id, messages) do
         :ok ->
-          _completed = ports.server.complete_one_time_effect(effect_of(request))
-          {:ok, {:asked, length(user_ids)}}
+          completed(ports, request, {:asked, length(user_ids)})
 
         # A moderator deleted the post: nobody can be asked in it, now or
         # on a retry.
@@ -288,6 +287,16 @@ defmodule Bot.Discord.Application.AskToConfirm do
       end
 
     read_again(ports, event, posted)
+  end
+
+  # The request is posted whole: recorded so, no later run posts any of
+  # it again. A completion that fails fails the run, which a retry
+  # completes, its lookup finding the request posted.
+  defp completed(ports, request, outcome) do
+    case ports.server.complete_one_time_effect(effect_of(request)) do
+      :ok -> {:ok, outcome}
+      {:error, reason} -> {:error, {:complete_request, reason}}
+    end
   end
 
   # A cancel or an archiving may have closed and locked the post after
