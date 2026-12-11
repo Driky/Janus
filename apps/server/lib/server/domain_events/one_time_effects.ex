@@ -16,6 +16,10 @@ defmodule Server.DomainEvents.OneTimeEffects do
   @typedoc "What a claim answers."
   @type claim :: :first | :resumed | :held
 
+  # Whether a claim takes the record it conflicts with: its lease is
+  # over, or the claim is its own claimant's.
+  @taken "(effect.lease_expires_at <= now() OR effect.claimant = EXCLUDED.claimant)"
+
   @claim """
   INSERT INTO domain_events.one_time_effects AS effect
     (consumer, effect, event_id, event_version, state, claimant, claims, first_claimed_at,
@@ -23,13 +27,13 @@ defmodule Server.DomainEvents.OneTimeEffects do
   VALUES ($1, $2, $3::uuid, $4, 'claimed', $5, 1, now(), now(),
     now() + $6 * interval '1 millisecond')
   ON CONFLICT (consumer, effect, event_id, event_version) DO UPDATE SET
-    claimant = CASE WHEN effect.lease_expires_at <= now()
+    claimant = CASE WHEN #{@taken}
       THEN EXCLUDED.claimant ELSE effect.claimant END,
-    claims = CASE WHEN effect.lease_expires_at <= now()
+    claims = CASE WHEN #{@taken}
       THEN effect.claims + 1 ELSE effect.claims END,
-    claimed_at = CASE WHEN effect.lease_expires_at <= now()
+    claimed_at = CASE WHEN #{@taken}
       THEN EXCLUDED.claimed_at ELSE effect.claimed_at END,
-    lease_expires_at = CASE WHEN effect.lease_expires_at <= now()
+    lease_expires_at = CASE WHEN #{@taken}
       THEN EXCLUDED.lease_expires_at ELSE effect.lease_expires_at END
   RETURNING claimant, claims
   """
