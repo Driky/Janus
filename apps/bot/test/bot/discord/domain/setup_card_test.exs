@@ -96,6 +96,26 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
   end
 
+  # A draft has no post and no Overview tab: the setup card is where its
+  # organizer sees the place they set, after its date. Discord refuses a
+  # field whose value is empty once trimmed, so a blank place reads as
+  # none, as on the Overview tab.
+  for {label, place, expected_value} <- [
+        {"its place", "The boathouse, north shore", "The boathouse, north shore"},
+        {"that no place is set yet, with none", nil, "No place set yet."},
+        {"that no place is set yet, with a blank one", " \n ", "No place set yet."}
+      ] do
+    test "shows #{label} in a field named Where, after its duration" do
+      expected_names = ["When", "Duration", "Where"]
+      expected_value = unquote(expected_value)
+
+      card = SetupCard.card(event(%{place: unquote(place)}), @drawn_at)
+
+      assert {Enum.map(card.fields, & &1.name), List.last(card.fields).value} ==
+               {expected_names, expected_value}
+    end
+  end
+
   # A call for interest's date is tentative: the card shows it as a fixed
   # date's, its fields marked tentative, as the status card and the
   # Overview tab mark them.
