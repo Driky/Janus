@@ -134,6 +134,34 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
     assert result == {:critical_failure, expected_error}
   end
 
+  # The draw takes the status the server reads now. A cancelled event
+  # keeps its Cancelled tag, so this arises only when the server reads a
+  # status the bot has no tag for (one a newer server added): no retry
+  # can create the post then, and freezing the Event would hold it back
+  # for good.
+  test "has the dispatcher return ok for an event with no post whose status has no tag to create one with" do
+    untagged_status = %{event() | status: "took_place", forum_post: no_post()}
+    position = "7421-34"
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, untagged_status} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    {result, _log} =
+      with_log(fn ->
+        DomainEventDispatcher.dispatch(event_cancelled(), position,
+          handlers: [EventCancelledHandler],
+          task_supervisor: task_supervisor,
+          timeout: 15_000
+        )
+      end)
+
+    assert result == :ok
+  end
+
   # The stream hands every domain event to every handler.
   test "leaves every other domain event alone" do
     published = %Janus.Client.EventPublished{
@@ -167,6 +195,9 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
     }
   end
+
+  # A published event whose post was never recorded.
+  defp no_post, do: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}
 
   # The post as the Gauging interest status drew it, open.
   defp open_post do
