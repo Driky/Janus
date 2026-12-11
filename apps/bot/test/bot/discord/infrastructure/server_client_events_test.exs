@@ -107,7 +107,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
   # A call for interest states its mode with a null schedule: the key is
   # required, so it is sent, not left out.
   test "draft_event posts a call for interest with a null schedule", %{bypass: bypass} do
-    request = put_in(draft_request(), [:draft, :schedule], nil)
+    request =
+      draft_request()
+      |> put_in([:draft, :mode], :call_for_interest)
+      |> put_in([:draft, :schedule], nil)
+
     test_process = self()
 
     Bypass.expect_once(bypass, "POST", "/api/events", fn conn ->

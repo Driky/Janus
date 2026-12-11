@@ -231,6 +231,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       server: server_context(request.member),
       title: request.draft.title,
       description: request.draft.description,
+      mode: Atom.to_string(request.draft.mode),
       schedule: draft_schedule(request.draft.schedule),
       idempotency_key: request.idempotency_key
     }
@@ -248,7 +249,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
-  # A call for interest states its mode with a null schedule, which the
+  # A call for interest with no date yet has a null schedule, which the
   # request requires, so it is sent as null.
   defp draft_schedule(nil), do: nil
 

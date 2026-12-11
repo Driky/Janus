@@ -149,11 +149,22 @@ defmodule Bot.Discord.Domain.DraftEventForm do
         }
 
   @typedoc """
+  How the event starts: a fixed date, or a call for interest, to see who
+  would come before the date is fixed, with a tentative date or none.
+  """
+  @type mode :: :fixed_date | :call_for_interest
+
+  @typedoc """
   The draft a submitted form asks for: the title and description as typed
   (the server trims the title and refuses one that is only whitespace),
-  and its schedule, nil for a call for interest.
+  its mode, and its schedule, nil for a call for interest with no date.
   """
-  @type draft :: %{title: String.t(), description: String.t(), schedule: schedule() | nil}
+  @type draft :: %{
+          title: String.t(),
+          description: String.t(),
+          mode: mode(),
+          schedule: schedule() | nil
+        }
 
   @typedoc """
   Why a submitted form asks for no draft the bot can send: a duration
@@ -189,6 +200,7 @@ defmodule Bot.Discord.Domain.DraftEventForm do
        %{
          title: Map.get(submitted, "title", ""),
          description: Map.get(submitted, "description", ""),
+         mode: if(schedule, do: :fixed_date, else: :call_for_interest),
          schedule: schedule
        }}
     end

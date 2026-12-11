@@ -37,6 +37,7 @@ defmodule Bot.Discord.Application.DraftEventTest do
       draft: %{
         title: "Picnic by the lake",
         description: "Bring something to share.",
+        mode: :fixed_date,
         schedule: %{
           starts_at_local: "2027-03-14T19:30",
           duration_minutes: 150,
@@ -59,6 +60,7 @@ defmodule Bot.Discord.Application.DraftEventTest do
     expected_draft = %{
       title: "Picnic by the lake",
       description: "Bring something to share.",
+      mode: :call_for_interest,
       schedule: nil
     }
 
