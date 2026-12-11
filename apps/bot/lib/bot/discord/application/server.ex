@@ -114,6 +114,17 @@ defmodule Bot.Discord.Application.Server do
   @callback get_personal_event_view(event_id :: String.t(), person_id :: String.t()) ::
               {:ok, PersonalEventView.t()} | {:error, read_failure()}
 
+  @doc """
+  Reads the Discord user ID of the Discord account linked to the Person
+  `person_id`, which a domain event names by PersonId alone, so the bot
+  can mention them: nil for a Person with no Discord account (a web-only
+  Person). Returns it, or a coarse reason, as for `c:get_event/2`, the
+  implementation having logged the whole cause: `:not_found` when no
+  Person has the PersonId (a merge of two Persons will leave one gone).
+  """
+  @callback get_person_discord_account(person_id :: String.t()) ::
+              {:ok, discord_user_id :: String.t() | nil} | {:error, read_failure()}
+
   @typedoc """
   Who publishes: the acting Person. Only the event's organizers publish
   it, whatever their role in its Discord server, so the Discord server

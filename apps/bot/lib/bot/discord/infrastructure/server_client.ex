@@ -62,6 +62,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.HoldStreamMessageResponse
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
+  alias Janus.Client.PersonDiscordAccount
   alias Janus.Client.PingResponse
   alias Janus.Client.PublishEventConflict
   alias Janus.Client.PublishEventRequest
@@ -346,6 +347,26 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
         {:error, read_failure(reason)}
     end
+  end
+
+  @impl true
+  def get_person_discord_account(person_id),
+    do: get_person_discord_account(person_id, @timeout_ms)
+
+  @doc """
+  Reads a Person's Discord account like `get_person_discord_account/1`,
+  giving up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`.
+  """
+  @spec get_person_discord_account(String.t(), pos_integer(), keyword()) ::
+          {:ok, String.t() | nil} | {:error, Server.read_failure()}
+  def get_person_discord_account(person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    {:ok, %PersonDiscordAccount{discord_user_id: discord_user_id}} =
+      Operations.get_person_discord_account(person_id, options)
+
+    {:ok, discord_user_id}
   end
 
   defp reader(nil), do: "for a reader acting for no Person"
