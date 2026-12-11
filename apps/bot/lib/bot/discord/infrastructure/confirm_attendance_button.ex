@@ -16,12 +16,30 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    :ok = server().confirm_attendance(ButtonId.event_id(button_id), person.person_id)
+    case server().confirm_attendance(ButtonId.event_id(button_id), person.person_id) do
+      :ok ->
+        edit_reply(interaction, AttendanceReply.going(), :done)
 
-    {:ok, _message} =
-      discord_api().edit_interaction_response(interaction, %{content: AttendanceReply.going()})
+      {:error, :not_found} ->
+        edit_reply(interaction, AttendanceReply.no_longer_available(), {:refused, :not_found})
 
-    :done
+      {:error, :not_published} ->
+        edit_reply(interaction, AttendanceReply.not_published(), {:refused, :not_published})
+
+      {:error, :no_longer_open} ->
+        edit_reply(interaction, AttendanceReply.no_longer_open(), {:refused, :no_longer_open})
+
+      {:error, :not_scheduled} ->
+        edit_reply(interaction, AttendanceReply.not_scheduled(), {:refused, :not_scheduled})
+
+      {:error, :not_on_roster} ->
+        edit_reply(interaction, AttendanceReply.not_on_roster(), {:refused, :not_on_roster})
+    end
+  end
+
+  defp edit_reply(interaction, content, answer) do
+    {:ok, _message} = discord_api().edit_interaction_response(interaction, %{content: content})
+    answer
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)

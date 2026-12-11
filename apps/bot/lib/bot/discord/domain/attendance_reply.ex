@@ -10,6 +10,28 @@ defmodule Bot.Discord.Domain.AttendanceReply do
   def going, do: "You are Going to this event."
 
   @doc """
+  What a member is told, privately, when there is no event they may see:
+  it was deleted, or they may not see it.
+  """
+  @spec no_longer_available() :: String.t()
+  def no_longer_available, do: "This event is no longer available."
+
+  @doc """
+  What a member is told, privately, when the event is a draft, which is
+  its organizers' alone and takes no Going until it is published and
+  scheduled.
+  """
+  @spec not_published() :: String.t()
+  def not_published, do: "This event is not published yet."
+
+  @doc """
+  What a member is told, privately, when the event no longer takes Going:
+  it took place, is settling up, done or cancelled.
+  """
+  @spec no_longer_open() :: String.t()
+  def no_longer_open, do: "This event took place or was cancelled: Going is closed."
+
+  @doc """
   What a member is told, privately, when they have no participation in
   the event: anyone joins its roster with Interested, then confirms Going.
   """
