@@ -256,6 +256,37 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     end
   end
 
+  # A participant on the roster withdraws from the tab: the click leaves
+  # the roster, tells the organizers, and redraws the tab in place. The
+  # custom ID is posted on the tab and kept by Discord, so this pins it.
+  # The notice in the event post is public and is not taken back, so the
+  # button is in the danger style.
+  for viewer_status <- ~w(interested going),
+      event_status <- ~w(gauging_interest picking_a_date scheduled) do
+    test "offers Withdraw, withdraw:<event_id>, before Refresh, to a viewer #{viewer_status} while the event is #{event_status}" do
+      {:ok, withdraw_button_id} = ButtonId.decode("withdraw:#{@event_id}")
+      {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
+
+      expected_controls = [
+        %{label: "Withdraw", button_id: withdraw_button_id, style: :danger},
+        %{label: "Refresh", button_id: refresh_button_id}
+      ]
+
+      card =
+        OverviewTab.card(
+          view(%{
+            event: %{event() | status: unquote(event_status)},
+            participation_status: unquote(viewer_status),
+            roster: [
+              participant(@viewer_person_id, @viewer_discord_user_id, unquote(viewer_status))
+            ]
+          })
+        )
+
+      assert card.controls == expected_controls
+    end
+  end
+
   defp participant(person_id, discord_user_id, status) do
     %RosterParticipant{
       person_id: person_id,
