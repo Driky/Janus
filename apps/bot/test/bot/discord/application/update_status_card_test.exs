@@ -74,6 +74,18 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     assert_received :created
   end
 
+  # A change to the place of a draft read by a bot behind on the stream,
+  # once the draft is published and before publishing's handler drew its
+  # post: that handler draws it, so the update leaves it, making no
+  # Discord request (the mocks expect none) and reading the event once.
+  test "leaves an event with no post recorded to publishing when told to, drawing nothing" do
+    unrecorded = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}})
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, unrecorded} end)
+
+    assert UpdateStatusCard.run(ports(), @event_id, :leave) == {:ok, :no_post_recorded}
+  end
+
   # A roster change can land after the cancel, when its handler ran last
   # or the stream was replayed. The card edit alone would leave the post
   # reopened (the edit-reopen-edit path), so a cancelled event's post is
