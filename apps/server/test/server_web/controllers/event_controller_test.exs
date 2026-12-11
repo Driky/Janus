@@ -1771,6 +1771,27 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # A draft is private to its organizers; telling it apart from a missing
+  # event would reveal it.
+  test "POST /api/events/:event_id/withdraw answers the 404 the API spec describes to a Person who may not see the draft, recording nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    person_id = register_person!()
+    expected_withdrew_count = 0
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/withdraw",
+        withdraw_participation_request(person_id)
+      )
+
+    assert {json_response(conn, 404), withdrew_count()} ==
+             {@not_found_body, expected_withdrew_count}
+
+    assert_operation_response(conn, @withdraw_participation_operation_id)
+  end
+
   defp arrange_going(:own_draft, conn, discord_server_id) do
     organizer_id = register_person!()
 
@@ -2498,6 +2519,15 @@ defmodule ServerWeb.EventControllerTest do
 
     Server.Repo.aggregate(
       from(row in Server.DomainEvents.OutboxRow, where: row.type == "ParticipationDeclined"),
+      :count
+    )
+  end
+
+  defp withdrew_count do
+    import Ecto.Query
+
+    Server.Repo.aggregate(
+      from(row in Server.DomainEvents.OutboxRow, where: row.type == "ParticipantWithdrew"),
       :count
     )
   end
