@@ -28,7 +28,8 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandler do
   alias Janus.Client.PlaceSet
 
   @impl true
-  def handle_event(%PlaceSet{data: %{event_id: event_id}}), do: StatusCardEdits.mark(event_id)
+  def handle_event(%PlaceSet{data: %{event_id: event_id}}),
+    do: StatusCardEdits.mark_place(event_id)
 
   def handle_event(_domain_event), do: :ok
 end

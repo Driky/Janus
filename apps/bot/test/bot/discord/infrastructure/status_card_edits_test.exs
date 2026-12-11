@@ -621,7 +621,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       requests_per_second: 10,
       timeout: @timeout,
       discord_server_retention: @discord_server_retention,
-      redraw: fn event_id ->
+      redraw: fn event_id, _missing_post ->
         send(test_pid, {:redraw, event_id, self()})
 
         receive do

@@ -43,7 +43,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       :ok
     end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert_received {:edited, ^expected_message}
   end
 
@@ -70,7 +70,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       {:ok, event(%{})}
     end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert_received :created
   end
 
@@ -115,7 +115,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       :ok
     end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert received_in_order(3) == [:reopened, :card_redrawn, :closed_and_locked]
   end
 
@@ -124,7 +124,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   test "updates nothing for an event the server does not show a reader acting for no Person" do
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :not_published}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :not_published}
   end
 
   # A refusal that will not pass, such as a permission the bot lacks, is
@@ -136,7 +136,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> {:error, refusal} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) ==
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) ==
              {:error, {:edit_status_card, refusal}}
   end
 
@@ -154,7 +154,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
         {:error, unquote(refusal)}
       end)
 
-      assert UpdateStatusCard.run(ports(), @event_id) == {:ok, {:post_gone, @post_id}}
+      assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, {:post_gone, @post_id}}
     end
   end
 
@@ -180,7 +180,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :reopen_post, 0, fn _post_id -> :ok end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert_received :reopened
   end
 
@@ -197,7 +197,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) ==
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) ==
              {:error, {:edit_status_card, :post_closed}}
   end
 
@@ -257,7 +257,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
         :ok
       end)
 
-      assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+      assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
       assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
     end
   end
@@ -306,7 +306,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       :ok
     end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
   end
 
@@ -327,7 +327,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:error, {:read_event, reason}}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:error, {:read_event, reason}}
   end
 
   # The server away for a moment when the update reads the event after
@@ -372,7 +372,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       :ok
     end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert_received :closed_and_locked
   end
 
@@ -387,7 +387,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> {:error, refusal} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:error, {:reopen_post, refusal}}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:error, {:reopen_post, refusal}}
   end
 
   # A moderator deleted the post between the refused edit and the reopen:
@@ -401,7 +401,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> {:error, :unknown_channel} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, {:post_gone, @post_id}}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, {:post_gone, @post_id}}
   end
 
   # As a drawing of the post does: a failure that may pass runs the update
@@ -417,7 +417,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
   end
 
   test "runs again once when the server could not be reached" do
@@ -425,7 +425,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
   end
 
   # The first read failed for a moment; the retry reads the event and
@@ -449,7 +449,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, event(%{})} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
     assert_received :created
   end
 
@@ -469,7 +469,8 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     assert UpdateStatusCard.run(
              ports(%{deadline: deadline, attempt_time: attempt_time}),
-             @event_id
+             @event_id,
+             :draw
            ) ==
              {:error, {:no_time_to_retry, {:edit_status_card, unavailable}}}
   end
@@ -479,7 +480,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, reason} end)
 
-    assert UpdateStatusCard.run(ports(), @event_id) == {:error, {:read_event, reason}}
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:error, {:read_event, reason}}
   end
 
   # The ports of a run: the mocks, a retry at once, and an attempt given

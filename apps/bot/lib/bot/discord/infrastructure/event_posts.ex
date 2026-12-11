@@ -6,7 +6,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   caller. `draw/1` runs `Bot.Discord.Application.DrawEventPost`, which
   draws the whole post, for the `EventPublished` handler and a setup
   card's Refresh and Publish, which repair a post the handlers could not
-  draw, or a recorded one left wrong. `update_status_card/1` runs
+  draw, or a recorded one left wrong. `update_status_card/2` runs
   `Bot.Discord.Application.UpdateStatusCard`, which only edits the status
   card, with the counts the server gives then, for the status card edits
   (`Bot.Discord.Infrastructure.StatusCardEdits`) after a change to the
@@ -53,11 +53,13 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   with, which count them, and the Discord server of the event it read,
   through the server port it runs with, which notes it.
   An event with no post recorded has its whole post drawn, as `draw/1`
-  does.
+  does, when `missing_post` is `:draw`, and is left to publishing's
+  handler, which draws it, when it is `:leave` (see
+  `Bot.Discord.Application.UpdateStatusCard`).
   """
-  @spec update_status_card(String.t()) ::
+  @spec update_status_card(String.t(), UpdateStatusCard.missing_post()) ::
           {:ok | {:error, DrawEventPost.failure()}, RedrawTally.t()}
-  def update_status_card(event_id) do
+  def update_status_card(event_id, missing_post) do
     ports = %{
       ports()
       | server: TalliedServer,
@@ -65,7 +67,9 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         posts: TalliedForumPosts
     }
 
-    RedrawTally.measure(fn -> logged(UpdateStatusCard.run(ports, event_id), event_id) end)
+    RedrawTally.measure(fn ->
+      logged(UpdateStatusCard.run(ports, event_id, missing_post), event_id)
+    end)
   end
 
   defp logged({:ok, outcome}, event_id) do

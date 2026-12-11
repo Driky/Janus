@@ -67,25 +67,47 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.StatusCard
 
-  @doc "Updates the status card of the event `event_id` with `ports`."
-  @spec run(DrawEventPost.ports(), String.t()) ::
-          {:ok, DrawEventPost.outcome()} | {:error, DrawEventPost.failure()}
-  def run(ports, event_id) do
-    case Retry.once(ports, attempt(ports, event_id), fn -> attempt(ports, event_id) end) do
+  @typedoc """
+  What the update does for an event with no post recorded: draws its
+  whole post (`:draw`), as after a change to the roster, or leaves it to
+  publishing's handler, which draws it (`:leave`), as after a change to
+  the place.
+  """
+  @type missing_post :: :draw | :leave
+
+  @typedoc """
+  How an update ended: as a drawing of the post does, or with no post
+  recorded, left to publishing (`:no_post_recorded`).
+  """
+  @type outcome :: DrawEventPost.outcome() | :no_post_recorded
+
+  @doc """
+  Updates the status card of the event `event_id` with `ports`, doing
+  what `missing_post` says for an event with no post recorded.
+  """
+  @spec run(DrawEventPost.ports(), String.t(), missing_post()) ::
+          {:ok, outcome()} | {:error, DrawEventPost.failure()}
+  def run(ports, event_id, missing_post) do
+    attempt = fn -> attempt(ports, event_id, missing_post) end
+
+    case Retry.once(ports, attempt.(), attempt) do
       :whole_post -> DrawEventPost.run(ports, event_id)
       result -> result
     end
   end
 
-  defp attempt(%{server: server} = ports, event_id) do
+  defp attempt(%{server: server} = ports, event_id, missing_post) do
     case server.get_event(event_id, nil) do
-      {:ok, %Event{forum_post: %EventForumPost{post_id: nil}}} -> :whole_post
+      {:ok, %Event{forum_post: %EventForumPost{post_id: nil}}} -> missing(missing_post)
       {:ok, %Event{status: "cancelled"}} -> :whole_post
       {:ok, %Event{} = event} -> edit(ports, event)
       {:error, :not_found} -> {:ok, :not_published}
       {:error, reason} -> {:error, {:read_event, reason}}
     end
   end
+
+  defp missing(:draw), do: :whole_post
+  defp missing(:leave), do: {:ok, :no_post_recorded}
 
   defp edit(%{posts: posts} = ports, %Event{forum_post: %{post_id: post_id}} = event) do
     message = %{embed: StatusCard.card(event)}

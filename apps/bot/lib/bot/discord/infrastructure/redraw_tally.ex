@@ -6,7 +6,7 @@ defmodule Bot.Discord.Infrastructure.RedrawTally do
   `Bot.Discord.Infrastructure.TalliedForumPosts`), which count each call
   as it returns, and the Discord server of the event it last read through
   `Bot.Discord.Infrastructure.TalliedServer`.
-  `Bot.Discord.Infrastructure.EventPosts.update_status_card/1` runs the
+  `Bot.Discord.Infrastructure.EventPosts.update_status_card/2` runs the
   update within `measure/1`, and the status card edits charge the
   requests to their budget and keep the Discord server to share it
   fairly.
