@@ -269,6 +269,18 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.record_forum_post(event, post_id) == {:error, :not_published}
   end
 
+  # Cancelled is reachable from any status before Took place.
+  for status <- [:draft, :gauging_interest, :picking_a_date, :scheduled] do
+    test "cancels an event that is #{status}, for one of its organizers" do
+      {event, _event_drafted} = draft()
+      before_it_took_place = %{event | status: unquote(status)}
+
+      {:ok, cancelled, _recorded} = Event.cancel(before_it_took_place, @drafter)
+
+      assert cancelled.status == :cancelled
+    end
+  end
+
   # The invariants the table's checks hold too: a forum post reference
   # exactly when the event is past the draft, and its first post kept
   # whatever is recorded after it. Each command answers as a model of the
