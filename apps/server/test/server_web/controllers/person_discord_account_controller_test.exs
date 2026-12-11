@@ -23,6 +23,19 @@ defmodule ServerWeb.PersonDiscordAccountControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # A merge of two Persons (PersonsMerged) will leave one gone, while
+  # domain events recorded before it keep its PersonId.
+  test "GET /api/persons/:person_id/discord-account answers 404 when no Person has the PersonId",
+       %{conn: conn} do
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+    expected_body = %{"errors" => %{"detail" => "Not Found"}}
+
+    conn = get(conn, account_path(person_id))
+
+    assert json_response(conn, 404) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
   defp account_path(person_id), do: "/api/persons/#{person_id}/discord-account"
 
   defp register_person!(discord_user_id) do
