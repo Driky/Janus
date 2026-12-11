@@ -7,8 +7,9 @@ defmodule Bot.Discord.Domain.OverviewTab do
   It shows the event's title, when it takes place, in its own time zone
   and in the viewer's (Discord timestamp markup), and how long it lasts,
   where it takes place, who is on the roster, grouped by participation
-  status as the server gives it, and the viewer's own status. Each group
-  is named with how many it lists, counted from the roster, which leaves
+  status as the server gives it (those Going, the attendees, then those
+  Interested), and the viewer's own status. Each group is named with how
+  many it lists, counted from the roster, which leaves
   out a participant whose Person is gone; the status card shows the
   server's participation counts instead, which count every participant
   and are read apart from the roster, so the two can briefly disagree. Its
@@ -32,11 +33,11 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # the total: each part is bounded instead. Worst cases today: the title
   # 256 (cut), When about 150 (a span over two days in a long zone name,
   # then the viewer's timestamps), Duration about 40, Place 1024 (cut),
-  # the Interested group 1024 (cut on a whole entry), Your status 30, the
-  # field names about 60 and the footer 8: about 2,600 in all, and 5,500
-  # even were every field value at its 1024. The story that adds Going
-  # adds a group of up to 1024 more, which passes 6000 on that last count,
-  # so it must check this budget again.
+  # the Going and Interested groups 1024 each (cut on a whole entry), Your
+  # status 30, the field names about 70 and the footer 8: about 3,650 in
+  # all. Every field value at its 1024 would pass 6000 (7 fields), but
+  # When, Duration and Your status are short by construction; a story that
+  # adds a group or a long field must check this budget again.
   @doc "The Overview tab of `view`, as the server gives it."
   @spec card(PersonalEventView.t()) :: t()
   def card(%PersonalEventView{event: event} = view) do
@@ -98,7 +99,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
     if String.trim(place) == "", do: place(nil), else: place
   end
 
-  # One group per status on the roster, so far Interested only, shown
+  # One group per status on the roster, Going then Interested, each shown
   # even while nobody is in it. The generated client refuses a status the
   # API does not list, so the roster holds only these.
   defp roster_fields(roster) do
@@ -119,11 +120,12 @@ defmodule Bot.Discord.Domain.OverviewTab do
     |> EventCard.names_that_fit()
   end
 
-  # Interested is on the status card, so the tab offers no button for it.
+  # Interested and Going are on the status card, so the tab offers no
+  # button for them.
   defp your_status(nil), do: "You are not on the roster yet."
   defp your_status(status), do: in_words(status)
 
   # A status as the server names it, in words: `interested` is
-  # "Interested".
+  # "Interested", `going` "Going".
   defp in_words(status), do: status |> String.replace("_", " ") |> String.capitalize()
 end
