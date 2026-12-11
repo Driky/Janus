@@ -323,6 +323,30 @@ defmodule Server.DomainEvents.FrozenEventsTest do
               Repo.get!(FrozenEventRow, frozen.id).retries} == {1, 2, nil, 2}
     end
 
+    # A replay its stream claimed but could not send (its outbox row is no
+    # domain event the stream sends, after a deploy dropped the type since
+    # the retry asked for it) opens the head again with no next retry: the
+    # retry job schedules one, so no frozen Event is left with nothing
+    # driving it.
+    test "schedules the next retry of a frozen Event that has none and no replay in flight" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      sent_at = DateTime.add(frozen.next_retry_at, 1, :second)
+      [claimed] = ParkedStreamMessages.claim_replays(consumer, sent_at)
+      :ok = ParkedStreamMessages.reopen_unsendable_replay(consumer, claimed, sent_at)
+      checked_at = DateTime.add(sent_at, 1, :second)
+      second_retry_delay = 60_000
+
+      requested = FrozenEvents.retry_due(checked_at)
+
+      scheduled = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {requested, DateTime.diff(scheduled.next_retry_at, checked_at, :millisecond)} ==
+               {0, second_retry_delay}
+    end
+
     test "warns that a held stream message whose replay is asked for again may be handled twice" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
