@@ -323,7 +323,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
               Repo.get!(FrozenEventRow, frozen.id).retries} == {1, 2, nil, 2}
     end
 
-    test "warns that a head asked for again may be handled twice" do
+    test "warns that a held stream message whose replay is asked for again may be handled twice" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
@@ -334,8 +334,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       stuck_at = DateTime.add(sent_at, 10 * 60 + 1, :second)
 
       expected_line =
-        "[warning] asked again for the replay of the head of Event #{gathering_id} of consumer " <>
-          "#{consumer}, the stream message at position #{Position.to_string(head)}: its replay " <>
+        "[warning] asked again for the replay of a held stream message of Event " <>
+          "#{gathering_id} of consumer #{consumer}, the one at position " <>
+          "#{Position.to_string(head)}: its replay " <>
           "was sent at #{DateTime.to_iso8601(sent_at)} and has no outcome yet, so the consumer " <>
           "may have stopped while it handled it, and may handle it twice"
 

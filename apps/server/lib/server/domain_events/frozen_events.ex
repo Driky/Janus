@@ -404,35 +404,48 @@ defmodule Server.DomainEvents.FrozenEvents do
             {:ok, :not_due}
 
           %FrozenEventRow{} = frozen ->
-            {:ok, retry_head(frozen, head(frozen.id), now, stuck_before)}
+            {:ok, retry_frozen(frozen, now, stuck_before)}
         end
       end)
 
     retried
   end
 
-  defp retry_head(frozen, %ParkedStreamMessageRow{status: "open"} = head, now, _stuck_before) do
+  # The bot that got a replay stopped before it reported the outcome: that
+  # replay is asked for again, whether its held stream message is the head
+  # or one a lagging overlapping bot held below it since.
+  defp retry_frozen(frozen, now, stuck_before) do
+    case stuck_replay(frozen.id, stuck_before) do
+      %ParkedStreamMessageRow{} = stuck ->
+        request_retry(frozen, stuck, now, {:stuck, stuck, frozen})
+
+      nil ->
+        retry_head(frozen, head(frozen.id), now)
+    end
+  end
+
+  defp retry_head(frozen, %ParkedStreamMessageRow{status: "open"} = head, now) do
     if frozen.next_retry_at != nil and DateTime.compare(frozen.next_retry_at, now) != :gt,
       do: request_retry(frozen, head, now, :requested),
       else: :not_due
   end
 
-  # The bot that got the replay stopped before it reported the outcome.
-  defp retry_head(
-         frozen,
-         %ParkedStreamMessageRow{status: "replaying", replay_sent_at: %DateTime{} = sent_at} =
-           head,
-         now,
-         stuck_before
-       ) do
-    if DateTime.compare(sent_at, stuck_before) != :gt,
-      do: request_retry(frozen, head, now, {:stuck, head, frozen}),
-      else: :not_due
-  end
-
   # A replay not sent yet, or sent lately: its outcome sets the next retry,
   # should it fail.
-  defp retry_head(_frozen, _head, _now, _stuck_before), do: :not_due
+  defp retry_head(_frozen, _head, _now), do: :not_due
+
+  # The frozen Event's held stream message with the lowest position whose
+  # replay was sent at or before stuck_before and has no outcome yet.
+  defp stuck_replay(frozen_id, stuck_before) do
+    Repo.one(
+      from parked in ParkedStreamMessageRow,
+        where:
+          parked.frozen_event_id == ^frozen_id and parked.status == "replaying" and
+            parked.replay_sent_at <= ^stuck_before,
+        order_by: [parked.transaction_id, parked.sequence],
+        limit: 1
+    )
+  end
 
   defp request_retry(frozen, head, now, retried) do
     case ParkedStreamMessages.request_held_replay(head, @automatic_retry, now) do
@@ -459,12 +472,12 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   # After the commit: the replay sent may still be handled by a consumer
   # that is slow rather than stopped.
-  defp warn_retried({:stuck, head, frozen}) do
+  defp warn_retried({:stuck, stuck, frozen}) do
     Logger.warning(
-      "asked again for the replay of the head of Event #{frozen.event_id} of consumer " <>
-        "#{frozen.consumer}, the stream message at position " <>
-        "#{Position.to_string(Position.of(head))}: its replay was sent at " <>
-        "#{DateTime.to_iso8601(head.replay_sent_at)} and has no outcome yet, so the consumer " <>
+      "asked again for the replay of a held stream message of Event #{frozen.event_id} of " <>
+        "consumer #{frozen.consumer}, the one at position " <>
+        "#{Position.to_string(Position.of(stuck))}: its replay was sent at " <>
+        "#{DateTime.to_iso8601(stuck.replay_sent_at)} and has no outcome yet, so the consumer " <>
         "may have stopped while it handled it, and may handle it twice"
     )
   end
