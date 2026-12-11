@@ -199,6 +199,20 @@ defmodule Bot.Discord.Application.Server do
               :ok | {:error, declare_interest_failure()}
 
   @typedoc """
+  Why the server did not record the participant Going.
+  """
+  @type confirm_attendance_failure :: :not_found | :unavailable | :rejected
+
+  @doc """
+  Confirms the attendance of the Person `person_id` at the event
+  `event_id`, which makes them, a participant on its roster, Going.
+  Returns `:ok`, or a coarse reason, the implementation having logged the
+  whole cause.
+  """
+  @callback confirm_attendance(event_id :: String.t(), person_id :: String.t()) ::
+              :ok | {:error, confirm_attendance_failure()}
+
+  @typedoc """
   Why the server did not record a forum post: another post is recorded
   already, or the event is still a draft (`:conflict`, which a read of the
   event tells apart); no such event (`:not_found`); or `:unavailable` and
