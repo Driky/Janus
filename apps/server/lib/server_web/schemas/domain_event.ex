@@ -14,6 +14,7 @@ defmodule ServerWeb.Schemas.DomainEvent do
   alias OpenApiSpex.{Discriminator, Schema}
 
   alias ServerWeb.Schemas.{
+    EventArchived,
     EventCancelled,
     EventDrafted,
     EventPublished,
@@ -32,7 +33,8 @@ defmodule ServerWeb.Schemas.DomainEvent do
     EventPublished,
     EventTookPlace,
     InterestDeclared,
-    PlaceSet
+    PlaceSet,
+    EventArchived
   ]
 
   # Built at runtime rather than with OpenApiSpex.schema/2: the variants'
