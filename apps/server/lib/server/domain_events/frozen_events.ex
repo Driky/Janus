@@ -610,6 +610,12 @@ defmodule Server.DomainEvents.FrozenEvents do
       %ParkedStreamMessageRow{status: "open"} = next ->
         request_next(frozen, next, now)
 
+      # A held stream message below a replaying one (held by a lagging
+      # overlapping bot) closed: the replay in flight is left to its
+      # outcome, which goes on with the resume.
+      %ParkedStreamMessageRow{status: "replaying"} ->
+        :none
+
       nil ->
         resumed =
           frozen
