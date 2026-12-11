@@ -413,6 +413,26 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {"open", why, 2, why, third_retry_delay}
     end
 
+    # Counted, the retries that cannot ask for the head's replay reach the
+    # alert threshold as failed ones do, so the Janus admin hears of a head
+    # nobody can replay.
+    test "counts a retry that cannot ask for the replay of an open head as a failed one" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      why = "its outbox row is gone, so there is nothing to hand on"
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = delete_outbox_row!(head)
+
+      0 = FrozenEvents.retry_due(frozen.next_retry_at)
+
+      failed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {failed.retries, failed.last_error,
+              Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).last_replay_error} ==
+               {1, why, why}
+    end
+
     # The Janus admin hears which held stream message cannot be replayed,
     # that it is the head, and how to dismiss it.
     test "warns that the held stream message it cannot replay is the head, with the command that dismisses it" do
