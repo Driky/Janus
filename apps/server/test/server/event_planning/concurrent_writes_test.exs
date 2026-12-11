@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
@@ -169,6 +170,43 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       )
 
     assert {tally, stored, recorded} == {expected_results, expected_stored, expected_recorded}
+  end
+
+  # Two clicks on Yes, cancel it at once, or two organizers, or the bot and
+  # the web app: every cancel reads the event before it took place, but the
+  # stored event becomes cancelled once only, so one EventCancelled is
+  # recorded, and every cancel is answered with the event cancelled.
+  test "cancels of one event at once cancel it once and record one EventCancelled" do
+    cancels = 10
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+    input = %{event_id: event_id, acting_person_id: @organizer_id}
+    expected_results = %{cancelled: cancels}
+
+    expected_recorded = [
+      {"EventCancelled", %{"event_id" => event_id, "person_id" => @organizer_id}}
+    ]
+
+    results =
+      1..cancels
+      |> Enum.map(fn _n -> Task.async(fn -> CancelEvent.run(EctoEventRepository, input) end) end)
+      |> Task.await_many()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, event} -> event.status
+        {:error, reason} -> reason
+      end)
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type == "EventCancelled" and fragment("?->>'event_id'", row.payload) == ^event_id,
+          select: {row.type, row.payload}
+      )
+
+    assert {tally, recorded} == {expected_results, expected_recorded}
   end
 
   defp draft! do
