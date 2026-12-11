@@ -732,6 +732,35 @@
         "title": "EventListEntry",
         "type": "object"
       },
+      "EventListPage": {
+        "additionalProperties": false,
+        "description": "One page of the event list of a Discord server, as the Person who reads it may see it: at most 25 events, newest drafted first (by EventId, a UUIDv7), and whether events they may see lie beyond the page on either side, which a client pages to with older_than (the page's last event_id) or newer_than (its first).",
+        "properties": {
+          "events": {
+            "description": "At most 25 events, newest drafted first, each with the reader's own status in it. Empty when the Discord server has no event the reader may see on this side of the page asked for.",
+            "items": {
+              "$ref": "#/components/schemas/EventListEntry"
+            },
+            "maxItems": 25,
+            "type": "array"
+          },
+          "has_newer": {
+            "description": "Whether events the reader may see were drafted after this page's.",
+            "type": "boolean"
+          },
+          "has_older": {
+            "description": "Whether events the reader may see were drafted before this page's.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "events",
+          "has_older",
+          "has_newer"
+        ],
+        "title": "EventListPage",
+        "type": "object"
+      },
       "EventOrganizer": {
         "additionalProperties": false,
         "description": "A Person who organizes an event, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.",
@@ -1471,6 +1500,108 @@
   },
   "openapi": "3.0.0",
   "paths": {
+    "/api/discord-servers/{discord_server_id}/events": {
+      "get": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (/events), the web app for the Person of its signed-in session. It answers at most 25 events, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the acting Person organizes; each with the Person's own status in it. Without older_than or newer_than it answers the first page.",
+        "operationId": "listEvents",
+        "parameters": [
+          {
+            "description": "The Discord server whose events are listed: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+            "in": "path",
+            "name": "discord_server_id",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The internal ID of the Person who reads the list (PersonId, never a Discord ID).",
+            "in": "query",
+            "name": "acting_person_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An EventId, the last of the page the client shows: the page answered is the 25 events drafted right before it, still newest first. Not with newer_than.",
+            "in": "query",
+            "name": "older_than",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An EventId, the first of the page the client shows: the page answered is the 25 events drafted right after it, still newest first. Not with older_than.",
+            "in": "query",
+            "name": "newer_than",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventListPage"
+                }
+              }
+            },
+            "description": "A page of the events, newest drafted first, each with the acting Person's own status in it, and whether events lie beyond it"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The Discord server ID is not a snowflake, the acting Person ID or a cursor is not a UUID, the acting Person ID is missing, the acting Person does not exist, or both older_than and newer_than are given"
+          }
+        },
+        "summary": "List the events of a Discord server as the acting Person may see them, a page at a time",
+        "tags": []
+      }
+    },
     "/api/discord-servers/{discord_server_id}/forum-channel": {
       "put": {
         "callbacks": {},

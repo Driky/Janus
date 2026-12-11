@@ -73,7 +73,7 @@ defmodule ServerWeb.EventsByNameController do
           name: Map.get(params, :name)
         })
 
-      json(conn, Enum.map(entries, &entry_body/1))
+      json(conn, Enum.map(entries, &EventBody.event_list_entry/1))
     else
       {:error, {:invalid, field, message}} ->
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/#{field}", message: message}])
@@ -101,19 +101,4 @@ defmodule ServerWeb.EventsByNameController do
       {:error, :not_found} -> nil
     end
   end
-
-  # The EventListEntry the API spec describes, mapped field by field.
-  defp entry_body(%{event: event, participation: participation}) do
-    %{
-      event_id: event.id.value,
-      title: event.title.value,
-      status: Atom.to_string(event.status),
-      mode: Atom.to_string(event.mode),
-      schedule: EventBody.schedule(event.schedule),
-      participation_status: participation_status(participation)
-    }
-  end
-
-  defp participation_status(nil), do: nil
-  defp participation_status(participation), do: Atom.to_string(participation.status)
 end

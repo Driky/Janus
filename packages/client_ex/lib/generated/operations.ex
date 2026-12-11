@@ -313,6 +313,40 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  List the events of a Discord server as the acting Person may see them, a page at a time
+
+  Both clients may call it: the bot for the Person its interaction resolved (/events), the web app for the Person of its signed-in session. It answers at most 25 events, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the acting Person organizes; each with the Person's own status in it. Without older_than or newer_than it answers the first page.
+
+  ## Options
+
+    * `acting_person_id`: The internal ID of the Person who reads the list (PersonId, never a Discord ID).
+    * `older_than`: An EventId, the last of the page the client shows: the page answered is the 25 events drafted right before it, still newest first. Not with newer_than.
+    * `newer_than`: An EventId, the first of the page the client shows: the page answered is the 25 events drafted right after it, still newest first. Not with older_than.
+
+  """
+  @spec list_events(discord_server_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.EventListPage.t()} | {:error, Janus.Client.Error.t()}
+  def list_events(discord_server_id, opts \\ []) do
+    client = opts[:client] || @default_client
+    query = Keyword.take(opts, [:acting_person_id, :newer_than, :older_than])
+
+    client.request(%{
+      args: [discord_server_id: discord_server_id],
+      call: {Janus.Client.Operations, :list_events},
+      url: "/api/discord-servers/#{discord_server_id}/events",
+      method: :get,
+      query: query,
+      response: [
+        {200, {Janus.Client.EventListPage, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Check that the server answers
   """
   @spec ping(opts :: keyword) ::

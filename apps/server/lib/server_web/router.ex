@@ -76,6 +76,7 @@ defmodule ServerWeb.Router do
         :index
 
     put "/discord-servers/:discord_server_id/forum-channel", ForumChannelController, :update
+    get "/discord-servers/:discord_server_id/events", EventListController, :index
     post "/events", EventController, :draft
     get "/events/:event_id", EventController, :show
     get "/events/:event_id/personal-view", PersonalEventViewController, :show

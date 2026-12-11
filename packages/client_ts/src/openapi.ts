@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+  "/api/discord-servers/{discord_server_id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the events of a Discord server as the acting Person may see them, a page at a time
+     * @description Both clients may call it: the bot for the Person its interaction resolved (/events), the web app for the Person of its signed-in session. It answers at most 25 events, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the acting Person organizes; each with the Person's own status in it. Without older_than or newer_than it answers the first page.
+     */
+    get: operations["listEvents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/discord-servers/{discord_server_id}/forum-channel": {
     parameters: {
       query?: never;
@@ -709,6 +729,18 @@ export interface components {
       title: string;
     };
     /**
+     * EventListPage
+     * @description One page of the event list of a Discord server, as the Person who reads it may see it: at most 25 events, newest drafted first (by EventId, a UUIDv7), and whether events they may see lie beyond the page on either side, which a client pages to with older_than (the page's last event_id) or newer_than (its first).
+     */
+    EventListPage: {
+      /** @description At most 25 events, newest drafted first, each with the reader's own status in it. Empty when the Discord server has no event the reader may see on this side of the page asked for. */
+      events: components["schemas"]["EventListEntry"][];
+      /** @description Whether events the reader may see were drafted after this page's. */
+      has_newer: boolean;
+      /** @description Whether events the reader may see were drafted before this page's. */
+      has_older: boolean;
+    };
+    /**
      * EventOrganizer
      * @description A Person who organizes an event, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.
      */
@@ -1108,6 +1140,65 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  listEvents: {
+    parameters: {
+      query: {
+        /** @description The internal ID of the Person who reads the list (PersonId, never a Discord ID). */
+        acting_person_id: string;
+        /** @description An EventId, the last of the page the client shows: the page answered is the 25 events drafted right before it, still newest first. Not with newer_than. */
+        older_than?: string;
+        /** @description An EventId, the first of the page the client shows: the page answered is the 25 events drafted right after it, still newest first. Not with older_than. */
+        newer_than?: string;
+      };
+      header?: never;
+      path: {
+        /** @description The Discord server whose events are listed: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+        discord_server_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of the events, newest drafted first, each with the acting Person's own status in it, and whether events lie beyond it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EventListPage"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The Discord server ID is not a snowflake, the acting Person ID or a cursor is not a UUID, the acting Person ID is missing, the acting Person does not exist, or both older_than and newer_than are given */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
   setForumChannel: {
     parameters: {
       query?: never;

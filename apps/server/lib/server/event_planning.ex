@@ -36,6 +36,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.GetEvent
   alias Server.EventPlanning.Application.GetPersonalEventView
   alias Server.EventPlanning.Application.LatestTimeZone
+  alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Domain.Event
@@ -85,6 +86,16 @@ defmodule Server.EventPlanning do
   @spec find_events_by_name(FindEventsByName.input()) :: {:ok, [FindEventsByName.entry()]}
   def find_events_by_name(input),
     do: FindEventsByName.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  A page of at most 25 events of a Discord server, as the acting Person
+  may see them, newest drafted first, each with the Person's participation
+  in it, and whether events lie beyond the page on either side; see
+  `Server.EventPlanning.Application.ListEvents`.
+  """
+  @spec list_events(ListEvents.input()) :: {:ok, ListEvents.page()}
+  def list_events(input),
+    do: ListEvents.run(EctoEventRepository, EctoParticipationRepository, input)
 
   @doc """
   The draft the acting Person drafts again from, as one of its organizers;

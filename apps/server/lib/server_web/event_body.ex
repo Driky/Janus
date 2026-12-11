@@ -10,8 +10,28 @@ defmodule ServerWeb.EventBody do
   require Logger
 
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.Schedule
   alias Server.Identity.Domain.Person
+
+  @doc """
+  The `EventListEntry` body of an event listed, with the reader's
+  participation in it, nil while they have none.
+  """
+  @spec event_list_entry(%{event: Event.t(), participation: Participation.t() | nil}) :: map()
+  def event_list_entry(%{event: event, participation: participation}) do
+    %{
+      event_id: event.id.value,
+      title: event.title.value,
+      status: Atom.to_string(event.status),
+      mode: Atom.to_string(event.mode),
+      schedule: schedule(event.schedule),
+      participation_status: participation_status(participation)
+    }
+  end
+
+  defp participation_status(nil), do: nil
+  defp participation_status(participation), do: Atom.to_string(participation.status)
 
   @doc "The `Event` body of `event`."
   @spec event(Event.t()) :: map()
