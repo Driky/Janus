@@ -23,11 +23,21 @@ defmodule Server.DomainEvents.Consumer do
         :none -> Position.start()
       end
 
+    read_from(consumer, handler, position, batch_size)
+  end
+
+  defp read_from(consumer, handler, position, batch_size) do
     {events, _horizon} = Feed.list_after(position, batch_size)
 
-    Enum.each(events, fn event ->
-      :ok = handler.handle(event)
-      :ok = ConsumerPositions.save(consumer, Position.of(event))
-    end)
+    position =
+      Enum.reduce(events, position, fn event, _position ->
+        :ok = handler.handle(event)
+        :ok = ConsumerPositions.save(consumer, Position.of(event))
+        Position.of(event)
+      end)
+
+    if length(events) == batch_size,
+      do: read_from(consumer, handler, position, batch_size),
+      else: :ok
   end
 end
