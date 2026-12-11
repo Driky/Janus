@@ -9,9 +9,11 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.DomainError
   alias Server.EventPlanning.FailingEventRepository
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
@@ -83,6 +85,34 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
 
     assert {outcome.marked, Enum.map(outcome.failed, & &1.event_id), stored_status(failing),
             stored_status(other)} == {1, [failing.id.value], :scheduled, :took_place}
+  end
+
+  # A stored event the domain no longer takes, as a time zone dropped
+  # from the time zone database, or a row written past the repository,
+  # would: written here with SQL. It ends first, so it heads every batch
+  # read while it stays scheduled: the run must report it, naming it, and
+  # read on past it, to the others, rather than stop at it every run.
+  test "reports a stored event the domain no longer takes as failed, and marks the events after it" do
+    batch_size = 1
+    unreadable = publish!(@starts_at_local)
+    other = publish!("2027-06-12T19:00")
+    unreadable_id = unreadable.id.value
+    after_their_end = ~U[2027-06-12 20:00:01Z]
+
+    Repo.query!(
+      "UPDATE event_planning.events SET time_zone = 'Mars/Olympus_Mons' WHERE id = $1",
+      [Ecto.UUID.dump!(unreadable_id)]
+    )
+
+    outcome = MarkEventsTookPlace.run(EctoEventRepository, after_their_end, batch_size)
+
+    assert %{
+             marked: 1,
+             failed: [%{event_id: ^unreadable_id, kind: :error, reason: %DomainError{}}],
+             stopped_by: nil
+           } = outcome
+
+    assert {stored_status_column(unreadable), stored_status(other)} == {:scheduled, :took_place}
   end
 
   # Postgres goes away after the first batch committed: the read of the
@@ -229,6 +259,13 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
     {:ok, stored} = EctoEventRepository.fetch(event.id)
     stored.status
   end
+
+  # The status as stored, for an event the repository can no longer read.
+  defp stored_status_column(event),
+    do:
+      Repo.one!(
+        from record in EventRecord, where: record.id == ^event.id.value, select: record.status
+      )
 
   defp recorded(type),
     do:
