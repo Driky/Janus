@@ -967,22 +967,26 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   # The next held stream message's retries start over. Should its replay be
   # refused (its outbox row deleted by hand), it waits for its first retry,
-  # which warns of it, rather than fail the outcome of the head.
+  # which warns of it, rather than fail the outcome of the head. One not
+  # ready yet (a lower Event version of its Event still past the
+  # consumer's checkpoint) is due at once, for the retry job to replay as
+  # soon as it is ready.
   defp request_next(frozen, next, now) do
     {next_retry_at, followup} =
-      case ParkedStreamMessages.request_held_replay(next, @resume, now) do
-        {:ok, _replaying} ->
-          {nil, :next_requested}
-
-        {:error, _refusal} ->
-          {DateTime.add(now, setting(:first_retry_delay), :millisecond), :none}
-      end
+      if ready?(frozen, next), do: request_next_replay(next, now), else: {now, :none}
 
     frozen
     |> Ecto.Changeset.change(retries: 0, next_retry_at: next_retry_at, updated_at: now)
     |> Repo.update!()
 
     followup
+  end
+
+  defp request_next_replay(next, now) do
+    case ParkedStreamMessages.request_held_replay(next, @resume, now) do
+      {:ok, _replaying} -> {nil, :next_requested}
+      {:error, _refusal} -> {DateTime.add(now, setting(:first_retry_delay), :millisecond), :none}
+    end
   end
 
   # The first delay, doubled for each automatic retry of the head so far,
