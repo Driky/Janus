@@ -235,7 +235,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
       {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, :cancelled}
       {:ok, %ForumPost{}} -> {:cancelled_since, {:ok, :cancelled}}
       # A moderator deleted it: nothing to close.
-      {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
+      {:error, :unknown_channel} -> {:ok, :cancelled}
       {:error, reason} -> {:error, {:read_post, reason}}
     end
   end
