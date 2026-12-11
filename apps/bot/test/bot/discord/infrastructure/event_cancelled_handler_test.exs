@@ -81,6 +81,18 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
     assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Cancelled"}}, true}
   end
 
+  # The stream hands every domain event to every handler.
+  test "leaves every other domain event alone" do
+    published = %Janus.Client.EventPublished{
+      id: "0193f1a2-7b3c-7def-8123-000000000001",
+      type: "EventPublished",
+      occurred_at: ~U[2026-12-06 10:00:00Z],
+      data: %Janus.Client.EventPublishedData{event_id: @event_id}
+    }
+
+    assert EventCancelledHandler.handle_event(published) == :ok
+  end
+
   defp event_cancelled do
     %EventCancelled{
       id: "0193f1a2-7b3c-7def-8123-000000000003",
