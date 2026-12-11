@@ -154,7 +154,7 @@ export interface paths {
     put?: never;
     /**
      * Cancel an event before it took place, so that everyone knows it is off
-     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did.
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did. A cancel given only while the event is a draft (only_while_draft), as the bot sends for the confirmation it drew for a draft, is refused once the event was published, recording nothing, even when the publish commits while the cancel runs.
      */
     post: operations["cancelEvent"];
     delete?: never;
@@ -330,10 +330,10 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description already_took_place: the event took place, is settling up or done, and Cancelled is reachable only before Took place.
+         * @description already_took_place: the event took place, is settling up or done, and Cancelled is reachable only before Took place. no_longer_a_draft: the cancel was given only while the event is a draft (only_while_draft), and it was published since.
          * @enum {string}
          */
-        reason: "already_took_place";
+        reason: "already_took_place" | "no_longer_a_draft";
       };
     };
     /**
@@ -346,6 +346,11 @@ export interface components {
        * @description The internal ID of the Person cancelling the event (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
        */
       acting_person_id: string;
+      /**
+       * @description Whether the cancel was consented to only while the event is a draft, private to its organizers, as on the bot's confirmation drawn for a draft: true refuses it, recording nothing, once the event was published (409, reason no_longer_a_draft), since cancelling it would then be public. An event cancelled already is still answered as it is. False, or left out, cancels the event whatever its status before Took place.
+       * @default false
+       */
+      only_while_draft: boolean;
     };
     /**
      * ConsumerPositionResponse
@@ -1804,7 +1809,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place) */
+      /** @description The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place), or the cancel was given only while the event is a draft and it was published since (reason no_longer_a_draft). The reasons are checked in that order */
       409: {
         headers: {
           [name: string]: unknown;

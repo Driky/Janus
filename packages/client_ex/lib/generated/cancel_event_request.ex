@@ -3,16 +3,16 @@ defmodule Janus.Client.CancelEventRequest do
   Provides struct and type for a CancelEventRequest
   """
 
-  @type t :: %__MODULE__{acting_person_id: String.t()}
+  @type t :: %__MODULE__{acting_person_id: String.t(), only_while_draft: boolean | nil}
 
-  defstruct [:acting_person_id]
+  defstruct [:acting_person_id, :only_while_draft]
 
   @doc false
   @spec __fields__(atom) :: keyword
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [acting_person_id: {:string, "uuid"}]
+    [acting_person_id: {:string, "uuid"}, only_while_draft: :boolean]
   end
 
   @doc false

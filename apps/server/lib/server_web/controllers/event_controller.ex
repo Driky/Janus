@@ -394,7 +394,7 @@ defmodule ServerWeb.EventController do
     operation_id: "cancelEvent",
     summary: "Cancel an event before it took place, so that everyone knows it is off",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did.",
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did. A cancel given only while the event is a draft (only_while_draft), as the bot sends for the confirmation it drew for a draft, is refused once the event was published, recording nothing, even when the publish commits while the cancel runs.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person cancelling the event", "application/json", CancelEventRequest, required: true},
@@ -410,7 +410,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
-        {"The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place)",
+        {"The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place), or the cancel was given only while the event is a draft and it was published since (reason no_longer_a_draft). The reasons are checked in that order",
          "application/json", CancelEventConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
@@ -421,7 +421,12 @@ defmodule ServerWeb.EventController do
   # Event Planning cancels for that Person.
   def cancel(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
-    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      only_while_draft: Map.get(request, :only_while_draft, false)
+    }
 
     with :ok <- acting_person_exists(request.acting_person_id),
          {:ok, event} <- Server.EventPlanning.cancel_event(input) do
@@ -455,6 +460,18 @@ defmodule ServerWeb.EventController do
       errors: %{
         detail: "The event already took place: it can no longer be cancelled.",
         reason: "already_took_place"
+      }
+    })
+  end
+
+  defp not_cancelled(conn, :no_longer_a_draft) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail:
+          "The event is no longer a draft: it was published since, and the cancel was given only while it was a draft.",
+        reason: "no_longer_a_draft"
       }
     })
   end
