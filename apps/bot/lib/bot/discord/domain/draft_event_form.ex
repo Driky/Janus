@@ -19,6 +19,7 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   # routed apart from a button's, so the Draft again form's may share the
   # name of the button that opens it.
   @action "draft_event"
+  @call_for_interest_action "draft_call_for_interest"
   @draft_again_action "draft_again"
 
   @typedoc """
@@ -79,12 +80,18 @@ defmodule Bot.Discord.Domain.DraftEventForm do
 
   @doc """
   The form of a new event in the mode `mode`, prefilled with `prefill`:
-  for a fixed date, the New event form (`draft_event`).
+  for a fixed date, the New event form (`draft_event`), and for a call
+  for interest, the Call for interest form (`draft_call_for_interest`).
   """
   @spec form(mode(), prefill()) :: t()
   def form(:fixed_date, prefill) do
     {:ok, form_id} = ButtonId.new(@action)
-    build(form_id, prefill)
+    build(form_id, :fixed_date, prefill)
+  end
+
+  def form(:call_for_interest, prefill) do
+    {:ok, form_id} = ButtonId.new(@call_for_interest_action)
+    build(form_id, :call_for_interest, prefill)
   end
 
   @doc """
@@ -95,31 +102,62 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   @spec draft_again_form(String.t(), prefill()) :: t()
   def draft_again_form(event_id, prefill) do
     {:ok, form_id} = ButtonId.new(@draft_again_action, event_id)
-    build(form_id, prefill)
+    build(form_id, :fixed_date, prefill)
   end
 
-  defp build(form_id, prefill) do
+  defp build(form_id, mode, prefill) do
     %{
       form_id: form_id,
-      title: "New event",
+      title: title(mode),
       fields: [
         field("title", "Title", :short, true, 1, 100, value: Map.get(prefill, :title)),
         field("description", "Description", :paragraph, false, 0, 4000,
           value: prefill |> Map.get(:description) |> present()
-        ),
-        field("start", "Start (YYYY-MM-DD HH:MM, 24h)", :short, true, 16, 20,
-          placeholder: "2027-03-14 19:30"
-        ),
-        field("duration", "Duration (such as 2h30, 90m or 1d)", :short, true, 2, 20,
-          placeholder: "2h30",
-          value: prefill |> Map.get(:duration_minutes) |> format_duration()
-        ),
-        field("time_zone", "Time zone (IANA, e.g. Europe/Paris)", :short, true, 1, 64,
-          placeholder: "Europe/Paris",
-          value: Map.get(prefill, :time_zone)
         )
+        | date_fields(mode, prefill)
       ]
     }
+  end
+
+  defp title(:fixed_date), do: "New event"
+  defp title(:call_for_interest), do: "Call for interest"
+
+  # Discord checks a required field before it lets the form be submitted,
+  # and read/2 checks the rest.
+  defp date_fields(:fixed_date, prefill) do
+    [
+      field("start", "Start (YYYY-MM-DD HH:MM, 24h)", :short, true, 16, 20,
+        placeholder: "2027-03-14 19:30"
+      ),
+      field("duration", "Duration (such as 2h30, 90m or 1d)", :short, true, 2, 20,
+        placeholder: "2h30",
+        value: prefill |> Map.get(:duration_minutes) |> format_duration()
+      ),
+      field("time_zone", "Time zone (IANA, e.g. Europe/Paris)", :short, true, 1, 64,
+        placeholder: "Europe/Paris",
+        value: Map.get(prefill, :time_zone)
+      )
+    ]
+  end
+
+  # A call for interest's date is tentative and optional, which the labels
+  # say within Discord's 45 characters. Drafting again prefills the
+  # duration, so the start's example says the duration is emptied too
+  # for no date.
+  defp date_fields(:call_for_interest, prefill) do
+    [
+      field("start", "Tentative start, optional (YYYY-MM-DD HH:MM)", :short, false, 16, 20,
+        placeholder: "24h, such as 2027-03-14 19:30. Leave it and Duration empty for no date yet"
+      ),
+      field("duration", "Tentative duration, optional (such as 2h30)", :short, false, 2, 20,
+        placeholder: "2h30",
+        value: prefill |> Map.get(:duration_minutes) |> format_duration()
+      ),
+      field("time_zone", "Time zone, optional (IANA, e.g. Europe/Paris)", :short, false, 1, 64,
+        placeholder: "Europe/Paris",
+        value: Map.get(prefill, :time_zone)
+      )
+    ]
   end
 
   # Discord may refuse an empty value, and an empty field comes back empty
