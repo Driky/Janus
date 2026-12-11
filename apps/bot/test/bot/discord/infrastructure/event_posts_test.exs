@@ -462,6 +462,19 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     end
   end
 
+  # What the warning of a duplicate notice the sweep left says of why:
+  # Discord refused to delete it, or the run had too little time left to
+  # try, which no refusal of Discord's caused.
+  for {reason, expected} <- [
+        {:missing_permissions, "that Discord refused to delete: :missing_permissions"},
+        {:no_time_to_delete,
+         "that the sweep had too little time left before the handler timeout to delete"}
+      ] do
+    test "says why a duplicate notice was left: #{inspect(reason)}" do
+      assert EventPosts.describe_left_notice(unquote(reason)) == unquote(expected)
+    end
+  end
+
   # What the log line of a stopped sweep says: the post is drawn, so time
   # running out only cut the sweep short.
   for {failure, expected} <- [
