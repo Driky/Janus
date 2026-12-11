@@ -16,13 +16,20 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
      failed, or was killed before recording it) has its whole post drawn
      by `DrawEventPost`, which finds the post or creates it, as it would
      be without this update.
-  3. With a post recorded, the card is edited. A post Discord closed for
+  3. A cancelled event has its whole post drawn by `DrawEventPost` too,
+     which reopens the post when closed, redraws it, then closes and
+     locks it again: the card edit alone would leave a cancelled event's
+     post reopened, open to members, when the roster change is handled
+     after the cancel (its handler ran last, or the stream was replayed).
+     Drawing the whole post costs a few more requests, and sweeps, on an
+     event that takes no more interest, so is rare.
+  4. With a post recorded, the card is edited. A post Discord closed for
      quiet is not read first to find it closed: Discord refuses the edit
      of a message in a closed post (`:post_closed`), and on that refusal
      the post is reopened, its lock left as a moderator set it, and the
      card edited once more, two more requests; a second refusal fails the
-     update rather than reopen the post again. No status wants its post
-     closed yet; Done and Cancelled, which close it, will change this. A
+     update rather than reopen the post again. Done, which will close its
+     post, will hand its event to `DrawEventPost` as Cancelled does. A
      post or status card a moderator deleted, found by the edit or by the
      reopen, is left as it is and reported: the reference is first writer
      wins, so no other post can be recorded (replacing a deleted event
@@ -70,8 +77,8 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
     case posts.edit_first_message(post_id, message) do
       # Discord closes a post that goes quiet, and refuses to edit a
       # message in it: reopened, its lock left as a moderator set it, then
-      # edited once more. No status wants its post closed yet; Done and
-      # Cancelled will, and change this.
+      # edited once more. A cancelled event's post, closed for good, never
+      # gets here: its whole post is drawn instead.
       {:error, :post_closed} ->
         case posts.reopen_closed_post(post_id) do
           :ok -> edited(post_id, posts.edit_first_message(post_id, message))
