@@ -577,13 +577,23 @@ defmodule ServerWeb.EventController do
     %{event_id: event_id} = conn.private.open_api_spex.params
     input = %{event_id: event_id, acting_person_id: request.acting_person_id}
 
-    {:ok, participation} = Server.EventPlanning.withdraw_participation(input)
+    case Server.EventPlanning.withdraw_participation(input) do
+      {:ok, participation} ->
+        json(conn, %{
+          event_id: participation.event_id.value,
+          person_id: participation.person_id.value,
+          status: Atom.to_string(participation.status)
+        })
 
-    json(conn, %{
-      event_id: participation.event_id.value,
-      person_id: participation.person_id.value,
-      status: Atom.to_string(participation.status)
-    })
+      {:error, reason} ->
+        not_withdrawn(conn, reason)
+    end
+  end
+
+  defp not_withdrawn(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
   end
 
   operation :cancel,
