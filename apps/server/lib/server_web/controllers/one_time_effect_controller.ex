@@ -68,7 +68,10 @@ defmodule ServerWeb.OneTimeEffectController do
       no_content: "The effect is done whole, or has no claim to complete",
       forbidden:
         {"Nothing is completed: the consumer is not the requesting client, which may complete its own effects only",
-         "application/json", ErrorResponse}
+         "application/json", ErrorResponse},
+      unprocessable_entity:
+        {"Nothing is completed: the body is not what is described here", "application/json",
+         ValidationErrorResponse}
     ]
 
   def complete(%{body_params: request} = conn, _params) do

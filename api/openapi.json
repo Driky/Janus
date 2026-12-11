@@ -3414,6 +3414,16 @@
               }
             },
             "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is completed: the body is not what is described here"
           }
         },
         "summary": "Record a claimed one-time effect of a domain event as done whole",
