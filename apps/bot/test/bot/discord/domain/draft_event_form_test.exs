@@ -106,7 +106,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
       time_zone: "Europe/Paris"
     }
 
-    new_event_form = DraftEventForm.form(prefill)
+    new_event_form = DraftEventForm.form(:fixed_date, prefill)
 
     form = DraftEventForm.draft_again_form(event_id, prefill)
 
@@ -121,7 +121,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     expected_values = {"Picnic by the lake", "Bring something to share."}
 
     form =
-      DraftEventForm.form(%{
+      DraftEventForm.form(:fixed_date, %{
         title: "Picnic by the lake",
         description: "Bring something to share."
       })
@@ -132,7 +132,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
   # Discord may refuse a text input whose value is empty, and an empty
   # description comes back empty anyway.
   test "leaves the description without a value for a draft with none" do
-    form = DraftEventForm.form(%{title: "Picnic by the lake", description: ""})
+    form = DraftEventForm.form(:fixed_date, %{title: "Picnic by the lake", description: ""})
 
     assert field_value(form, "description") == nil
   end
@@ -153,7 +153,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     test "prefills a duration of #{minutes} minutes as #{expected_value}" do
       expected_value = unquote(expected_value)
 
-      form = DraftEventForm.form(%{duration_minutes: unquote(minutes)})
+      form = DraftEventForm.form(:fixed_date, %{duration_minutes: unquote(minutes)})
 
       assert field_value(form, "duration") == expected_value
     end
@@ -163,7 +163,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
   # duration, whatever it is within the bounds the server takes.
   property "prefills every duration so that the form reads it back to the same minutes" do
     check all minutes <- integer(1..43_200) do
-      form = DraftEventForm.form(%{duration_minutes: minutes})
+      form = DraftEventForm.form(:fixed_date, %{duration_minutes: minutes})
 
       assert DraftEventForm.parse_duration(field_value(form, "duration")) == {:ok, minutes}
     end

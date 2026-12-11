@@ -47,7 +47,11 @@ defmodule Bot.Discord.Infrastructure.NewEventForm do
         {:answered, answer, {:refused, :no_forum_channel}}
 
       %{time_zone: time_zone} ->
-        form = %{time_zone: time_zone} |> DraftEventForm.form() |> DraftEventModal.response()
+        form =
+          :fixed_date
+          |> DraftEventForm.form(%{time_zone: time_zone})
+          |> DraftEventModal.response()
+
         {:answered, form, :done}
     end
   end

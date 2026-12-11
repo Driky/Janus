@@ -70,9 +70,12 @@ defmodule Bot.Discord.Domain.DraftEventForm do
           optional(:time_zone) => String.t() | nil
         }
 
-  @doc "The New event form (`draft_event`), prefilled with `prefill`."
-  @spec form(prefill()) :: t()
-  def form(prefill) do
+  @doc """
+  The form of a new event in the mode `mode`, prefilled with `prefill`:
+  for a fixed date, the New event form (`draft_event`).
+  """
+  @spec form(mode(), prefill()) :: t()
+  def form(:fixed_date, prefill) do
     {:ok, form_id} = ButtonId.new(@action)
     build(form_id, prefill)
   end
@@ -97,21 +100,14 @@ defmodule Bot.Discord.Domain.DraftEventForm do
         field("description", "Description", :paragraph, false, 0, 4000,
           value: prefill |> Map.get(:description) |> present()
         ),
-        # Discord takes five fields at most, so the start chooses the
-        # mode: empty, with the duration, a call for interest; filled, a
-        # fixed date, whose duration and time zone `read/1` then requires.
-        # The Draft again form prefills the duration, so the example says
-        # a call for interest empties it too.
-        field("start", "Start, or empty for a call for interest", :short, false, 16, 20,
-          placeholder:
-            "YYYY-MM-DD HH:MM, 24h, such as 2027-03-14 19:30. " <>
-              "A call for interest leaves Duration empty too"
+        field("start", "Start (YYYY-MM-DD HH:MM, 24h)", :short, true, 16, 20,
+          placeholder: "2027-03-14 19:30"
         ),
-        field("duration", "Duration (such as 2h30, 90m or 1d)", :short, false, 2, 20,
+        field("duration", "Duration (such as 2h30, 90m or 1d)", :short, true, 2, 20,
           placeholder: "2h30",
           value: prefill |> Map.get(:duration_minutes) |> format_duration()
         ),
-        field("time_zone", "Time zone (IANA, e.g. Europe/Paris)", :short, false, 1, 64,
+        field("time_zone", "Time zone (IANA, e.g. Europe/Paris)", :short, true, 1, 64,
           placeholder: "Europe/Paris",
           value: Map.get(prefill, :time_zone)
         )
