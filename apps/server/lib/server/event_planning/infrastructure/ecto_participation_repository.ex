@@ -120,9 +120,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   def update(%Participation{} = participation, from, events) do
     result =
       DomainEvents.transact(fn ->
-        if open_for?(participation.event_id, participation.status),
-          do: change_status(participation, from, events),
-          else: {:error, :no_longer_open}
+        case advance_if_open(participation.event_id, participation.status, events) do
+          {:ok, event_version} ->
+            change_status(participation, from, EventVersions.pair(events, event_version))
+
+          :no_longer_open ->
+            {:error, :no_longer_open}
+        end
       end)
 
     case result do
@@ -131,7 +135,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
     end
   end
 
-  defp change_status(participation, from, events) do
+  defp change_status(participation, from, versioned) do
     now = DateTime.utc_now()
 
     changes =
@@ -149,7 +153,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
       )
 
     case changed do
-      {1, nil} -> {:ok, :stored, events}
+      {1, nil} -> {:ok, :stored, versioned}
       {0, nil} -> {:error, :status_changed}
     end
   end
@@ -189,25 +193,6 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
       {1, [event_version]} -> {:ok, event_version}
       {0, []} -> :no_longer_open
     end
-  end
-
-  # The event's status, read in the transaction that stores the
-  # participation, its row locked FOR SHARE until the transaction ends: a
-  # cancel, or the scheduler marking it took place, which update the row,
-  # waits for this transaction, or this one for theirs, so a participation
-  # never lands in a status the event no longer takes, whatever the use
-  # case read before: Interested while it takes interest, Going while it
-  # takes Going, Declined while it takes a decline.
-  defp open_for?(%EventId{value: event_id}, participation_status) do
-    status =
-      Repo.one(
-        from event in EventRecord,
-          where: event.id == ^event_id,
-          lock: "FOR SHARE",
-          select: event.status
-      )
-
-    status in taking(participation_status)
   end
 
   defp taking(:interested), do: EventStatus.taking_interest()
