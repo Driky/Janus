@@ -135,6 +135,12 @@ defmodule Bot.Discord.Domain.EventCard do
     ]
   end
 
-  defp marking(:fixed_date), do: ""
-  defp marking(:call_for_interest), do: " (tentative)"
+  @doc """
+  What follows a date of an event in the mode `mode`: nothing for a
+  fixed date, ` (tentative)` for a call for interest, whose date may
+  still move.
+  """
+  @spec marking(Event.mode()) :: String.t()
+  def marking(:fixed_date), do: ""
+  def marking(:call_for_interest), do: " (tentative)"
 end
