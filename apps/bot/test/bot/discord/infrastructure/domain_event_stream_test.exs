@@ -786,6 +786,25 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       # where, without its message, as every crash report does.
       assert error =~ "Bot.Discord.Infrastructure.DomainEventStream.freeze/"
     end
+
+    # Its organizers see on its status card that its updates are paused:
+    # the redraw goes through the status card edits, as a roster change's
+    # does, so it converges with the other redraws.
+    test "asks the status card edits to redraw the frozen Event's status card", context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000004541")
+      position = "7421-64"
+      gathering_id = event.event_id
+      stub(Bot.CriticalDomainEventHandlerMock, :critical?, fn -> true end)
+      stub(Bot.CriticalDomainEventHandlerMock, :handle_event, fn _event -> {:error, :refused} end)
+      stub(Bot.FrozenEventsMock, :freeze_event, fn "bot", _position, _id, _error, _c -> :ok end)
+
+      serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+      _stream = start_stream(context, handlers: [Bot.CriticalDomainEventHandlerMock])
+
+      assert_receive {:"$gen_cast", {:mark, ^gathering_id}}, @network_wait
+      finish(context)
+    end
   end
 
   describe "an event: held message" do
