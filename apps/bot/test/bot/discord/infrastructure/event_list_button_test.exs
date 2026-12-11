@@ -140,6 +140,34 @@ defmodule Bot.Discord.Infrastructure.EventListButtonTest do
     end
   end
 
+  # A bug in the bot leaves the list as it was too, and is logged without
+  # the arguments its stack frames carry.
+  test "leaves the list as it was, says privately why, logs the crash and ends refused as crashed, when reading the page crashes" do
+    interaction = button_interaction(EventList.refresh_action())
+    expected_message = %{content: EventList.not_redrawn(:crashed), flags: 64}
+
+    expected_line =
+      "[error] Redrawing the event list of the button interaction 1300000000000000002 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, _page ->
+      raise ArgumentError, "bad port"
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert log =~ expected_line
+    refute log =~ "bad port"
+    assert ended == {:refused, :crashed}
+  end
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, _page ->
