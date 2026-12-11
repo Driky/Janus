@@ -148,6 +148,14 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
   @callback list_channel_messages(channel_id :: pos_integer(), after_id :: pos_integer()) ::
               {:ok, [Message.t()]} | api_error()
 
+  @doc """
+  Posts a message in a channel, such as a forum post (`POST
+  /channels/{channel id}/messages`), with the `content`, `embeds` and
+  `allowed_mentions` in `message`, the last in Nostrum's forms.
+  """
+  @callback create_message(channel_id :: pos_integer(), message :: map()) ::
+              {:ok, Message.t()} | api_error()
+
   @doc "Deletes a channel, such as a forum post (`DELETE /channels/{id}`)."
   @callback delete_channel(channel_id :: pos_integer()) ::
               {:ok, Nostrum.Struct.Channel.t()} | api_error()

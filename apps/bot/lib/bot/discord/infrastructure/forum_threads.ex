@@ -6,9 +6,11 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   into `Bot.Discord.Domain.ForumPost`s, and the buttons of the Start here
   message and of a status card into Discord's components, so no Discord
   type crosses inward. A resolved mention makes its user follow the post,
-  so every message it creates or draws resolves none, and only the edit
-  of a first message's text alone resolves the mentions it lists (see
-  `Bot.Discord.Domain.Following`).
+  so every message it creates or draws resolves none, but the edit of a
+  first message's text alone and a notice posted in the post
+  (`Bot.Discord.Application.PostMessages`), which resolve the mentions
+  they list (see `Bot.Discord.Domain.Following` and
+  `Bot.Discord.Domain.WithdrawalNotice`).
   """
 
   @behaviour Bot.Discord.Application.ForumPosts
@@ -126,6 +128,19 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
       {:error, error} ->
         {:error, DiscordRefusal.from_error(error)}
     end
+  end
+
+  # The text resolves the mentions the notice lists, and those alone: a
+  # resolved mention notifies its user and makes them follow the post.
+  @impl Bot.Discord.Application.PostMessages
+  def create_message(post_id, notice) do
+    message = %{
+      content: notice.content,
+      allowed_mentions: resolved(notice.mentions),
+      embeds: [%{description: notice.embed.description, footer: %{text: notice.embed.footer}}]
+    }
+
+    post_id |> String.to_integer() |> discord_api().create_message(message) |> written()
   end
 
   defp posted_message(%Message{id: id, author: author} = message) do

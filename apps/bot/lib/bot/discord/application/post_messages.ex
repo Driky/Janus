@@ -19,4 +19,11 @@ defmodule Bot.Discord.Application.PostMessages do
   """
   @callback list_messages_after(post_id :: String.t(), after_id :: String.t()) ::
               {:ok, [WithdrawalNotice.posted_message()]} | {:error, ForumSetup.refusal()}
+
+  @doc """
+  Posts `notice` in the post: its text, resolving the mentions it lists
+  and no other, so they notify those users alone, and its embed.
+  """
+  @callback create_message(post_id :: String.t(), WithdrawalNotice.t()) ::
+              :ok | {:error, ForumSetup.refusal()}
 end
