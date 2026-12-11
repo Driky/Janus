@@ -117,6 +117,32 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert card.fields == expected_fields
   end
 
+  # Those who said they are not coming, as the server counts them, whether
+  # or not they were on the roster before: after the Interested count, as
+  # the design lists the counts.
+  test "shows how many participants are Declined, after the Interested count" do
+    expected_fields = [
+      %{name: "When", value: "No date yet."},
+      %{name: "Going", value: "3"},
+      %{name: "Interested", value: "2"},
+      %{name: "Declined", value: "4"},
+      %{name: "Organizers", value: "<@80351110224678912>"}
+    ]
+
+    card =
+      StatusCard.card(
+        event(%{
+          mode: :call_for_interest,
+          schedule: nil,
+          interested_count: 2,
+          going_count: 3,
+          declined_count: 4
+        })
+      )
+
+    assert card.fields == expected_fields
+  end
+
   # A scheduled event also offers Going, between Interested and Details:
   # its date is fixed for good, so a participant on the roster can commit.
   # The custom IDs already posted keep their action and event, so this
