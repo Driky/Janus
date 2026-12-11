@@ -5,6 +5,7 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
 
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
+  alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetPersonalEventView
   alias Server.EventPlanning.Application.PublishEvent
@@ -18,6 +19,7 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
   @viewer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
   @first_to_join_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
+  @declined_first_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
 
   # The first to join sorts after the viewer by PersonId, so only the
   # order they joined in puts them first.
@@ -50,6 +52,27 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
       event: published,
       participation: viewer,
       roster: [first_to_join, viewer]
+    }
+
+    result = view(published.id.value, @viewer_id)
+
+    assert result == {:ok, expected_view}
+  end
+
+  # A decline stores a participation off the roster, which only declaring
+  # interest later puts on it: the one who declined first sorts before
+  # the viewer by PersonId, so only the order they joined in puts the
+  # viewer first.
+  test "lists a Person who declined before anyone joined in the place they took when they declared interest" do
+    published = publish!()
+    {:ok, _declined} = decline(published.id.value, @declined_first_id)
+    {:ok, viewer} = declare(published.id.value, @viewer_id)
+    {:ok, joined_last} = declare(published.id.value, @declined_first_id)
+
+    expected_view = %{
+      event: published,
+      participation: viewer,
+      roster: [viewer, joined_last]
     }
 
     result = view(published.id.value, @viewer_id)
@@ -125,6 +148,13 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
 
   defp confirm(event_id, person_id) do
     ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id
+    })
+  end
+
+  defp decline(event_id, person_id) do
+    DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
       event_id: event_id,
       acting_person_id: person_id
     })
