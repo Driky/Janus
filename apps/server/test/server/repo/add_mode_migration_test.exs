@@ -11,6 +11,8 @@ defmodule Server.Repo.AddModeMigrationTest do
   @migrations Application.app_dir(@app, "priv/repo/migrations")
   # The last migration before events had a mode.
   @before_mode 20_261_210_140_049
+  # The migration that adds the mode.
+  @mode 20_261_211_090_000
 
   setup do
     repo_config =
@@ -93,6 +95,110 @@ defmodule Server.Repo.AddModeMigrationTest do
       end)
 
     assert payloads == expected_payloads
+  end
+
+  # A mode is one of the two, and a fixed date has a schedule, in each
+  # table: the rules hold for a row no command wrote too.
+  for table <- ["events", "draft_requests"],
+      {label, mode, schedule, constraint} <- [
+        {"a mode it does not know", "poll", "NULL, NULL, NULL", "mode_is_known"},
+        {"a fixed date with no schedule", "fixed_date", "NULL, NULL, NULL",
+         "fixed_date_has_a_schedule"}
+      ] do
+    test "refuses in #{table} #{label}" do
+      event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+      expected_constraint = unquote(constraint)
+
+      {:ok, error, _started} =
+        Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+          _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+          if unquote(table) == "draft_requests",
+            do: insert_event!(repo, event_id, "'call_for_interest'", "NULL, NULL, NULL")
+
+          insert = if unquote(table) == "events", do: &insert_event!/4, else: &insert_request!/4
+
+          assert_raise Postgrex.Error, fn ->
+            insert.(repo, event_id, "'#{unquote(mode)}'", unquote(schedule))
+          end
+        end)
+
+      assert error.postgres.constraint == expected_constraint
+    end
+  end
+
+  # Rolled back, the tables lose the column, and each EventDrafted in the
+  # outbox its mode, as an older server records it.
+  test "takes the mode out of the tables and of every EventDrafted in the outbox when rolled back" do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+
+    expected = %{
+      columns: [],
+      payloads: [%{"event_id" => event_id}, %{"event_id" => event_id}]
+    }
+
+    {:ok, rolled_back, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+        insert_event!(
+          repo,
+          event_id,
+          "'fixed_date'",
+          "'2027-06-12 16:00:00Z', 'Europe/Paris', 180"
+        )
+
+        repo.query!(
+          "INSERT INTO domain_events.outbox (type, payload) VALUES ($1, $2), ($3, $4)",
+          [
+            "EventDrafted",
+            %{"event_id" => event_id, "mode" => "fixed_date"},
+            "EventPublished",
+            %{"event_id" => event_id}
+          ]
+        )
+
+        _versions = Ecto.Migrator.run(repo, @migrations, :down, to: @mode, log: false)
+
+        %{
+          columns:
+            repo.query!("""
+            SELECT table_name FROM information_schema.columns
+            WHERE table_schema = 'event_planning' AND column_name = 'mode'
+            """).rows,
+          payloads:
+            repo.query!("SELECT payload FROM domain_events.outbox ORDER BY sequence").rows
+            |> List.flatten()
+        }
+      end)
+
+    assert rolled_back == expected
+  end
+
+  # An event with its mode and `schedule` as SQL values, once the mode
+  # exists.
+  defp insert_event!(repo, event_id, mode, schedule) do
+    repo.query!("""
+    INSERT INTO event_planning.events
+      (id, discord_server_id, status, title, description, mode, starts_at, time_zone,
+       duration_minutes, organizer_ids, inserted_at, updated_at)
+    VALUES
+      ('#{event_id}', '1100000000000000001', 'draft', 'Picnic by the lake', '', #{mode},
+       #{schedule}, ARRAY['0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b']::uuid[], now(), now())
+    """)
+  end
+
+  # A draft request with its mode and `schedule` as SQL values, once the
+  # mode exists.
+  defp insert_request!(repo, event_id, mode, schedule) do
+    repo.query!("""
+    INSERT INTO event_planning.draft_requests
+      (acting_person_id, idempotency_key, event_id, discord_server_id, title, description,
+       mode, starts_at, time_zone, duration_minutes, inserted_at)
+    VALUES
+      ('0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b', 'key-#{event_id}', '#{event_id}',
+       '1100000000000000001', 'Picnic by the lake', '', #{mode}, #{schedule}, now())
+    """)
   end
 
   # An event and the request that drafted it, with `schedule`, its start,
