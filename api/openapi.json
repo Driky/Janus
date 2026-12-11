@@ -3118,11 +3118,13 @@
             }
           },
           {
-            "description": "What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches.",
+            "description": "What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. At most 100 characters (graphemes), as a title holds, and no NUL character, which no title holds.",
             "in": "query",
             "name": "name",
             "required": false,
             "schema": {
+              "maxLength": 100,
+              "pattern": "^[^\\x00]*$",
               "type": "string"
             }
           }
@@ -3189,7 +3191,7 @@
                 }
               }
             },
-            "description": "The Discord user ID or the Discord server ID is not a snowflake"
+            "description": "The Discord user ID or the Discord server ID is not a snowflake, or the name is longer than 100 characters or holds a NUL character"
           }
         },
         "summary": "Find the events of a Discord server whose title contains a name, as a Discord member may see them",

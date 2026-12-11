@@ -130,7 +130,7 @@ defmodule Janus.Client.Operations do
 
   ## Options
 
-    * `name`: What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches.
+    * `name`: What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. At most 100 characters (graphemes), as a title holds, and no NUL character, which no title holds.
 
   """
   @spec find_events_by_name(

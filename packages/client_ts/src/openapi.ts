@@ -2337,7 +2337,7 @@ export interface operations {
   findEventsByName: {
     parameters: {
       query?: {
-        /** @description What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. */
+        /** @description What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. At most 100 characters (graphemes), as a title holds, and no NUL character, which no title holds. */
         name?: string;
       };
       header?: never;
@@ -2389,7 +2389,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The Discord user ID or the Discord server ID is not a snowflake */
+      /** @description The Discord user ID or the Discord server ID is not a snowflake, or the name is longer than 100 characters or holds a NUL character */
       422: {
         headers: {
           [name: string]: unknown;

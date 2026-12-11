@@ -40,8 +40,8 @@ defmodule ServerWeb.EventsByNameController do
         in: :query,
         required: false,
         description:
-          "What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches.",
-        schema: %Schema{type: :string}
+          "What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. At most 100 characters (graphemes), as a title holds, and no NUL character, which no title holds.",
+        schema: %Schema{type: :string, maxLength: 100, pattern: "^[^\\x00]*$"}
       ]
     ],
     responses: [
@@ -52,8 +52,8 @@ defmodule ServerWeb.EventsByNameController do
         {"The client is not the bot, which alone may name Discord members", "application/json",
          ErrorResponse},
       unprocessable_entity:
-        {"The Discord user ID or the Discord server ID is not a snowflake", "application/json",
-         ValidationErrorResponse}
+        {"The Discord user ID or the Discord server ID is not a snowflake, or the name is longer than 100 characters or holds a NUL character",
+         "application/json", ValidationErrorResponse}
     ]
 
   # The web layer asks the two contexts in turn: who the member is from
