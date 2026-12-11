@@ -162,18 +162,27 @@ defmodule Server.EventPlanning.Domain.Event do
       do: {:error, :no_longer_open}
 
   @doc """
-  Cancels `event` for `acting_person_id`, who must be one of its
-  organizers (`:not_an_organizer` otherwise, whatever their role in its
-  Discord server), and the `EventCancelled` it records.
+  Cancels `event` for `acting_person_id`, and the `EventCancelled` it
+  records. Cancelled is reachable from any status before Took place: a
+  draft, an event gauging interest, picking a date or scheduled. Refused,
+  recording nothing, in this order: to a Person who is not one of its
+  organizers (`:not_an_organizer`), whatever their role in its Discord
+  server; then once the event took place, is settling up or done
+  (`:already_took_place`).
   """
   @spec cancel(t(), PersonId.t()) ::
-          {:ok, t(), [EventCancelled.t()]} | {:error, :not_an_organizer}
+          {:ok, t(), [EventCancelled.t()]} | {:error, :not_an_organizer | :already_took_place}
   def cancel(%__MODULE__{} = event, %PersonId{} = acting_person_id) do
-    if organizer?(event, acting_person_id) do
-      {:ok, %{event | status: :cancelled},
-       [%EventCancelled{event_id: event.id, person_id: acting_person_id}]}
-    else
-      {:error, :not_an_organizer}
+    cond do
+      not organizer?(event, acting_person_id) ->
+        {:error, :not_an_organizer}
+
+      event.status in [:took_place, :settling_up, :done] ->
+        {:error, :already_took_place}
+
+      true ->
+        {:ok, %{event | status: :cancelled},
+         [%EventCancelled{event_id: event.id, person_id: acting_person_id}]}
     end
   end
 
