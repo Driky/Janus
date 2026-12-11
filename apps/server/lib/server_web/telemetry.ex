@@ -114,6 +114,10 @@ defmodule ServerWeb.Telemetry do
       sum("server.domain_events.retention.deleted.count",
         description: "Outbox rows the retention deleted, past the window and every checkpoint"
       ),
+      sum("server.event_planning.archiving.archived.count",
+        description:
+          "Events that took place with no expenses the archiving policy archived as done"
+      ),
       sum("server.event_planning.took_place.marked.count",
         description:
           "Scheduled events the scheduler marked as took place, their end having passed"
