@@ -25,6 +25,21 @@ defmodule ServerWeb.OneTimeEffectControllerTest do
       assert json_response(conn, 200) == expected_body
       assert_operation_response(conn, "claimOneTimeEffect")
     end
+
+    # The same rule as every consumer operation: a client claims its own
+    # effects only, so the web app cannot hold off the bot's.
+    test "answers the 403 the API spec describes to the web app acting for the bot, claiming nothing",
+         %{conn: conn} do
+      event_id = Ecto.UUID.generate()
+      expected_status = 403
+
+      refused = conn |> put_api_token(:web) |> claim(@consumer, event_id, Ecto.UUID.generate())
+      claimed = claim(conn, @consumer, event_id, Ecto.UUID.generate())
+
+      assert json_response(refused, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+      assert_operation_response(refused, "claimOneTimeEffect")
+      assert json_response(claimed, 200) == %{"claim" => "first"}
+    end
   end
 
   defp claim(conn, consumer, event_id, claimant),
