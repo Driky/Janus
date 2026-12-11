@@ -23,6 +23,26 @@ defmodule Server.EventPlanning.Domain.PlaceTest do
     end
   end
 
+  # The bound counts the place as kept, the whitespace around it trimmed.
+  property "rejects a place over 1024 characters, and anything that is not a string" do
+    invalid =
+      one_of([
+        map(
+          tuple(
+            {string(:alphanumeric, min_length: @max_length + 1, max_length: @max_length + 50),
+             whitespace()}
+          ),
+          fn {place, pad} -> pad <> place <> pad end
+        ),
+        integer(),
+        constant(nil)
+      ])
+
+    check all value <- invalid do
+      assert {:error, {:invalid, _message}} = Place.new(value)
+    end
+  end
+
   # A place that neither starts nor ends with whitespace, of a length in
   # `lengths`, counted in characters as people see them (graphemes).
   defp place(lengths) do
