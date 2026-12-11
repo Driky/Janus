@@ -12,6 +12,7 @@ defmodule ServerWeb.FrozenEventControllerTest do
 
   alias Server.DomainEvents.{
     ConsumerPositions,
+    FrozenEventRow,
     FrozenEvents,
     Outbox,
     ParkedStreamMessageRow,
@@ -92,6 +93,26 @@ defmodule ServerWeb.FrozenEventControllerTest do
 
       assert json_response(conn, expected_status) == expected_body
       assert_operation_response(conn, "holdStreamMessage")
+    end
+  end
+
+  describe "POST /api/domain-events/consumers/:consumer/frozen-events/:event_id/retry" do
+    # The organizer's Refresh drew the post the head failed to draw: the
+    # retry job asks for the head's replay at its next tick.
+    test "makes the next retry of the frozen Event due now and answers 204, as the API spec describes",
+         %{conn: conn} do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      expected_status = 204
+
+      conn = retry(conn, consumer, gathering_id)
+
+      retried = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert response(conn, expected_status) == ""
+      assert_operation_response(conn, "retryFrozenEvent")
+      assert DateTime.compare(retried.next_retry_at, frozen.next_retry_at) == :lt
     end
   end
 
@@ -274,6 +295,9 @@ defmodule ServerWeb.FrozenEventControllerTest do
 
     :ok
   end
+
+  defp retry(conn, consumer, gathering_id),
+    do: post(conn, "/api/domain-events/consumers/#{consumer}/frozen-events/#{gathering_id}/retry")
 
   defp hold(conn, consumer, token, gathering_id) do
     post_json(conn, ~p"/api/domain-events/consumers/#{consumer}/held", %{
