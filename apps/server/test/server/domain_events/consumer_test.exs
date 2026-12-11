@@ -217,7 +217,7 @@ defmodule Server.DomainEvents.ConsumerTest do
       expected_line =
         "[warning] consumer #{consumer} could not handle the domain event at position " <>
           "#{Position.to_string(Position.of(kept))}, the database is away; it tries again " <>
-          "later: the connection to Postgres was lost"
+          "later: ** (DBConnection.ConnectionError)"
 
       {_outcome, log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
 
@@ -534,7 +534,7 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       expected_line =
         "[warning] consumer #{consumer} could not catch up with the outbox, the database is " <>
-          "away; it tries again later: the connection to Postgres was lost"
+          "away; it tries again later: ** (DBConnection.ConnectionError)"
 
       {outcome, log} =
         with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy, feed: FailingFeed) end)

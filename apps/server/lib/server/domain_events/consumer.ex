@@ -501,8 +501,10 @@ defmodule Server.DomainEvents.Consumer do
     :database_away
   end
 
-  defp cause(:error, exception), do: Exception.message(exception)
-  defp cause(:exit, reason), do: Exception.format_exit(reason)
+  # Formatted as a crash's banner is, never with the exception's message
+  # nor the exit's terms: a checkout's exit carries the pool, the caller's
+  # pid and the pool's options.
+  defp cause(kind, reason), do: Crash.format_banner(kind, reason)
 
   defp what_next(%{parked: true}), do: "so it is parked and the consumer moves past it"
   defp what_next(%{parked: false}), do: "so it stops there and tries it again"

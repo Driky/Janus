@@ -37,6 +37,17 @@ defmodule Server.DomainEvents.Crash do
     banner(kind, reason, frames) <> "\n" <> Exception.format_stacktrace(frames)
   end
 
+  @doc """
+  The banner `format_without_arguments/3` starts with, alone, for a
+  failure logged without its stack frames, such as the database away: an
+  error by its exception's module (and Postgres's error code), an exit by
+  the call it left (by its arity) and its reason's shape, a throw by the
+  type of the value thrown. It holds no runtime term, such as the pool,
+  the pids or the options a checkout's exit carries.
+  """
+  @spec format_banner(Exception.kind(), term()) :: String.t()
+  def format_banner(kind, reason), do: banner(kind, reason, [])
+
   defp banner(:exit, reason, _frames), do: "** (exit) " <> exit_shape(reason)
   defp banner(:throw, value, _frames), do: "** (throw) " <> type_of(value)
 
