@@ -101,6 +101,24 @@ defmodule ServerWeb.EventsByNameControllerTest do
     end
   end
 
+  # No title holds more than 100 graphemes, so no longer name can match,
+  # and Postgres refuses a NUL character in text.
+  for {label, name} <- [
+        {"a name longer than any title", String.duplicate("a", 101)},
+        {"a name holding a NUL character", "games\0"}
+      ] do
+    test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events answers the 422 the API spec describes to #{label}",
+         %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
+      expected_pointers = ["/name"]
+
+      conn = get(conn, events_path(discord_user_id, discord_server_id, name: unquote(name)))
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
   # Only the bot reads Discord interactions, so only it names members by
   # their Discord ID.
   test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events answers 403 to a client other than the bot",
