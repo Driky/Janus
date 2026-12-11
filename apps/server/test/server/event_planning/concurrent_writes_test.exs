@@ -228,6 +228,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       Repo.all(
         from row in OutboxRow,
           where: fragment("?->>'event_id'", row.payload) == ^event_id,
+          order_by: [row.transaction_id, row.sequence],
           select: {row.transaction_id, row.type, row.event_version}
       )
 
