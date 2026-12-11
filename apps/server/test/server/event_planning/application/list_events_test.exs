@@ -40,6 +40,23 @@ defmodule Server.EventPlanning.Application.ListEventsTest do
     assert summary(page) == expected
   end
 
+  # A dropdown takes at most 25 options, one per event of the page.
+  test "lists at most 25 events on the first page, the newest drafted, saying older ones lie beyond",
+       %{discord_server_id: discord_server_id} do
+    limit = 25
+    published = for number <- 1..(limit + 1), do: publish!(discord_server_id, "Night #{number}")
+
+    expected = %{
+      event_ids: published |> newest_first() |> Enum.take(limit),
+      has_older: true,
+      has_newer: false
+    }
+
+    {:ok, page} = list(discord_server_id, @reader_id, :first)
+
+    assert summary(page) == expected
+  end
+
   defp summary(page),
     do: %{
       event_ids: Enum.map(page.entries, & &1.event.id),
