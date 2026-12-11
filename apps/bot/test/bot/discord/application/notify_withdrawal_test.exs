@@ -215,6 +215,37 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received {:swept, ^expected_sweep}
   end
 
+  # Both runs of an overlapping deploy may sweep at once and delete the
+  # same duplicate: the one whose delete comes second hears from Discord
+  # that the message is gone, which is what it wanted, so nothing is left.
+  test "counts a duplicate another run's sweep deleted first as deleted" do
+    older_notice = %{
+      id: "1320598918551044100",
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
+    newer_notice = %{older_notice | id: "1320598918551044101"}
+    test_pid = self()
+    swept = fn outcome -> send(test_pid, {:swept, outcome}) end
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      {:ok, [older_notice, newer_notice]}
+    end)
+
+    expect(Bot.PostMessagesMock, :delete_message, fn @post_id, _message_id ->
+      {:error, :unknown_message}
+    end)
+
+    assert NotifyWithdrawal.run(ports(%{swept: swept}), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received {:swept, :swept}
+  end
+
   # A busy post holds more messages since the domain event than a page
   # gives: a full page of 100 may not be the last, so the search pages on
   # from its newest message, until a page shorter than 100.
