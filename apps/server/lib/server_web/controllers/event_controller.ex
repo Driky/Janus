@@ -774,6 +774,31 @@ defmodule ServerWeb.EventController do
     |> json(%{errors: %{detail: "Only the event's organizers may set its date."}})
   end
 
+  defp date_not_set(conn, reason)
+       when reason in [
+              :not_published,
+              :already_scheduled,
+              :already_took_place,
+              :already_cancelled
+            ] do
+    conn
+    |> put_status(:conflict)
+    |> json(%{errors: %{detail: date_conflict_detail(reason), reason: Atom.to_string(reason)}})
+  end
+
+  defp date_conflict_detail(:not_published),
+    do:
+      "The event is a draft: it gets its date by being drafted with it, and is published with it."
+
+  defp date_conflict_detail(:already_scheduled),
+    do: "The event is scheduled already: its date is fixed."
+
+  defp date_conflict_detail(:already_took_place),
+    do: "The event already took place: its date can no longer be set."
+
+  defp date_conflict_detail(:already_cancelled),
+    do: "The event is cancelled: its date can no longer be set."
+
   operation :record_forum_post,
     operation_id: "recordEventForumPost",
     summary: "Record the forum post the bot created for a published event",
