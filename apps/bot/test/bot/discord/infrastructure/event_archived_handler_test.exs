@@ -62,6 +62,18 @@ defmodule Bot.Discord.Infrastructure.EventArchivedHandlerTest do
     assert received_in_order(3) == expected_steps
   end
 
+  # The stream hands every domain event to every handler.
+  test "leaves every other domain event alone" do
+    took_place = %Janus.Client.EventTookPlace{
+      id: "0193f1a2-7b3c-7def-8123-000000000001",
+      type: "EventTookPlace",
+      occurred_at: ~U[2026-12-06 09:59:00Z],
+      data: %Janus.Client.EventTookPlaceData{event_id: @event_id}
+    }
+
+    assert EventArchivedHandler.handle_event(took_place) == :ok
+  end
+
   defp event_archived do
     %EventArchived{
       id: "0193f1a2-7b3c-7def-8123-000000000004",
