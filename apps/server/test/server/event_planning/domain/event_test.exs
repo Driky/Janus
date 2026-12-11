@@ -79,6 +79,29 @@ defmodule Server.EventPlanning.Domain.EventTest do
     refute Event.visible_to?(event, nil)
   end
 
+  # A draft cancelled before it was published was never public: it stays
+  # private to its organizers, as a draft is.
+  for {label, reader} <- [
+        {"a Person who does not organize it",
+         PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")},
+        {"a reader acting for no Person", nil}
+      ] do
+    test "hides a draft cancelled before it was published from #{label}" do
+      reader = unquote(Macro.escape(reader))
+      {draft, _event_drafted} = draft()
+      {:ok, cancelled, _event_cancelled} = Event.cancel(draft, @drafter)
+
+      refute Event.visible_to?(cancelled, reader)
+    end
+  end
+
+  test "shows a draft cancelled before it was published to its organizer" do
+    {draft, _event_drafted} = draft()
+    {:ok, cancelled, _event_cancelled} = Event.cancel(draft, @drafter)
+
+    assert Event.visible_to?(cancelled, @drafter)
+  end
+
   for {label, reader} <- [
         {"a Person who does not organize it",
          PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")},
