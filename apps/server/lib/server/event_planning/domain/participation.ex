@@ -14,7 +14,13 @@ defmodule Server.EventPlanning.Domain.Participation do
   (`decline_participation/3`): anyone who may see a published event that
   still takes interest becomes Declined, a participant off the roster,
   whether or not they had a participation, and comes back the way anyone
-  joins, Interested first, then Going. Withdrawn and Removed, and the
+  joins, Interested first, then Going. A participant on the roster,
+  Interested or Going, withdraws (`withdraw_participation/3`): they become
+  Withdrawn, a participant off the roster, and come back on their own the
+  same way, Interested first, while the event accepts new attendees (every
+  event does until the story that adds that setting, which adds the
+  refusal); Can't make it is refused to them, since Declined would let
+  them skip that rule and lose that they withdrew. Removed, and the
   plus-ones, join it with the stories that add them.
 
   Every change to the roster (a Person joining it or leaving it, or a
@@ -38,7 +44,7 @@ defmodule Server.EventPlanning.Domain.Participation do
 
   @typedoc """
   Where the participant stands: so far Interested or Going, both on the
-  roster, or Declined, off it.
+  roster, or Declined or Withdrawn, off it.
   """
   @type status :: roster_status() | :declined | :withdrawn
 
