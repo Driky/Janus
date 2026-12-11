@@ -844,6 +844,44 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Set the date of an event gauging interest or picking a date, fixing it for good: the event is scheduled
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its date: being Discord server admin of its Discord server makes nobody an organizer. The date is stated as a draft's is, on the wall clock of an IANA time zone, and replaces any tentative date the event had, for good: the event becomes scheduled, and its schedule is no longer tentative. It records EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm. A second set date of the same event is refused as already scheduled.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person setting the date, and the date
+  """
+  @spec set_date(event_id :: String.t(), body :: Janus.Client.SetDateRequest.t(), opts :: keyword) ::
+          {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def set_date(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :set_date},
+      url: "/api/events/#{event_id}/date",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.SetDateRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Event, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.SetDateConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Set the forum channel a Discord server's bot posts events in, replacing any before
 
   ## Request Body

@@ -1856,6 +1856,15 @@ defmodule ServerWeb.EventControllerTest do
            {409, "SetPlaceConflict"},
            {422, "ValidationErrorResponse"}
          ]},
+        {"setDate", :put, "/api/events/{event_id}/date",
+         [
+           {200, "Event"},
+           {400, "ErrorResponse"},
+           {403, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "SetDateConflict"},
+           {422, "ValidationErrorResponse"}
+         ]},
         {"recordEventForumPost", :put, "/api/events/{event_id}/forum-post",
          [
            {200, "Event"},

@@ -9,7 +9,7 @@ defmodule ServerWeb.Schemas.DraftEventSchedule do
     %{
       title: "DraftEventSchedule",
       description:
-        "When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.",
+        "When an event takes place, as its organizer states it, to draft it (draftEvent) or to set its date (setDate): the start on the wall clock of an IANA time zone, and how long it lasts. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event or sets its date, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.",
       type: :object,
       properties: %{
         starts_at_local: %Schema{

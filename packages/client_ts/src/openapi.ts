@@ -263,6 +263,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/date": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set the date of an event gauging interest or picking a date, fixing it for good: the event is scheduled
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its date: being Discord server admin of its Discord server makes nobody an organizer. The date is stated as a draft's is, on the wall clock of an IANA time zone, and replaces any tentative date the event had, for good: the event becomes scheduled, and its schedule is no longer tentative. It records EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm. A second set date of the same event is refused as already scheduled.
+     */
+    put: operations["setDate"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/declare-interest": {
     parameters: {
       query?: never;
@@ -784,7 +804,7 @@ export interface components {
     };
     /**
      * DraftEventSchedule
-     * @description When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.
+     * @description When an event takes place, as its organizer states it, to draft it (draftEvent) or to set its date (setDate): the start on the wall clock of an IANA time zone, and how long it lasts. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event or sets its date, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.
      */
     DraftEventSchedule: {
       /** @description How long the event lasts, in minutes: at least 1, at most 30 days. */
@@ -1672,6 +1692,33 @@ export interface components {
     SaveConsumerPositionRequest: {
       /** @description The opaque position token, the id of the last message the consumer dealt with, as the stream sent it, read as the stream reads Last-Event-ID: <transaction>-<sequence> in decimal digits (the transaction at most 18446744073709551615, the sequence at most 9223372036854775807), or a bare sequence an earlier server sent. */
       position: string;
+    };
+    /**
+     * SetDateConflict
+     * @description Why the date of the event could not be set, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    SetDateConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft, which gets its date by being drafted with it. already_scheduled: its date is fixed already (a fixed date, or one set since). already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A date is set only on a published event whose date is not fixed yet: one gauging interest or picking a date.
+         * @enum {string}
+         */
+        reason: "not_published" | "already_scheduled" | "already_took_place" | "already_cancelled";
+      };
+    };
+    /**
+     * SetDateRequest
+     * @description The Person setting the date of an event, and the date they state. It states no Discord server: only the event's organizers set its date, whatever their role in its Discord server.
+     */
+    SetDateRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person setting the date (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      schedule: components["schemas"]["DraftEventSchedule"];
     };
     /**
      * SetForumChannelRequest
@@ -2927,6 +2974,108 @@ export interface operations {
         };
       };
       /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  setDate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person setting the date, and the date */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetDateRequest"];
+      };
+    };
+    responses: {
+      /** @description The event, scheduled with the date set */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The acting Person does not organize the event, which they may see since it is published: only its organizers set its date, whatever their role in its Discord server. Nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The date cannot be set, and nothing is recorded: the event is a draft (reason not_published), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SetDateConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the schedule breaks a rule: a day the calendar does not have, a time the zone's clocks skip or a start before the current instant (/schedule/starts_at_local), a time zone the server does not know (/schedule/time_zone). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded */
       422: {
         headers: {
           [name: string]: unknown;
