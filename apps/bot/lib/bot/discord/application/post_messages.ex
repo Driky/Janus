@@ -29,4 +29,12 @@ defmodule Bot.Discord.Application.PostMessages do
   """
   @callback create_message(post_id :: String.t(), WithdrawalNotice.t()) ::
               :ok | {:error, ForumSetup.refusal()}
+
+  @doc """
+  Deletes the message `message_id` of the post, such as a duplicate of
+  a notice. The bot deletes only its own messages, which takes no
+  permission.
+  """
+  @callback delete_message(post_id :: String.t(), message_id :: String.t()) ::
+              :ok | {:error, ForumSetup.refusal()}
 end

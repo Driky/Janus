@@ -143,6 +143,15 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     post_id |> String.to_integer() |> discord_api().create_message(message) |> written()
   end
 
+  # Discord answers a delete with no body, which Nostrum gives as `{:ok}`.
+  @impl Bot.Discord.Application.PostMessages
+  def delete_message(post_id, message_id) do
+    case discord_api().delete_message(String.to_integer(post_id), String.to_integer(message_id)) do
+      {:ok} -> :ok
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
   defp posted_message(%Message{id: id, author: author} = message) do
     %{id: Integer.to_string(id), author_id: Integer.to_string(author.id), footer: footer(message)}
   end
