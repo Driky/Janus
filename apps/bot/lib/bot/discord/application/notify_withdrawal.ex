@@ -190,7 +190,9 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   start an attempt (`:no_time_to_notify`), or to read the next page of
   the post's messages, with how many pages the search read
   (`{:search_out_of_time, pages_read}`), or for the drawing of the
-  post it handed over (`:out_of_time`); the server names no post for the
+  post it handed over (`:out_of_time`), or, the notice posted, for the
+  drawing that closes the post of an event cancelled or done since
+  (`:no_time_to_close`); the server names no post for the
   event once its post was drawn (`:post_not_recorded`); the step the
   server or Discord refused, and why; a failure that may pass with no
   time left to retry; or why the drawing of the post it handed over
@@ -426,11 +428,17 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
     end
   end
 
+  # The notice is posted: a drawing out of time fails with a reason of
+  # its own, since the retry only closes the post, telling nobody again.
   defp closed_again(ports, %Event{event_id: event_id} = event, posted) do
     if Event.post_closed_for_good?(event),
-      do: with({:ok, _drawn} <- draw(ports, event_id), do: posted),
+      do: closed_again(draw(ports, event_id), posted),
       else: posted
   end
+
+  defp closed_again({:ok, _drawn}, posted), do: posted
+  defp closed_again({:error, :out_of_time}, _posted), do: {:error, :no_time_to_close}
+  defp closed_again({:error, _failure} = failed, _posted), do: failed
 
   defp bot_user(forums) do
     case forums.bot_user_id() do
