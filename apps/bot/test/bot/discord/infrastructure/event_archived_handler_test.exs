@@ -2,7 +2,6 @@ defmodule Bot.Discord.Infrastructure.EventArchivedHandlerTest do
   use ExUnit.Case, async: true
 
   import Bot.Test.Mailbox
-  import Bot.Test.ProcessLog
   import ExUnit.CaptureLog
   import Mox
 
