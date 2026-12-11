@@ -7,6 +7,7 @@ defmodule Bot.Discord.Domain.EventList do
   in words and the viewer's own status.
   """
 
+  alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventListEntry
   alias Bot.Discord.Domain.EventListPage
@@ -26,7 +27,7 @@ defmodule Bot.Discord.Domain.EventList do
 
   defp field(%EventListEntry{} = entry) do
     EventCard.field(
-      entry.title,
+      DiscordText.escape_markdown(entry.title),
       starts(entry.mode, entry.schedule) <>
         "\n" <>
         in_words(entry.status) <> " · Your status: " <> your_status(entry.participation_status)
