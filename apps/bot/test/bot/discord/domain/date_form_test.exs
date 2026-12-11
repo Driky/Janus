@@ -71,4 +71,25 @@ defmodule Bot.Discord.Domain.DateFormTest do
 
     assert DateForm.prefill(schedule, "America/New_York") == expected
   end
+
+  # An event with no tentative date opens the form as the Call for
+  # interest form would: the zone the server suggests, the rest left to
+  # type. A zone the bot's database does not know cannot give the start on
+  # its wall clock: the start is left to type, never guessed in UTC.
+  for {label, schedule, expected} <- [
+        {"no date", nil, %{time_zone: "America/New_York"}},
+        {"a date in a zone the bot does not know",
+         %EventSchedule{
+           starts_at: ~U[2026-12-12 18:00:00Z],
+           ends_at: ~U[2026-12-12 20:30:00Z],
+           time_zone: "Mars/Olympus",
+           duration_minutes: 150,
+           tentative: true
+         }, %{duration_minutes: 150, time_zone: "Mars/Olympus"}}
+      ] do
+    test "prefills the form of an event with #{label} with what it can, the start left to type" do
+      assert DateForm.prefill(unquote(Macro.escape(schedule)), "America/New_York") ==
+               unquote(Macro.escape(expected))
+    end
+  end
 end
