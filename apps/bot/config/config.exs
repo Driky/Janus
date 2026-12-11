@@ -117,12 +117,14 @@ if config_env() == :test do
   config :bot, :event_post,
     forums: Bot.ForumsMock,
     forum_posts: Bot.ForumPostsMock,
+    post_messages: Bot.PostMessagesMock,
     retry_delay: 0,
     attempt_time: 0
 else
   config :bot, :event_post,
     forums: Bot.Discord.Infrastructure.ForumChannels,
     forum_posts: Bot.Discord.Infrastructure.ForumThreads,
+    post_messages: Bot.Discord.Infrastructure.ForumThreads,
     retry_delay: :timer.seconds(1),
     attempt_time: :timer.seconds(5)
 end

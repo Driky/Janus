@@ -32,6 +32,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Application.FollowEventPost
+  alias Bot.Discord.Application.NotifyWithdrawal
   alias Bot.Discord.Application.UpdateStatusCard
   alias Bot.Discord.Infrastructure.RedrawTally
   alias Bot.Discord.Infrastructure.TalliedForumPosts
@@ -88,6 +89,26 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def follow(event_id, person_id) do
     ports = Map.put(ports(), :drawn, &log_outcome(event_id, &1))
     FollowEventPost.run(ports, event_id, person_id)
+  end
+
+  @doc """
+  Tells the organizers of the event `event_id` that the Person
+  `person_id` withdrew, for the domain event `envelope_id` (see
+  `Bot.Discord.Application.NotifyWithdrawal`), with the ports a drawing of
+  the post runs with and the post's messages, since it may draw the post
+  first, and logs how each such drawing ended, as `draw/1` does.
+  """
+  @spec notify_withdrawal(String.t(), String.t(), String.t()) ::
+          {:ok, NotifyWithdrawal.outcome()} | {:error, NotifyWithdrawal.failure()}
+  def notify_withdrawal(envelope_id, event_id, person_id) do
+    messages = Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :post_messages)
+
+    ports =
+      ports()
+      |> Map.put(:messages, messages)
+      |> Map.put(:drawn, &log_outcome(event_id, &1))
+
+    NotifyWithdrawal.run(ports, envelope_id, event_id, person_id)
   end
 
   defp logged({:ok, outcome}, event_id) do

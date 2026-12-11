@@ -21,11 +21,81 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # shorter page is the last.
   @page_size 100
 
+  @typedoc """
+  The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
+  which it hands an event with no post recorded, or cancelled or done
+  since, with a server that also reads how the participant is named and
+  their participation status
+  (`Bot.Discord.Application.WithdrawalNoticeServer`); `messages`, which
+  reads and posts the post's messages
+  (`Bot.Discord.Application.PostMessages`); `drawn`, which gets how each
+  drawing of the post it runs ended, for the caller to log; and, for a
+  test, `clock` (see `Bot.Discord.Application.Retry`).
+  """
+  @type ports :: %{
+          required(:server) => module(),
+          required(:forums) => module(),
+          required(:posts) => module(),
+          required(:messages) => module(),
+          required(:retry_delay) => non_neg_integer(),
+          required(:deadline) => integer(),
+          required(:attempt_time) => non_neg_integer(),
+          required(:drawn) => (DrawEventPost.outcome() -> term()),
+          optional(:clock) => (-> integer())
+        }
+
+  @typedoc """
+  How a run ended: the notice is posted, or was posted already for this
+  domain event, each with the PersonIds of the organizers it could not
+  mention, having no Discord account; no organizer is left to mention,
+  with those PersonIds; the post recorded is gone from Discord (a
+  moderator deleted it), so nobody can read a notice in it; or there was
+  nothing to tell: the event is not one a reader acting for no Person
+  sees (a draft, or gone), it is cancelled, it no longer takes a
+  withdrawal (it took place, is settling up or done), no Person has the
+  PersonId, or the participant is no longer Withdrawn; or a cancelled or
+  done event's post may be left open, which this run did not reopen.
+  """
+  @type outcome ::
+          {:posted, [String.t()]}
+          | {:already_posted, [String.t()]}
+          | {:nobody_to_mention, [String.t()]}
+          | {:post_gone, post_id :: String.t()}
+          | :not_published
+          | :cancelled
+          | :no_longer_open
+          | :no_person
+          | :not_withdrawn
+          | {:cancelled_post_not_closed, post_id :: String.t(), failure()}
+
+  @typedoc """
+  Why a run failed: too little time was left before the deadline to
+  start an attempt (`:no_time_to_notify`), or to read a page of the
+  post's messages (`:out_of_time`); the server names no post for the
+  event once its post was drawn (`:post_not_recorded`); the step the
+  server or Discord refused, and why; a failure that may pass with no
+  time left to retry; or why the drawing of the post it handed over
+  failed.
+  """
+  @type failure ::
+          :no_time_to_notify
+          | :out_of_time
+          | :post_not_recorded
+          | {:read_event
+             | :read_person
+             | :read_participation
+             | :bot_user
+             | :read_messages
+             | :post_notice
+             | :reopen_post, reason :: term()}
+          | {:no_time_to_retry, failure()}
+          | DrawEventPost.failure()
+
   @doc """
   Tells the organizers of the event `event_id` that the Person
   `person_id` withdrew, for the domain event `envelope_id`, with `ports`.
   """
-  @spec run(map(), String.t(), String.t(), String.t()) :: {:ok, term()} | {:error, term()}
+  @spec run(ports(), String.t(), String.t(), String.t()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, envelope_id, event_id, person_id) do
     case attempt_with_retry(ports, envelope_id, event_id, person_id) do
       :draw_post -> draw_then_notify(ports, envelope_id, event_id, person_id)
