@@ -27,6 +27,7 @@ defmodule Server.EventPlanning.Domain.Event do
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.EventArchived
   alias Server.EventPlanning.Domain.EventCancelled
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
@@ -255,6 +256,14 @@ defmodule Server.EventPlanning.Domain.Event do
   end
 
   def mark_took_place(%__MODULE__{}, %DateTime{}), do: {:error, :not_scheduled}
+
+  @doc """
+  Archives `event`, which took place, and the `EventArchived` it records:
+  it is Done, over for good, and its post is closed and locked.
+  """
+  @spec archive(t()) :: {:ok, t(), [EventArchived.t()]}
+  def archive(%__MODULE__{status: :took_place} = event),
+    do: {:ok, %{event | status: :done}, [%EventArchived{event_id: event.id}]}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published

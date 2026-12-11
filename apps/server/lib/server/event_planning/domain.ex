@@ -13,6 +13,7 @@ defmodule Server.EventPlanning.Domain do
       DiscordServerId,
       DomainError,
       Event,
+      EventArchived,
       EventDrafted,
       EventDuration,
       EventPublished,
