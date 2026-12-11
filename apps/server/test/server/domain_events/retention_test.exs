@@ -7,7 +7,16 @@ defmodule Server.DomainEvents.RetentionTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{ConsumerPositions, Feed, ParkedStreamMessages, Position, Retention}
+
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    Feed,
+    FrozenEvents,
+    ParkedStreamMessages,
+    Position,
+    Retention
+  }
+
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.Test.LogForwarder
 
@@ -66,6 +75,27 @@ defmodule Server.DomainEvents.RetentionTest do
 
       assert {deleted, remaining_sequences()} ==
                {1, [parked.sequence, third.sequence, last.sequence]}
+    end
+
+    # A stream message held back for a frozen Event is an open parked
+    # stream message: its replay, as the Event resumes, needs its row.
+    @tag :capture_log
+    test "keeps the rows at and past the lowest held record of a frozen Event, however old" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      error = "The domain event handler Bot.Notify failed: it returned :error"
+
+      [_first, held, third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, Position.of(held), gathering_id, error)
+      :ok = ConsumerPositions.save(consumer, Position.of(last))
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} ==
+               {1, [held.sequence, third.sequence, last.sequence]}
     end
 
     # Dismissing deletes nothing: the row goes by normal retention.
