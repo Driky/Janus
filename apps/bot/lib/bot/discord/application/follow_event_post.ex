@@ -128,6 +128,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
           | {:post_gone, post_id :: String.t()}
           | :not_published
           | :cancelled
+          | {:cancelled_post_not_closed, post_id :: String.t(), failure()}
           | :no_longer_open
           | :not_on_roster
           | :no_person
@@ -147,7 +148,6 @@ defmodule Bot.Discord.Application.FollowEventPost do
           | {:read_event
              | :read_discord_account
              | :read_participation
-             | :read_post
              | :mention
              | :reopen_post, reason :: term()}
           | {:no_time_to_retry, failure()}
@@ -236,7 +236,10 @@ defmodule Bot.Discord.Application.FollowEventPost do
       {:ok, %ForumPost{}} -> {:cancelled_since, {:ok, :cancelled}}
       # A moderator deleted it: nothing to close.
       {:error, :unknown_channel} -> {:ok, :cancelled}
-      {:error, reason} -> {:error, {:read_post, reason}}
+      # This run did not reopen the post: closing a cancelled event's post
+      # is the EventCancelled handler's job, so the follow does not hold
+      # the event back over it, and reports it.
+      {:error, reason} -> {:ok, {:cancelled_post_not_closed, post_id, {:read_post, reason}}}
     end
   end
 
