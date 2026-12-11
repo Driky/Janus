@@ -24,6 +24,10 @@ config :janus_server, ServerWeb.DomainEventStream, poll_interval: 200, keep_aliv
 # need: a run of the application's own would delete their rows.
 config :janus_server, Server.DomainEvents.Retention, enabled: false
 
+# The tests mark events as took place themselves, at the instant they
+# need: a run of the application's own would mark their events.
+config :janus_server, Server.EventPlanning.Infrastructure.TookPlaceScheduler, enabled: false
+
 # The API tokens of the two clients, fixed so tests never read them from the
 # environment.
 config :janus_server, :api_tokens,

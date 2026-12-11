@@ -61,6 +61,20 @@ config :janus_server, Server.DomainEvents.Retention,
   first_run: :timer.minutes(1),
   batch_size: 10_000
 
+# The scheduler's marking of the scheduled events whose end has passed as
+# took place (Server.EventPlanning.Infrastructure.TookPlaceScheduler), in
+# milliseconds unless said otherwise:
+# - interval: the time between two runs, so an event is marked within a
+#   minute of its end;
+# - first_run: the time from the server's start to the first run, so an
+#   event whose end passed while the server was down is marked soon after;
+# - batch_size: the most events one read takes, in events.
+config :janus_server, Server.EventPlanning.Infrastructure.TookPlaceScheduler,
+  enabled: true,
+  interval: :timer.minutes(1),
+  first_run: :timer.seconds(10),
+  batch_size: 100
+
 # How many crashes in a row of a consumer's stream process at one stream
 # message park it (Server.DomainEvents.StreamCrashes): the consumer then
 # moves past it, and a Janus admin lists, replays or dismisses it.

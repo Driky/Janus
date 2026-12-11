@@ -25,6 +25,7 @@ defmodule Server.Application do
         {Phoenix.PubSub, name: Server.PubSub}
       ] ++
         retention() ++
+        took_place_scheduler() ++
         [
           # Start to serve requests, typically the last entry
           ServerWeb.Endpoint
@@ -42,6 +43,19 @@ defmodule Server.Application do
     options = Application.fetch_env!(:janus_server, Server.DomainEvents.Retention)
     {enabled?, options} = Keyword.pop!(options, :enabled)
     if enabled?, do: [{Server.DomainEvents.Retention, options}], else: []
+  end
+
+  # Marks the scheduled events whose end has passed as took place. The
+  # tests run it themselves.
+  defp took_place_scheduler do
+    options =
+      Application.fetch_env!(
+        :janus_server,
+        Server.EventPlanning.Infrastructure.TookPlaceScheduler
+      )
+
+    {enabled?, options} = Keyword.pop!(options, :enabled)
+    if enabled?, do: [{Server.EventPlanning.Infrastructure.TookPlaceScheduler, options}], else: []
   end
 
   # Tell Phoenix to update the endpoint configuration
