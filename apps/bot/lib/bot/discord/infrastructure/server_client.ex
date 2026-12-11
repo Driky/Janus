@@ -43,6 +43,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.CancelEventConflict
   alias Janus.Client.CancelEventRequest
+  alias Janus.Client.ClaimOneTimeEffectRequest
+  alias Janus.Client.ClaimOneTimeEffectResponse
   alias Janus.Client.ConfirmAttendanceConflict
   alias Janus.Client.ConfirmAttendanceRequest
   alias Janus.Client.ConsumerPositionResponse
@@ -385,6 +387,43 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         call = %{action: "Reading the roster of event #{event_id}", response: "EventRoster"}
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
         {:error, read_failure(reason)}
+    end
+  end
+
+  @impl true
+  def claim_one_time_effect(effect, claimant, lease_ms),
+    do: claim_one_time_effect(effect, claimant, lease_ms, @timeout_ms)
+
+  @doc """
+  Claims a one-time effect like `claim_one_time_effect/3`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. It is
+  claimed under the consumer the domain event stream reads under, the
+  bot's API client name, and its lease is sent in whole seconds, rounded
+  up.
+  """
+  @spec claim_one_time_effect(
+          Server.one_time_effect(),
+          String.t(),
+          pos_integer(),
+          pos_integer(),
+          keyword()
+        ) :: {:ok, Server.claim()} | {:error, :unavailable | :rejected}
+  def claim_one_time_effect(effect, claimant, lease_ms, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    request = %ClaimOneTimeEffectRequest{
+      effect: effect.effect,
+      event_id: effect.event_id,
+      event_version: effect.event_version,
+      claimant: claimant,
+      lease_seconds: div(lease_ms + 999, 1000)
+    }
+
+    case Operations.claim_one_time_effect(stream_consumer(), request, options) do
+      {:ok, %ClaimOneTimeEffectResponse{claim: "first"}} -> {:ok, :first}
+      {:ok, %ClaimOneTimeEffectResponse{claim: "resumed"}} -> {:ok, :resumed}
+      {:ok, %ClaimOneTimeEffectResponse{claim: "held"}} -> {:ok, :held}
+      {:ok, %ClaimOneTimeEffectResponse{claim: "completed"}} -> {:ok, :completed}
     end
   end
 

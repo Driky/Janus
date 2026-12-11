@@ -141,6 +141,40 @@ defmodule Bot.Discord.Application.Server do
   @callback get_event_roster(event_id :: String.t()) ::
               {:ok, [RosterParticipant.t()]} | {:error, read_failure()}
 
+  @typedoc """
+  A one-time effect of a domain event about an Event, such as the confirm
+  request of an `EventScheduled`: the effect's name (`"confirm_request"`)
+  and the domain event, named by its Event and the Event version it
+  produced.
+  """
+  @type one_time_effect :: %{
+          effect: String.t(),
+          event_id: String.t(),
+          event_version: pos_integer()
+        }
+
+  @typedoc """
+  What the server answers a claim of a one-time effect: `:first` when no
+  run claimed it before, so none did any of it; `:resumed` when a run
+  claimed it, never completed it and its lease is over, or the run is
+  `claimant` itself, so part of it may be done; `:held` while another run
+  holds it; `:completed` once a run did it whole.
+  """
+  @type claim :: :first | :resumed | :held | :completed
+
+  @doc """
+  Claims the one-time `effect` for the run `claimant`, for `lease_ms`
+  milliseconds from now, under the bot's consumer, before the run does it.
+  Returns the server's answer, or a coarse reason (`:unavailable` for a
+  failure that may pass), the implementation having logged the whole
+  cause.
+  """
+  @callback claim_one_time_effect(
+              effect :: one_time_effect(),
+              claimant :: String.t(),
+              lease_ms :: pos_integer()
+            ) :: {:ok, claim()} | {:error, :unavailable | :rejected}
+
   @doc """
   Finds at most 25 events of the Discord server `server_id` whose title
   contains `name`, as the Discord user `user_id` may see them, newest
