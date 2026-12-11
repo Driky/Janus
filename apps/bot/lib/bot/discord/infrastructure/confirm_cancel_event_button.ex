@@ -23,16 +23,23 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    {:ok, event} =
-      server().cancel_event(ButtonId.event_id(button_id), %{person_id: person.person_id})
+    case server().cancel_event(ButtonId.event_id(button_id), %{person_id: person.person_id}) do
+      {:ok, event} ->
+        edit_reply(interaction, %{content: SetupCard.cancelled(event), components: []}, :done)
 
-    {:ok, _message} =
-      discord_api().edit_interaction_response(interaction, %{
-        content: SetupCard.cancelled(event),
-        components: []
-      })
+      # A draft the Person no longer organizes, or an event gone.
+      {:error, :not_found} ->
+        edit_reply(
+          interaction,
+          %{content: SetupCard.no_longer_available(), components: []},
+          {:refused, :not_found}
+        )
+    end
+  end
 
-    :done
+  defp edit_reply(interaction, edit, answer) do
+    {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
+    answer
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
