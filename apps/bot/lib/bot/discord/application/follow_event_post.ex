@@ -17,6 +17,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   """
   @spec run(DrawEventPost.ports(), String.t(), String.t()) ::
           {:ok, :followed | :not_published | :cancelled | :no_person | :no_discord_account}
+          | {:error, {:mention, term()}}
   def run(ports, event_id, person_id) do
     case follow(ports, event_id, person_id) do
       :draw_post -> draw_then_follow(ports, event_id, person_id)
@@ -56,8 +57,13 @@ defmodule Bot.Discord.Application.FollowEventPost do
          %Event{forum_post: %EventForumPost{post_id: post_id}},
          discord_user_id
        ) do
-    mention = Following.mention(discord_user_id)
+    with :ok <- mentioned(posts, post_id, Following.mention(discord_user_id)) do
+      :ok = posts.edit_first_message_text(post_id, Following.cleared())
+      {:ok, :followed}
+    end
+  end
 
+  defp mentioned(posts, post_id, mention) do
     case posts.edit_first_message_text(post_id, mention) do
       # Discord closes a post that goes quiet, and refuses to edit a
       # message in it: reopened, its lock left as a moderator set it, then
@@ -68,9 +74,9 @@ defmodule Bot.Discord.Application.FollowEventPost do
 
       :ok ->
         :ok
-    end
 
-    :ok = posts.edit_first_message_text(post_id, Following.cleared())
-    {:ok, :followed}
+      {:error, reason} ->
+        {:error, {:mention, reason}}
+    end
   end
 end
