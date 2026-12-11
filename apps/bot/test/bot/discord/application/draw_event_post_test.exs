@@ -22,6 +22,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
   @forum_id "1578694137836732426"
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
+  @cancelled_tag_id "1578694137836731006"
   @post_id "1578694137836750001"
 
   # A draft, or an event no longer there: a reader acting for no Person
@@ -458,6 +459,52 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
     assert received_in_order(2) == [:reopened, :card_redrawn]
+  end
+
+  # A cancelled event's post says so, then is closed and locked: no one
+  # but moderators writes in it again. Discord refuses to edit a closed
+  # post (50083), so the card and the tag come first.
+  test "redraws the post of a cancelled event with the Cancelled tag, then closes and locks it" do
+    cancelled =
+      event(%{
+        status: "cancelled",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+    expected_steps = [
+      {:card_redrawn, %{embed: StatusCard.card(cancelled)}},
+      {:retagged, [@cancelled_tag_id]},
+      :closed_and_locked
+    ]
+
+    test_pid = self()
+
+    stub_no_other_posts()
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, cancelled.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:card_redrawn, message})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, tag_ids ->
+      send(test_pid, {:retagged, tag_ids})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+    assert received_in_order(3) == expected_steps
   end
 
   # An event retitled, or whose status moved on, since the post was drawn.
@@ -1220,6 +1267,13 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
         %ForumTag{
           id: @scheduled_tag_id,
           name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
+        %ForumTag{
+          id: @cancelled_tag_id,
+          name: "Cancelled",
           moderated: true,
           emoji_id: nil,
           emoji_name: nil
