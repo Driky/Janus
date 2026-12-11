@@ -749,6 +749,43 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert_received {:handled, ^later}
       assert :sys.get_state(stream).frozen == MapSet.new()
     end
+
+    # The stream message must never be moved past without the server
+    # having recorded it: a failed freeze is a crash on that stream
+    # message, reported, counted and, at the third, parked, as any other.
+    test "crashes on the stream message, reporting the crash, when the server could not freeze the Event",
+         context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000004531")
+      position = "7421-63"
+      test_process = self()
+      stub(Bot.CriticalDomainEventHandlerMock, :critical?, fn -> true end)
+      stub(Bot.CriticalDomainEventHandlerMock, :handle_event, fn _event -> {:error, :refused} end)
+
+      stub(Bot.FrozenEventsMock, :freeze_event, fn "bot", _position, _id, _error, _c ->
+        {:error, :unreachable}
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn "bot", position, error, _c ->
+        send(test_process, {:reported, position, error})
+        {:ok, %{crashes: 1, parked: false}}
+      end)
+
+      serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+      stream =
+        start_temporary_stream(context, handlers: [Bot.CriticalDomainEventHandlerMock])
+
+      monitor = Process.monitor(stream)
+
+      assert_receive {:reported, ^position, error}, @network_wait
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                     @network_wait
+
+      # The port logged why the server did not freeze it; the crash names
+      # where, without its message, as every crash report does.
+      assert error =~ "Bot.Discord.Infrastructure.DomainEventStream.freeze/"
+    end
   end
 
   describe "an event: held message" do
