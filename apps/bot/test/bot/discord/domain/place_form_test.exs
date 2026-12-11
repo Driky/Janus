@@ -1,0 +1,36 @@
+defmodule Bot.Discord.Domain.PlaceFormTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.PlaceForm
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+
+  # One field, since the New event forms are at Discord's five. It is not
+  # prefilled, the place being on the setup card it opens from, and left
+  # empty it clears the place, which its example says. Its bound is the
+  # 1024 characters Discord shows in an embed's field. The custom ID ties
+  # the form to the event, and the router routes its action: this pins it.
+  test "is the form set_place:<event_id>, with one optional short field, Place, of up to 1024 characters" do
+    {:ok, expected_form_id} = ButtonId.new("set_place", @event_id)
+
+    expected_form = %{
+      form_id: expected_form_id,
+      title: "Set place",
+      fields: [
+        %{
+          id: "place",
+          label: "Place",
+          style: :short,
+          required?: false,
+          min_length: 0,
+          max_length: 1024,
+          placeholder: "Where it takes place. Leave it empty to clear the place.",
+          value: nil
+        }
+      ]
+    }
+
+    assert PlaceForm.form(@event_id) == expected_form
+  end
+end
