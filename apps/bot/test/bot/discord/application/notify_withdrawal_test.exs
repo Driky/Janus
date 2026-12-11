@@ -1083,7 +1083,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
       end)
 
   # The ports of a run: the mocks, a retry at once, an attempt given no
-  # time, with a deadline a minute away, and `drawn` and `swept` that
+  # time, with a deadline a minute away, the stream's handler timeout, and `drawn` and `swept` that
   # drop what they get, with `changes`.
   defp ports(changes \\ %{}) do
     Map.merge(
@@ -1095,6 +1095,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
         retry_delay: 0,
         deadline: System.monotonic_time(:millisecond) + 60_000,
         attempt_time: 0,
+        handler_timeout: 15_000,
         drawn: fn _outcome -> :ok end,
         swept: fn _outcome -> :ok end
       },

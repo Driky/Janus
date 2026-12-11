@@ -112,6 +112,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
     ports =
       ports()
       |> Map.put(:messages, messages)
+      |> Map.put(:handler_timeout, handler_timeout())
       |> Map.put(:drawn, &log_outcome(event_id, &1))
       |> Map.put(:swept, &log_sweep(event_id, &1))
 
@@ -357,16 +358,16 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   defp ports do
     config = Application.fetch_env!(:bot, :event_post)
 
-    handler_timeout =
-      Keyword.fetch!(Application.fetch_env!(:bot, :domain_event_stream), :handler_timeout)
-
     %{
       server: Application.fetch_env!(:bot, :server),
       forums: Keyword.fetch!(config, :forums),
       posts: Keyword.fetch!(config, :forum_posts),
       retry_delay: Keyword.fetch!(config, :retry_delay),
-      deadline: System.monotonic_time(:millisecond) + handler_timeout,
+      deadline: System.monotonic_time(:millisecond) + handler_timeout(),
       attempt_time: Keyword.fetch!(config, :attempt_time)
     }
   end
+
+  defp handler_timeout,
+    do: Keyword.fetch!(Application.fetch_env!(:bot, :domain_event_stream), :handler_timeout)
 end

@@ -126,10 +126,12 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   their participation status
   (`Bot.Discord.Application.WithdrawalNoticeServer`); `messages`, which
   reads and posts the post's messages
-  (`Bot.Discord.Application.PostMessages`); `drawn`, which gets how each
-  drawing of the post it runs ended, for the caller to log; `swept`,
-  which gets how the sweep for duplicates of the notice ended, for the
-  caller to log; and, for a test, `clock` (see
+  (`Bot.Discord.Application.PostMessages`); `handler_timeout`, the
+  stream's timeout for a handler, in milliseconds, which bounds how long
+  after the oldest notice a duplicate can be created; `drawn`, which
+  gets how each drawing of the post it runs ended, for the caller to
+  log; `swept`, which gets how the sweep for duplicates of the notice
+  ended, for the caller to log; and, for a test, `clock` (see
   `Bot.Discord.Application.Retry`).
   """
   @type ports :: %{
@@ -140,6 +142,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
           required(:retry_delay) => non_neg_integer(),
           required(:deadline) => integer(),
           required(:attempt_time) => non_neg_integer(),
+          required(:handler_timeout) => non_neg_integer(),
           required(:drawn) => (DrawEventPost.outcome() -> term()),
           required(:swept) => (sweep() -> term()),
           optional(:clock) => (-> integer())
@@ -255,7 +258,10 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # `drawn`, for the caller to log what only the log can say.
   defp draw(%{drawn: drawn} = ports, event_id) do
     with {:ok, outcome} = drawn_post <-
-           DrawEventPost.run(Map.drop(ports, [:drawn, :messages, :swept]), event_id) do
+           DrawEventPost.run(
+             Map.drop(ports, [:drawn, :messages, :swept, :handler_timeout]),
+             event_id
+           ) do
       drawn.(outcome)
       drawn_post
     end
@@ -375,7 +381,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
     case notices(ports, post_id, bot_user_id, envelope_id, search_from, {[], 0}) do
       {:ok, found} ->
         left =
-          for notice <- duplicates(found),
+          for notice <- duplicates(found, ports.handler_timeout),
               {:error, reason} <- [delete(ports, post_id, notice.id)],
               # Another run's sweep deleted it first.
               reason != :unknown_message,
@@ -403,10 +409,29 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   defp swept(_post_id, []), do: :swept
   defp swept(post_id, left), do: {:duplicates_left, post_id, left}
 
-  # Every notice but the oldest. Snowflakes are compared as numbers: a
-  # newer one may be longer.
-  defp duplicates(notices),
-    do: notices |> Enum.sort_by(&String.to_integer(&1.id)) |> Enum.drop(1)
+  # Every notice but the oldest, among those created within the handler
+  # timeout of it. Snowflakes are compared as numbers: a newer one may be
+  # longer.
+  defp duplicates(notices, handler_timeout) do
+    case Enum.sort_by(notices, &String.to_integer(&1.id)) do
+      [] ->
+        []
+
+      [oldest | newer] ->
+        Enum.reject(newer, &WithdrawalNotice.created_later?(&1.id, oldest.id, handler_timeout))
+    end
+  end
+
+  # The oldest notice among `notices`, nil for none.
+  defp oldest([]), do: nil
+  defp oldest(notices), do: Enum.min_by(notices, &String.to_integer(&1.id))
+
+  # Whether the page holds a message created more than the handler
+  # timeout after the oldest notice seen: no duplicate of it comes later.
+  defp past_duplicates?(_page, nil, _handler_timeout), do: false
+
+  defp past_duplicates?(page, oldest, handler_timeout),
+    do: Enum.any?(page, &WithdrawalNotice.created_later?(&1.id, oldest.id, handler_timeout))
 
   # The run may have read the event before it was cancelled or archived:
   # the post it reopened may be the one the cancel's run closed and
@@ -525,9 +550,11 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   end
 
   # Every notice of the domain event the bot posted among the messages
-  # after `after_id`, paging forward to the last page, each page read only
-  # with an attempt's time left, as in the search, `read` holding the
-  # notices found and the number of pages read so far.
+  # after `after_id`, paging forward to the last page, or to the page that
+  # holds a message created more than the handler timeout after the
+  # oldest notice seen, each page read only with an attempt's time left,
+  # as in the search, `read` holding the notices found and the number of
+  # pages read so far.
   defp notices(%{messages: messages} = ports, post_id, bot_user_id, envelope_id, after_id, read) do
     {found, pages_read} = read
 
@@ -535,7 +562,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
          {:ok, page} <- messages.list_messages_after(post_id, after_id) do
       found = found ++ Enum.filter(page, &WithdrawalNotice.posted?(&1, bot_user_id, envelope_id))
 
-      if length(page) < @page_size,
+      if length(page) < @page_size or past_duplicates?(page, oldest(found), ports.handler_timeout),
         do: {:ok, found},
         else:
           notices(

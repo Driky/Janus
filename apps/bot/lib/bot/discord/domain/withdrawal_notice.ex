@@ -102,6 +102,17 @@ defmodule Bot.Discord.Domain.WithdrawalNotice do
     Integer.to_string(Bitwise.bsl(max(recorded_at - @clock_skew - @discord_epoch, 0), 22))
   end
 
+  @doc """
+  Whether the message `message_id` was created more than `milliseconds`
+  after the message `notice_id`, by the creation time each snowflake
+  carries, both on Discord's clock.
+  """
+  @spec created_later?(String.t(), String.t(), non_neg_integer()) :: boolean()
+  def created_later?(message_id, notice_id, milliseconds),
+    do: created_at(message_id) - created_at(notice_id) > milliseconds
+
+  defp created_at(snowflake), do: Bitwise.bsr(String.to_integer(snowflake), 22)
+
   @typedoc """
   What the bot reads of a message of the post to find a notice: its ID,
   its author's Discord user ID, and the footer of its embed, nil for a
