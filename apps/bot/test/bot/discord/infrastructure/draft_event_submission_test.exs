@@ -31,8 +31,9 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   }
 
   # The forms whose submission is drafted: the New event form, which
-  # drafts a fixed date, the Call for interest form, and the New event
-  # form opened by Draft again, tied to the draft it is prefilled from.
+  # drafts a fixed date, the Call for interest form, and each opened by
+  # Draft again, tied to the draft it is prefilled from, whose Try again
+  # is the Draft again button of that draft, whatever its mode.
   # Each row: the form, its custom ID, the custom ID of the Try again on a
   # reply for an event it did not draft, which opens it again, and the
   # failure of a duration typed with no start, which a fixed date cannot
@@ -40,7 +41,9 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   @forms [
     {"New event", "draft_event", "draft_event", :invalid_start},
     {"Call for interest", "draft_call_for_interest", "draft_call_for_interest", :missing_start},
-    {"Draft again", "draft_again:#{@draft_id}", "draft_again:#{@draft_id}", :invalid_start}
+    {"Draft again", "draft_again:#{@draft_id}", "draft_again:#{@draft_id}", :invalid_start},
+    {"Call for interest Draft again", "draft_again_call_for_interest:#{@draft_id}",
+     "draft_again:#{@draft_id}", :missing_start}
   ]
 
   # Each way a submission drafts no event: how it comes about, the failure
@@ -183,6 +186,28 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
     assert_received {:drafted, ^expected_draft}
+    assert ended == :done
+  end
+
+  # Drafting again from a call for interest drafts a call for interest.
+  test "drafts a call for interest from a Call for interest Draft again submission" do
+    submitted = %{@submitted | "start" => "", "duration" => ""}
+
+    interaction =
+      modal_submit_interaction("draft_again_call_for_interest:#{@draft_id}", submitted)
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :draft_event, fn request ->
+      send(test_pid, {:drafted, request.draft.mode, request.draft.schedule})
+      {:ok, drafted_event()}
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:drafted, :call_for_interest, nil}
     assert ended == :done
   end
 
