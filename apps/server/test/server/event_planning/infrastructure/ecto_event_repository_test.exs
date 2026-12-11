@@ -1,6 +1,7 @@
 defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   use Server.DataCase, async: true
 
+  import Server.EventVersionsFixture
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
@@ -34,6 +35,16 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
     rows = Repo.all(from row in OutboxRow, select: {row.type, row.payload})
     assert rows == expected_rows
+  end
+
+  test "gives an added draft and its EventDrafted the first Event version" do
+    event_id = Uniq.UUID.uuid7()
+    {event, event_drafted} = draft(event_id)
+    first_version = 1
+
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+    assert versions(event_id) == {first_version, [first_version]}
   end
 
   test "fetches a drafted event equal to the one it added" do
