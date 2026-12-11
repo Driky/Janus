@@ -76,6 +76,15 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :no_person}
   end
 
+  # A web-only Person, who signs in by email, has no Discord account to
+  # mention: there is nothing to follow in Discord.
+  test "follows nothing, touching no post, for a Person with no Discord account" do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    expect(Bot.ServerMock, :get_person_discord_account, fn @person_id -> {:ok, nil} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :no_discord_account}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
