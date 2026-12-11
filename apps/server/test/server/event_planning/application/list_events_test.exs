@@ -76,6 +76,26 @@ defmodule Server.EventPlanning.Application.ListEventsTest do
     assert summary(page) == expected
   end
 
+  # The Newer button of a page carries its newest event; the page it
+  # gives is still read newest first.
+  test "lists the 25 events right before an EventId, newer ones, newest first, saying events lie beyond on both sides",
+       %{discord_server_id: discord_server_id} do
+    limit = 25
+    published = for number <- 1..(limit + 5), do: publish!(discord_server_id, "Night #{number}")
+    newest_first = newest_first(published)
+    cursor = Enum.at(newest_first, limit + 2)
+
+    expected = %{
+      event_ids: Enum.slice(newest_first, 2, limit),
+      has_older: true,
+      has_newer: true
+    }
+
+    {:ok, page} = list(discord_server_id, @reader_id, {:newer_than, cursor.value})
+
+    assert summary(page) == expected
+  end
+
   defp summary(page),
     do: %{
       event_ids: Enum.map(page.entries, & &1.event.id),
