@@ -551,13 +551,21 @@ defmodule ServerWeb.DomainEventStream do
     ["id: ", event_id(Position.of(event)), "\ndata: ", JSON.encode!(envelope(event)), "\n\n"]
   end
 
+  # A domain event about an Event names it at envelope level too, so a
+  # consumer groups the stream messages of one Event without reading their
+  # payloads; one about no Event has no event_id at all, as its variant.
   defp envelope(%StoredEvent{} = event) do
-    %{
+    envelope = %{
       type: event.type,
       id: event.event_id,
       occurred_at: DateTime.to_iso8601(event.occurred_at),
       data: event.payload
     }
+
+    case StoredEvent.about_event(event.payload) do
+      nil -> envelope
+      event_id -> Map.put(envelope, :event_id, event_id)
+    end
   end
 
   # The replays a Janus admin asked for the stream's consumer, each claimed

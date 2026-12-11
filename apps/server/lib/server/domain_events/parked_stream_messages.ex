@@ -226,7 +226,11 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp copy_outbox_row(position) do
     case Repo.one(outbox_row(position)) do
       %OutboxRow{} = row ->
-        {%{type: row.type, envelope_id: row.event_id, event_id: about_event(row.payload)}, []}
+        {%{
+           type: row.type,
+           envelope_id: row.event_id,
+           event_id: StoredEvent.about_event(row.payload)
+         }, []}
 
       nil ->
         {%{type: nil, envelope_id: nil, event_id: nil}, [:no_outbox_row]}
@@ -277,18 +281,6 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     from row in OutboxRow,
       where: row.transaction_id == ^position.transaction_id and row.sequence == ^position.sequence
   end
-
-  # Every payload about an Event names its EventId event_id, as a UUID
-  # string (see the *Data schemas of ServerWeb.Schemas). Only the written
-  # form counts: Ecto.UUID.cast/1 would take any 16 bytes as a raw UUID.
-  defp about_event(%{"event_id" => event_id}) when byte_size(event_id) == 36 do
-    case Ecto.UUID.cast(event_id) do
-      {:ok, event_id} -> event_id
-      :error -> nil
-    end
-  end
-
-  defp about_event(_payload), do: nil
 
   @doc """
   Asks for a replay of the parked stream message of `consumer` at

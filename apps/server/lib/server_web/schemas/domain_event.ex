@@ -74,6 +74,12 @@ defmodule ServerWeb.Schemas.DomainEvent do
           description:
             "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`."
         },
+        event_id: %Schema{
+          type: :string,
+          format: :uuid,
+          description:
+            "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload."
+        },
         occurred_at: %Schema{
           type: :string,
           format: :"date-time",
@@ -81,7 +87,7 @@ defmodule ServerWeb.Schemas.DomainEvent do
         },
         data: data_module
       },
-      required: [:type, :id, :occurred_at, :data],
+      required: [:type, :id, :event_id, :occurred_at, :data],
       additionalProperties: false
     }
   end

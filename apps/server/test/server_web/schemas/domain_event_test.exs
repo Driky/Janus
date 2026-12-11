@@ -98,12 +98,19 @@ defmodule ServerWeb.Schemas.DomainEventTest do
       # through unchanged.
       {:ok, expected_data} = OpenApiSpex.cast_value(data, data_schema, spec)
 
-      envelope = %{"type" => type, "id" => id, "occurred_at" => occurred_at, "data" => data}
+      envelope = %{
+        "type" => type,
+        "id" => id,
+        "event_id" => data["event_id"],
+        "occurred_at" => occurred_at,
+        "data" => data
+      }
 
       expected =
         struct!(variant."x-struct",
           type: type,
           id: id,
+          event_id: data["event_id"],
           occurred_at: expected_occurred_at,
           data: expected_data
         )
@@ -187,6 +194,7 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     %{
       "type" => "RosterChanged",
       "id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+      "event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
       "occurred_at" => "2026-12-05T10:00:00Z",
       "data" => %{"event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"}
     }

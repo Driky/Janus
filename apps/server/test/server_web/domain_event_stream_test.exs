@@ -403,6 +403,7 @@ defmodule ServerWeb.DomainEventStreamTest do
           "domain_event" => %{
             "type" => event.type,
             "id" => parked.event_id,
+            "event_id" => event.payload["event_id"],
             "occurred_at" => DateTime.to_iso8601(parked.occurred_at),
             "data" => event.payload
           }

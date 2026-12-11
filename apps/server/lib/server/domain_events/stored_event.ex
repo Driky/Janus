@@ -8,7 +8,9 @@ defmodule Server.DomainEvents.StoredEvent do
   `Server.DomainEvents.Contract` gave it, with string keys.
 
   Unlike `Server.DomainEvents.Published`, it carries no domain event struct:
-  a reader of the outbox only has what the row holds.
+  a reader of the outbox only has what the row holds. `about_event/1` reads
+  from its payload the Event it is about, the one place that rule lives,
+  for the stream's envelope and for the records that copy it.
   """
 
   @enforce_keys [:transaction_id, :sequence, :event_id, :type, :occurred_at, :payload]
@@ -22,4 +24,21 @@ defmodule Server.DomainEvents.StoredEvent do
           occurred_at: DateTime.t(),
           payload: map()
         }
+
+  @doc """
+  The Event a domain event's `payload` is about, its `event_id` as a UUID
+  string, or nil for a payload about no Event. Every payload about an Event
+  names its EventId `event_id`, as a UUID string (see the `*Data` schemas
+  of `ServerWeb.Schemas`). Only the written form counts: `Ecto.UUID.cast/1`
+  would take any 16 bytes as a raw UUID.
+  """
+  @spec about_event(map()) :: Ecto.UUID.t() | nil
+  def about_event(%{"event_id" => event_id}) when byte_size(event_id) == 36 do
+    case Ecto.UUID.cast(event_id) do
+      {:ok, event_id} -> event_id
+      :error -> nil
+    end
+  end
+
+  def about_event(_payload), do: nil
 end
