@@ -164,6 +164,25 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
            ]
   end
 
+  # A refusal that will not pass, such as a permission the bot lacks: the
+  # Person does not follow the post, and the critical handler's failure
+  # freezes the Event until the follow can be done.
+  test "fails with the mention's step when Discord refuses the mention for good" do
+    refusal = :missing_permissions
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+      {:error, refusal}
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:error, {:mention, refusal}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
