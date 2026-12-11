@@ -471,7 +471,10 @@ defmodule ServerWeb.EventController do
       {"The Person setting the place, and the place", "application/json", SetPlaceRequest,
        required: true},
     responses: [
-      ok: {"The event, with its place", "application/json", Event}
+      ok: {"The event, with its place", "application/json", Event},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse}
     ]
 
   # The web layer checks with Identity that the acting Person exists, then
@@ -485,8 +488,16 @@ defmodule ServerWeb.EventController do
       place: request.place
     }
 
-    {:ok, event} = Server.EventPlanning.set_place(input)
-    json(conn, EventBody.event(event))
+    case Server.EventPlanning.set_place(input) do
+      {:ok, event} -> json(conn, EventBody.event(event))
+      {:error, reason} -> place_not_set(conn, reason)
+    end
+  end
+
+  defp place_not_set(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
   end
 
   operation :record_forum_post,
