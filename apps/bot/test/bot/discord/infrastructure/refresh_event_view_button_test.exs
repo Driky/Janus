@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButtonTest do
   import Mox
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.RosterParticipant
@@ -150,6 +151,50 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButtonTest do
     assert_received {:followed_up, ^expected_message}
     assert log =~ expected_line
     refute log =~ "bad port"
+    assert ended == {:refused, :crashed}
+  end
+
+  # Drawing the tab is guarded like reading the view. A server that
+  # breaks the contract, answering a duration of 0 minutes, which the
+  # generated client does not check, makes the tab refuse the event.
+  test "says privately that the tab could not refresh, logs the crash and ends refused as crashed, when drawing the tab crashes" do
+    interaction = button_interaction(@custom_id)
+
+    unwritable = %{
+      view()
+      | event: %{
+          view().event
+          | mode: :fixed_date,
+            schedule: %EventSchedule{
+              starts_at: ~U[2099-12-12 18:00:00Z],
+              ends_at: ~U[2099-12-12 18:00:00Z],
+              time_zone: "Europe/Paris",
+              duration_minutes: 0
+            }
+        }
+    }
+
+    expected_message = %{content: OverviewTab.refresh_failure(:crashed), flags: 64}
+
+    expected_line =
+      "[error] Refreshing the overview tab of the button interaction 1300000000000000002 " <>
+        "crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
+      {:ok, unwritable}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert log =~ expected_line
     assert ended == {:refused, :crashed}
   end
 
