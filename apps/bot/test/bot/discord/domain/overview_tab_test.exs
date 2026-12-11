@@ -196,6 +196,36 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert Enum.find(card.fields, &(&1.name == "Place")) == expected_place_field
   end
 
+  # Discord refuses a message whose embed holds more than 6000 characters
+  # in its title, field names and values, and footer. With both roster
+  # groups at the 1024 characters a field takes, and the title and the
+  # place cut to theirs, the tab still fits.
+  test "stays within the 6000 characters Discord takes in an embed with every part at its longest" do
+    max_embed = 6000
+
+    roster =
+      for {status, number} <- Enum.zip(Stream.cycle(["going", "interested"]), 1..198) do
+        %RosterParticipant{
+          person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+          display_name: String.duplicate("e\u0301", 32) <> Integer.to_string(number),
+          discord_user_id: nil,
+          status: status
+        }
+      end
+
+    event = %{
+      event()
+      | title: String.duplicate("e\u0301\u0302\u0303", 100),
+        place: String.duplicate("a", 2000)
+    }
+
+    card = OverviewTab.card(view(%{event: event, participation_status: "going", roster: roster}))
+
+    parts = [card.title, card.footer] ++ Enum.flat_map(card.fields, &[&1.name, &1.value])
+
+    assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
+  end
+
   defp participant(person_id, discord_user_id, status) do
     %RosterParticipant{
       person_id: person_id,
