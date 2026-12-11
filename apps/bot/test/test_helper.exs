@@ -40,6 +40,10 @@ Mox.defmock(Bot.StreamCheckpointsMock, for: Bot.Discord.Infrastructure.StreamChe
 # stream messages, which the domain event stream's tests configure.
 Mox.defmock(Bot.ParkedStreamMessagesMock, for: Bot.Discord.Infrastructure.ParkedStreamMessages)
 
+# The server's freezing of an Event and holding back of its stream
+# messages, which the domain event stream's tests configure.
+Mox.defmock(Bot.FrozenEventsMock, for: Bot.Discord.Infrastructure.FrozenEvents)
+
 # Every test module that uses these mocks states its Mox mode in its first
 # setup, `setup :set_mox_private` or `setup :set_mox_global`, never relying
 # on the mode it finds. A module in global mode leaves Mox global, owned by

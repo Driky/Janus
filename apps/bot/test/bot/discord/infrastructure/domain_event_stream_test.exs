@@ -624,6 +624,42 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "a critical failure on a domain event about an Event" do
+    # The critical handler's one-time effect is missing: the server
+    # freezes the Event, holding back this stream message and every later
+    # one about it, and saves the checkpoint at it, so the stream moves its
+    # position without saving it again.
+    test "asks the server to freeze the Event with the error, and moves its position without saving it",
+         context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000004501")
+      position = "7421-45"
+      test_process = self()
+      gathering_id = event.event_id
+      stub(Bot.CriticalDomainEventHandlerMock, :critical?, fn -> true end)
+      stub(Bot.CriticalDomainEventHandlerMock, :handle_event, fn _event -> {:error, :refused} end)
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      expect(Bot.FrozenEventsMock, :freeze_event, fn "bot", ^position, ^gathering_id, error, _c ->
+        send(test_process, {:frozen, error})
+        :ok
+      end)
+
+      serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+      stream = start_stream(context, handlers: [Bot.CriticalDomainEventHandlerMock])
+
+      assert_receive {:frozen, error}, @network_wait
+      finish(context)
+      assert error =~ "The domain event handler Bot.CriticalDomainEventHandlerMock failed"
+      refute_received {:saved, _position}
+      assert :sys.get_state(stream).position == position
+    end
+  end
+
   describe "a message of an SSE event type it does not know" do
     # A later server may send another kind of message: the bot skips it,
     # as it skips a domain event type it does not know, and goes on.
@@ -2475,6 +2511,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       checkpoints: Bot.StreamCheckpointsMock,
       checkpoint_retry: @never,
       parked_stream_messages: Bot.ParkedStreamMessagesMock,
+      frozen_events: Bot.FrozenEventsMock,
+      # The test process gets the status card edits' marks, as casts.
+      status_card_edits: self(),
       crash_restart_delay: 0
     ]
 
