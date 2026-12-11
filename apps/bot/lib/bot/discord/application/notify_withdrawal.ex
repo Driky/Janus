@@ -9,6 +9,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   alias Bot.Discord.Application.Retry
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.WithdrawalNotice
 
@@ -74,11 +75,25 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
 
   defp notify_event(%{server: server} = ports, envelope_id, event_id, person_id) do
     case server.get_event(event_id, nil) do
+      {:ok, %Event{status: "cancelled"} = event} -> closed_for_good(ports, event, :cancelled)
+      {:ok, %Event{status: "done"} = event} -> closed_for_good(ports, event, :no_longer_open)
       {:ok, %Event{status: status}} when status in @no_longer_open -> {:ok, :no_longer_open}
       {:ok, %Event{} = event} -> name_participant(ports, envelope_id, event, person_id)
       {:error, :not_found} -> {:ok, :not_published}
       {:error, reason} -> {:error, {:read_event, reason}}
     end
+  end
+
+  # Nothing is posted on a cancelled or done event, whose post must stay
+  # closed and locked (`Event.post_closed_for_good?/1`). `nothing` is the
+  # outcome that says why.
+  defp closed_for_good(
+         %{posts: posts},
+         %Event{forum_post: %EventForumPost{post_id: post_id}},
+         nothing
+       ) do
+    {:ok, %ForumPost{archived?: true, locked?: true}} = posts.fetch_post(post_id)
+    {:ok, nothing}
   end
 
   defp name_participant(%{server: server} = ports, envelope_id, event, person_id) do
