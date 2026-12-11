@@ -53,6 +53,31 @@ defmodule Server.EventVersionGuardTest do
     assert_raise ExUnit.AssertionError, expected, &EventVersionGuard.check!/0
   end
 
+  # A command that advanced the row by more than it records, and paired
+  # its domain events so the last one takes the new version (a domain
+  # event counted, then filtered out): the highest version matches the
+  # row, but a version is missing for good, which a consumer would take
+  # for a gap.
+  test "reports an Event whose outbox rows' versions leave a gap below the highest" do
+    event = drafted!()
+    recorded_version = 3
+
+    expected =
+      ~r/#{event.id.value}: version 3 on its row, 3 the highest of its outbox rows \(2 rows/
+
+    {:ok, :recorded, _published} =
+      DomainEvents.transact(fn ->
+        Repo.query!("UPDATE event_planning.events SET version = version + 2 WHERE id = $1", [
+          Ecto.UUID.dump!(event.id.value)
+        ])
+
+        {:ok, :recorded,
+         [VersionedDomainEvent.new(%RosterChanged{event_id: event.id}, recorded_version)]}
+      end)
+
+    assert_raise ExUnit.AssertionError, expected, &EventVersionGuard.check!/0
+  end
+
   defp drafted! do
     {event, event_drafted} =
       Event.draft(
