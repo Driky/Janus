@@ -17,11 +17,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     type, the envelope ID and the Event it is about, its payload's
     `event_id`), since the row can go once the record is closed, and the
     error and crash count that parked it. A position parked before opens
-    again. A held stream message stays held, in its frozen Event's queue,
-    with the crashes and their error; when it is the head and its frozen
-    Event has no next retry (its replay, which the parking drops, was in
-    flight), the next retry is set, as after a failed one. It returns the record and what is worth a warning about the
-    parking (`t:notice/0`): `announce_parked/2`, once the transaction has
+    again. A held stream message of a frozen Event stays held, in its
+    frozen Event's queue, with the crashes and their error; when it is the
+    head and its frozen Event has no next retry (its replay, which the
+    parking drops, was in flight), the next retry is set, as after a
+    failed one. One held for an Event that resumed since turns
+    a crash record, held for nothing. It returns the record and what is
+    worth a warning about the parking (`t:notice/0`): `announce_parked/2`, once the transaction has
     committed, logs those warnings and an error, and emits
     `[:server, :domain_events, :stream_message, :parked]`.
   - **List** (`list/1`): the records still open or replaying, or every
@@ -60,6 +62,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   alias Server.DomainEvents.{
     Announcer,
     ClaimedReplay,
+    FrozenEventRow,
     FrozenEvents,
     OutboxRow,
     ParkedStreamMessageRow,
@@ -133,7 +136,8 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     # A crash on a stream message held back already (the consumer crashed
     # as it held it, or on its replay) touches its frozen Event, which is
     # locked first, as every write touching one does. The record stays
-    # held, in its frozen Event's queue, with the crashes and their error.
+    # held, in its frozen Event's queue, with the crashes and their error,
+    # while that Event is frozen (held_or_crash/1).
     frozen = FrozenEvents.lock_of_held(consumer, position)
     {copied, outbox_notices} = copy_outbox_row(position)
     parked_before = lock_parked(consumer, position)
@@ -156,7 +160,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
     parked =
       Repo.insert!(row,
-        on_conflict: [set: reopened(row, copied, parked_before)],
+        on_conflict: [set: held_or_crash(frozen) ++ reopened(row, copied, parked_before)],
         conflict_target: [:consumer, :transaction_id, :sequence],
         returning: true
       )
@@ -280,6 +284,14 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     event = if parked.event_id, do: "about Event #{parked.event_id}", else: "about no Event"
     "#{type}, #{envelope}, #{event}"
   end
+
+  # A record held for a frozen Event that is frozen still stays held for
+  # it. One held for a frozen Event that resumed since (a consumer read it
+  # again once its checkpoint was cleared, or a restore brought an older
+  # one back) is held for nothing any more: it is parked as any crash is,
+  # for a Janus admin to replay or dismiss.
+  defp held_or_crash(%FrozenEventRow{}), do: []
+  defp held_or_crash(nil = _frozen), do: [reason: "crash", frozen_event_id: nil]
 
   # A position parked before (a restore brought the consumer's checkpoint
   # back before it, or it crashed again once dismissed) keeps its one
