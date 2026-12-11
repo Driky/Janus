@@ -844,6 +844,45 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "an event: resumed message" do
+    # Every stream message held back for the Event was handled or
+    # dismissed: the stream forgets it was frozen, and has its status card
+    # redrawn, which nothing else would do. It moves no position.
+    test "forgets the Event was frozen and has its status card redrawn, moving no position",
+         context do
+      held = roster_changed("0193f1a2-0000-7000-8000-000000004701")
+      held_position = "7421-81"
+      gathering_id = held.event_id
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      stub(Bot.FrozenEventsMock, :hold_stream_message, fn "bot", _position, _id, _c ->
+        {:ok, :held}
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           "event: held\n" <> message(held_position, roster_changed_json(held.id)),
+           "event: resumed\ndata: " <> JSON.encode!(%{"event_id" => gathering_id}) <> "\n\n"
+         ]}
+      ])
+
+      stream = start_stream(context, [])
+
+      assert_receive {:"$gen_cast", {:mark, ^gathering_id}}, @network_wait
+      finish(context)
+      refute_received {:saved, _position}
+
+      assert {:sys.get_state(stream).position, :sys.get_state(stream).frozen} ==
+               {held_position, MapSet.new()}
+    end
+  end
+
   describe "a message of an SSE event type it does not know" do
     # A later server may send another kind of message: the bot skips it,
     # as it skips a domain event type it does not know, and goes on.
