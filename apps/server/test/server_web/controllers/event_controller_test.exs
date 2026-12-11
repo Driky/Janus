@@ -1537,6 +1537,28 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @cancel_operation_id)
   end
 
+  for {label, acting_person_id} <- [
+        {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
+        {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
+      ] do
+    test "POST /api/events/:event_id/cancel answers the 422 the API spec describes to an acting Person ID that #{label}",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      expected_pointers = ["/acting_person_id"]
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/cancel",
+          cancel_request(unquote(acting_person_id))
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert {Enum.map(fields, & &1["pointer"]), cancelled_count()} == {expected_pointers, 0}
+      assert_operation_response(conn, @cancel_operation_id)
+    end
+  end
+
   defp put_json(conn, path, request) do
     conn
     |> put_req_header("content-type", "application/json")
