@@ -1308,19 +1308,44 @@ defmodule Server.DomainEvents.FrozenEvents do
     }
 
     Repo.insert!(row,
-      on_conflict: [set: [updated_at: now] ++ cause_found(cause)],
+      on_conflict: found(cause, now),
       conflict_target: {:unsafe_fragment, "(consumer, event_id) WHERE status = 'frozen'"},
       returning: true
     )
   end
 
+  # A critical failure of an Event frozen for order makes it one frozen
+  # after a critical failure, whose next retry waits the first delay, as
+  # any critical failure's does, rather than the "at once" of the freeze
+  # for order; a replay in flight (no next retry) sets it at its outcome.
+  # An Event frozen after a critical failure already keeps its schedule.
+  defp found(@critical_failure, now) do
+    first_retry_at = first_retry_at(@critical_failure, now)
+
+    from frozen in FrozenEventRow,
+      update: [
+        set: [
+          updated_at: ^now,
+          cause: ^@critical_failure,
+          next_retry_at:
+            fragment(
+              "CASE WHEN ? = ? AND ? IS NOT NULL THEN ? ELSE ? END",
+              frozen.cause,
+              ^@out_of_order,
+              frozen.next_retry_at,
+              type(^first_retry_at, :utc_datetime_usec),
+              frozen.next_retry_at
+            )
+        ]
+      ]
+  end
+
+  defp found(@out_of_order, now), do: [set: [updated_at: now]]
+
   defp first_retry_at(@critical_failure, now),
     do: DateTime.add(now, setting(:first_retry_delay), :millisecond)
 
   defp first_retry_at(@out_of_order, now), do: now
-
-  defp cause_found(@critical_failure), do: [cause: @critical_failure]
-  defp cause_found(@out_of_order), do: []
 
   defp setting(:first_retry_delay), do: setting(:first_retry_delay, @default_first_retry_delay)
   defp setting(:max_retry_delay), do: setting(:max_retry_delay, @default_max_retry_delay)
