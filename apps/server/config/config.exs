@@ -80,6 +80,12 @@ config :janus_server, Server.EventPlanning.Infrastructure.TookPlaceScheduler,
 # moves past it, and a Janus admin lists, replays or dismisses it.
 config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 
+# The schedule of the retries of a frozen Event's head
+# (Server.DomainEvents.FrozenEvents), in milliseconds unless said
+# otherwise:
+# - first_retry_delay: the first retry this long after the freeze.
+config :janus_server, Server.DomainEvents.FrozenEvents, first_retry_delay: :timer.seconds(30)
+
 # Where Server.DomainEvents.ParkedStreamMessages learns which domain event
 # types the stream sends, so that it never replays any other: a module
 # whose types/0 lists them, the DomainEvent schema of the API. Wired here,
