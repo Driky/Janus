@@ -30,13 +30,17 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     "time_zone" => "Europe/Paris"
   }
 
-  # The forms whose submission is drafted: the New event form, and the
-  # same form opened by Draft again, tied to the draft it is prefilled
-  # from. Each row: the form, its custom ID, and the custom ID of the Try
-  # again on a reply for an event it did not draft, which opens it again.
+  # The forms whose submission is drafted: the New event form, which
+  # drafts a fixed date, the Call for interest form, and the New event
+  # form opened by Draft again, tied to the draft it is prefilled from.
+  # Each row: the form, its custom ID, the custom ID of the Try again on a
+  # reply for an event it did not draft, which opens it again, and the
+  # failure of a duration typed with no start, which a fixed date cannot
+  # read and a call for interest's tentative date misses.
   @forms [
-    {"New event", "draft_event", "draft_event"},
-    {"Draft again", "draft_again:#{@draft_id}", "draft_again:#{@draft_id}"}
+    {"New event", "draft_event", "draft_event", :invalid_start},
+    {"Call for interest", "draft_call_for_interest", "draft_call_for_interest", :missing_start},
+    {"Draft again", "draft_again:#{@draft_id}", "draft_again:#{@draft_id}", :invalid_start}
   ]
 
   # Each way a submission drafts no event: how it comes about, the failure
@@ -46,7 +50,6 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     {"the Person could not be resolved", :person_unresolved, :person_unresolved,
      :person_unresolved},
     {"resolving the Person crashed", :resolution_crashed, :crashed, :crashed},
-    {"the start is empty", :no_start, :invalid_start, :invalid_start},
     {"the start cannot be read", :unreadable_start, :invalid_start, :invalid_start},
     {"the duration cannot be read", :unreadable_duration, :invalid_duration, :invalid_duration},
     {"a start comes with no duration", :no_duration, :missing_duration, :missing_duration},
@@ -99,7 +102,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # Draft again form is the New event form under another custom ID: its
   # submission drafts a new event, under its own key, as a New event
   # submission does.
-  for {form, custom_id, _try_again_id} <- @forms do
+  for {form, custom_id, _try_again_id, _no_start} <- @forms do
     test "drafts the event of a #{form} submission for the acting Person, under the submission's key, edits the reply into its setup card and ends done" do
       interaction = modal_submit_interaction(unquote(custom_id), @submitted)
       expected_key = "discord-interaction:#{interaction.id}"
@@ -124,14 +127,43 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     end
   end
 
+  # The Call for interest form drafts a call for interest, with no date
+  # when its start and duration are left empty, the prefilled zone left
+  # aside.
+  test "drafts a call for interest with no date from a Call for interest submission with no start and no duration" do
+    submitted = %{@submitted | "start" => "", "duration" => ""}
+    interaction = modal_submit_interaction("draft_call_for_interest", submitted)
+    test_pid = self()
+
+    expected_draft = %{
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      mode: :call_for_interest,
+      schedule: nil
+    }
+
+    expect(Bot.ServerMock, :draft_event, fn request ->
+      send(test_pid, {:drafted, request.draft})
+      {:ok, drafted_event()}
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:drafted, ^expected_draft}
+    assert ended == :done
+  end
+
   # Each failure edits the reply into what happened and what to do, with a
   # Try again button that opens the form submitted again: Discord cannot
   # open a form in answer to a form. A Draft again form's is the Draft
   # again button of its draft, which opens the form prefilled from it
   # again, not the New event form with only a zone. What was typed is lost
   # either way: a custom ID cannot carry it.
-  for {form, custom_id, try_again_id} <- @forms,
-      {label, arrangement, expected_failure, reason} <- @failures do
+  for {form, custom_id, try_again_id, no_start} <- @forms,
+      {label, arrangement, expected_failure, reason} <-
+        [{"a duration comes with no start", :no_start, no_start, no_start} | @failures] do
     test "edits the reply to a #{form} submission into what happened and a Try again button that opens it again, and ends refused, when #{label}" do
       expected_edit = %{
         content: DraftEventReply.failure(unquote(Macro.escape(expected_failure))),
@@ -168,7 +200,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # the bot still ends in a reply, with the Try again of the form
   # submitted, and the crash is logged without the arguments its stack
   # frames carry.
-  for {form, custom_id, try_again_id} <- @forms do
+  for {form, custom_id, try_again_id, _no_start} <- @forms do
     test "edits the reply to a #{form} submission into the crash reply and a Try again button that opens it again, logs the crash and ends refused as crashed, when drafting crashes" do
       expected_edit = %{
         content: DraftEventReply.failure(:crashed),
@@ -212,7 +244,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # server that breaks the contract, answering a duration of 0 minutes,
   # which the generated client does not check, makes the card refuse the
   # event.
-  for {form, custom_id, _try_again_id} <- @forms do
+  for {form, custom_id, _try_again_id, _no_start} <- @forms do
     test "edits the reply to a #{form} submission into saying the event was drafted, with no Try again, logs the crash and ends done, when drawing the card crashes" do
       unwritable = %{
         drafted_event()
