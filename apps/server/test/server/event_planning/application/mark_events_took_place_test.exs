@@ -130,6 +130,37 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
     end
   end
 
+  # A start stored with a fraction of a second, as SQL, a migration or a
+  # backfill could write, while the event's record reads whole seconds:
+  # the run must read on from the end Postgres stored and ordered by, not
+  # one rebuilt from the event read, which would fall before it and read
+  # the same event again, batch after batch. The mark, conditional on the
+  # date read, skips the event, which stays scheduled. The run is waited
+  # for a moment, not for ever.
+  test "ends a run over an event whose stored start has a fraction of a second, leaving it scheduled" do
+    batch_size = 1
+    wait = 2_000
+    fraction = 0.5
+    event = publish!()
+    after_its_end = DateTime.add(@ends_at, 1, :second)
+
+    Repo.query!(
+      "UPDATE event_planning.events " <>
+        "SET starts_at = starts_at + make_interval(secs => $1) WHERE id = $2",
+      [fraction, Ecto.UUID.dump!(event.id.value)]
+    )
+
+    run =
+      Task.async(fn ->
+        MarkEventsTookPlace.run(EctoEventRepository, after_its_end, batch_size)
+      end)
+
+    outcome = Task.yield(run, wait) || Task.shutdown(run, :brutal_kill)
+
+    assert outcome == {:ok, %{marked: 0, failed: []}}
+    assert stored_status(event) == :scheduled
+  end
+
   # Only a scheduled event is marked, once its end has passed: one under
   # way has not taken place yet, a tentative date says nothing, a draft
   # was never published and a cancelled event is off.
