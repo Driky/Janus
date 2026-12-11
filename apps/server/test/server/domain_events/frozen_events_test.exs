@@ -608,6 +608,28 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {"replaying", FrozenEvents.resume()}
     end
 
+    # A lagging overlapping bot holds a stream message of the Event below
+    # the one replaying, which becomes the head: once it closes, the replay
+    # in flight is left to its outcome, which goes on with the resume.
+    test "asks for no replay when the next held stream message is replaying already" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      below = record!(gathering_id)
+      failed = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, failed, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      {:ok, :held} = FrozenEvents.hold(consumer, below, gathering_id)
+
+      answer = ParkedStreamMessages.dismiss(consumer, below, @janus_admin, @reason)
+
+      replaying =
+        Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: failed.sequence)
+
+      assert {elem(answer, 0), replaying.status, replaying.replays, replaying.replay_requested_by,
+              Repo.get!(FrozenEventRow, frozen.id).status} ==
+               {:ok, "replaying", 1, FrozenEvents.automatic_retry(), "frozen"}
+    end
+
     test "resumes the frozen Event when its head was the last held record" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
