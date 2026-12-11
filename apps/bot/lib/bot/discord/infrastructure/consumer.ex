@@ -67,6 +67,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   @application_command 2
   @message_component 3
   @button 2
+  @application_command_autocomplete 4
   @modal_submit 5
 
   # Each slash command's handler. The bot registers exactly these commands,
@@ -124,6 +125,21 @@ defmodule Bot.Discord.Infrastructure.Consumer do
       case Enum.find(@command_handlers, &handles?(&1.definition(), interaction.data)) do
         nil -> log_unhandled_command(interaction)
         handler -> InteractionHandling.run_command(handler, interaction, name)
+      end
+    end)
+  end
+
+  # An autocomplete goes to the handler of the command it is for, found as
+  # a command's is, which answers it with its choices.
+  def handle_event(
+        {:INTERACTION_CREATE,
+         %Interaction{type: @application_command_autocomplete, data: %{name: name}} =
+           interaction, _ws_state}
+      ) do
+    InteractionLog.run(interaction, fn ->
+      case Enum.find(@command_handlers, &handles?(&1.definition(), interaction.data)) do
+        nil -> log_unhandled_command(interaction)
+        handler -> InteractionHandling.run_autocomplete(handler, interaction, name)
       end
     end)
   end

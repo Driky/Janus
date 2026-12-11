@@ -53,7 +53,8 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
             type: 3,
             name: "name",
             description: "The event's name: pick one of the suggestions",
-            required: true
+            required: true,
+            autocomplete: true
           }
         ]
       }
@@ -82,6 +83,15 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
       &read_here(EventChoice.picked_event_id(name), server_id, &1),
       {EventChoice.no_such_event(), :no_such_event}
     )
+  end
+
+  @impl CommandHandler
+  def autocomplete(%{data: %{options: [%{name: "view", options: options}]}} = interaction) do
+    %{value: typed} = Enum.find(options, & &1.focused)
+    %{user_id: user_id, server_id: server_id} = ActingMember.ids(interaction)
+    {:ok, entries} = server().find_events_by_name(user_id, server_id, typed)
+    choices = Enum.map(entries, &EventChoice.choice/1)
+    {:answered, %{type: 8, data: %{choices: choices}}, :done}
   end
 
   # The command opens an event of the Discord server it runs in only: one
