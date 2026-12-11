@@ -108,11 +108,10 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # and before that run closed it: the event is read again once the edits
   # are done, whatever the clearing answered.
   defp read_again(%{server: server}, %Event{event_id: event_id}, followed) do
-    {:ok, event} = server.get_event(event_id, nil)
-
-    case event do
-      %Event{status: "cancelled"} -> {:cancelled_since, followed}
-      %Event{} -> followed
+    case server.get_event(event_id, nil) do
+      {:ok, %Event{status: "cancelled"}} -> {:cancelled_since, followed}
+      {:ok, %Event{}} -> followed
+      {:error, reason} -> {:error, {:read_event, reason}}
     end
   end
 
