@@ -139,9 +139,14 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     id = String.to_integer(post_id)
 
     id
-    |> discord_api().edit_message(id, %{content: content, allowed_mentions: {:users, mentions}})
+    |> discord_api().edit_message(id, %{content: content, allowed_mentions: resolved(mentions)})
     |> written()
   end
+
+  # Nostrum's forms of Discord's allowed mentions: `{:users, ids}` is
+  # `users: ids`, and `:none` is `parse: []`, which resolves none.
+  defp resolved([]), do: :none
+  defp resolved(user_ids), do: {:users, user_ids}
 
   @impl true
   def edit_post(post_id, title, tag_ids),
