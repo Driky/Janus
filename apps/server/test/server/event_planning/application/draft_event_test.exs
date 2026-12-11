@@ -571,7 +571,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     } do
       expected_error =
         {:invalid, [:drafted_again_from],
-         "no draft you organize has this ID: draft again from one of your own"}
+         "no event you organize has this ID: draft again from one of your own"}
 
       drafted_again_from = source_id(unquote(source))
       event_count = Repo.aggregate(EventRecord, :count)
