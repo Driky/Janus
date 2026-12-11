@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.EventPublishedHandler
   alias Janus.Client.EventPublished
   alias Janus.Client.EventPublishedData
@@ -66,6 +67,37 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
   # needs a click on its Interested button.
   test "is critical, so its failure freezes the Event" do
     assert EventPublishedHandler.critical?()
+  end
+
+  # A lasting cause, such as a tag renamed, heals on the server's next
+  # retry once /setup is run again, so the dispatcher hands the failure on
+  # for the stream to freeze the Event, rather than move past it.
+  test "has the dispatcher return a critical failure naming it when the draw fails" do
+    untagged_forum = %{forum() | available_tags: []}
+    position = "7421-31"
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    expected_error =
+      "The domain event handler Bot.Discord.Infrastructure.EventPublishedHandler failed on " <>
+        "EventPublished #{event_published().id} (position #{position}): " <>
+        "it returned {:error, {:tag_missing, a binary}}"
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    {result, _log} =
+      with_log(fn ->
+        DomainEventDispatcher.dispatch(event_published(), position,
+          handlers: [EventPublishedHandler],
+          task_supervisor: task_supervisor,
+          timeout: 15_000
+        )
+      end)
+
+    assert result == {:critical_failure, expected_error}
   end
 
   # The stream hands every domain event to every handler.
