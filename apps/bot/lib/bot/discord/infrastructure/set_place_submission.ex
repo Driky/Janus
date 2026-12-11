@@ -1,0 +1,38 @@
+defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
+  @moduledoc """
+  The handler of a submitted Set place form (`set_place:<event_id>`, see
+  `Bot.Discord.Domain.PlaceForm`).
+  """
+
+  @behaviour Bot.Discord.Infrastructure.ModalHandler
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.PlaceForm
+  alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.SetupCardMessage
+
+  @impl Bot.Discord.Infrastructure.ModalHandler
+  def acknowledgement(_interaction, _form_id), do: {:answer_later, %{type: 6}}
+
+  @impl Bot.Discord.Infrastructure.ModalHandler
+  def handle(interaction, form_id, {:resolved, _member, person}) do
+    request = %{person_id: person.person_id, place: PlaceForm.read(submitted(interaction))}
+    {:ok, event} = server().set_place(ButtonId.event_id(form_id), request)
+    edit = event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()
+    {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
+    :done
+  end
+
+  # What the member typed, by each text input's custom ID: Discord hands a
+  # form back as action rows of one text input each.
+  defp submitted(interaction) do
+    for row <- interaction.data.components || [],
+        input <- row.components || [],
+        into: %{},
+        do: {input.custom_id, input.value || ""}
+  end
+
+  defp server, do: Application.fetch_env!(:bot, :server)
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+end

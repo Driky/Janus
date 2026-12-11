@@ -17,11 +17,13 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   """
 
   alias Bot.Discord.Domain.DraftEventForm
+  alias Bot.Discord.Domain.PlaceForm
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.DraftEventSubmission
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.ModalHandler
+  alias Bot.Discord.Infrastructure.SetPlaceSubmission
   alias Nostrum.Struct.Interaction
 
   @typedoc "Which `ModalHandler` answers the submissions of each action, and its tie to an event."
@@ -35,7 +37,8 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
     DraftEventForm.action(:fixed_date) => {DraftEventSubmission, :no_event},
     DraftEventForm.action(:call_for_interest) => {DraftEventSubmission, :no_event},
     DraftEventForm.draft_again_action(:fixed_date) => {DraftEventSubmission, :event},
-    DraftEventForm.draft_again_action(:call_for_interest) => {DraftEventSubmission, :event}
+    DraftEventForm.draft_again_action(:call_for_interest) => {DraftEventSubmission, :event},
+    PlaceForm.action() => {SetPlaceSubmission, :event}
   }
 
   # Every handler is a ModalHandler, checked once every module is

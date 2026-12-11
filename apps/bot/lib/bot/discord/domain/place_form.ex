@@ -20,6 +20,10 @@ defmodule Bot.Discord.Domain.PlaceForm do
   # and the server's bound on a place.
   @max_length 1024
 
+  @doc "The action of the Set place form, tied to the event. Never renamed."
+  @spec action() :: String.t()
+  def action, do: @action
+
   @doc """
   The form that sets the place of the event `event_id`. Its field is not
   prefilled: the setup card it opens from shows the place.
