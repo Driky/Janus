@@ -32,8 +32,11 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   Stores a new participation and the domain events declaring it recorded,
   all or nothing. Refused when the Person already has a participation in
   the event, which happens when two declarations race: nothing is stored
-  then, and the caller reads the one stored first.
+  then, and the caller reads the one stored first. Refused too when the
+  event, as stored when the participation is, no longer takes interest
+  (`:no_longer_open`), which happens when it was cancelled after the caller
+  read it: nothing is stored then either.
   """
   @callback add(Participation.t(), [InterestDeclared.t() | RosterChanged.t()]) ::
-              :ok | {:error, :participation_exists}
+              :ok | {:error, :participation_exists | :no_longer_open}
 end

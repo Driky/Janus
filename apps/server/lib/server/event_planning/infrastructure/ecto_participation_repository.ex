@@ -13,8 +13,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
 
   alias Server.DomainEvents
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.EventStatus
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.Infrastructure.ParticipationRecord
   alias Server.Repo
 
@@ -65,7 +67,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   # catching the unique violation keeps the transaction usable until the
   # rollback.
   @impl true
-  @spec add(Participation.t(), [struct()]) :: :ok | {:error, :participation_exists}
+  @spec add(Participation.t(), [struct()]) ::
+          :ok | {:error, :participation_exists | :no_longer_open}
   def add(%Participation{} = participation, events) do
     now = DateTime.utc_now()
 
@@ -79,19 +82,40 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
 
     result =
       DomainEvents.transact(fn ->
-        case Repo.insert_all(ParticipationRecord, [row],
-               on_conflict: :nothing,
-               conflict_target: [:event_id, :person_id]
-             ) do
-          {1, nil} -> {:ok, :stored, events}
-          {0, nil} -> {:error, :participation_exists}
+        if takes_interest?(participation.event_id) do
+          case Repo.insert_all(ParticipationRecord, [row],
+                 on_conflict: :nothing,
+                 conflict_target: [:event_id, :person_id]
+               ) do
+            {1, nil} -> {:ok, :stored, events}
+            {0, nil} -> {:error, :participation_exists}
+          end
+        else
+          {:error, :no_longer_open}
         end
       end)
 
     case result do
       {:ok, :stored, _published} -> :ok
-      {:error, :participation_exists} -> {:error, :participation_exists}
+      {:error, reason} -> {:error, reason}
     end
+  end
+
+  # The event's status, read in the transaction that stores the
+  # participation, its row locked FOR SHARE until the transaction ends: a
+  # cancel, which updates the row, waits for this transaction, or this one
+  # for the cancel's, so a participation never lands on an event that no
+  # longer takes interest, whatever the use case read before.
+  defp takes_interest?(%EventId{value: event_id}) do
+    status =
+      Repo.one(
+        from event in EventRecord,
+          where: event.id == ^event_id,
+          lock: "FOR SHARE",
+          select: event.status
+      )
+
+    status in EventStatus.taking_interest()
   end
 
   # Stored values passed the domain's rules when they were written, so they

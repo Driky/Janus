@@ -151,15 +151,11 @@ defmodule Server.EventPlanning.Domain.Event do
   (`:no_longer_open`).
   """
   @spec takes_interest(t()) :: :ok | {:error, :not_published | :no_longer_open}
-  def takes_interest(%__MODULE__{status: status})
-      when status in [:gauging_interest, :picking_a_date, :scheduled],
-      do: :ok
-
   def takes_interest(%__MODULE__{status: :draft}), do: {:error, :not_published}
 
-  def takes_interest(%__MODULE__{status: status})
-      when status in [:took_place, :settling_up, :done, :cancelled],
-      do: {:error, :no_longer_open}
+  def takes_interest(%__MODULE__{status: status}) do
+    if status in EventStatus.taking_interest(), do: :ok, else: {:error, :no_longer_open}
+  end
 
   @doc """
   Cancels `event` for `acting_person_id`, and the `EventCancelled` it

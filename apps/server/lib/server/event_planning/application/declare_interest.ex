@@ -21,14 +21,11 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   acting Person's ID is trusted to be a PersonId.
 
   The event's status is read, and checked, before the participation
-  repository's transaction opens. A status change past Scheduled (a
-  cancel, the event taking place) committed in between would let an
-  Interested participation and its domain events land on an event that
-  no longer takes interest. Nothing can do that today, since no
-  transition past Scheduled exists. The change that adds one must check
-  the status inside the transaction that stores the participation, for
-  example by locking the event's row `FOR SHARE` in the participation
-  repository's transaction, or by an insert conditional on the status.
+  repository's transaction opens, and checked again inside it, under a
+  lock on the event's row: a status change past Scheduled (a cancel, the
+  event taking place) committed in between refuses the declaration as no
+  longer open, so an Interested participation and its domain events never
+  land on an event that no longer takes interest.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -50,8 +47,8 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   def run(events, participations, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
-    # Read outside the transaction that stores the participation: safe only
-    # while no transition past Scheduled exists (see the moduledoc).
+    # Read outside the transaction that stores the participation, which
+    # checks the status again (see the moduledoc).
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
@@ -96,6 +93,10 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
 
       {:error, :participation_exists} ->
         participations.fetch(participation.event_id, participation.person_id)
+
+      # The event was cancelled, or took place, since it was read.
+      {:error, :no_longer_open} ->
+        {:error, :no_longer_open}
     end
   end
 end
