@@ -117,6 +117,24 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert card.picker == expected_picker
   end
 
+  for {label, fields, expected_description} <- [
+        {"a call for interest's date as tentative",
+         %{status: "gauging_interest", mode: :call_for_interest},
+         "Sat 12 Dec 2026 (tentative) · Gauging interest"},
+        {"an event with no start yet as having no date",
+         %{status: "gauging_interest", mode: :call_for_interest, schedule: nil},
+         "No date yet · Gauging interest"}
+      ] do
+    test "describes in its option #{label}" do
+      expected_description = unquote(expected_description)
+
+      %{picker: %{options: [option]}} =
+        EventList.card(page([entry(unquote(Macro.escape(fields)))]), :first)
+
+      assert option.description == expected_description
+    end
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
