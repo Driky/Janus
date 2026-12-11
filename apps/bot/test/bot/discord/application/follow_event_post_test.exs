@@ -265,6 +265,31 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
              {:error, {:post_gone, @post_id}}
   end
 
+  # The Person follows from the mention on, so a refused clearing does not
+  # undo it, and the Event is not frozen over it: the status card redraw
+  # of the RosterChanged recorded after InterestDeclared sends an empty
+  # text, which clears the mention. The caller logs what was left.
+  test "reports the mention left on the card when Discord refuses to edit it away, the Person following" do
+    refusal = {:discord_unavailable, :timeout}
+    mention = %{content: "<@#{@discord_user_id}>", mentions: [@discord_user_id]}
+    cleared = %{content: "", mentions: []}
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, ^mention -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, ^cleared ->
+      {:error, refusal}
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+             {:ok, {:mention_left, @post_id, refusal}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
