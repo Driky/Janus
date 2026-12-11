@@ -85,6 +85,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.SetPlaceRequest
   alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ValidationErrorResponse
+  alias Janus.Client.WithdrawParticipationConflict
   alias Janus.Client.WithdrawParticipationRequest
 
   @ping_call %{action: "Ping to the server", response: "PingResponse"}
@@ -827,7 +828,12 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @doc """
   Withdraws a participant like `withdraw_participation/2`, giving up after
-  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. A
+  failure is logged. The call is never tried again: a timeout, a lost
+  connection or a 5xx may come after the server committed it, and a retry
+  could then land after a newer answer of the same member, a click on
+  Interested, and make them Withdrawn again. Such a failure is
+  `:unavailable`, and the member's next click is their latest answer.
   """
   @spec withdraw_participation(String.t(), String.t(), pos_integer(), keyword()) ::
           :ok | {:error, Server.withdraw_participation_failure()}
@@ -835,9 +841,35 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     options = operation_options(timeout_ms, client_options)
     body = %WithdrawParticipationRequest{acting_person_id: person_id}
 
-    {:ok, _participation} = Operations.withdraw_participation(event_id, body, options)
-    :ok
+    case Operations.withdraw_participation(event_id, body, options) do
+      {:ok, _participation} ->
+        :ok
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Withdrawing Person #{person_id} from event #{event_id}",
+          response: "Participation"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, withdraw_participation_failure(reason, details)}
+    end
   end
+
+  # The 409 says why the Person cannot withdraw, machine readably; a 409
+  # without that reason, which the spec does not describe, is refused
+  # otherwise.
+  defp withdraw_participation_failure(
+         {:error_response, 409},
+         %WithdrawParticipationConflict{errors: %{reason: reason}}
+       ),
+       do: withdraw_conflict(reason)
+
+  defp withdraw_participation_failure(reason, _details), do: read_failure(reason)
+
+  defp withdraw_conflict("not_published"), do: :not_published
+  defp withdraw_conflict("no_longer_open"), do: :no_longer_open
+  defp withdraw_conflict("not_on_roster"), do: :not_on_roster
 
   @impl true
   def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)
