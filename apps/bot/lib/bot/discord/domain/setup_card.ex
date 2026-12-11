@@ -63,6 +63,10 @@ defmodule Bot.Discord.Domain.SetupCard do
   @confirm_cancel "confirm_cancel_event"
   @keep "keep_event"
 
+  # The statuses an event can be cancelled from: every one before Took
+  # place, as the server's rule has it.
+  @cancellable ["draft", "gauging_interest", "picking_a_date", "scheduled"]
+
   @doc "The action of the Refresh button, tied to the event. Never renamed."
   @spec refresh_action() :: String.t()
   def refresh_action, do: @refresh
@@ -165,11 +169,14 @@ defmodule Bot.Discord.Domain.SetupCard do
   @doc """
   Whether `event` can still be cancelled, as a setup card drawn earlier
   may offer Cancel event after it moved on: every status before Took
-  place can; one cancelled already cannot (`:already_cancelled`).
+  place can, the ones the card offers Cancel event on; one cancelled
+  already cannot (`:already_cancelled`), nor one that took place, is
+  settling up or done (`:already_took_place`).
   """
-  @spec cancellable(Event.t()) :: :ok | {:error, :already_cancelled}
+  @spec cancellable(Event.t()) :: :ok | {:error, :already_cancelled | :already_took_place}
+  def cancellable(%Event{status: status}) when status in @cancellable, do: :ok
   def cancellable(%Event{status: "cancelled"}), do: {:error, :already_cancelled}
-  def cancellable(%Event{}), do: :ok
+  def cancellable(%Event{}), do: {:error, :already_took_place}
 
   @doc "What the organizer is told, privately, when they keep the event after all."
   @spec kept() :: String.t()
@@ -376,7 +383,7 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   # Cancelled is reachable from any status before Took place.
   defp controls(%Event{status: status, event_id: event_id}, _now)
-       when status in ["gauging_interest", "picking_a_date", "scheduled"],
+       when status in @cancellable,
        do: [control("Refresh", @refresh, event_id), cancel_control(event_id)]
 
   defp controls(%Event{event_id: event_id}, _now), do: [control("Refresh", @refresh, event_id)]

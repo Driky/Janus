@@ -50,7 +50,8 @@ defmodule Bot.Discord.Infrastructure.CancelEventButton do
           {:refused, :not_found}
         )
 
-      {:error, reason} when reason in [:already_cancelled, :unavailable, :rejected, :crashed] ->
+      {:error, reason}
+      when reason in [:already_cancelled, :already_took_place, :unavailable, :rejected, :crashed] ->
         say_not_cancelled(interaction, reason)
     end
   end
