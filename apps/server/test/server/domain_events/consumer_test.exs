@@ -35,6 +35,21 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       assert ConsumerPositions.fetch(consumer) == {:ok, Position.of(last)}
     end
+
+    # A backlog is read a batch at a time, never loaded whole.
+    test "reads batch after batch until one comes back short" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["Bring the tent", "Bring the stove", "Bring the map"]
+      batch_size = 2
+      :ok = ConsumerPositions.save(consumer, Feed.last_position())
+      {:ok, _note_ids, published} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+      expected = Enum.map(published, & &1.event_id)
+
+      _outcome = Consumer.catch_up(consumer, ConsumerSpy, batch_size: batch_size)
+
+      assert handled() == expected
+    end
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
