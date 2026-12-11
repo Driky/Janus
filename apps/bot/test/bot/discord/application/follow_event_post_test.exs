@@ -500,6 +500,21 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:error, :post_not_recorded}
   end
 
+  # The stream kills a handler at its timeout, the deadline, maybe between
+  # the mention and its clearing: an attempt starts only with an attempt's
+  # time left, as a drawing of the post does. Any server or Discord call
+  # fails the test, since the mocks have no expectation.
+  test "does not start when too little time is left before its deadline for an attempt" do
+    deadline = System.monotonic_time(:millisecond) + 1_000
+    attempt_time = 5_000
+
+    assert FollowEventPost.run(
+             ports(%{deadline: deadline, attempt_time: attempt_time}),
+             @event_id,
+             @person_id
+           ) == {:error, :no_time_to_follow}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
