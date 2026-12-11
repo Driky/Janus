@@ -13,10 +13,12 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   oldest end first, each batch from the cursor where the one before
   stopped, until a batch reads fewer than its size, and marks each event
   in a transaction of its own. One whose marking fails (it raises, throws
-  or exits) does not stop the others: it is reported in the outcome, with
-  what it failed with, for the caller to log, and stays scheduled, so the
-  next run reads it again; the paging past it keeps this run from reading
-  it over and over. A failure the caller's `stops_run?` accepts, such as
+  or exits, or the domain refuses it, which a repository that reads as
+  the domain does never makes it) does not stop the others: it is
+  reported in the outcome, with what it failed with, or the refusal's
+  reason, for the caller to log, and stays scheduled, so the next run
+  reads it again; the paging past it keeps this run from reading it over
+  and over. A failure the caller's `stops_run?` accepts, such as
   the database being away, stops the run there instead, as does a read
   that fails: the outcome then still reports what the run marked before,
   with the failure that stopped it, so nothing committed goes unreported.
@@ -34,14 +36,18 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   @typedoc """
   What failed in a run: the ID of the event whose marking failed, or nil
   for a read of the events, and what it raised, threw or exited with,
-  with the stacktrace, for the caller to log.
+  with the stacktrace, for the caller to log; or the ID of an event the
+  domain refused to mark (`kind` `:refused`), with the refusal's reason,
+  which no stacktrace goes with.
   """
-  @type failure :: %{
-          event_id: String.t() | nil,
-          kind: :error | :exit | :throw,
-          reason: term(),
-          stacktrace: Exception.stacktrace()
-        }
+  @type failure ::
+          %{
+            event_id: String.t() | nil,
+            kind: :error | :exit | :throw,
+            reason: term(),
+            stacktrace: Exception.stacktrace()
+          }
+          | %{event_id: String.t(), kind: :refused, reason: :not_scheduled | :not_ended}
 
   @typedoc """
   What a run did: how many events it marked, the ones it could not, and
@@ -104,22 +110,33 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   defp tally(:marked, outcome, _stops_run?), do: {:cont, %{outcome | marked: outcome.marked + 1}}
   defp tally(:skipped, outcome, _stops_run?), do: {:cont, outcome}
 
+  defp tally({:failed, %{kind: :refused} = refusal}, outcome, _stops_run?),
+    do: {:cont, %{outcome | failed: [refusal | outcome.failed]}}
+
   defp tally({:failed, failure}, outcome, stops_run?) do
     if stops_run?.(failure.kind, failure.reason),
       do: {:halt, %{outcome | stopped_by: failure}},
       else: {:cont, %{outcome | failed: [failure | outcome.failed]}}
   end
 
+  # The repository's read and the domain agree on which events ended, so
+  # the domain refuses an event only when a repository reads otherwise:
+  # that event is reported as failed, with the refusal's reason.
   defp mark(events, event, now) do
-    {:ok, took_place, recorded} = Event.mark_took_place(event, now)
-
-    case events.mark_took_place(took_place, recorded) do
-      :ok -> :marked
-      {:error, :not_scheduled} -> :skipped
+    case Event.mark_took_place(event, now) do
+      {:ok, took_place, recorded} -> store_mark(events, took_place, recorded)
+      {:error, reason} -> {:failed, %{event_id: event.id.value, kind: :refused, reason: reason}}
     end
   catch
     kind, reason ->
       {:failed,
        %{event_id: event.id.value, kind: kind, reason: reason, stacktrace: __STACKTRACE__}}
+  end
+
+  defp store_mark(events, took_place, recorded) do
+    case events.mark_took_place(took_place, recorded) do
+      :ok -> :marked
+      {:error, :not_scheduled} -> :skipped
+    end
   end
 end
