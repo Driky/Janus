@@ -11,6 +11,8 @@ defmodule Server.Repo.AddEventVersionMigrationTest do
   @migrations Application.app_dir(@app, "priv/repo/migrations")
   # The last migration before Events had a version.
   @before_version 20_261_211_180_000
+  # The migration that adds the Event version.
+  @version 20_261_211_190_000
 
   setup do
     repo_config =
@@ -78,6 +80,76 @@ defmodule Server.Repo.AddEventVersionMigrationTest do
       end)
 
     assert migrated == expected
+  end
+
+  # Every Event frozen before the cause existed was frozen by a critical
+  # handler's failure, and a parked stream message takes the Event version
+  # of its outbox row, as one parked since copies it.
+  test "gives the frozen Events already stored the cause critical_failure and their held stream messages their row's Event version" do
+    picnic_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    expected = %{causes: [["critical_failure"]], parked_versions: [[2]]}
+
+    {:ok, migrated, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, to: @before_version, log: false)
+        insert_event!(repo, picnic_id)
+        insert_outbox_row!(repo, "EventDrafted", %{"event_id" => picnic_id})
+        insert_outbox_row!(repo, "EventPublished", %{"event_id" => picnic_id})
+
+        %{rows: [[frozen_id]]} =
+          repo.query!("""
+          INSERT INTO domain_events.frozen_events
+            (consumer, event_id, status, frozen_at, updated_at)
+          VALUES ('bot', '#{picnic_id}', 'frozen', now(), now())
+          RETURNING id
+          """)
+
+        repo.query!(
+          """
+          INSERT INTO domain_events.parked_stream_messages
+            (consumer, transaction_id, sequence, type, event_id, reason, frozen_event_id,
+             error, parked_at, status, updated_at)
+          SELECT 'bot', transaction_id, sequence, type, '#{picnic_id}', 'held', $1,
+            'Bot.Notify failed', now(), 'open', now()
+          FROM domain_events.outbox WHERE type = 'EventPublished'
+          """,
+          [frozen_id]
+        )
+
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+        %{
+          causes: repo.query!("SELECT cause FROM domain_events.frozen_events").rows,
+          parked_versions:
+            repo.query!("SELECT event_version FROM domain_events.parked_stream_messages").rows
+        }
+      end)
+
+    assert migrated == expected
+  end
+
+  # The bot rolls back first, then the server, whose rows an older server
+  # reads as it always did: the versions and the cause are gone.
+  test "takes the Event version and the cause of a freeze out of every table when rolled back" do
+    expected_columns = []
+
+    {:ok, columns, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+        _versions = Ecto.Migrator.run(repo, @migrations, :down, to: @version, log: false)
+
+        repo.query!("""
+        SELECT table_name, column_name FROM information_schema.columns
+        WHERE (table_schema, table_name, column_name) IN (
+          ('event_planning', 'events', 'version'),
+          ('domain_events', 'outbox', 'event_version'),
+          ('domain_events', 'frozen_events', 'cause'),
+          ('domain_events', 'parked_stream_messages', 'event_version')
+        )
+        """).rows
+      end)
+
+    assert columns == expected_columns
   end
 
   # The guard in the store itself: no row about an Event goes without its
