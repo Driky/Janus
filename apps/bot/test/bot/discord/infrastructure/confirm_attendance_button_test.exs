@@ -58,4 +58,37 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
     assert_received {:confirmed_for, @person_id}
     assert_received {:edited, ^expected_edit}
   end
+
+  # Each refusal of the server is told apart, so the member learns why and
+  # what to do: an event deleted or one they may not see; a draft, which
+  # has no post, so no click reaches here today, though the server still
+  # answers so for one; an event that took place, is settling up, done or
+  # cancelled; one whose date is not fixed yet, from a card drawn before it
+  # moved or, later, a web app; and a Person who never clicked Interested.
+  for {label, refusal, reply} <- [
+        {"the event is no longer available", :not_found, :no_longer_available},
+        {"the event is not published yet", :not_published, :not_published},
+        {"the event took place or was cancelled", :no_longer_open, :no_longer_open},
+        {"the event is not scheduled yet", :not_scheduled, :not_scheduled},
+        {"the member is not on the roster", :not_on_roster, :not_on_roster}
+      ] do
+    test "says privately that #{label}, and ends refused as #{refusal}" do
+      interaction = button_interaction(@custom_id)
+      refusal = unquote(refusal)
+      expected_edit = %{content: apply(AttendanceReply, unquote(reply), [])}
+      test_pid = self()
+
+      stub(Bot.ServerMock, :confirm_attendance, fn @event_id, @person_id -> {:error, refusal} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, refusal}
+    end
+  end
 end
