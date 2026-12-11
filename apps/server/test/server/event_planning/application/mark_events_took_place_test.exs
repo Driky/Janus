@@ -204,6 +204,16 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
     end
   end
 
+  # The ends are compared in UTC: the wall time of an instant in another
+  # zone would move the cutoff by its offset.
+  test "refuses a current instant outside UTC" do
+    in_paris = DateTime.shift_zone!(@ends_at, "Europe/Paris")
+
+    assert_raise FunctionClauseError, fn ->
+      MarkEventsTookPlace.run(EctoEventRepository, in_paris, @batch_size)
+    end
+  end
+
   # Only a scheduled event is marked, once its end has passed: one under
   # way has not taken place yet, a tentative date says nothing, a draft
   # was never published and a cancelled event is off.
