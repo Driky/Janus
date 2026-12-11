@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   # Not async: the status card edits run under a fixed name.
   use ExUnit.Case, async: false
 
+  import Bot.Test.ProcessLog
   import Mox
 
   alias Bot.Discord.Domain.Event
@@ -42,10 +43,13 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
 
   # The roster changed: the status card edits redraw the status card from
   # the event as the server counts it now, with one Discord request, the
-  # edit. Any other Discord call fails the redraw, since the mocks have no
-  # other expectation, and the card is never edited.
+  # edit, then read the event again to find it was not cancelled since.
+  # Any other call fails the redraw, since the mocks have no other
+  # expectation, and the edits log a failed redraw: the redraw must end
+  # with nothing in their log.
   test "has the status card of the event's post redrawn with the count the server gives, by its edit alone" do
     expected_field = %{name: "Interested", value: "1"}
+    reads_of_the_event = 2
     test_pid = self()
     task_supervisor = start_supervised!(Task.Supervisor)
 
@@ -54,18 +58,25 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
     for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
         do: allow(mock, test_pid, edits)
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    expect(Bot.ServerMock, :get_event, reads_of_the_event, fn @event_id, nil ->
+      {:ok, event()}
+    end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
       send(test_pid, {:redrawn, message})
       :ok
     end)
 
-    RosterChangedHandler.handle_event(roster_changed())
+    {fields, edits_log} =
+      with_log_of([edits], fn ->
+        RosterChangedHandler.handle_event(roster_changed())
+        assert_receive {:redrawn, %{embed: %{fields: fields}}}
+        await_redraws(task_supervisor)
+        _state = :sys.get_state(edits)
+        fields
+      end)
 
-    assert_receive {:redrawn, %{embed: %{fields: fields}}}
-    await_redraws(task_supervisor)
-    assert expected_field in fields
+    assert {expected_field in fields, edits_log} == {true, ""}
   end
 
   # The stream hands every domain event to every handler. InterestDeclared
