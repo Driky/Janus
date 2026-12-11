@@ -896,7 +896,9 @@ defmodule Server.DomainEvents.FrozenEvents do
   keeps the error and sets the next retry, the last delay doubled, up to
   `:max_retry_delay`, and alerts the Janus admin once
   `:alert_after_retries` automatic retries failed, once per frozen Event,
-  naming `settled`, whose replay failed. Returns what to announce with `announce_followup/2` once the
+  naming `settled`, whose replay failed; a failed replay makes the cause
+  `"critical_failure"`, that of an Event frozen for order included.
+  Returns what to announce with `announce_followup/2` once the
   transaction committed. A record whose Event is not frozen (`frozen` nil)
   follows nothing.
   """
@@ -917,6 +919,7 @@ defmodule Server.DomainEvents.FrozenEvents do
     failed =
       frozen
       |> Ecto.Changeset.change(
+        cause: @critical_failure,
         last_error: error,
         next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
         alerted_at: if(alert?, do: now, else: frozen.alerted_at),
