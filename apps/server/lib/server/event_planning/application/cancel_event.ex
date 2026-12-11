@@ -16,14 +16,21 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`.
   """
-  @spec run(module(), input()) :: {:ok, Event.t()} | {:error, :not_an_organizer}
+  @spec run(module(), input()) :: {:ok, Event.t()} | {:error, :not_found | :not_an_organizer}
   def run(events, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
     with {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
+         :ok <- may_see(event, acting_person_id),
          {:ok, cancelled, recorded} <- Event.cancel(event, acting_person_id),
          :ok <- events.cancel(cancelled, recorded) do
       {:ok, cancelled}
     end
+  end
+
+  # A draft the Person does not organize answers as a missing event would:
+  # telling them apart would reveal it.
+  defp may_see(event, acting_person_id) do
+    if Event.visible_to?(event, acting_person_id), do: :ok, else: {:error, :not_found}
   end
 end
