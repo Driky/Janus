@@ -19,6 +19,9 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace do
 
   require Logger
 
+  # Emitted once per event archived; ServerWeb.Telemetry sums it.
+  @archived_event [:server, :event_planning, :archiving, :archived]
+
   alias Server.DomainEvents.StoredEvent
   alias Server.EventPlanning.Application.ArchiveEvent
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -37,5 +40,6 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace do
 
   defp report_archived(event_id) do
     Logger.info("archived event #{event_id}, which took place with no expenses: it is done")
+    :telemetry.execute(@archived_event, %{count: 1}, %{event_id: event_id})
   end
 end
