@@ -6,8 +6,9 @@ defmodule Server.DomainEvents.FrozenEventRetries do
   replay of the head of each frozen Event whose next retry is due, or
   whose replay was sent and got no outcome for too long. A retry a
   consumer asks for now (`FrozenEvents.retry_now/3`) only makes the next
-  retry due, so this job asks for that replay too, at its next run: it
-  is the one path that asks for the replays of the retries.
+  retry due, so this job asks for that replay too, at its next run, as a
+  retry asked for, which it does not count: it is the one path that asks
+  for the replays of the retries.
 
   The consumers never schedule a retry: the server drives the retries and
   the resumes, one replay in flight per frozen Event at a time, which its

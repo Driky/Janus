@@ -43,20 +43,28 @@ defmodule Server.DomainEvents.FrozenEvents do
     with a warning that it may be handled twice, whether it is the head or
     one a lagging overlapping bot held below it since. A held stream
     message whose replay cannot be asked for (its outbox row deleted by
-    hand) opens again with why, with a warning, and counts as a failed
-    retry: its next retry is due on the schedule, and it alerts as failed
-    retries do. A frozen Event with no next retry and no replay in flight
-    gets its next retry scheduled, with a warning, so none is left with
-    nothing driving it.
+    hand) opens again with why, with a warning, and fails as its replay
+    would (a counted retry, unless asked for now): its next retry is due
+    on the schedule, and it alerts as failed retries do. A frozen Event
+    with no next retry and no replay in flight gets its next retry
+    scheduled, with a warning, so none is left with nothing driving it.
   - **Retry now** (`retry_now/3`, `retryFrozenEvent`): the consumer
     repaired what the head failed on outside the stream (the bot drew
     the Event's forum post from a setup card), so the frozen record's
     next retry is made due now, with it locked, when no held stream
     message of it is replaying (its head is then open), and the retry
-    job asks for the head's replay at its next tick: the job stays the
-    one path that asks for replays. It counts no failed retry and keeps
-    `retries`, which the alert threshold reads. An Event not frozen, or
-    one whose replay is in flight, is left as it is. Logged at info.
+    job asks for the head's replay at its next tick, asked for by
+    `retry_asked_for/0`: the job stays the one path that asks for
+    replays. That replay is no automatic retry: it does not count in
+    `retries`, and should it fail, its outcome neither grows the delay
+    (the next retry is due after the delay the unchanged count gives,
+    from then) nor counts toward the alert; should it be handled, the
+    resume goes on as after any retry. So a consumer asking again and
+    again costs at most one replay each time, and never escalates the
+    backoff or the alert. A replay of the head that sets the next retry
+    before the job asked for it (a Janus admin's) spends the ask. An
+    Event not frozen, or one whose replay is in flight, is left as it
+    is. Logged at info.
   - **Outcome** (`after_outcome/4`, from
     `Server.DomainEvents.ParkedStreamMessages.report_replay/5`): handled,
     the next held stream message is replayed at once, asked for by `resume/0`, its
@@ -64,7 +72,8 @@ defmodule Server.DomainEvents.FrozenEvents do
     (logged at info, `[:server, :domain_events, :frozen_event, :resumed]`)
     and the consumer's stream sends it a resume notice (`event: resumed`,
     `claim_resumes/2`). Failed, the next retry is due after the last delay
-    doubled, up to `:max_retry_delay`, without a limit on the count; once
+    doubled, up to `:max_retry_delay`, without a limit on the count (the
+    same delay, from then, after a retry asked for now); once
     `:alert_after_retries` automatic retries of the head failed, an error
     alerts the Janus admin, once per frozen Event, and
     `[:server, :domain_events, :frozen_event, :alert]`, the telemetry event
@@ -305,9 +314,12 @@ defmodule Server.DomainEvents.FrozenEvents do
   Asks for the next retry of the Event `event_id`, frozen for `consumer`,
   now: in one transaction with its frozen record locked, the next retry
   is set to `now` when no held stream message of it is replaying, so the
-  retry job asks for its head's replay at its next tick
-  (`{:ok, :retry_due}`, logged at info once committed). The retry count
-  is kept: this is no failed retry. An Event not frozen for the consumer
+  retry job asks for its head's replay at its next tick, as
+  `retry_asked_for/0` (`{:ok, :retry_due}`, logged at info once
+  committed). That replay is no automatic retry: the retry count is kept
+  when it is asked for, and should it fail, the next retry is due after
+  the delay the unchanged count gives, and the alert threshold is not
+  reached by it. An Event not frozen for the consumer
   (`{:ok, :not_frozen}`) or one whose replay is in flight, whose outcome
   sets the next retry (`{:ok, :replay_in_flight}`), is left as it is.
   """
@@ -491,20 +503,22 @@ defmodule Server.DomainEvents.FrozenEvents do
   @doc """
   Runs the retry job once, at `now`: asks for the replay of the head of
   each frozen Event whose next retry is due and whose head is open, as
-  the automatic retry, counts the retry and clears the next retry, which
-  the replay's outcome sets again should it fail. It also asks again for
-  the replay of any held stream message of a frozen Event sent more than
-  `:stuck_replay_timeout` ago and still without an outcome: the consumer
-  that got it stopped before it reported it. A replay that cannot be asked
-  for (its outbox row is gone) counts as a failed one: the held stream
-  message opens again with why, and the next retry is set, as after a
-  failed one, alerting at the threshold. A frozen Event with no next
-  retry and no replay in flight gets its next retry scheduled, as after a
-  failed one. Each frozen Event is
-  retried in a transaction of its own, with its frozen record locked, and
-  the replay is asked for only while the head is still open, so several
-  server nodes never ask twice for one. Once any was asked for, it wakes
-  the streams. Returns how many replays it asked for.
+  the automatic retry, counting it, or, when a consumer asked for that
+  retry now, as `retry_asked_for/0`, counting none, and clears the next
+  retry, which the replay's outcome sets again should it fail. It also
+  asks again for the replay of any held stream message of a frozen Event
+  sent more than `:stuck_replay_timeout` ago and still without an
+  outcome: the consumer that got it stopped before it reported it. A
+  replay that cannot be asked for (its outbox row is gone) fails as its
+  replay would, counted unless asked for now: the held stream message
+  opens again with why, and the next retry is set, as after a failed
+  one, alerting at the threshold. A frozen Event with no next retry and
+  no replay in flight gets its next retry scheduled, as after a failed
+  one. Each frozen Event is retried in a transaction of its own, with
+  its frozen record locked, and the replay is asked for only while the
+  head is still open, so several server nodes never ask twice for one.
+  Once any was asked for, it wakes the streams. Returns how many replays
+  it asked for.
 
   Options: `:pubsub`, as `Server.DomainEvents.ParkedStreamMessages.replay/4`
   takes it.
@@ -897,7 +911,8 @@ defmodule Server.DomainEvents.FrozenEvents do
   replay of the next held stream message, as the resume, its retries starting
   over, or, when none is left, resumes the frozen Event; once it failed,
   keeps the error and sets the next retry, the last delay doubled, up to
-  `:max_retry_delay`, and alerts the Janus admin once
+  `:max_retry_delay` (the delay the unchanged count gives after a retry
+  asked for now, which counts none), and alerts the Janus admin once
   `:alert_after_retries` automatic retries failed, once per frozen Event,
   naming `settled`, whose replay failed. Returns what to announce with `announce_followup/2` once the
   transaction committed. A record whose Event is not frozen (`frozen` nil)
