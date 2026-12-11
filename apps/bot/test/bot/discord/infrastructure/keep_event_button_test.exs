@@ -57,6 +57,37 @@ defmodule Bot.Discord.Infrastructure.KeepEventButtonTest do
     assert ended == :done
   end
 
+  # The confirmation was drawn before the event moved on: another click
+  # on Yes, or another organizer, cancelled it, or the scheduler marked it
+  # as took place. Keep it changed nothing, and the line says what the
+  # event is now, never that it is not cancelled.
+  for {status, expected_content} <- [
+        {"cancelled", "Nothing changed by this click: the event was cancelled already."},
+        {"took_place", "Nothing changed: the event already took place."},
+        {"settling_up", "Nothing changed: the event already took place."},
+        {"done", "Nothing changed: the event already took place."}
+      ] do
+    test "says nothing changed and what the event is now when it is #{status} since the confirmation was drawn" do
+      interaction = button_interaction(@custom_id)
+      expected_edit = %{content: unquote(expected_content), components: []}
+      test_pid = self()
+
+      stub(Bot.ServerMock, :get_event, fn @event_id, @person_id ->
+        {:ok, event(unquote(status))}
+      end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == :done
+    end
+  end
+
   defp event(status) do
     %Event{
       event_id: @event_id,
