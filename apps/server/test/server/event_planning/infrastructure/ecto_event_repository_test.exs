@@ -484,20 +484,24 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
-  # A page from a cursor then checks whether any event the reader may see
-  # lies on the cursor's side: it reads the same index, from the cursor
-  # outward, and stops at the first such event; planned as above, proving
+  # A page from a cursor also checks whether any event the reader may see
+  # lies on the cursor's side, in the same statement: the page reads the
+  # index one way and the check reads it from the cursor outward, the
+  # other way, stopping at the first such event, so the one plan holds a
+  # backward and a forward scan of the index. Planned as above, proving
   # that such a plan exists, not that the planner prefers it under real
   # statistics.
   for {label, side} <- [
         {"the older events after an EventId", :older_than},
         {"the newer events before an EventId", :newer_than}
       ] do
-    test "checks what lies beyond a page of #{label} along the index of the events by their Discord server and ID, under a generic plan" do
+    test "lists #{label} and checks what lies beyond them along the index of the events by their Discord server and ID, both ways, under a generic plan" do
       index = "events_by_discord_server_index"
       limit = 25
       cursor = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
       statement = "beyond_page_#{System.unique_integer([:positive])}"
+      backward_scan = "Index Scan Backward using #{index}"
+      forward_scan = "Index Scan using #{index}"
       handler_id = {__MODULE__, make_ref()}
 
       :ok =
@@ -518,8 +522,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
           limit
         )
 
-      # The check of what lies beyond comes second, after the page's read.
-      [_page_read, {sql, params}] = Enum.filter(received_queries(), &read?/1)
+      [{sql, params} | _later_reads] = Enum.filter(received_queries(), &read?/1)
       _set = Repo.query!("SET LOCAL enable_seqscan = off")
       _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
       _set = Repo.query!("SET LOCAL enable_sort = off")
@@ -530,7 +533,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
 
       _deallocated = Repo.query!("DEALLOCATE #{statement}")
-      assert Enum.join(List.flatten(plan), "\n") =~ "using #{index}"
+      plan = Enum.join(List.flatten(plan), "\n")
+      assert {plan =~ backward_scan, plan =~ forward_scan} == {true, true}
     end
   end
 
