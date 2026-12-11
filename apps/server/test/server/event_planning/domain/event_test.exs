@@ -381,6 +381,15 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # A cancelled event is off: nobody needs to know where any more.
+  test "refuses to set the place of a cancelled event" do
+    place = Place.new!("The lakeside pavilion")
+    {event, _event_drafted} = draft()
+    cancelled = %{event | status: :cancelled}
+
+    assert Event.set_place(cancelled, place, @drafter) == {:error, :already_cancelled}
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
