@@ -86,8 +86,8 @@ defmodule Bot.Discord.Domain.EventCard do
   """
   @spec description_room([String.t()]) :: pos_integer()
   def description_room(parts) do
-    used = Enum.reduce(parts, 0, &(DiscordText.character_count(&1) + &2))
-    max(min(@max_description, @max_embed - used), 1)
+    left = @max_embed - DiscordText.character_count(Enum.join(parts))
+    max(min(@max_description, left), 1)
   end
 
   @doc "Whether `value` fits whole in a field: Discord takes 1024 characters."
