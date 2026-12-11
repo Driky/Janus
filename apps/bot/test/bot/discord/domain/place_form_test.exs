@@ -33,4 +33,17 @@ defmodule Bot.Discord.Domain.PlaceFormTest do
 
     assert PlaceForm.form(@event_id) == expected_form
   end
+
+  # The server trims what is typed and takes a blank place as none, so the
+  # bot sends a typed place as it is. Discord hands an empty field back
+  # empty or leaves it out, and the API takes null for no place.
+  for {label, submitted, expected} <- [
+        {"a typed place as it is", %{"place" => " The boathouse "}, " The boathouse "},
+        {"an empty field as no place", %{"place" => ""}, nil},
+        {"a field left out as no place", %{}, nil}
+      ] do
+    test "reads #{label}" do
+      assert PlaceForm.read(unquote(Macro.escape(submitted))) == unquote(expected)
+    end
+  end
 end
