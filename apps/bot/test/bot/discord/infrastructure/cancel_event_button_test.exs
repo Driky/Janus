@@ -118,6 +118,37 @@ defmodule Bot.Discord.Infrastructure.CancelEventButtonTest do
     assert ended == {:refused, :already_cancelled}
   end
 
+  # A setup card drawn before the event took place still shows the
+  # button: only an event before Took place can be cancelled, so the reply
+  # says so rather than ask to confirm.
+  for status <- ["took_place", "settling_up", "done"] do
+    test "answers that an event whose status is #{status} can no longer be cancelled, asking nothing, and ends refused" do
+      interaction = button_interaction(@custom_id)
+
+      expected_edit = %{
+        content:
+          "Could not cancel this event: it already took place, and only an event that has " <>
+            "not can be cancelled."
+      }
+
+      test_pid = self()
+
+      expect(Bot.ServerMock, :get_event, fn @event_id, @person_id ->
+        {:ok, %{scheduled() | status: unquote(status)}}
+      end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, :already_took_place}
+    end
+  end
+
   # Nothing is cancelled, and the member may click again: the reply says
   # what may fix it, as a refused cancel does.
   for {label, arrangement, reason} <- [
