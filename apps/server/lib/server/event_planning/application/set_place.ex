@@ -13,7 +13,7 @@ defmodule Server.EventPlanning.Application.SetPlace do
   @type input :: %{event_id: String.t(), acting_person_id: String.t(), place: String.t() | nil}
 
   @typedoc "Why a set was refused."
-  @type error :: :not_an_organizer | :already_took_place | :already_cancelled
+  @type error :: :not_found | :not_an_organizer | :already_took_place | :already_cancelled
 
   @doc """
   Runs the use case with `events`, an implementation of
@@ -25,10 +25,17 @@ defmodule Server.EventPlanning.Application.SetPlace do
     {:ok, event} = events.fetch(EventId.new!(input.event_id))
     {:ok, place} = place(input.place)
 
-    with {:ok, with_place, recorded} <- Event.set_place(event, place, acting_person_id) do
+    with :ok <- may_see(event, acting_person_id),
+         {:ok, with_place, recorded} <- Event.set_place(event, place, acting_person_id) do
       :ok = events.set_place(with_place, recorded)
       {:ok, with_place}
     end
+  end
+
+  # A draft the Person does not organize answers as a missing event would:
+  # telling them apart would reveal it.
+  defp may_see(event, acting_person_id) do
+    if Event.visible_to?(event, acting_person_id), do: :ok, else: {:error, :not_found}
   end
 
   # The API's null is no place, as it answers one.
