@@ -77,6 +77,7 @@ defmodule Bot.Discord.Domain.StatusCard do
       fields:
         schedule_fields(event.mode, event.schedule) ++
           [
+            EventCard.field("Going", Integer.to_string(event.going_count)),
             EventCard.field("Interested", Integer.to_string(event.interested_count)),
             EventCard.field("Organizers", organizers(event.organizers))
           ],
