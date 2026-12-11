@@ -335,13 +335,13 @@ defmodule Bot.Discord.Domain.SetupCardTest do
            } == expected_confirmation
   end
 
-  # A draft is private to its organizers: cancelling it discards it, and
-  # nobody else ever sees it, so the confirmation does not say everyone
-  # will.
-  test "asks to confirm the cancel of a draft, saying it is discarded and nobody else ever sees it" do
+  # A draft is private to its organizers: cancelled, it is kept, as
+  # cancelled, and stays private to them, so the confirmation does not say
+  # everyone will see it.
+  test "asks to confirm the cancel of a draft, saying it becomes cancelled and nobody but its organizers ever sees it" do
     expected_content =
-      "Cancel Picnic by the lake? It is a draft: it is discarded, nobody else ever sees it, " <>
-        "and this cannot be undone."
+      "Cancel Picnic by the lake? It is a draft: it becomes cancelled, " <>
+        "nobody but its organizers ever sees it, and this cannot be undone."
 
     assert SetupCard.cancel_confirmation(event()).content == expected_content
   end
