@@ -140,6 +140,16 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # The actor of Going is a participant on the roster: anyone joins as
+  # Interested first, then confirms.
+  test "refuses Going to a Person with no participation in the event as not on the roster" do
+    event = event(:scheduled)
+
+    result = Participation.confirm_attendance(event, @person, nil)
+
+    assert result == {:error, :not_on_roster}
+  end
+
   # An event as Event Planning would hold it in each status: a draft has no
   # forum channel, every later status has one.
   defp event(status) do
