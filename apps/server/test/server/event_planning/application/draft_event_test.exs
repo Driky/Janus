@@ -5,6 +5,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Place
@@ -15,6 +16,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
 
   @now ~U[2026-12-06 12:00:00Z]
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @other_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
 
   # The key of the requests a test makes, from a Discord interaction no
   # other test drafts with, so a retry within the test finds its request.
@@ -432,7 +434,9 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   # of an event the Person may not see.
   for {label, source} <- [
         {"an ID no event has", :missing},
-        {"an ID that is no EventId", :not_an_event_id}
+        {"an ID that is no EventId", :not_an_event_id},
+        {"a draft of another Person", :someone_elses_draft},
+        {"an event another Person published", :someone_elses_published_event}
       ] do
     test "refuses to draft again from #{label}, naming the field, and drafts nothing", %{
       idempotency_key: idempotency_key
@@ -547,6 +551,25 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   defp source_id(:missing), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a99"
   # A UUID, as the API takes it, but not a UUIDv7, as every EventId is.
   defp source_id(:not_an_event_id), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a99"
+
+  defp source_id(:someone_elses_draft),
+    do: drafted_with_place!("Their garden", @other_person_id).id.value
+
+  # Every reader sees a published event: seeing it makes nobody one of
+  # its organizers.
+  defp source_id(:someone_elses_published_event) do
+    source = drafted_with_place!("Their garden", @other_person_id)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: source.id.value, acting_person_id: @other_person_id},
+        @now
+      )
+
+    source.id.value
+  end
 
   # A draft of the acting Person, drafted under a key of its own, whose
   # place they then set to `place`.
