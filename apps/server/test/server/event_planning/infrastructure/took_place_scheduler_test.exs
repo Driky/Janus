@@ -84,6 +84,24 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
 
       assert log =~ expected_line
     end
+
+    # The database away for a moment (SQLSTATE 08006, as for a lost
+    # connection) is routine: a warning, not an error.
+    test "logs a warning naming the event when the database is away as it marks it" do
+      failing = publish!()
+      :ok = fail_marking!(failing.id.value, "connection_failure")
+
+      expected_line =
+        "[warning] marking event #{failing.id.value} as took place could not run, the " <>
+          "database is away; the next run tries it again:"
+
+      log =
+        capture_log(fn ->
+          TookPlaceScheduler.mark(now: @after_their_end, batch_size: @batch_size)
+        end)
+
+      assert log =~ expected_line
+    end
   end
 
   defp publish! do
