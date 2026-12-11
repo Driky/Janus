@@ -119,6 +119,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   # retry job asks for it again, in ms.
   @default_stuck_replay_timeout 600_000
 
+  # How many times lock_of_held/2 starts over when the frozen Event a
+  # record is held for changes while it reads it.
+  @lock_attempts 3
+
   # Enough doublings for a delay of 1 ms to pass any cap a timestamp holds.
   @max_doublings 64
 
@@ -604,28 +608,54 @@ defmodule Server.DomainEvents.FrozenEvents do
   @doc """
   The frozen record of the held record of `consumer` at `position`,
   locked, or nil for a record that is not held, or whose Event is not
-  frozen any more. `Server.DomainEvents.ParkedStreamMessages` calls it
-  first in each transaction that writes a held record, so that every write
-  touching a frozen Event locks it first.
+  frozen any more. `Server.DomainEvents.ParkedStreamMessages` and
+  `Server.DomainEvents.StreamCrashes` call it first in each transaction
+  that writes a parked record, so that every write touching a frozen Event
+  locks it first.
+
+  Which frozen Event the record is held for is read before that frozen
+  record is locked, so it is read again once it is: a hold committed in
+  between (a lagging overlapping consumer's, tying the record to the
+  Event's new frozen record) makes it start over, up to
+  #{@lock_attempts} times, and then raise. A record found not held may
+  still turn held once this returns: the caller checks that when it locks
+  the record.
   """
   @spec lock_of_held(String.t(), Position.t()) :: FrozenEventRow.t() | nil
-  def lock_of_held(consumer, %Position{} = position) do
-    frozen_id =
-      Repo.one(
-        from parked in ParkedStreamMessageRow,
-          where:
-            parked.consumer == ^consumer and
-              parked.transaction_id == ^position.transaction_id and
-              parked.sequence == ^position.sequence and parked.reason == "held",
-          select: parked.frozen_event_id
-      )
+  def lock_of_held(consumer, %Position{} = position),
+    do: lock_of_held(consumer, position, @lock_attempts)
 
-    frozen_id &&
-      Repo.one(
-        from frozen in FrozenEventRow,
-          where: frozen.id == ^frozen_id and frozen.status == "frozen",
-          lock: "FOR UPDATE"
-      )
+  defp lock_of_held(consumer, position, attempts_left) do
+    seen = held_for(consumer, position)
+
+    locked =
+      seen &&
+        Repo.one(from frozen in FrozenEventRow, where: frozen.id == ^seen, lock: "FOR UPDATE")
+
+    case held_for(consumer, position) do
+      ^seen ->
+        if locked && locked.status == "frozen", do: locked
+
+      _changed when attempts_left > 1 ->
+        lock_of_held(consumer, position, attempts_left - 1)
+
+      _changed ->
+        raise "the frozen Event the parked stream message at position " <>
+                "#{Position.to_string(position)} of consumer #{consumer} is held for changed " <>
+                "#{@lock_attempts} times while it was read: try again"
+    end
+  end
+
+  # The frozen Event the record at the position is held for, or nil.
+  defp held_for(consumer, position) do
+    Repo.one(
+      from parked in ParkedStreamMessageRow,
+        where:
+          parked.consumer == ^consumer and
+            parked.transaction_id == ^position.transaction_id and
+            parked.sequence == ^position.sequence and parked.reason == "held",
+        select: parked.frozen_event_id
+    )
   end
 
   @doc """
