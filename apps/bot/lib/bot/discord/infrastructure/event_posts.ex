@@ -111,10 +111,39 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
       ports()
       |> Map.put(:messages, messages)
       |> Map.put(:drawn, &log_outcome(event_id, &1))
-      |> Map.put(:swept, fn _sweep -> :ok end)
+      |> Map.put(:swept, &log_sweep(event_id, &1))
 
     NotifyWithdrawal.run(ports, envelope_id, event_id, person_id)
   end
+
+  # The notice is posted whatever its sweep met: what the sweep left is
+  # warned of, naming the post and each message.
+  defp log_sweep(_event_id, :swept), do: :ok
+
+  defp log_sweep(event_id, {:duplicates_left, post_id, left}) do
+    for {message_id, reason} <- left do
+      Logger.warning(
+        "The forum post #{post_id} of event #{event_id} keeps a duplicate withdrawal notice, " <>
+          "message #{message_id}, that Discord refused to delete: #{inspect(reason)}. The " <>
+          "notice is posted; the duplicate stays until a moderator deletes it."
+      )
+    end
+  end
+
+  defp log_sweep(event_id, {:sweep_stopped, post_id, failure}) do
+    Logger.warning(
+      "The sweep for duplicate withdrawal notices in the forum post #{post_id} of event " <>
+        "#{event_id} stopped: #{describe_stopped_notice_sweep(failure)}. The notice is " <>
+        "posted; a duplicate it left stays until a moderator deletes it."
+    )
+  end
+
+  defp describe_stopped_notice_sweep({:search_out_of_time, pages_read}),
+    do:
+      "too little time was left before the handler timeout to read the next page of the " <>
+        "post's messages, after reading #{pages_read}"
+
+  defp describe_stopped_notice_sweep(failure), do: describe(failure)
 
   defp logged({:ok, outcome}, event_id) do
     log_outcome(event_id, outcome)
