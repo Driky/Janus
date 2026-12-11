@@ -9,6 +9,15 @@ defmodule Bot.Discord.Infrastructure.CancelEventButton do
   which names the event and carries Yes, cancel it, which cancels it
   (`Bot.Discord.Infrastructure.ConfirmCancelEventButton`), and Keep it
   (`Bot.Discord.Infrastructure.KeepEventButton`).
+
+  The reply says instead that the event is no longer available when
+  there is no event the Person may see, and why nothing can be confirmed
+  (`Bot.Discord.Domain.SetupCard.cancel_failure/1`) when the server could
+  not be reached or failed or the Person could not be resolved
+  (`:unavailable`), the server refused (`:rejected`), or the bot crashed
+  reading the event or drawing the confirmation (`:crashed`, logged
+  without its arguments). Clicking again is safe: the click only reads.
+  A reply Discord refuses, or whose call crashes, is logged.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
@@ -18,6 +27,7 @@ defmodule Bot.Discord.Infrastructure.CancelEventButton do
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRow
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DiscordCall
 
   require Logger
@@ -28,18 +38,9 @@ defmodule Bot.Discord.Infrastructure.CancelEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case ReadEvent.run(server(), ButtonId.event_id(button_id), person) do
-      {:ok, event} ->
-        confirmation = SetupCard.cancel_confirmation(event)
-
-        edit_reply(
-          interaction,
-          %{
-            content: confirmation.content,
-            components: ButtonRow.components(confirmation.controls)
-          },
-          :done
-        )
+    case confirmation(interaction, ButtonId.event_id(button_id), person) do
+      {:ok, edit} ->
+        edit_reply(interaction, edit, :done)
 
       # A draft the Person no longer organizes, or an event gone.
       {:error, :not_found} ->
@@ -48,8 +49,49 @@ defmodule Bot.Discord.Infrastructure.CancelEventButton do
           %{content: SetupCard.no_longer_available()},
           {:refused, :not_found}
         )
+
+      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
+        say_not_cancelled(interaction, reason)
     end
   end
+
+  # Without the Person, the event cannot be read for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: say_not_cancelled(interaction, :unavailable)
+
+  def handle(interaction, _button_id, :error), do: say_not_cancelled(interaction, :crashed)
+
+  # Reading the event and drawing the confirmation are the risky steps: a
+  # crash of either still gets the member an answer, and is logged
+  # without the arguments its stack frames carry.
+  defp confirmation(interaction, event_id, person) do
+    with {:ok, event} <- ReadEvent.run(server(), event_id, person) do
+      confirmation = SetupCard.cancel_confirmation(event)
+
+      {:ok,
+       %{content: confirmation.content, components: ButtonRow.components(confirmation.controls)}}
+    end
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Asking to confirm the cancel of the button interaction #{interaction.id} " <>
+          "crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
+
+  defp say_not_cancelled(interaction, reason),
+    do:
+      edit_reply(
+        interaction,
+        %{content: SetupCard.cancel_failure(reason)},
+        {:refused, reason}
+      )
 
   defp edit_reply(interaction, edit, answer) do
     case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
