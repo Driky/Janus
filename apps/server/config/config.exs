@@ -86,10 +86,14 @@ config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 # - first_retry_delay: the first retry this long after the freeze; each
 #   failed retry doubles the delay to the next;
 # - max_retry_delay: the longest delay between two retries, which go on
-#   without a limit on their count for as long as the Event stays frozen.
+#   without a limit on their count for as long as the Event stays frozen;
+# - alert_after_retries: the failed automatic retries of one head, a count,
+#   after which the Janus admin is alerted, once per frozen Event: 5 is
+#   about 15 minutes frozen.
 config :janus_server, Server.DomainEvents.FrozenEvents,
   first_retry_delay: :timer.seconds(30),
-  max_retry_delay: :timer.hours(1)
+  max_retry_delay: :timer.hours(1),
+  alert_after_retries: 5
 
 # Where Server.DomainEvents.ParkedStreamMessages learns which domain event
 # types the stream sends, so that it never replays any other: a module

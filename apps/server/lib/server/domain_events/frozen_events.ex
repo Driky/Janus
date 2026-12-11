@@ -57,6 +57,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   # The longest delay between two retries, in ms.
   @default_max_retry_delay 3_600_000
 
+  # The failed automatic retries of one head after which the Janus admin
+  # is alerted.
+  @default_alert_after_retries 5
+
   # Enough doublings for a delay of 1 ms to pass any cap a timestamp holds.
   @max_doublings 64
 
@@ -263,7 +267,11 @@ defmodule Server.DomainEvents.FrozenEvents do
   What a frozen Event did after a held record's outcome, for
   `announce_followup/2` once the transaction committed.
   """
-  @opaque followup :: :none | :next_requested | {:resumed, FrozenEventRow.t()}
+  @opaque followup ::
+            :none
+            | :next_requested
+            | {:resumed, FrozenEventRow.t()}
+            | {:alert, FrozenEventRow.t(), ParkedStreamMessageRow.t()}
 
   @doc """
   Follows the outcome of a replay of the held record of `frozen`, locked,
@@ -271,7 +279,9 @@ defmodule Server.DomainEvents.FrozenEvents do
   replay of the next held record, as the resume, its retries starting
   over, or, when none is left, resumes the frozen Event; once it failed,
   keeps the error and sets the next retry, the last delay doubled, up to
-  `:max_retry_delay`. Returns what to announce with `announce_followup/2` once the
+  `:max_retry_delay`, and alerts the Janus admin once
+  `:alert_after_retries` automatic retries of the head failed, once per
+  frozen Event. Returns what to announce with `announce_followup/2` once the
   transaction committed. A record whose Event is not frozen (`frozen` nil)
   follows nothing.
   """
@@ -306,15 +316,19 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   def after_outcome(%FrozenEventRow{} = frozen, {:failed, error}, now) do
-    frozen
-    |> Ecto.Changeset.change(
-      last_error: error,
-      next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
-      updated_at: now
-    )
-    |> Repo.update!()
+    alert? = frozen.alerted_at == nil and frozen.retries >= setting(:alert_after_retries)
 
-    :none
+    failed =
+      frozen
+      |> Ecto.Changeset.change(
+        last_error: error,
+        next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
+        alerted_at: if(alert?, do: now, else: frozen.alerted_at),
+        updated_at: now
+      )
+      |> Repo.update!()
+
+    if alert?, do: {:alert, failed, head(frozen.id)}, else: :none
   end
 
   # The first delay, doubled for each automatic retry of the head so far,
@@ -339,6 +353,27 @@ defmodule Server.DomainEvents.FrozenEvents do
   @spec announce_followup(followup(), keyword()) :: :ok
   def announce_followup(:none, _options), do: :ok
   def announce_followup(:next_requested, options), do: ParkedStreamMessages.wake_streams(options)
+  # The Janus admin is alerted once per frozen Event: the retries go on,
+  # and the listing shows how many.
+  def announce_followup({:alert, frozen, head}, _options) do
+    consumer = frozen.consumer
+    token = Position.to_string(Position.of(head))
+
+    Logger.error(
+      "Event #{frozen.event_id} is frozen for consumer #{consumer} since " <>
+        "#{DateTime.to_iso8601(frozen.frozen_at)}: #{frozen.retries} retries of its head " <>
+        "failed. The head is the stream message at position #{token} (#{head.type}, envelope " <>
+        "ID #{head.envelope_id}), last error: #{frozen.last_error}. The consumer holds back " <>
+        "the Event's stream messages, and the retries go on, once an hour at most. Find out " <>
+        "why and fix it, then list the frozen Events with bin/server eval " <>
+        ~s|'Server.Release.frozen_events("#{consumer}")', replay the head with bin/server | <>
+        ~s|eval 'Server.Release.replay_parked_stream_message("#{consumer}", "#{token}", | <>
+        ~s|"<Janus admin>")' or dismiss it with bin/server eval | <>
+        ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+        ~s|"<Janus admin>", "<reason>")'|
+    )
+  end
+
   # The stream sends the resume notice, so the consumer redraws the Event:
   # woken, it sends it at once.
   def announce_followup({:resumed, resumed}, options) do
@@ -394,6 +429,9 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   defp setting(:first_retry_delay), do: setting(:first_retry_delay, @default_first_retry_delay)
   defp setting(:max_retry_delay), do: setting(:max_retry_delay, @default_max_retry_delay)
+
+  defp setting(:alert_after_retries),
+    do: setting(:alert_after_retries, @default_alert_after_retries)
 
   defp setting(key, default) do
     :janus_server
