@@ -36,7 +36,7 @@ defmodule ServerWeb.ApiSpec do
     SecurityScheme
   }
 
-  alias ServerWeb.Schemas.{ErrorResponse, ParkedStreamMessageReplay}
+  alias ServerWeb.Schemas.{ErrorResponse, FrozenEventResumeNotice, ParkedStreamMessageReplay}
 
   @title "Janus API"
   @version Mix.Project.config()[:version]
@@ -52,9 +52,13 @@ defmodule ServerWeb.ApiSpec do
       info: %Info{title: @title, version: @version},
       paths: ServerWeb.Router |> Paths.from_router() |> Map.new(&with_pipeline_responses/1),
       components: %Components{
-        # The data of the stream's replay messages: no operation returns it,
-        # since OpenAPI 3.0 cannot describe the messages of a stream.
-        schemas: %{"ParkedStreamMessageReplay" => ParkedStreamMessageReplay.schema()},
+        # The data of the stream's replay and resume messages: no operation
+        # returns them, since OpenAPI 3.0 cannot describe the messages of a
+        # stream.
+        schemas: %{
+          "ParkedStreamMessageReplay" => ParkedStreamMessageReplay.schema(),
+          "FrozenEventResumeNotice" => FrozenEventResumeNotice.schema()
+        },
         securitySchemes: %{
           @security_scheme => %SecurityScheme{
             type: "http",

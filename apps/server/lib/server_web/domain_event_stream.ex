@@ -368,7 +368,9 @@ defmodule ServerWeb.DomainEventStream do
   # catch-up does not hold them back.
   @spec catch_up(state()) :: step()
   defp catch_up(state) do
-    with {:ok, state} <- send_replays(state), do: catch_up_batch(state)
+    with {:ok, state} <- send_resumes(state),
+         {:ok, state} <- send_replays(state),
+         do: catch_up_batch(state)
   end
 
   defp catch_up_batch(state) do
@@ -600,6 +602,56 @@ defmodule ServerWeb.DomainEventStream do
       nil -> envelope
       event_id -> Map.put(envelope, :event_id, event_id)
     end
+  end
+
+  # The resume notices of the stream's consumer, each claimed in one
+  # statement so that two streams of one consumer never both send it, and
+  # sent with no id: it moves no position. Once the client has gone, the
+  # ones not written are given back, as replays are.
+  @spec send_resumes(state()) :: step()
+  defp send_resumes(%{consumer: nil} = state), do: {:ok, state}
+
+  defp send_resumes(state) do
+    claimed_at = DateTime.utc_now()
+    claim = fn -> FrozenEvents.claim_resumes(state.consumer, claimed_at) end
+
+    case read_outbox(state, claim) do
+      {:ok, resumes} -> write_resumes(state, resumes, claimed_at)
+      :error -> {:ok, state}
+    end
+  end
+
+  defp write_resumes(state, [], _claimed_at), do: {:ok, state}
+
+  defp write_resumes(state, [{_id, event_id} | rest] = unsent, claimed_at) do
+    data = JSON.encode!(%{event_id: event_id})
+
+    case write(state, ["event: resumed\ndata: ", data, "\n\n"]) do
+      {:ok, state} ->
+        write_resumes(state, rest, claimed_at)
+
+      {:closed, conn} ->
+        give_back = fn -> FrozenEvents.give_back_resumes(state.consumer, unsent, claimed_at) end
+        :ok = settle_resumes(state, unsent, give_back)
+        {:closed, conn}
+    end
+  end
+
+  # As settle_claims/4 for replays: a database away as the stream gives
+  # them back leaves them claimed, which the warning says.
+  defp settle_resumes(state, resumes, give_back) do
+    give_back.()
+  rescue
+    error ->
+      if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+      events = Enum.map_join(resumes, ", ", fn {_id, event_id} -> event_id end)
+
+      Logger.warning(
+        "domain event stream could not give back the resume notices of Events #{events} of " <>
+          "consumer #{state.consumer}, so they may stay claimed and no stream sends them " <>
+          "again: the consumer redraws those Events at their next domain event. " <>
+          Exception.message(error)
+      )
   end
 
   # The replays a Janus admin asked for the stream's consumer, each claimed

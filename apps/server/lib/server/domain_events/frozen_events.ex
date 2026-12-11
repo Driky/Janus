@@ -184,6 +184,51 @@ defmodule Server.DomainEvents.FrozenEvents do
     |> MapSet.new()
   end
 
+  # One statement claims every resume notice not sent yet, so two streams
+  # of one consumer (the old and the new bot of a deploy) never both send
+  # one: the second waits for the first's row lock, then finds it sent.
+  @claim_resumes """
+  UPDATE domain_events.frozen_events SET resume_sent_at = $2, updated_at = $2
+  WHERE consumer = $1 AND status = 'resumed' AND resume_sent_at IS NULL
+  RETURNING id, event_id
+  """
+
+  @doc """
+  Claims the resume notices of `consumer` not sent yet, marking them sent
+  at `claimed_at`, and returns the IDs of their frozen records and Events,
+  for the consumer's stream to send each once as `event: resumed`. The
+  stream gives back what it could not write with `give_back_resumes/3`.
+  """
+  @spec claim_resumes(String.t(), DateTime.t()) :: [{pos_integer(), Ecto.UUID.t()}]
+  def claim_resumes(consumer, claimed_at \\ DateTime.utc_now()) when is_binary(consumer) do
+    %{rows: rows} = Repo.query!(@claim_resumes, [consumer, claimed_at])
+    for [id, event_id] <- Enum.sort(rows), do: {id, Ecto.UUID.cast!(event_id)}
+  end
+
+  @doc """
+  Gives back the resume notices of `consumer` among `unsent`, which its
+  stream claimed at `claimed_at` and could not write, the client having
+  gone: they turn unsent again, so the consumer's next stream sends them.
+  """
+  @spec give_back_resumes(String.t(), [{pos_integer(), Ecto.UUID.t()}], DateTime.t()) :: :ok
+  def give_back_resumes(_consumer, [], _claimed_at), do: :ok
+
+  def give_back_resumes(consumer, unsent, claimed_at) do
+    ids = Enum.map(unsent, fn {id, _event_id} -> id end)
+
+    {_given_back, _rows} =
+      Repo.update_all(
+        from(frozen in FrozenEventRow,
+          where:
+            frozen.consumer == ^consumer and frozen.id in ^ids and
+              frozen.resume_sent_at == ^claimed_at
+        ),
+        set: [resume_sent_at: nil, updated_at: DateTime.utc_now()]
+      )
+
+    :ok
+  end
+
   @doc """
   Who asks for the replays of the automatic retry, in a parked stream
   message's `replay_requested_by`: a fixed marker, not a Janus admin.
