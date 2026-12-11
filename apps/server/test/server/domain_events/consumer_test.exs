@@ -1,0 +1,41 @@
+defmodule Server.DomainEvents.ConsumerTest do
+  use Server.DataCase, async: true
+
+  alias Server.DomainEvents
+  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed}
+  alias Server.DomainEventsFixture, as: Fixture
+  alias Server.DomainEventsFixture.ConsumerSpy
+
+  describe "catch_up/3" do
+    test "hands each domain event past the consumer's checkpoint to its handler, in reading order" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["Bring the tent", "Bring the stove"]
+      :ok = ConsumerPositions.save(consumer, Feed.last_position())
+      {:ok, _note_ids, published} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+      expected = Enum.map(published, & &1.event_id)
+
+      _outcome = Consumer.catch_up(consumer, ConsumerSpy)
+
+      assert handled() == expected
+    end
+  end
+
+  # A consumer of its own, so no other test reads or moves its checkpoint.
+  defp new_consumer, do: "test:consumer_#{System.unique_integer([:positive])}"
+
+  defp new_notebook_reported do
+    notebook = Fixture.create_notebook!()
+    :ok = ConsumerSpy.report_to(notebook)
+    notebook
+  end
+
+  # The envelope IDs the spy reported, in the order it handled them.
+  defp handled do
+    receive do
+      {:handled, stored} -> [stored.event_id | handled()]
+    after
+      0 -> []
+    end
+  end
+end
