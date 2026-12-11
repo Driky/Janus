@@ -183,6 +183,25 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:error, {:mention, refusal}}
   end
 
+  # A post closed again between the reopen and the mention, by a moderator
+  # or another writer: the follow fails rather than reopen it in a loop.
+  test "fails with the mention's step when Discord refuses the mention again once the post is reopened" do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, _text ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+             {:error, {:mention, :post_closed}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
