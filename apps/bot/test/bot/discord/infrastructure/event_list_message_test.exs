@@ -116,4 +116,16 @@ defmodule Bot.Discord.Infrastructure.EventListMessageTest do
 
     assert EventListMessage.as_received(as_handed_back(drawn)) == expected_edit
   end
+
+  # Discord's message object marks its components optional, and Nostrum
+  # leaves nil any key a message came without; sent as null, an edit's
+  # key would not leave that part as it is.
+  for key <- [:embeds, :components] do
+    test "leaves out of the list drawn again its #{key}, which the message handed back came without" do
+      key = unquote(key)
+      message = %{event_list_message() | key => nil}
+
+      refute Map.has_key?(EventListMessage.as_received(message), key)
+    end
+  end
 end
