@@ -383,6 +383,10 @@ The release reads its configuration when it starts (`config/runtime.exs`), so no
 
 Without `DISCORD_BOT_TOKEN`, `SERVER_BASE_URL` or a valid `SERVER_API_TOKEN`, the release exits at once with a message naming the variable (see [Configuration](#configuration)).
 
+### Upgrade notes
+
+- **Read Message History on the forum.** Once the bot that gives itself Read Message History in its forum overwrite is live, run `/setup` again on every forum set up before it: only `/setup` writes the bot's overwrite, so an older forum keeps one without the permission. The withdrawal notice's search for one posted already and its sweep of duplicates list a post's messages, and the lookup of a closed post (the Start here post, an event post the bot could not record) lists the forum's closed posts; where an `@everyone` or role overwrite denies the permission, Discord answers those listings with none rather than a refusal: the lookup misses the closed post, and every replay or retry of a withdrawal posts its notice again (see [Permissions](#permissions)).
+
 ### Health check
 
 The bot listens on no port, so Coolify cannot ask it over HTTP whether it is up, and a port opened only for that would be one more thing listening. Instead the check is a command run inside the container, on a file the bot keeps fresh:
