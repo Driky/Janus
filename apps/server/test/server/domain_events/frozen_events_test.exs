@@ -149,6 +149,19 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert {answer, held.reason, held.frozen_event_id, held.status, held.error} ==
                {{:ok, :held}, "held", frozen.id, "open", nil}
     end
+
+    # The consumer does not dispatch it and keeps its position there: the
+    # server saved it, so the consumer does not save it again.
+    test "saves the consumer's checkpoint at the stream message held back" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      later = record!(gathering_id)
+
+      {:ok, :held} = FrozenEvents.hold(consumer, later, gathering_id)
+
+      assert ConsumerPositions.fetch(consumer) == {:ok, later}
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
