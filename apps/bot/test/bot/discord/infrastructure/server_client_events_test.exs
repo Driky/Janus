@@ -105,7 +105,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     end
   end
 
-  # A call for interest states its mode with a null schedule: the key is
+  # A call for interest with no date has a null schedule: the key is
   # required, so it is sent, not left out.
   test "draft_event posts a call for interest with a null schedule", %{bypass: bypass} do
     request =

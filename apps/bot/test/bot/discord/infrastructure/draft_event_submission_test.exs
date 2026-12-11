@@ -101,10 +101,10 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   end
 
   # The submission's interaction ID is the key: a retry of the same
-  # submission drafts once, and another submission is another draft. The
-  # Draft again form is the New event form under another custom ID: its
-  # submission drafts a new event, under its own key, as a New event
-  # submission does.
+  # submission drafts once, and another submission is another draft. A
+  # Draft again form is the form of its draft's mode under another custom
+  # ID: its submission drafts a new event, under its own key, as that
+  # form's submission does.
   for {form, custom_id, _try_again_id, _no_start} <- @forms do
     test "drafts the event of a #{form} submission for the acting Person, under the submission's key, edits the reply into its setup card and ends done" do
       interaction = modal_submit_interaction(unquote(custom_id), @submitted)

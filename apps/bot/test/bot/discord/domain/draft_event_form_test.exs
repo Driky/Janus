@@ -155,7 +155,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.form(:call_for_interest, %{time_zone: time_zone}) == expected_form
   end
 
-  # The Draft again form is the New event form, prefilled the same way,
+  # A fixed date's Draft again form is the New event form, prefilled the same way,
   # under its own custom ID, tied to the draft it is prefilled from, so a
   # refused submission's Try again can draft again from that draft.
   test "the Draft again form is the New event form, prefilled, under draft_again tied to the draft" do
