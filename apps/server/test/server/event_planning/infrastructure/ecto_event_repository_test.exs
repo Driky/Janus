@@ -237,6 +237,18 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert versions(event_id) == expected_versions
   end
 
+  test "advances the Event version by one with the EventCancelled of a cancel" do
+    event_id = Uniq.UUID.uuid7()
+    {event, event_drafted} = draft(event_id)
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+    {:ok, cancelled, event_cancelled} = Event.cancel(event, @drafter)
+    expected_versions = {2, [1, 2]}
+
+    {:ok, _cancelled} = EctoEventRepository.cancel(cancelled, event_cancelled)
+
+    assert versions(event_id) == expected_versions
+  end
+
   test "fetches a published event equal to the one it stored, with its forum post reference" do
     {published, event_published} = published!(Uniq.UUID.uuid7())
 
