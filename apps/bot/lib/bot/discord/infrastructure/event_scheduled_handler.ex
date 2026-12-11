@@ -57,5 +57,15 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
     )
   end
 
+  # Nobody can be asked in a post a moderator deleted, now or on a retry,
+  # so the Event is not frozen over it.
+  defp log_outcome(request, {:post_gone, post_id}) do
+    Logger.warning(
+      "Asked nobody in event #{request.event_id} to confirm its date: its forum post " <>
+        "#{post_id} is gone from Discord (a moderator deleted it or its status card), and no " <>
+        "other post can be recorded for the event."
+    )
+  end
+
   defp log_outcome(_request, _outcome), do: :ok
 end
