@@ -193,7 +193,6 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert is_integer(duration) and duration >= 0
   end
 
-  # Discord sends every subcommand under its command's one name.
   # An autocomplete's event names the command it is for, never what the
   # member typed.
   test "emits the telemetry event of an autocomplete as its kind, naming the command it is for" do
@@ -217,6 +216,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert_received {:telemetry, ^telemetry_event, _measurements, ^expected_metadata}
   end
 
+  # Discord sends every subcommand under its command's one name.
   test "emits the telemetry event of a subcommand naming its command and the subcommand" do
     interaction = subcommand_interaction("event", "new")
     telemetry_event = InteractionLog.telemetry_event()
