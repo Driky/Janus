@@ -173,6 +173,34 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
     end
   end
 
+  # The card stays as it was either way; the log says the member was not
+  # told why, and the interaction log how the answer went.
+  for {label, followup_answer, expected_line, expected_ended} <- [
+        {"refuses", {:error, :unknown_webhook},
+         "[error] Could not say that the place of the form submission 1300000000000000006 " <>
+           "was not set: :unknown_webhook", {:answer_failed, {:refused, :unavailable}}},
+        {"crashes", :crash,
+         "[error] The call to Discord that says the place of the form submission " <>
+           "1300000000000000006 was not set crashed, so whether Discord got it is unknown: ",
+         {:answer_unknown, {:refused, :unavailable}}}
+      ] do
+    test "logs, and ends saying so, when the private message saying the place was not set #{label}" do
+      interaction = modal_submit_interaction(@custom_id, %{"place" => @place})
+      followup_answer = unquote(Macro.escape(followup_answer))
+
+      stub(Bot.ServerMock, :set_place, fn _event_id, _request -> {:error, :unavailable} end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message ->
+        answer(followup_answer)
+      end)
+
+      {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+      assert {log =~ unquote(expected_line), ended} ==
+               {true, unquote(Macro.escape(expected_ended))}
+    end
+  end
+
   defp answer(:crash), do: raise("Discord call crashed")
   defp answer(answer), do: answer
 
