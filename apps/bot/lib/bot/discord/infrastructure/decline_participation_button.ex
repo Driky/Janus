@@ -14,6 +14,7 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
   alias Bot.Discord.Domain.DeclineReply
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
 
   require Logger
 
@@ -69,7 +70,9 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
   end
 
   defp edit_reply(interaction, content, answer) do
-    case discord_api().edit_interaction_response(interaction, %{content: content}) do
+    case DiscordCall.guarded(fn ->
+           discord_api().edit_interaction_response(interaction, %{content: content})
+         end) do
       {:ok, _message} ->
         answer
 
@@ -80,6 +83,15 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
         )
 
         {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that edits the private reply of the button interaction " <>
+            "#{interaction.id} after declining participation crashed, so whether Discord got " <>
+            "it is unknown: " <> crash
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
