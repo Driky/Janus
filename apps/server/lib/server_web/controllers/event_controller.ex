@@ -596,6 +596,23 @@ defmodule ServerWeb.EventController do
     |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
   end
 
+  defp not_withdrawn(conn, reason) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{errors: %{detail: not_withdrawn_detail(reason), reason: Atom.to_string(reason)}})
+  end
+
+  defp not_withdrawn_detail(:not_published),
+    do: "The event is not published: it has no roster to withdraw from while it is a draft."
+
+  defp not_withdrawn_detail(:no_longer_open),
+    do:
+      "The event no longer takes a withdrawal: it took place, is settling up, done or cancelled."
+
+  defp not_withdrawn_detail(:not_on_roster),
+    do:
+      "The Person is not on the event's roster, Interested or Going, so has nothing to withdraw from."
+
   operation :cancel,
     operation_id: "cancelEvent",
     summary: "Cancel an event before it took place, so that everyone knows it is off",
