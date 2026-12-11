@@ -138,6 +138,34 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
     assert ended == {:refused, :rejected}
   end
 
+  # A bug in the bot is logged without the arguments its stack frames
+  # carry, and the member still gets an answer.
+  test "says privately that it could not confirm the attendance, logs the crash and ends refused as crashed, when confirming crashes" do
+    interaction = button_interaction(@custom_id)
+    expected_edit = %{content: AttendanceReply.not_confirmed()}
+
+    expected_line =
+      "[error] Confirming attendance from the button interaction 1300000000000000002 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id ->
+      raise ArgumentError, "bad port"
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert log =~ expected_line
+    refute log =~ "bad port"
+    assert ended == {:refused, :crashed}
+  end
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id ->
