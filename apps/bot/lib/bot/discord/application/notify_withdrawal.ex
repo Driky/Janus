@@ -297,9 +297,29 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
        ) do
     with {:ok, bot_user_id} <- bot_user(forums),
          {:ok, {:posted, _unmentionable}} = posted <-
-           post_once(ports, post_id, bot_user_id, envelope_id, {notice, unmentionable}),
-         do: read_again(ports, event, posted)
+           post_once(ports, post_id, bot_user_id, envelope_id, {notice, unmentionable}) do
+      sweep(ports, post_id, bot_user_id, envelope_id)
+      read_again(ports, event, posted)
+    end
   end
+
+  # Two bots of an overlapping deploy may both search before either
+  # posts, and both post. Once posted, the post is searched again for
+  # every notice of the domain event, and all but the oldest, the lowest
+  # snowflake, are deleted, so every run that ends leaves the same one.
+  defp sweep(%{messages: messages} = ports, post_id, bot_user_id, envelope_id) do
+    search_from = WithdrawalNotice.search_from(envelope_id)
+
+    case notices(ports, post_id, bot_user_id, envelope_id, search_from, []) do
+      {:ok, found} -> Enum.each(duplicates(found), &messages.delete_message(post_id, &1.id))
+      _stopped -> :ok
+    end
+  end
+
+  # Every notice but the oldest. Snowflakes are compared as numbers: a
+  # newer one may be longer.
+  defp duplicates(notices),
+    do: notices |> Enum.sort_by(&String.to_integer(&1.id)) |> Enum.drop(1)
 
   # The run may have read the event before it was cancelled or archived:
   # the post it reopened may be the one the cancel's run closed and
@@ -394,6 +414,20 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
         length(page) < @page_size -> {:ok, false}
         true -> posted?(ports, post_id, bot_user_id, envelope_id, List.last(page).id)
       end
+    end
+  end
+
+  # Every notice of the domain event the bot posted among the messages
+  # after `after_id`, paging forward to the last page, each page read only
+  # with an attempt's time left.
+  defp notices(%{messages: messages} = ports, post_id, bot_user_id, envelope_id, after_id, found) do
+    with :ok <- time_for_a_page(ports),
+         {:ok, page} <- messages.list_messages_after(post_id, after_id) do
+      found = found ++ Enum.filter(page, &WithdrawalNotice.posted?(&1, bot_user_id, envelope_id))
+
+      if length(page) < @page_size,
+        do: {:ok, found},
+        else: notices(ports, post_id, bot_user_id, envelope_id, List.last(page).id, found)
     end
   end
 

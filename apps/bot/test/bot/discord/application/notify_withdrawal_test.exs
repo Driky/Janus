@@ -64,6 +64,12 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
       }
     }
 
+    posted_notice = %{
+      id: "1320598918551044100",
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
     test_pid = self()
 
     expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
@@ -71,6 +77,11 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     expect(Bot.PostMessagesMock, :create_message, fn @post_id, notice ->
       send(test_pid, {:posted, notice})
       :ok
+    end)
+
+    # The search after posting finds the one notice, and deletes nothing.
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      {:ok, [posted_notice]}
     end)
 
     assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
