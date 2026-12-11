@@ -85,6 +85,20 @@ defmodule Server.DomainEvents.StreamCrashesTest do
 
       assert ConsumerPositions.fetch(consumer) == {:ok, later}
     end
+
+    # The bot's stream resumes after the stream message it parks, wherever
+    # its checkpoint was, as its saves do (`ConsumerPositions.save/2`).
+    test "saves an API client's checkpoint at the stream message it parks, behind a later one" do
+      consumer = unique_consumer()
+      position = record_stream_message!()
+      later = %Position{position | sequence: position.sequence + 1}
+      error = "** (RuntimeError) the stream could not get past it"
+      :ok = ConsumerPositions.save(consumer, later)
+
+      for _crash <- 1..3, do: StreamCrashes.report(consumer, position, error)
+
+      assert ConsumerPositions.fetch(consumer) == {:ok, position}
+    end
   end
 
   describe "report/3, once it parks" do
