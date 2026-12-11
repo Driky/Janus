@@ -408,6 +408,24 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # A participant who withdrew comes back on their own the way anyone
+  # joins, Interested first, while the event accepts new attendees: every
+  # event does until the story that adds that setting.
+  test "makes a Withdrawn participant Interested again, recording InterestDeclared, then RosterChanged" do
+    event = event(:scheduled)
+    withdrawn = participation(:withdrawn)
+    expected_participation = participation(:interested)
+
+    expected_recorded = [
+      %InterestDeclared{event_id: @event_id, person_id: @person},
+      %RosterChanged{event_id: @event_id}
+    ]
+
+    result = Participation.declare_interest(event, @person, withdrawn)
+
+    assert result == {:ok, expected_participation, expected_recorded}
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
