@@ -126,8 +126,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
     for {message_id, reason} <- left do
       Logger.warning(
         "The forum post #{post_id} of event #{event_id} keeps a duplicate withdrawal notice, " <>
-          "message #{message_id}, that Discord refused to delete: #{inspect(reason)}. The " <>
-          "notice is posted; the duplicate stays until a moderator deletes it."
+          "message #{message_id}, #{describe_left_notice(reason)}. The notice is posted; " <>
+          "the duplicate stays until a moderator deletes it."
       )
     end
   end
@@ -295,6 +295,17 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "to try again"
 
   def describe_notify(failure), do: describe(failure)
+
+  @doc """
+  Why the sweep for duplicates of a withdrawal notice left one, in words
+  for the log, as a clause on the message: Discord refused to delete it,
+  or the run had too little time left to try.
+  """
+  @spec describe_left_notice(term()) :: String.t()
+  def describe_left_notice(:no_time_to_delete),
+    do: "that the sweep had too little time left before the handler timeout to delete"
+
+  def describe_left_notice(refusal), do: "that Discord refused to delete: #{inspect(refusal)}"
 
   @doc """
   Why a sweep for duplicates of a withdrawal notice stopped, in words for
