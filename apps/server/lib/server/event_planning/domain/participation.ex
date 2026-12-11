@@ -161,7 +161,7 @@ defmodule Server.EventPlanning.Domain.Participation do
   """
   @spec decline_participation(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [ParticipationDeclined.t() | RosterChanged.t()]}
-          | {:error, :not_published}
+          | {:error, :not_published | :no_longer_open}
   def decline_participation(%Event{} = event, %PersonId{} = person_id, participation) do
     with :ok <- Event.takes_decline(event),
          do: declined(event.id, person_id, participation)

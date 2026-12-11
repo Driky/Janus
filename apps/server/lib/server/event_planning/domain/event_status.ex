@@ -42,6 +42,7 @@ defmodule Server.EventPlanning.Domain.EventStatus do
 
   @taking_interest [:gauging_interest, :picking_a_date, :scheduled]
   @taking_going [:scheduled]
+  @taking_decline [:gauging_interest, :picking_a_date, :scheduled]
 
   @doc """
   The statuses in which an event takes a declaration of interest: published,
@@ -56,6 +57,15 @@ defmodule Server.EventPlanning.Domain.EventStatus do
   """
   @spec taking_going() :: [:scheduled, ...]
   def taking_going, do: @taking_going
+
+  @doc """
+  The statuses in which an event takes a decline, Can't make it: those
+  in which it takes interest, since both are RSVP answers a Person gives
+  while the event is still to come, and a Declined participant comes back
+  as Interested. Named apart so that each rule says what it accepts.
+  """
+  @spec taking_decline() :: [:gauging_interest | :picking_a_date | :scheduled, ...]
+  def taking_decline, do: @taking_decline
 
   @doc "Every status, in the lifecycle's order, Cancelled last."
   @spec all() :: [t(), ...]

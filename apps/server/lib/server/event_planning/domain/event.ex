@@ -192,12 +192,17 @@ defmodule Server.EventPlanning.Domain.Event do
 
   @doc """
   Whether `event` takes a decline, Can't make it, as far as the event
-  itself says: a draft does not, since it is not published
-  (`:not_published`).
+  itself says: one gauging interest, picking a date or scheduled does; a
+  draft does not, since it is not published (`:not_published`), nor one
+  that took place, is settling up, done or cancelled
+  (`:no_longer_open`).
   """
-  @spec takes_decline(t()) :: :ok | {:error, :not_published}
+  @spec takes_decline(t()) :: :ok | {:error, :not_published | :no_longer_open}
   def takes_decline(%__MODULE__{status: :draft}), do: {:error, :not_published}
-  def takes_decline(%__MODULE__{}), do: :ok
+
+  def takes_decline(%__MODULE__{status: status}) do
+    if status in EventStatus.taking_decline(), do: :ok, else: {:error, :no_longer_open}
+  end
 
   @doc """
   Cancels `event` for `acting_person_id`, and the `EventCancelled` it
