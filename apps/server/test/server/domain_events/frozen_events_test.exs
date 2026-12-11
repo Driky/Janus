@@ -386,6 +386,31 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert Enum.reject(expected_commands, &(log =~ &1)) == []
       assert Repo.get!(FrozenEventRow, frozen.id).alerted_at != nil
     end
+
+    # The telemetry event to alert on.
+    test "emits a telemetry event naming the consumer, the Event and the head" do
+      alert_event = [:server, :domain_events, :frozen_event, :alert]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      fail_retries(consumer, head, frozen, 4)
+      1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, @error})
+
+      expected_metadata = %{
+        consumer: consumer,
+        event_id: gathering_id,
+        position: Position.to_string(head),
+        type: "RosterChanged",
+        envelope_id: Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).envelope_id
+      }
+
+      assert_received {^alert_event, ^telemetry_ref, %{count: 1, retries: 5}, ^expected_metadata}
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
