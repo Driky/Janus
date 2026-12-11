@@ -390,6 +390,39 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.set_place(cancelled, place, @drafter) == {:error, :already_cancelled}
   end
 
+  # A retried submission, or the same place typed again, changes nothing:
+  # PlaceSet is recorded exactly when the place changes, none to none
+  # included, and the event keeps the place set last. Places drawn from a
+  # few, so the same one often comes twice in a row.
+  property "records PlaceSet exactly when the place changes, keeping the place set last" do
+    places =
+      member_of([
+        nil,
+        Place.new!("The lakeside pavilion"),
+        Place.new!("Room 12"),
+        Place.new!("Online")
+      ])
+
+    check all set_places <- list_of(places, max_length: 8) do
+      {event, _event_drafted} = draft()
+
+      final =
+        Enum.reduce(set_places, event, fn place, event ->
+          expected_recorded =
+            if place == event.place,
+              do: [],
+              else: [%PlaceSet{event_id: @event_id, person_id: @drafter, place: place}]
+
+          {:ok, changed, recorded} = Event.set_place(event, place, @drafter)
+
+          assert recorded == expected_recorded
+          changed
+        end)
+
+      assert final.place == List.last(set_places, nil)
+    end
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
