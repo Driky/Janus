@@ -1559,6 +1559,29 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # Only the event's organizers cancel it, whatever their role in its
+  # Discord server, so cancelling takes no Discord server context: it is a
+  # field the spec does not describe, from the bot as from any client.
+  for client <- [:bot, :web] do
+    test "POST /api/events/:event_id/cancel answers the 422 the API spec describes, naming /server, to a Discord server the #{client} client states, cancelling nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      [organizer_id] = published["organizer_ids"]
+      server = %{"discord_server_id" => discord_server_id, "administrator" => true}
+      request = Map.put(cancel_request(organizer_id), "server", server)
+      expected_pointers = ["/server"]
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(~p"/api/events/#{published["event_id"]}/cancel", request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert {Enum.map(fields, & &1["pointer"]), cancelled_count()} == {expected_pointers, 0}
+      assert_operation_response(conn, @cancel_operation_id)
+    end
+  end
+
   defp put_json(conn, path, request) do
     conn
     |> put_req_header("content-type", "application/json")
