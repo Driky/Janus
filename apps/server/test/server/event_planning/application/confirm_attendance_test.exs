@@ -46,6 +46,17 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
              {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
   end
 
+  # Anyone joins as Interested first: Going is for a participant on the
+  # roster.
+  test "refuses Going to a Person who never declared interest as not on the roster, recording nothing" do
+    event_id = publish!()
+    expected_recorded = []
+
+    result = confirm(event_id, @person_id)
+
+    assert {result, recorded()} == {{:error, :not_on_roster}, expected_recorded}
+  end
+
   defp confirm(event_id, person_id) do
     ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
       event_id: event_id,
@@ -61,16 +72,23 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
       })
   end
 
-  # The domain events recorded after the declaration of interest, in the
-  # outbox, oldest first: the declaration records InterestDeclared and
-  # RosterChanged, and drafting and publishing record others.
-  defp recorded_since_declaration do
+  # The domain events a confirmation of attendance or a declaration of
+  # interest records, in the outbox, oldest first; drafting and publishing
+  # record others.
+  defp recorded do
     Repo.all(
       from row in OutboxRow,
         where: row.type in ["InterestDeclared", "AttendanceConfirmed", "RosterChanged"],
         order_by: [row.transaction_id, row.sequence],
         select: {row.type, row.payload}
     )
+  end
+
+  # The domain events recorded after the declaration of interest, in the
+  # outbox, oldest first: the declaration records InterestDeclared and
+  # RosterChanged, and drafting and publishing record others.
+  defp recorded_since_declaration do
+    recorded()
     |> Enum.drop_while(fn {type, _payload} -> type != "InterestDeclared" end)
     |> Enum.drop(2)
   end
