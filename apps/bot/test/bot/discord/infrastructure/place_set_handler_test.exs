@@ -80,6 +80,40 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandlerTest do
     refute log =~ "[warning]"
   end
 
+  # A bot behind on the stream reads a draft's PlaceSet once the draft is
+  # published, before it handles its EventPublished: the event reads
+  # published with no post recorded, and publishing's own handler draws
+  # the post, so this redraw must not race it to create one. The server
+  # mock answers one read only, and the mocks have no Discord
+  # expectation: drawing the post would read again and call Discord,
+  # which would fail the redraw, logged as an error.
+  test "draws no post for an event read published with no post recorded, leaving it to publishing" do
+    test_pid = self()
+    task_supervisor = start_supervised!(Task.Supervisor)
+    no_post = %{event() | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}}
+
+    log =
+      capture_log(fn ->
+        edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor)})
+
+        for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
+            do: allow(mock, test_pid, edits)
+
+        expect(Bot.ServerMock, :get_event, fn @event_id, nil ->
+          send(test_pid, :read)
+          {:ok, no_post}
+        end)
+
+        assert PlaceSetHandler.handle_event(place_set()) == :ok
+        assert_receive :read
+        await_redraws(task_supervisor)
+        _state = :sys.get_state(edits)
+      end)
+
+    refute log =~ "[error]"
+    refute log =~ "[warning]"
+  end
+
   # The stream hands every domain event to every handler.
   for {label, domain_event} <- [
         {"RosterChanged", :roster_changed},
