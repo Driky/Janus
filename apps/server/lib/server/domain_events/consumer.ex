@@ -27,6 +27,7 @@ defmodule Server.DomainEvents.Consumer do
   }
 
   @default_batch_size 100
+  @default_poll_interval 5_000
 
   # Emitted once per crash of a handler; ServerWeb.Telemetry counts it.
   @crash_event [:server, :domain_events, :consumer, :crash]
@@ -48,7 +49,9 @@ defmodule Server.DomainEvents.Consumer do
 
     state = %{
       consumer: Keyword.fetch!(options, :consumer),
-      handler: Keyword.fetch!(options, :handler)
+      handler: Keyword.fetch!(options, :handler),
+      poll_interval: Keyword.get(options, :poll_interval, @default_poll_interval),
+      timer: nil
     }
 
     {:ok, state, {:continue, :read}}
@@ -63,9 +66,22 @@ defmodule Server.DomainEvents.Consumer do
     read(state)
   end
 
+  def handle_info({:read, token}, %{timer: %{token: token}} = state), do: read(state)
+
+  # A timer a read by a wake-up replaced, whose message was already sent.
+  def handle_info({:read, _stale_timer}, state), do: {:noreply, state}
+
   defp read(state) do
     _outcome = catch_up(state.consumer, state.handler)
-    {:noreply, state}
+    {:noreply, read_again_in(state, state.poll_interval)}
+  end
+
+  # One timer at a time: a read by a wake-up replaces the one pending.
+  defp read_again_in(state, delay) do
+    if state.timer, do: Process.cancel_timer(state.timer.ref)
+    token = make_ref()
+    timer = %{token: token, ref: Process.send_after(self(), {:read, token}, delay)}
+    %{state | timer: timer}
   end
 
   # One catch-up reads everything committed so far, so the wake-ups queued
