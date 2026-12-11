@@ -114,13 +114,26 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandlerTest do
     refute log =~ "[warning]"
   end
 
-  # The stream hands every domain event to every handler.
+  # The stream hands every domain event to every handler. The status card
+  # edits run, so a mark would start a redraw, which tells the test.
   for {label, domain_event} <- [
         {"RosterChanged", :roster_changed},
         {"EventPublished", :event_published}
       ] do
-    test "leaves #{label} alone, drawing nothing" do
+    test "leaves #{label} alone, marking no status card" do
+      test_pid = self()
+      task_supervisor = start_supervised!(Task.Supervisor)
+      redraw = fn event_id, _missing_post -> send(test_pid, {:redrawing, event_id}) end
+
+      edits =
+        start_supervised!(
+          {StatusCardEdits, Keyword.put(edits_options(task_supervisor), :redraw, redraw)}
+        )
+
       assert PlaceSetHandler.handle_event(domain_event(unquote(domain_event))) == :ok
+      _state = :sys.get_state(edits)
+      await_redraws(task_supervisor)
+      refute_received {:redrawing, _event_id}
     end
   end
 
