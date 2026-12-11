@@ -38,15 +38,20 @@ defmodule Bot.Discord.Domain.WithdrawalNotice do
 
   @doc """
   The notice that `participant`, the Person `participant_id`, withdrew,
-  for the event's `organizers`, from the domain event `envelope_id`, and
+  for the event's `organizers` but the participant, an organizer who
+  withdrew knowing it already, from the domain event `envelope_id`, and
   the PersonIds of the organizers it cannot tell: those with no Discord
   account (a web-only Person), whom only email, not built yet, would
   reach.
   """
   @spec notice([EventOrganizer.t()], String.t(), participant(), String.t()) ::
           {:ok, t(), [String.t()]}
-  def notice(organizers, _participant_id, participant, envelope_id) do
-    {mentionable, unmentionable} = Enum.split_with(organizers, & &1.discord_user_id)
+  def notice(organizers, participant_id, participant, envelope_id) do
+    {mentionable, unmentionable} =
+      organizers
+      |> Enum.reject(&(&1.person_id == participant_id))
+      |> Enum.split_with(& &1.discord_user_id)
+
     mentions = Enum.map(mentionable, & &1.discord_user_id)
 
     notice = %{
