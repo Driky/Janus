@@ -3,6 +3,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientCancelTest do
   # environment, which the client reads.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Bot.Discord.Infrastructure.ServerClient
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -58,6 +60,55 @@ defmodule Bot.Discord.Infrastructure.ServerClientCancelTest do
 
       assert_received {:sent, ^expected_body}
       assert {event.event_id, event.status} == {@event_id, "cancelled"}
+    end
+  end
+
+  describe "cancel_event gives a coarse reason and logs why the server did not cancel" do
+    for {label, status, body, expected_reason} <- [
+          {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+          {"a Person who does not organize the event", 403,
+           ~s({"errors":{"detail":"Only the event's organizers may cancel it."}}),
+           :not_an_organizer},
+          {"an event that already took place", 409,
+           ~s({"errors":{"detail":"It took place.","reason":"already_took_place"}}),
+           :already_took_place},
+          {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
+          {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
+          {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
+          {"a conflict it does not describe", 409, ~s({"errors":{"detail":"Conflict"}}),
+           :rejected},
+          # A reason a newer server adds is outside the enum the client
+          # decodes, so the body is kept raw, as for any refusal.
+          {"a conflict reason it does not know", 409,
+           ~s({"errors":{"detail":"Archived.","reason":"archived"}}), :rejected}
+        ] do
+      test "when the server answers #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_reason = unquote(expected_reason)
+
+        expected_line =
+          "[warning] Cancelling event #{@event_id} for Person #{@person_id} at #{base_url} failed: "
+
+        Bypass.expect_once(
+          bypass,
+          "POST",
+          "/api/events/#{@event_id}/cancel",
+          &respond(&1, unquote(status), unquote(body))
+        )
+
+        {result, log} =
+          with_log(fn -> ServerClient.cancel_event(@event_id, %{person_id: @person_id}) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+
+    test "when the server cannot be reached", %{bypass: bypass} do
+      Bypass.down(bypass)
+
+      {result, _log} =
+        with_log(fn -> ServerClient.cancel_event(@event_id, %{person_id: @person_id}) end)
+
+      assert result == {:error, :unavailable}
     end
   end
 
