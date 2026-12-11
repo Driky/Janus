@@ -132,6 +132,18 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert published.status == expected_status
   end
 
+  # Publishing goes by the mode, not by the start: a call for interest's
+  # date is tentative until it is fixed for good.
+  test "publishes a call for interest with a tentative date as gauging interest" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    expected_status = :gauging_interest
+    {event, _event_drafted} = draft(:call_for_interest)
+
+    {:ok, published, _event_published} = Event.publish(event, forum_channel_id, @now)
+
+    assert published.status == expected_status
+  end
+
   # A draft drafted for next week and published two weeks later: the
   # forum would show a moment already gone as scheduled.
   test "refuses to publish a draft whose start has passed" do
@@ -330,7 +342,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
   defp model_command(model, {:record, _post_id}), do: {{:error, :another_post_recorded}, model}
 
-  defp draft,
+  defp draft(mode \\ :fixed_date),
     do:
       Event.draft(
         @event_id,
@@ -338,7 +350,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
         @drafter,
         @title,
         @description,
-        :fixed_date,
+        mode,
         @schedule
       )
 end
