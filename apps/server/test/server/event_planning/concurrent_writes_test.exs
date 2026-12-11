@@ -17,6 +17,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -298,6 +299,91 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       |> Enum.drop(3)
 
     assert {tally, recorded} == {expected_results, expected_recorded}
+  end
+
+  # A participant clicking Going and Interested in quick turns, or the bot
+  # and the web app: every request reads the participation, and a change
+  # is stored only from the status it was read in, so the stored changes
+  # alternate between Going and Interested, each committing its fact and
+  # one RosterChanged, and a request whose change did not land records
+  # nothing. The outbox is ordered by transaction ID, which a transaction
+  # takes when it locks the event, not when it commits, so the facts are
+  # counted rather than read in order: from Interested, the stored status
+  # is Going exactly when one more AttendanceConfirmed than
+  # InterestDeclared was recorded, which is what the last change
+  # committed says.
+  test "confirmations and declarations of one participant interleaved record a fact and one RosterChanged per stored change, ending in the status of the last change" do
+    sources = 5
+    turns = 4
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a95"
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    input = %{event_id: event_id, acting_person_id: person_id}
+
+    {:ok, _interested} =
+      DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+    expected_results = %{going: sources * turns, interested: sources * turns}
+
+    # Each source (the bot, the web app) sends the participant's clicks on
+    # Going then Interested in turns, as they change their mind, so changes
+    # keep landing while the sources interleave.
+    results =
+      1..sources
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          for _turn <- 1..turns, use_case <- [ConfirmAttendance, DeclareInterest] do
+            use_case.run(EctoEventRepository, EctoParticipationRepository, input)
+          end
+        end)
+      end)
+      |> Task.await_many()
+      |> List.flatten()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, participation} -> participation.status
+        {:error, reason} -> reason
+      end)
+
+    transactions =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type in ["InterestDeclared", "AttendanceConfirmed", "RosterChanged"] and
+              fragment("?->>'event_id'", row.payload) == ^event_id,
+          order_by: [row.transaction_id, row.sequence],
+          select: {row.transaction_id, row.type}
+      )
+      |> Enum.chunk_by(fn {transaction_id, _type} -> transaction_id end)
+      |> Enum.map(fn rows -> Enum.map(rows, fn {_transaction_id, type} -> type end) end)
+      # The declaration before the race recorded the first.
+      |> Enum.drop(1)
+
+    expected_tails = [["RosterChanged"]]
+    expected_facts = ["AttendanceConfirmed", "InterestDeclared"]
+    # From Interested, alternating changes leave as many Going as
+    # Interested changes, or one Going more.
+    status_by_lead = %{0 => :interested, 1 => :going}
+
+    tails = transactions |> Enum.map(&tl/1) |> Enum.uniq()
+    facts = Enum.frequencies_by(transactions, &hd/1)
+    lead = Map.get(facts, "AttendanceConfirmed", 0) - Map.get(facts, "InterestDeclared", 0)
+
+    {:ok, stored} =
+      EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(person_id))
+
+    assert {tally, tails, Map.keys(facts) -- expected_facts, Map.fetch(status_by_lead, lead)} ==
+             {expected_results, expected_tails, [], {:ok, stored.status}}
   end
 
   # Two clicks on Yes, cancel it at once, or two organizers, or the bot and
