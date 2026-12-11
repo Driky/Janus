@@ -1,0 +1,56 @@
+defmodule Bot.Discord.Domain.EventListTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.Discord.Domain.EventList
+  alias Bot.Discord.Domain.EventListEntry
+  alias Bot.Discord.Domain.EventListPage
+  alias Bot.Discord.Domain.EventSchedule
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+
+  # Sat 12 Dec 2026, 19:00 in Paris, as each viewer's Discord writes it
+  # in their own zone.
+  test "lists each event of the page in a field named by its title, with when it starts for the viewer, its status and theirs" do
+    expected_fields = [
+      %{
+        name: "Picnic by the lake",
+        value:
+          "<t:1797098400:F> (<t:1797098400:R>)\n" <>
+            "Scheduled · Your status: Interested"
+      }
+    ]
+
+    card = EventList.card(page([entry(%{participation_status: "interested"})]), :first)
+
+    assert card.fields == expected_fields
+  end
+
+  defp page(entries, beyond \\ %{}),
+    do:
+      struct!(
+        EventListPage,
+        Map.merge(%{entries: entries, has_older: false, has_newer: false}, beyond)
+      )
+
+  defp entry(fields) do
+    struct!(
+      EventListEntry,
+      Map.merge(
+        %{
+          event_id: @event_id,
+          title: "Picnic by the lake",
+          status: "scheduled",
+          mode: :fixed_date,
+          schedule: %EventSchedule{
+            starts_at: ~U[2026-12-12 18:00:00Z],
+            ends_at: ~U[2026-12-12 21:00:00Z],
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          },
+          participation_status: nil
+        },
+        fields
+      )
+    )
+  end
+end
