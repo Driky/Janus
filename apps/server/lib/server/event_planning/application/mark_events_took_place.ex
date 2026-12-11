@@ -88,13 +88,14 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
 
   defp finish(outcome), do: %{outcome | failed: Enum.reverse(outcome.failed)}
 
-  # A read that fails stops the run, which cannot go on without it; the
-  # events marked before stay marked, and the outcome says so.
+  # A read that fails (it raises, throws or exits) stops the run, which
+  # cannot go on without it; the events marked before stay marked, and the
+  # outcome says so.
   defp read(events, now, cursor, batch_size) do
     {:ok, events.ended_scheduled(now, cursor, batch_size)}
-  rescue
-    error ->
-      {:stopped, %{event_id: nil, kind: :error, reason: error, stacktrace: __STACKTRACE__}}
+  catch
+    kind, reason ->
+      {:stopped, %{event_id: nil, kind: kind, reason: reason, stacktrace: __STACKTRACE__}}
   end
 
   defp tally(:marked, outcome, _stops_run?), do: {:cont, %{outcome | marked: outcome.marked + 1}}
