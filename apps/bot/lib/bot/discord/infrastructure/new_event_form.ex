@@ -39,8 +39,9 @@ defmodule Bot.Discord.Infrastructure.NewEventForm do
   says their Discord server has no forum channel, the private message
   that says so, which ends it refused (`:no_forum_channel`).
   """
-  @spec acknowledgement(Interaction.t()) :: InteractionHandling.acknowledgement()
-  def acknowledgement(interaction) do
+  @spec acknowledgement(Interaction.t(), DraftEventForm.mode()) ::
+          InteractionHandling.acknowledgement()
+  def acknowledgement(interaction, mode) do
     case defaults(interaction) do
       %{forum_channel?: false} ->
         answer = PrivateAnswer.response(DraftEventReply.no_forum_channel())
@@ -48,7 +49,7 @@ defmodule Bot.Discord.Infrastructure.NewEventForm do
 
       %{time_zone: time_zone} ->
         form =
-          :fixed_date
+          mode
           |> DraftEventForm.form(%{time_zone: time_zone})
           |> DraftEventModal.response()
 

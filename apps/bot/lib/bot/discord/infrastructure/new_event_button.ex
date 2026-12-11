@@ -24,5 +24,5 @@ defmodule Bot.Discord.Infrastructure.NewEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(interaction, _button_id),
-    do: NewEventForm.acknowledgement(interaction)
+    do: NewEventForm.acknowledgement(interaction, :fixed_date)
 end

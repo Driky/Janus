@@ -44,5 +44,5 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
 
   @impl CommandHandler
   def acknowledgement(%{data: %{options: [%{name: "new"}]}} = interaction),
-    do: NewEventForm.acknowledgement(interaction)
+    do: NewEventForm.acknowledgement(interaction, :fixed_date)
 end
