@@ -94,6 +94,31 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # The contract of EventTookPlace requires its event_id, so only a row
+  # written past the repository lacks it: no event can be archived for it,
+  # and handling it again would find none the same way, so the consumer
+  # moves past it, and the log names it for a Janus admin.
+  test "logs an error naming the envelope ID of an EventTookPlace that names no event, and deals with it" do
+    envelope_id = "0193f1a2-7b3c-7def-8123-000000000003"
+
+    event_took_place = %StoredEvent{
+      transaction_id: 742,
+      sequence: 18,
+      event_id: envelope_id,
+      type: "EventTookPlace",
+      occurred_at: @now,
+      payload: %{}
+    }
+
+    expected_line =
+      "[error] the EventTookPlace of envelope ID #{envelope_id} names no event, so none is " <>
+        "archived for it: it is left as it is"
+
+    {result, log} = with_log(fn -> ArchiveWhenTookPlace.handle(event_took_place) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   # Delivery is at least once: a crash before the checkpoint's save, a
   # replay or a cleared checkpoint hands the same EventTookPlace on again.
   test "deals with an EventTookPlace whose event is done already, archiving nothing more" do
