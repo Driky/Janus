@@ -589,19 +589,27 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {{:ok, :replay_in_flight}, nil}
     end
 
-    # Asking for a retry now is no failed retry: the alert threshold
+    # A retry asked for now is no automatic retry: the alert threshold
     # counts the failed automatic retries of the head, and the delay
-    # doubles from them.
-    test "keeps the count of the head's automatic retries" do
+    # doubles from them, so an organizer's repeated Refresh clicks never
+    # escalate either. The replay's marker tells it apart in the audit
+    # trail.
+    test "has the retry job ask for the head's replay as a retry asked for, keeping the retry count" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
       {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
       :ok = fail_retries(consumer, head, frozen, 2)
+      now = DateTime.utc_now()
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
 
-      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id)
+      1 = FrozenEvents.retry_due(now)
 
-      assert Repo.get!(FrozenEventRow, frozen.id).retries == 2
+      replaying = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      assert {replaying.status, replaying.replay_requested_by,
+              Repo.get!(FrozenEventRow, frozen.id).retries} ==
+               {"replaying", FrozenEvents.retry_asked_for(), 2}
     end
 
     # The retry job is the one path that asks for replays: it finds the
