@@ -82,6 +82,25 @@ defmodule ServerWeb.EventsByNameControllerTest do
     end
   end
 
+  # The spec's pattern ends with `$`, which lets one trailing newline
+  # through, so the controller checks each ID with the domain's rule too.
+  for {label, discord_user_id, discord_server_id, pointer} <- [
+        {"a Discord user ID", "80351110224678912\n", "1100000000000000001", "/discord_user_id"},
+        {"a Discord server ID", "80351110224678912", "1100000000000000001\n",
+         "/discord_server_id"}
+      ] do
+    test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events answers the 422 the API spec describes to #{label} with a trailing newline",
+         %{conn: conn} do
+      expected_pointers = [unquote(pointer)]
+
+      conn = get(conn, events_path(unquote(discord_user_id), unquote(discord_server_id), []))
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
   # Only the bot reads Discord interactions, so only it names members by
   # their Discord ID.
   test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events answers 403 to a client other than the bot",
