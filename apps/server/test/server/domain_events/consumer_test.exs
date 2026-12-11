@@ -18,6 +18,7 @@ defmodule Server.DomainEvents.ConsumerTest do
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.ConsumerSpy
   alias Server.DomainEventsFixture.FailingFeed
+  alias Server.DomainEventsFixture.OvertakingFeed
   alias Server.DomainEventsFixture.WireEvent
 
   describe "catch_up/3" do
@@ -77,6 +78,27 @@ defmodule Server.DomainEvents.ConsumerTest do
       _outcome = Consumer.catch_up(consumer, ConsumerSpy)
 
       assert handled() == expected
+    end
+
+    # Two servers side by side during a rolling deploy run the same
+    # consumer: the one that lags behind must not move the checkpoint back,
+    # before a row the other one parked, which it would then handle again.
+    test "keeps the checkpoint another server running the same consumer saved further along" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["Bring the tent", "Bring the stove"]
+      :ok = ConsumerPositions.save(consumer, Feed.last_position())
+
+      {:ok, _note_ids, [_first, last]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      last_position = Position.of(last)
+      further_along = %Position{last_position | sequence: last_position.sequence + 1}
+      :ok = OvertakingFeed.overtake(consumer, further_along)
+
+      _outcome = Consumer.catch_up(consumer, ConsumerSpy, feed: OvertakingFeed)
+
+      assert ConsumerPositions.fetch(consumer) == {:ok, further_along}
     end
 
     # A crash would happen again at the same domain event, so it is
