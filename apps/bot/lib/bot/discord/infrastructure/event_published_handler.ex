@@ -40,7 +40,16 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
 
   @impl true
   def handle_event(%EventPublished{data: %{event_id: event_id}}) do
-    with {:error, failure} = failed <- EventPosts.draw(event_id) do
+    case EventPosts.draw(event_id) do
+      {:error, {:no_status_tag, _status}} -> :ok
+      drawn -> logged(drawn, event_id)
+    end
+  end
+
+  def handle_event(_domain_event), do: :ok
+
+  defp logged(drawn, event_id) do
+    with {:error, failure} = failed <- drawn do
       Logger.error(
         "Drawing the forum post of event #{event_id} failed: #{EventPosts.describe(failure)}. " <>
           "The organizer's Refresh on the setup card draws it again."
@@ -49,6 +58,4 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
       failed
     end
   end
-
-  def handle_event(_domain_event), do: :ok
 end
