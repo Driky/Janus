@@ -23,7 +23,7 @@ defmodule Bot.Test.CrashingDispatcher do
     ExUnit.Callbacks.on_exit(fn -> Application.delete_env(:bot, __MODULE__) end)
   end
 
-  @spec dispatch(struct(), String.t() | nil, keyword()) :: :ok
+  @spec dispatch(struct(), String.t() | nil, keyword()) :: DomainEventDispatcher.result()
   def dispatch(event, position, options) do
     if event.id in Application.get_env(:bot, __MODULE__, []) do
       raise "the stream crashed on purpose on the domain event #{event.id}"
