@@ -14,10 +14,23 @@ Mox.defmock(Bot.OtherButtonHandlerMock, for: Bot.Discord.Infrastructure.ButtonHa
 Mox.defmock(Bot.CommandHandlerMock, for: Bot.Discord.Infrastructure.CommandHandler)
 Mox.defmock(Bot.ModalHandlerMock, for: Bot.Discord.Infrastructure.ModalHandler)
 
-# Two handlers of the domain events the server streams, which the
-# dispatcher's and the domain event stream's tests configure.
-Mox.defmock(Bot.DomainEventHandlerMock, for: Bot.Discord.Infrastructure.DomainEventHandler)
-Mox.defmock(Bot.OtherDomainEventHandlerMock, for: Bot.Discord.Infrastructure.DomainEventHandler)
+# Handlers of the domain events the server streams, which the dispatcher's
+# and the domain event stream's tests configure: two that are not
+# critical, since they leave the optional critical?/0 out, as a handler
+# that converges does, and one that a test marks critical by stubbing it.
+Mox.defmock(Bot.DomainEventHandlerMock,
+  for: Bot.Discord.Infrastructure.DomainEventHandler,
+  skip_optional_callbacks: true
+)
+
+Mox.defmock(Bot.OtherDomainEventHandlerMock,
+  for: Bot.Discord.Infrastructure.DomainEventHandler,
+  skip_optional_callbacks: true
+)
+
+Mox.defmock(Bot.CriticalDomainEventHandlerMock,
+  for: Bot.Discord.Infrastructure.DomainEventHandler
+)
 
 # The server's keeping of the domain event stream's checkpoint, which the
 # domain event stream's tests configure.

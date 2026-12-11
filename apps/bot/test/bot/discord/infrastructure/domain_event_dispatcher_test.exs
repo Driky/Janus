@@ -131,6 +131,37 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     end
   end
 
+  # A critical handler has a one-time effect that later handlers depend
+  # on: its failure must hold back the Event's later domain events, so the
+  # dispatch says so, naming each failed critical handler and why, as the
+  # log does, and the handlers that are not critical still all run.
+  test "returns a critical failure naming each critical handler that failed and why", %{
+    task_supervisor: task_supervisor
+  } do
+    event_id = "0193f1a2-0000-7000-8000-000000000011"
+    event = roster_changed(event_id)
+    position = "7421-21"
+    handlers = [Bot.CriticalDomainEventHandlerMock, Bot.DomainEventHandlerMock]
+    stub(Bot.CriticalDomainEventHandlerMock, :critical?, fn -> true end)
+    expect(Bot.CriticalDomainEventHandlerMock, :handle_event, fn ^event -> {:error, :refused} end)
+    expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event -> :ok end)
+
+    expected_error =
+      "The domain event handler Bot.CriticalDomainEventHandlerMock failed on RosterChanged " <>
+        "#{event_id} (position #{position}): it returned {:error, :refused}"
+
+    result =
+      with_log(fn ->
+        DomainEventDispatcher.dispatch(event, position,
+          handlers: handlers,
+          task_supervisor: task_supervisor,
+          timeout: 1_000
+        )
+      end)
+
+    assert {{:critical_failure, ^expected_error}, _log} = result
+  end
+
   # A handler's error can carry the domain event, or a Discord response body:
   # the log names the shape of what it returned, never the values in it.
   test "logs only the shape of what a failing handler returned", %{
