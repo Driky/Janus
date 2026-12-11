@@ -117,7 +117,10 @@ defmodule Bot.Discord.Domain.SetupCard do
     %{
       title: EventCard.title(event.title),
       description: EventCard.description(event.description),
-      fields: schedule_fields(event.mode, event.schedule) ++ forum_post_fields(event.forum_post),
+      fields:
+        schedule_fields(event.mode, event.schedule) ++
+          [EventCard.field("Where", EventCard.place(event.place))] ++
+          forum_post_fields(event.forum_post),
       footer: footer(event.status),
       controls: controls(event, now)
     }

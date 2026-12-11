@@ -27,7 +27,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
             "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
               "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
         },
-        %{name: "Duration", value: "3 hours"}
+        %{name: "Duration", value: "3 hours"},
+        %{name: "Where", value: "No place set yet."}
       ],
       footer: "Draft: only its organizers see it until it is published."
     }
@@ -127,7 +128,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
           "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
             "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
       },
-      %{name: "Duration (tentative)", value: "3 hours"}
+      %{name: "Duration (tentative)", value: "3 hours"},
+      %{name: "Where", value: "No place set yet."}
     ]
 
     card = SetupCard.card(event(%{mode: :call_for_interest}), @drawn_at)
@@ -139,7 +141,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # zone, nor a duration: the card says what it is instead.
   test "says an event with no schedule is a call for interest, with no date yet" do
     expected_fields = [
-      %{name: "When", value: "No date yet: a call for interest, to see who would come."}
+      %{name: "When", value: "No date yet: a call for interest, to see who would come."},
+      %{name: "Where", value: "No place set yet."}
     ]
 
     card = SetupCard.card(event(%{mode: :call_for_interest, schedule: nil}), @drawn_at)

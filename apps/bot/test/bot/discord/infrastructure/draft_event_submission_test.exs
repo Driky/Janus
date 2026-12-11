@@ -443,7 +443,8 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
                 "Sat 12 Dec 2099, 19:00 to 22:00, Europe/Paris\n" <>
                   "In your time zone: <t:4100781600:F> (<t:4100781600:R>)"
             },
-            %{name: "Duration", value: "3 hours"}
+            %{name: "Duration", value: "3 hours"},
+            %{name: "Where", value: "No place set yet."}
           ],
           footer: %{text: "Draft: only its organizers see it until it is published."}
         }
