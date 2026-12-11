@@ -30,6 +30,9 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   require Logger
 
   @impl true
+  def critical?, do: true
+
+  @impl true
   def handle_event(%EventPublished{data: %{event_id: event_id}}) do
     with {:error, failure} = failed <- EventPosts.draw(event_id) do
       Logger.error(
