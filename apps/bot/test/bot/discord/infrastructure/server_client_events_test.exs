@@ -354,6 +354,26 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert event.interested_count == expected_interested_count
   end
 
+  # Both cards say so while the bot holds back the event's domain events.
+  test "get_event gives whether the event is frozen", %{bypass: bypass} do
+    frozen_body =
+      @event_body
+      |> JSON.decode!()
+      |> Map.put("frozen", true)
+      |> JSON.encode!()
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 200, frozen_body)
+    )
+
+    {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+    assert event.frozen == true
+  end
+
   # The personal event view shows where the event takes place.
   test "get_event gives the event's place", %{bypass: bypass} do
     expected_place = "The boathouse, north shore"
