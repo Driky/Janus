@@ -423,6 +423,37 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     assert {List.last(fields).value, log =~ expected_line} == {expected_value, true}
   end
 
+  # The event took place before any draw created its post (the first
+  # draw failed, and the scheduler marked it took place while the Event
+  # was frozen): no draw can ever create it, so the log says so, as the
+  # EventPublished handler's does, rather than that the post is on its
+  # way.
+  test "logs that a took place event with no forum post will not get one" do
+    interaction = button_interaction(@custom_id)
+
+    took_place = %{
+      event()
+      | status: "took_place",
+        discord_server_id: "1100000000000000001",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}
+    }
+
+    expected_line =
+      "[warning] The event #{@event_id} has no forum post, and its status, took_place, has " <>
+        "no tag to create one with, so it will not get a post. The setup card says so."
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, _person_id -> {:ok, took_place} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+  end
+
   # Redrawing a recorded post is a repair too: when it fails, the card
   # still redraws, naming the post, and the log says why and what draws
   # the post again.
