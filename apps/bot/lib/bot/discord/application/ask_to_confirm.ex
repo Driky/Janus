@@ -5,12 +5,19 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Domain.ConfirmRequest
+  alias Bot.Discord.Domain.Event
 
   def run(%{drawn: drawn} = ports, request) do
     {:ok, outcome} = DrawEventPost.run(Map.delete(ports, :drawn), request.event_id)
     drawn.(outcome)
 
-    {:ok, event} = ports.server.get_event(request.event_id, nil)
+    case ports.server.get_event(request.event_id, nil) do
+      {:ok, %Event{status: "scheduled"} = event} -> ask_interested(ports, event, request)
+      {:ok, %Event{status: status}} -> {:ok, {:not_scheduled, status}}
+    end
+  end
+
+  defp ask_interested(ports, event, request) do
     {:ok, roster} = ports.server.get_event_roster(request.event_id)
 
     user_ids =
