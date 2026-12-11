@@ -50,6 +50,35 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
                %{"event_id" => event_id, "person_id" => @organizer_id, "place" => nil}}}
   end
 
+  # A retried submission is harmless: the place the event already has,
+  # once trimmed, stores nothing and records no second PlaceSet.
+  test "answers a set of the place the event already has, once trimmed, with the event, recording no second PlaceSet" do
+    event = publish!()
+    event_id = event.id.value
+    place = "The lakeside pavilion"
+    same_place_padded = "  The lakeside pavilion "
+    {:ok, with_place} = set_place(event_id, @organizer_id, place)
+
+    result = set_place(event_id, @organizer_id, same_place_padded)
+
+    assert {result, stored_place(event), length(recorded("PlaceSet"))} ==
+             {{:ok, with_place}, Place.new!(place), 1}
+  end
+
+  # Null and a blank place are both no place: clearing an event that has
+  # none, either way, changes nothing.
+  test "records nothing for clearing an event that has no place, on null then on a blank place" do
+    event = publish!()
+    event_id = event.id.value
+    blank_place = "   "
+
+    cleared_on_null = set_place(event_id, @organizer_id, nil)
+    cleared_on_blank = set_place(event_id, @organizer_id, blank_place)
+
+    assert {cleared_on_null, cleared_on_blank, stored_place(event), recorded("PlaceSet")} ==
+             {{:ok, event}, {:ok, event}, nil, []}
+  end
+
   # Every reader sees a published event, but only its organizers set its
   # place, whatever their role in its Discord server.
   test "refuses to set the place of a published event for a Person who does not organize it, recording nothing" do
