@@ -1,0 +1,91 @@
+defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
+  use ExUnit.Case, async: true
+
+  import ExUnit.CaptureLog
+  import Mox
+
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventOrganizer
+  alias Bot.Discord.Domain.PersonalEventView
+  alias Bot.Discord.Infrastructure.ParticipantWithdrewHandler
+  alias Janus.Client.ParticipantWithdrew
+  alias Janus.Client.ParticipantWithdrewData
+
+  setup :set_mox_private
+  setup :verify_on_exit!
+
+  @envelope_id "0193f1a2-7b3c-7def-8123-456789abcd01"
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
+  @organizer_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @organizer_discord_user_id "80351110224678912"
+  @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
+  @bot_user_id "1578564390074974320"
+
+  # The event is scheduled with its post recorded, the participant
+  # Withdrawn with a Discord account, the post holding no notice yet.
+  setup do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account_and_name, fn @person_id ->
+      {:ok, %{discord_user_id: "80351110224678913", display_name: "Bea"}}
+    end)
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, %PersonalEventView{event: event(), participation_status: "withdrawn", roster: []}}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    :ok
+  end
+
+  # The participant withdrew: the organizers are told by a mention in the
+  # event's post, the notice marked with this domain event's envelope ID.
+  test "tells the organizers in the event's post that the participant withdrew" do
+    test_pid = self()
+
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, notice ->
+      send(test_pid, {:posted, notice})
+      :ok
+    end)
+
+    {result, _log} = with_log(fn -> ParticipantWithdrewHandler.handle_event(withdrew()) end)
+
+    assert result == :ok
+    assert_received {:posted, %{mentions: [@organizer_discord_user_id]}}
+  end
+
+  defp withdrew do
+    %ParticipantWithdrew{
+      id: @envelope_id,
+      event_id: @event_id,
+      event_version: 7,
+      type: "ParticipantWithdrew",
+      occurred_at: ~U[2026-12-01 18:30:00Z],
+      data: %ParticipantWithdrewData{event_id: @event_id, person_id: @person_id}
+    }
+  end
+
+  defp event do
+    %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      status: "scheduled",
+      mode: :call_for_interest,
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
+      organizers: [
+        %EventOrganizer{
+          person_id: @organizer_id,
+          display_name: "Ada",
+          discord_user_id: @organizer_discord_user_id
+        }
+      ]
+    }
+  end
+end
