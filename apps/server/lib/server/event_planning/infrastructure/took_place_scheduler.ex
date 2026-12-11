@@ -22,7 +22,7 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
     now = Keyword.fetch!(options, :now)
     batch_size = Keyword.fetch!(options, :batch_size)
     outcome = MarkEventsTookPlace.run(EctoEventRepository, now, batch_size)
-    report_marked(outcome.marked, now)
+    if outcome.marked > 0, do: report_marked(outcome.marked, now)
     :telemetry.execute(@marked_event, %{count: outcome.marked}, %{})
     outcome
   end
