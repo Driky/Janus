@@ -427,6 +427,35 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     end
   end
 
+  # Only a draft the acting Person organizes is drafted again from. Any
+  # other source is refused with one message, so the answer tells nothing
+  # of an event the Person may not see.
+  for {label, source} <- [
+        {"an ID no event has", :missing}
+      ] do
+    test "refuses to draft again from #{label}, naming the field, and drafts nothing", %{
+      idempotency_key: idempotency_key
+    } do
+      expected_error =
+        {:invalid, [:drafted_again_from],
+         "no draft you organize has this ID: draft again from one of your own"}
+
+      drafted_again_from = source_id(unquote(source))
+      event_count = Repo.aggregate(EventRecord, :count)
+
+      result =
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          request(idempotency_key, %{drafted_again_from: drafted_again_from}),
+          @now
+        )
+
+      assert {result, Repo.aggregate(EventRecord, :count)} ==
+               {{:error, expected_error}, event_count}
+    end
+  end
+
   # No Discord server admin ran /setup in the Discord server yet, so an
   # event drafted there could never be published: nothing is drafted, and
   # the client tells the member so. An outbox row is recorded with each
@@ -511,6 +540,10 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     )
     |> Map.update!(:schedule, &schedule(&1, schedule_changes))
   end
+
+  # The ID of a source to draft again from, of each kind the use case
+  # refuses.
+  defp source_id(:missing), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a99"
 
   # A draft of the acting Person, drafted under a key of its own, whose
   # place they then set to `place`.
