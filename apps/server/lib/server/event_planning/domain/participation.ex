@@ -128,8 +128,9 @@ defmodule Server.EventPlanning.Domain.Participation do
   Refused, recording nothing, in this order: what
   `Server.EventPlanning.Domain.Event.takes_going/1` refuses (a draft, an
   event no longer open, one not scheduled yet), then a Person who is not
-  on the roster (`:not_on_roster`), with no participation or Declined:
-  anyone joins it as Interested first, one who declined included.
+  on the roster (`:not_on_roster`), with no participation, Declined or
+  Withdrawn: anyone joins it as Interested first, one who declined or
+  withdrew included.
   """
   @spec confirm_attendance(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [AttendanceConfirmed.t() | RosterChanged.t()]}
@@ -140,15 +141,16 @@ defmodule Server.EventPlanning.Domain.Participation do
   end
 
   # Anyone joins as Interested first: a Person with no participation is not
-  # on the roster, and neither is a participant who declined, who comes
-  # back Interested first.
+  # on the roster, and neither is a participant who declined or withdrew,
+  # who comes back Interested first.
   defp going(_event_id, _person_id, nil), do: {:error, :not_on_roster}
 
   defp going(
          event_id,
          person_id,
-         %__MODULE__{event_id: event_id, person_id: person_id, status: :declined}
-       ),
+         %__MODULE__{event_id: event_id, person_id: person_id, status: status}
+       )
+       when status in [:declined, :withdrawn],
        do: {:error, :not_on_roster}
 
   defp going(
