@@ -363,10 +363,10 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
   # A draft cancelled before it was published keeps no forum post
   # reference, and stays private to its organizers.
-  test "says a draft is cancelled, discarded and seen by nobody else" do
+  test "says a draft is cancelled and seen by nobody but its organizers" do
     expected =
-      "Picnic by the lake is cancelled: the draft is discarded, and nobody else ever sees it. " <>
-        "Refresh the setup card to see it."
+      "Picnic by the lake is cancelled: it was a draft, and nobody but its organizers " <>
+        "ever sees it. Refresh the setup card to see it."
 
     assert SetupCard.cancelled(event(%{status: "cancelled"})) == expected
   end
