@@ -249,6 +249,19 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert versions(event_id) == expected_versions
   end
 
+  test "advances the Event version by one with the EventTookPlace of an event marked took place" do
+    event_id = Uniq.UUID.uuid7()
+    {published, event_published} = published!(event_id)
+    :ok = EctoEventRepository.publish(published, [event_published])
+    after_its_end = ~U[2027-06-13 12:00:00Z]
+    {:ok, took_place, event_took_place} = Event.mark_took_place(published, after_its_end)
+    expected_versions = {3, [1, 2, 3]}
+
+    :ok = EctoEventRepository.mark_took_place(took_place, event_took_place)
+
+    assert versions(event_id) == expected_versions
+  end
+
   test "fetches a published event equal to the one it stored, with its forum post reference" do
     {published, event_published} = published!(Uniq.UUID.uuid7())
 
