@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
   use ExUnit.Case, async: true
 
   import Bot.Test.Mailbox
+  import Bot.Test.ProcessLog
   import ExUnit.CaptureLog
   import Mox
 
@@ -65,15 +66,16 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
   # A draft cancelled before it was published has no post, and a reader
   # acting for no Person does not see it: the server answers 404, so there
   # is nothing to draw, and nothing failed. No Discord port is expected,
-  # so any call to one fails the test. The log captured holds what the
-  # tests running alongside log too, so it is checked for this event only.
+  # so any call to one fails the test. The handler runs in the test
+  # process, so its log is the test process's: the tests running
+  # alongside log too, and their lines are left out.
   test "draws nothing for a draft cancelled before it was published, and fails nothing" do
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
-    {result, log} = with_log(fn -> EventCancelledHandler.handle_event(event_cancelled()) end)
+    {result, log} =
+      with_log_of([self()], fn -> EventCancelledHandler.handle_event(event_cancelled()) end)
 
-    assert result == :ok
-    refute log =~ @event_id
+    assert {result, log} == {:ok, ""}
   end
 
   # The dispatcher logs only the shape of what a handler returns, so the
