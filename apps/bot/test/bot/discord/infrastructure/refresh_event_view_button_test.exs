@@ -198,6 +198,39 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButtonTest do
     assert ended == {:refused, :crashed}
   end
 
+  # Discord can refuse the edit or the message, as when the tab vanished;
+  # nothing can answer then, so the bot logs it.
+  for {label, arrangement, expected_line, expected_outcome} <- [
+        {"the redrawn tab", :edit_refused,
+         "[error] Could not refresh the overview tab of the button interaction 1300000000000000002: ",
+         {:answer_failed, :done}},
+        {"the private notice", :notice_refused,
+         "[error] Could not say that the overview tab of the button interaction 1300000000000000002 was not refreshed: ",
+         {:answer_failed, {:refused, :unavailable}}}
+      ] do
+    test "logs that Discord refused #{label} and ends the click with its answer failed" do
+      interaction = button_interaction(@custom_id)
+      refusal = {:error, %Nostrum.Error.ApiError{status_code: 404, response: %{code: 10_015}}}
+
+      arrange(unquote(arrangement))
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> refusal end)
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> refusal end)
+
+      {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert log =~ unquote(expected_line)
+      assert ended == unquote(Macro.escape(expected_outcome))
+    end
+  end
+
+  defp arrange(:edit_refused),
+    do:
+      stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
+        {:ok, view()}
+      end)
+
+  defp arrange(:notice_refused), do: arrange(:server_unavailable)
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
