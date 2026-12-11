@@ -206,6 +206,26 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert is_integer(duration) and duration >= 0
   end
 
+  test "emits the telemetry event of a pick in a dropdown as its kind, naming its custom ID" do
+    interaction = select_interaction("retired_dropdown", ["0193f1a2-7b3c-7def-8123-456789abcdef"])
+    telemetry_event = InteractionLog.telemetry_event()
+
+    expected_metadata = %{
+      interaction_id: 1_300_000_000_000_000_012,
+      kind: :dropdown,
+      custom_id: "retired_dropdown",
+      member_id: "80351110224678912",
+      server_id: "1100000000000000001",
+      outcome: {:refused, :unknown_action}
+    }
+
+    attach_telemetry(telemetry_event)
+
+    handle_logging(interaction)
+
+    assert_received {:telemetry, ^telemetry_event, _measurements, ^expected_metadata}
+  end
+
   # An autocomplete's event names the command it is for, never what the
   # member typed.
   test "emits the telemetry event of an autocomplete as its kind, naming the command it is for" do
