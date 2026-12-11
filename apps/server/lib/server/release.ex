@@ -147,7 +147,8 @@ defmodule Server.Release do
   reaches no running server), and the consumer reports how it went. A
   consumer that runs in the server (`server:...`) has no stream: it hands
   it to its handler at its next read, within its poll interval, or once
-  its backoff ends while the database is failing, out of the outbox's
+  its backoff ends, up to a minute, while its catch-ups keep stopping
+  (the database away, or its handler crashing), out of the outbox's
   order and moving no checkpoint, and reports how it went. A
   replay may repeat an effect the stream message had before it crashed.
   Asked for again while the replay sent before has no outcome yet, it
@@ -173,13 +174,15 @@ defmodule Server.Release do
 
   # A consumer that runs in the server (its name has the "server:" prefix,
   # which no API client's has) has no stream: it claims the replay at its
-  # next read, which its backoff holds back while the database is failing.
+  # next read, which its backoff holds back while its catch-ups keep
+  # stopping, the database away or its handler crashing.
   # This VM's wake-up reaches no running server, so neither is woken.
   defp picked_up("server:" <> _name),
     do:
       "The consumer runs in the server: it hands it to its handler at its next read, " <>
-        "within its poll interval, or once its backoff ends while the database is " <>
-        "failing, and reports how it went:"
+        "within its poll interval, or once its backoff ends, up to a minute, while its " <>
+        "catch-ups keep stopping (the database away, or its handler crashing), and " <>
+        "reports how it went:"
 
   defp picked_up(_client),
     do:
