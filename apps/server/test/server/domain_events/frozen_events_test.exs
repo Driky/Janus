@@ -389,6 +389,25 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "the outcome failed of a held stream message's replay, for an Event frozen for order" do
+    # Its head failed a critical handler: a critical failure from now on,
+    # with the retry schedule and the alert of one, and its organizers told.
+    test "makes the cause of the frozen Event critical_failure" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
+      [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
+      1 = FrozenEvents.retry_due(frozen.frozen_at)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, awaited, 1, {:failed, @error})
+
+      assert Repo.get!(FrozenEventRow, frozen.id).cause == "critical_failure"
+    end
+  end
+
   describe "retry_due/2" do
     # The retry reuses the replay of a parked stream message: the
     # consumer's stream claims it once and sends it as event: replay.
