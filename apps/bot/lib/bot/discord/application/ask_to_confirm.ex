@@ -233,7 +233,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
         asked = ConfirmRequest.asked(posted, request.event_version)
 
         case Enum.reject(user_ids, &MapSet.member?(asked, &1)) do
-          [] -> {:ok, :asked_already}
+          [] -> completed(ports, request, :asked_already)
           to_ask -> post(ports, event, request, to_ask)
         end
 
