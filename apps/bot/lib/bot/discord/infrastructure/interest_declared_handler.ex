@@ -102,6 +102,8 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   defp why_nothing(:not_published), do: "the event is not published, or gone"
   defp why_nothing(:cancelled), do: "the event is cancelled, its post closed"
 
+  defp why_nothing(:not_on_roster), do: "the Person is no longer on the event's roster"
+
   defp why_nothing(:no_longer_open),
     do: "the event takes no more interest, as it took place, is settling up or done"
 end
