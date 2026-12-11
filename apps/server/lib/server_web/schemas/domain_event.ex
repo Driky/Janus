@@ -19,6 +19,7 @@ defmodule ServerWeb.Schemas.DomainEvent do
     EventCancelled,
     EventDrafted,
     EventPublished,
+    EventScheduled,
     EventTookPlace,
     InterestDeclared,
     ParticipationDeclined,
@@ -38,7 +39,8 @@ defmodule ServerWeb.Schemas.DomainEvent do
     AttendanceConfirmed,
     ParticipationDeclined,
     PlaceSet,
-    EventArchived
+    EventArchived,
+    EventScheduled
   ]
 
   # Built at runtime rather than with OpenApiSpex.schema/2: the variants'

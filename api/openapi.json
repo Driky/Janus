@@ -350,6 +350,7 @@
             "EventCancelled": "#/components/schemas/EventCancelled",
             "EventDrafted": "#/components/schemas/EventDrafted",
             "EventPublished": "#/components/schemas/EventPublished",
+            "EventScheduled": "#/components/schemas/EventScheduled",
             "EventTookPlace": "#/components/schemas/EventTookPlace",
             "InterestDeclared": "#/components/schemas/InterestDeclared",
             "ParticipationDeclined": "#/components/schemas/ParticipationDeclined",
@@ -388,6 +389,9 @@
           },
           {
             "$ref": "#/components/schemas/EventArchived"
+          },
+          {
+            "$ref": "#/components/schemas/EventScheduled"
           }
         ],
         "title": "DomainEvent",
@@ -1179,6 +1183,102 @@
           "duration_minutes"
         ],
         "title": "EventSchedule",
+        "type": "object"
+      },
+      "EventScheduled": {
+        "additionalProperties": false,
+        "description": "An organizer set the date of an event that was gauging interest or picking a date, fixing it for good: the event is scheduled.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EventScheduledData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always EventScheduled for this one.",
+            "enum": [
+              "EventScheduled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "event_version",
+          "occurred_at",
+          "data"
+        ],
+        "title": "EventScheduled",
+        "type": "object"
+      },
+      "EventScheduledData": {
+        "additionalProperties": false,
+        "description": "The payload of an EventScheduled domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event whose date was set.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the organizer who set the date.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "schedule": {
+            "additionalProperties": false,
+            "description": "The schedule set, fixed for good: a consumer compares it with the event's current schedule to tell whether a later change moved the date since.",
+            "properties": {
+              "duration_minutes": {
+                "description": "How long the event lasts, in minutes.",
+                "maximum": 43200,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "starts_at": {
+                "description": "The instant the event starts, in UTC (RFC 3339, with Z).",
+                "format": "date-time",
+                "type": "string"
+              },
+              "time_zone": {
+                "description": "The IANA time zone its organizer stated the start in, such as Europe/Paris.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "duration_minutes",
+              "starts_at",
+              "time_zone"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "event_id",
+          "person_id",
+          "schedule"
+        ],
+        "title": "EventScheduledData",
         "type": "object"
       },
       "EventTookPlace": {
