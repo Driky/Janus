@@ -144,12 +144,27 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   defp title(:fixed_date), do: "New event"
   defp title(:call_for_interest), do: "Call for interest"
 
+  @doc """
+  The date fields of a fixed date, all required, as the New event form
+  has them and the Set date form takes them (`Bot.Discord.Domain.DateForm`):
+  the start, the duration and the time zone, prefilled with `prefill`'s
+  `:start` (as typed, `YYYY-MM-DD HH:MM`), `:duration_minutes` and
+  `:time_zone`, each left empty when absent or nil.
+  """
+  @spec fixed_date_fields(%{
+          optional(:start) => String.t() | nil,
+          optional(:duration_minutes) => pos_integer() | nil,
+          optional(:time_zone) => String.t() | nil
+        }) :: [field(), ...]
+  def fixed_date_fields(prefill), do: date_fields(:fixed_date, prefill)
+
   # Discord checks a required field before it lets the form be submitted,
   # and read/2 checks the rest.
   defp date_fields(:fixed_date, prefill) do
     [
       field("start", "Start (YYYY-MM-DD HH:MM, 24h)", :short, true, 16, 20,
-        placeholder: "2027-03-14 19:30"
+        placeholder: "2027-03-14 19:30",
+        value: Map.get(prefill, :start)
       ),
       field("duration", "Duration (such as 2h30, 90m or 1d)", :short, true, 2, 20,
         placeholder: "2h30",
