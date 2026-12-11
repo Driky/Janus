@@ -70,6 +70,18 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
     assert {result, stored_place(draft), recorded("PlaceSet")} == {{:error, :not_found}, nil, []}
   end
 
+  # The API spec takes any UUID, and EventIds are UUIDv7s only.
+  for {label, event_id} <- [
+        {"no event has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"},
+        {"is a UUID of another version, which no event has",
+         "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"}
+      ] do
+    test "finds no event to set the place of under an ID #{label}" do
+      assert set_place(unquote(event_id), @organizer_id, "The lakeside pavilion") ==
+               {:error, :not_found}
+    end
+  end
+
   defp set_place(event_id, acting_person_id, place),
     do:
       SetPlace.run(EctoEventRepository, %{
