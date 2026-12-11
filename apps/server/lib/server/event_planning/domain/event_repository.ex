@@ -14,6 +14,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.EventScheduled
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
@@ -65,6 +66,14 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   """
   @callback set_place(Event.t(), [PlaceSet.t()]) ::
               {:ok, Event.t()} | {:error, :place_not_settable}
+
+  @doc """
+  Stores the date set on an event, its new status and schedule, and the
+  domain events setting it recorded, all or nothing, and answers the
+  event as stored.
+  """
+  @callback set_date(Event.t(), [EventScheduled.t()]) ::
+              {:ok, Event.t()} | {:error, :date_not_settable}
 
   @typedoc """
   Where a read of the ended scheduled events stopped: the end and the ID

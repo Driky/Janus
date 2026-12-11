@@ -213,6 +213,34 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # The status and the schedule change in one statement, which advances
+  # the Event version under the row's lock and returns the row it
+  # changed, so the event answered is the one stored.
+  @impl true
+  @spec set_date(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :date_not_settable}
+  def set_date(%Event{} = event, events) do
+    result =
+      DomainEvents.transact(fn ->
+        query =
+          from record in EventRecord,
+            where: record.id == ^event.id.value,
+            select: record
+
+        case Repo.update_all(query,
+               set:
+                 [status: event.status, updated_at: DateTime.utc_now()] ++
+                   schedule_columns(event.schedule),
+               inc: [version: EventVersions.advance_by(events)]
+             ) do
+          {1, [stored]} -> {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
+        end
+      end)
+
+    case result do
+      {:ok, stored, _published} -> {:ok, stored}
+    end
+  end
+
   # The partial index events_scheduled_by_end_index serves it: the
   # expression of the end is the index's, word for word, and the status
   # is the literal of its predicate, not a parameter, so the planner can
