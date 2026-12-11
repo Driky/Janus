@@ -114,6 +114,49 @@ defmodule ServerWeb.FrozenEventControllerTest do
       assert_operation_response(conn, "retryFrozenEvent")
       assert DateTime.compare(retried.next_retry_at, frozen.next_retry_at) == :lt
     end
+
+    # It resumed since the bot read it frozen: nothing to do, and nothing
+    # for the bot to tell the organizer.
+    test "answers 204 for an Event not frozen for the consumer, as the API spec describes", %{
+      conn: conn
+    } do
+      expected_status = 204
+
+      conn = retry(conn, "bot", Ecto.UUID.generate())
+
+      assert response(conn, expected_status) == ""
+      assert_operation_response(conn, "retryFrozenEvent")
+    end
+
+    # The same rule as every consumer operation: a client asks for its own
+    # retries only.
+    test "answers the 403 the API spec describes to the web app acting for the bot", %{
+      conn: conn
+    } do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      expected_status = 403
+
+      conn = conn |> put_api_token(:web) |> retry(consumer, gathering_id)
+
+      assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+      assert_operation_response(conn, "retryFrozenEvent")
+      assert Repo.get!(FrozenEventRow, frozen.id).next_retry_at == frozen.next_retry_at
+    end
+
+    test "answers the 422 the API spec describes to an event_id that is not a UUID", %{
+      conn: conn
+    } do
+      malformed_event_id = "picnic"
+      expected_pointers = ["/event_id"]
+
+      conn = retry(conn, "bot", malformed_event_id)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, "retryFrozenEvent")
+    end
   end
 
   # The same rules as the checkpoint's and the crash report's: a client
