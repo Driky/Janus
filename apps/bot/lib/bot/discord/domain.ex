@@ -38,6 +38,7 @@ defmodule Bot.Discord.Domain do
       OverviewTab,
       PermissionOverwrite,
       PersonalEventView,
+      PostMessage,
       PlaceForm,
       RosterParticipant,
       ServerPing,

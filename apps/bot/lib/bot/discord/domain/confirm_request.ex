@@ -18,9 +18,13 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.StatusCard
 
   @intro "The date is set. Are you coming? Click Going, or Can't make it."
+
+  # A mention as `mention/1` writes it, read back by `asked/2`.
+  @mention ~r/<@(\d+)>/
 
   # Discord's limit on a message's text.
   @max_content 2000
@@ -89,6 +93,23 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   """
   @spec marker(pos_integer()) :: String.t()
   def marker(event_version), do: "Confirm request, Event version #{event_version}"
+
+  @doc """
+  The Discord users whom the confirm request of Event version
+  `event_version` asked, as `posted`, messages of the event post, holds
+  it: those its messages mention, of the messages the bot posted itself
+  and that carry its marker, never a member's message copying them, nor
+  the request of another domain event.
+  """
+  @spec asked([PostMessage.t()], pos_integer()) :: MapSet.t(String.t())
+  def asked(posted, event_version) do
+    marker = marker(event_version)
+
+    for %PostMessage{own?: true, footer: ^marker, content: content} <- posted,
+        [user_id] <- Regex.scan(@mention, content, capture: :all_but_first),
+        into: MapSet.new(),
+        do: user_id
+  end
 
   defp button(label, action, event_id) do
     {:ok, button_id} = ButtonId.new(action, event_id)
