@@ -42,6 +42,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DeclareInterestConflict
   alias Janus.Client.DeclareInterestRequest
+  alias Janus.Client.DeclineParticipationRequest
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
   alias Janus.Client.DraftAgainDefaults
@@ -527,6 +528,36 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp attendance_conflict("no_longer_open"), do: :no_longer_open
   defp attendance_conflict("not_scheduled"), do: :not_scheduled
   defp attendance_conflict("not_on_roster"), do: :not_on_roster
+
+  @impl true
+  def decline_participation(event_id, person_id),
+    do: decline_participation(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Declines a Person's participation like `decline_participation/2`,
+  giving up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`. A failure is logged.
+  """
+  @spec decline_participation(String.t(), String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Server.decline_participation_failure()}
+  def decline_participation(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %DeclineParticipationRequest{acting_person_id: person_id}
+
+    case Operations.decline_participation(event_id, body, options) do
+      {:ok, _participation} ->
+        :ok
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Declining the participation of Person #{person_id} in event #{event_id}",
+          response: "Participation"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, read_failure(reason)}
+    end
+  end
 
   @impl true
   def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)

@@ -232,6 +232,30 @@ defmodule Bot.Discord.Application.Server do
               :ok | {:error, confirm_attendance_failure()}
 
   @typedoc """
+  Why the server did not record the Person Declined: no event the Person
+  may see (`:not_found`); the event is a draft its organizer sees
+  (`:not_published`); it took place, is settling up, done or cancelled
+  (`:no_longer_open`); the server could not be reached, timed out,
+  failed, gave up waiting for the request or limited the bot's rate
+  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  """
+  @type decline_participation_failure ::
+          :not_found | :not_published | :no_longer_open | :unavailable | :rejected
+
+  @doc """
+  Declines the participation of the Person `person_id` in the event
+  `event_id`, Can't make it, which makes them Declined, off its roster,
+  whether or not they had a participation. A Person already Declined is
+  answered the same, the server recording nothing. Returns `:ok`, or a
+  coarse reason, the implementation having logged the whole cause.
+  Declining is the Person's own, whatever their role in the event's
+  Discord server, so the Discord server the member acts in does not go
+  with it.
+  """
+  @callback decline_participation(event_id :: String.t(), person_id :: String.t()) ::
+              :ok | {:error, decline_participation_failure()}
+
+  @typedoc """
   Why the server did not record a forum post: another post is recorded
   already, or the event is still a draft (`:conflict`, which a read of the
   event tells apart); no such event (`:not_found`); or `:unavailable` and
