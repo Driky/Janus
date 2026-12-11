@@ -68,6 +68,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
        %{
          title: "Picnic by the lake",
          description: "",
+         mode: :fixed_date,
          duration_minutes: 180,
          time_zone: "Europe/Paris"
        }}

@@ -208,14 +208,16 @@ defmodule Bot.Discord.Application.Server do
               {:ok, new_event_defaults()} | {:error, reason :: term()}
 
   @typedoc """
-  What the form of a new event is prefilled with when a member drafts
-  again from a draft: its title, description, duration in minutes and
-  IANA time zone, the last two nil for a draft with no start yet. Never a
-  start: the draft's has passed, and the member types a new one.
+  What drafting again from a draft takes from it: its mode, which picks
+  the form, and what that form is prefilled with, its title, description,
+  duration in minutes and IANA time zone, the last two nil for a draft
+  with no date. Never a start: the draft's has passed, and the member
+  types a new one.
   """
   @type draft_again_defaults :: %{
           title: String.t(),
           description: String.t(),
+          mode: DraftEventForm.mode(),
           duration_minutes: pos_integer() | nil,
           time_zone: String.t() | nil
         }

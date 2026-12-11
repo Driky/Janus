@@ -529,6 +529,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
          %{
            title: defaults.title,
            description: defaults.description,
+           mode: to_mode(defaults.mode),
            duration_minutes: defaults.duration_minutes,
            time_zone: defaults.time_zone
          }}
