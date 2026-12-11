@@ -48,6 +48,26 @@ defmodule Bot.Discord.Domain.EventChoiceTest do
     assert EventChoice.choice(entry).name == expected_name
   end
 
+  # A newer server's time zone database may know a zone the bot's does
+  # not: the date is then the UTC one, and says so, never posing as the
+  # event's own.
+  test "names the UTC date, saying so, for a time zone the bot does not know" do
+    entry =
+      entry(%{
+        title: "Board games",
+        schedule: %EventSchedule{
+          starts_at: ~U[2026-12-11 23:30:00Z],
+          ends_at: ~U[2026-12-12 02:30:00Z],
+          time_zone: "Mars/Olympus_Mons",
+          duration_minutes: 180
+        }
+      })
+
+    expected_name = "Board games · Fri 11 Dec 2026 UTC"
+
+    assert EventChoice.choice(entry).name == expected_name
+  end
+
   # A call for interest with no date yet, or a date poll still open.
   test "names an event with no start yet by its title and that it has no date" do
     entry = entry(%{title: "Board games", mode: :call_for_interest, status: "gauging_interest"})
