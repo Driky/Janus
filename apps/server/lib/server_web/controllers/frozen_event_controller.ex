@@ -8,6 +8,8 @@ defmodule ServerWeb.FrozenEventController do
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.FreezeEventRequest
   alias ServerWeb.Schemas.FreezeEventResponse
+  alias ServerWeb.Schemas.HoldStreamMessageRequest
+  alias ServerWeb.Schemas.HoldStreamMessageResponse
   alias ServerWeb.Schemas.ValidationErrorResponse
   alias ServerWeb.StreamPosition
 
@@ -65,6 +67,51 @@ defmodule ServerWeb.FrozenEventController do
 
       {:refused, refusal} ->
         ConsumerPositionCheck.refuse(conn, refusal, "froze nothing")
+    end
+  end
+
+  operation :hold,
+    operation_id: "holdStreamMessage",
+    summary: "Hold back a stream message about an Event frozen for the consumer",
+    description:
+      "The consumer holds back every stream message about an Event frozen for it, rather than handle it, so that the Event's domain events are handled once, in order, once its head is. It asks here for each such stream message: one about an Event it knows is frozen, or one the stream sent as `event: held` (see `streamDomainEvents`). The server, in one transaction with the Event's frozen record locked, parks it as a held parked stream message of the frozen Event (a position held for it already stays as it is) and saves the consumer's checkpoint at its position, answering held; or, when the Event is not frozen for the consumer any more, changes nothing and answers not_frozen.",
+    parameters: [consumer: @consumer_parameter],
+    request_body:
+      {"The stream message to hold back and its Event", "application/json",
+       HoldStreamMessageRequest, required: true},
+    responses: [
+      ok:
+        {"Whether the stream message is held back", "application/json", HoldStreamMessageResponse},
+      bad_request:
+        {"Nothing is held back: the body is not valid JSON, or its position is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster), which the stream would refuse as Last-Event-ID.",
+         "application/json", ErrorResponse},
+      forbidden:
+        {"Nothing is held back: the consumer is not the requesting client, which may hold back its own stream messages only",
+         "application/json", ErrorResponse},
+      unprocessable_entity:
+        {"Nothing is held back: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID",
+         "application/json", ValidationErrorResponse},
+      service_unavailable:
+        {"Nothing is held back: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer may ask again.",
+         "application/json", ErrorResponse}
+    ]
+
+  def hold(%{body_params: request} = conn, _params) do
+    %{consumer: consumer} = conn.private.open_api_spex.params
+
+    case ConsumerPositionCheck.check(request.position) do
+      {:ok, position} ->
+        {:ok, outcome} = FrozenEvents.hold(consumer, position, request.event_id)
+
+        json(conn, %{
+          consumer: consumer,
+          event_id: request.event_id,
+          position: StreamPosition.event_id(position),
+          outcome: Atom.to_string(outcome)
+        })
+
+      {:refused, refusal} ->
+        ConsumerPositionCheck.refuse(conn, refusal, "held back nothing")
     end
   end
 end
