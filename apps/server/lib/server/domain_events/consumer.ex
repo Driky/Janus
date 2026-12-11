@@ -35,14 +35,17 @@ defmodule Server.DomainEvents.Consumer do
     there, its checkpoint kept before it, to try it again; the third crash
     in a row there parks it
     (`Server.DomainEvents.ParkedStreamMessages`), saving the checkpoint at
-    it, and the consumer moves past it, so one poison row never stops it
-    for ever. The error recorded and logged keeps the exception's module
+    it, forward only too, and the consumer moves past it, so one poison
+    row never stops it for ever. The error recorded and logged keeps the exception's module
     and a stack frame's arity, never the exception's message nor the
     frame's arguments, which can hold what the domain event carried
     (`Server.DomainEvents.Crash`).
   - **The database away** for a moment (`Feed.retryable?/1`, or an exit
     from DBConnection's checkout) is no crash: it is logged as a warning,
-    and the catch-up stops, to try again.
+    and the catch-up stops, to try again. The warning gives the failure
+    as a crash's banner (`Crash.format_banner/2`): the exception's module,
+    or the call an exit left and its reason's shape, never the message,
+    the pool, the pids or the options they hold.
   - **Anything else that fails outside the handler** (a read of the
     outbox or of the checkpoint, a save of it, a crash report) stops the
     catch-up too, logged as an error, rather than crash the process,
@@ -69,9 +72,13 @@ defmodule Server.DomainEvents.Consumer do
   (`ParkedStreamMessages.report_replay/4`). A replay the database being
   away kept it from handling is given back unsent
   (`ParkedStreamMessages.give_back_replays/3`), for the next catch-up.
-  Should the give back fail too, they stay claimed, which nothing hands
-  on again until a Janus admin asks for them again, and the log names
-  them.
+  Should the report of a replay's outcome fail, the replay, whose effect
+  is applied, stays replaying with no outcome until a Janus admin asks
+  for it again, logged naming it (a warning when the database is away,
+  an error otherwise), and the replays claimed behind it are given back
+  and the catch-up stops. Should a give back fail too, they stay claimed,
+  which nothing hands on again until a Janus admin asks for them again,
+  and the log names them.
 
   ## Options
 
@@ -465,7 +472,10 @@ defmodule Server.DomainEvents.Consumer do
     else
       # Forward only: two servers side by side during a rolling deploy
       # both run the consumer, and the one that lags behind must not move
-      # the checkpoint back, before a row the other one parked.
+      # the checkpoint back, before a row the other one parked. Every save
+      # of a consumer that runs in the server keeps a later checkpoint,
+      # this one and the parking's (`StreamCrashes.report/3`), so the
+      # checkpoint never moves back by construction, not by timing.
       :ok -> ConsumerPositions.advance(consumer, position)
     end
   end

@@ -19,7 +19,12 @@ defmodule Server.DomainEvents.StreamCrashes do
   parks the stream message (`Server.DomainEvents.ParkedStreamMessages`),
   saves the consumer's checkpoint at its position, so it resumes after it,
   and deletes the crash record, in one transaction; the error log and the
-  telemetry event come once it has committed.
+  telemetry event come once it has committed. A consumer that runs in the
+  server (`server:...`) saves forward only
+  (`ConsumerPositions.advance/2`), keeping a later checkpoint another
+  server saved; an API client's checkpoint is replaced
+  (`ConsumerPositions.save/2`). The crash record is written before the
+  checkpoint, the order a checkpoint's save takes their row locks in.
   """
 
   import Ecto.Query
@@ -37,7 +42,8 @@ defmodule Server.DomainEvents.StreamCrashes do
   `error`. The crash that reaches `:park_after_crashes` in a row at one
   position parks the stream message there
   (`Server.DomainEvents.ParkedStreamMessages`), saves the consumer's
-  checkpoint at it, so the consumer resumes after it, and removes the
+  checkpoint at it (forward only for a consumer that runs in the server,
+  see the moduledoc), so the consumer resumes after it, and removes the
   crash record, all in one transaction.
   """
   @spec report(String.t(), Position.t(), String.t()) :: {:ok, report()}
