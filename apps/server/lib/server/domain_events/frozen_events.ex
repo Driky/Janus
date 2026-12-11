@@ -963,6 +963,7 @@ defmodule Server.DomainEvents.FrozenEvents do
             status: "resumed",
             resumed_at: now,
             next_retry_at: nil,
+            retry_asked_at: nil,
             updated_at: now
           )
           |> Repo.update!()
@@ -971,9 +972,10 @@ defmodule Server.DomainEvents.FrozenEvents do
     end
   end
 
-  # The next held stream message's retries start over. Should its replay be
-  # refused (its outbox row deleted by hand), it waits for its first retry,
-  # which warns of it, rather than fail the outcome of the head.
+  # The next held stream message's retries start over, and a retry asked
+  # for now of the head closed is spent. Should its replay be refused (its
+  # outbox row deleted by hand), it waits for its first retry, which warns
+  # of it, rather than fail the outcome of the head.
   defp request_next(frozen, next, now) do
     {next_retry_at, followup} =
       case ParkedStreamMessages.request_held_replay(next, @resume, now) do
@@ -985,7 +987,12 @@ defmodule Server.DomainEvents.FrozenEvents do
       end
 
     frozen
-    |> Ecto.Changeset.change(retries: 0, next_retry_at: next_retry_at, updated_at: now)
+    |> Ecto.Changeset.change(
+      retries: 0,
+      next_retry_at: next_retry_at,
+      retry_asked_at: nil,
+      updated_at: now
+    )
     |> Repo.update!()
 
     followup
