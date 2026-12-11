@@ -19,8 +19,15 @@ defmodule Bot.Discord.Domain.SetupCard do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
 
-  @typedoc "A button under the card: its label and the ID it carries."
-  @type control :: %{label: String.t(), button_id: ButtonId.t()}
+  @typedoc """
+  A button under the card: its label and the ID it carries, and, for one
+  whose effect is public and cannot be undone, the `:danger` style.
+  """
+  @type control :: %{
+          required(:label) => String.t(),
+          required(:button_id) => ButtonId.t(),
+          optional(:style) => :danger
+        }
 
   @typedoc """
   The card as an embed's parts (title, description, fields and footer) and
@@ -246,13 +253,13 @@ defmodule Bot.Discord.Domain.SetupCard do
         do: control("Draft again", @draft_again, event_id),
         else: control("Publish", @publish, event_id)
 
-    [first, control("Refresh", @refresh, event_id), control("Cancel event", @cancel, event_id)]
+    [first, control("Refresh", @refresh, event_id), cancel_control(event_id)]
   end
 
   # Cancelled is reachable from any status before Took place.
   defp controls(%Event{status: status, event_id: event_id}, _now)
        when status in ["gauging_interest", "picking_a_date", "scheduled"],
-       do: [control("Refresh", @refresh, event_id), control("Cancel event", @cancel, event_id)]
+       do: [control("Refresh", @refresh, event_id), cancel_control(event_id)]
 
   defp controls(%Event{event_id: event_id}, _now), do: [control("Refresh", @refresh, event_id)]
 
@@ -262,6 +269,10 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   defp start_passed?(%EventSchedule{starts_at: starts_at}, now),
     do: DateTime.before?(starts_at, now)
+
+  # Cancelling is public and cannot be undone.
+  defp cancel_control(event_id),
+    do: Map.put(control("Cancel event", @cancel, event_id), :style, :danger)
 
   defp control(label, action, event_id) do
     {:ok, button_id} = ButtonId.new(action, event_id)
