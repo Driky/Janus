@@ -8,13 +8,21 @@ defmodule Bot.Discord.Domain.EventChoice do
   one that took place, is settling up, done or cancelled), its status in
   words, such as `Board games · Sat 12 Dec 2026 · Cancelled`. A choice's name renders no
   timestamp markup, so the date is written in the event's zone, a plain
-  date.
+  date. Discord takes a name of at most 100 characters, so a title too
+  long for it is cut on whole graphemes, ending in an ellipsis
+  (`Bot.Discord.Domain.DiscordText.cut/2`), and the date and status after
+  it always show.
   """
 
+  alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.EventListEntry
   alias Bot.Discord.Domain.EventTime
 
   @separator " · "
+
+  # Discord takes a choice's name of 1 to 100 characters, counted in code
+  # points.
+  @max_name 100
 
   @typedoc "An autocomplete choice as Discord takes it: what it shows, and what it sends."
   @type t :: %{name: String.t(), value: String.t()}
@@ -22,8 +30,9 @@ defmodule Bot.Discord.Domain.EventChoice do
   @doc "The choice that suggests the event of `entry`."
   @spec choice(EventListEntry.t()) :: t()
   def choice(%EventListEntry{event_id: event_id, title: title} = entry) do
-    name = Enum.join([title, date(entry.schedule) | status(entry.status)], @separator)
-    %{name: name, value: event_id}
+    suffix = Enum.map_join([date(entry.schedule) | status(entry.status)], &(@separator <> &1))
+    title_room = @max_name - DiscordText.character_count(suffix)
+    %{name: DiscordText.cut(title, title_room) <> suffix, value: event_id}
   end
 
   # The statuses of an event open to the people who act on it, which go
