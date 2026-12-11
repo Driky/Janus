@@ -22,7 +22,7 @@ defmodule Janus.Client.EventListEntry do
     [
       event_id: {:string, "uuid"},
       mode: {:enum, ["fixed_date", "call_for_interest"]},
-      participation_status: {:union, [{:enum, ["interested", nil]}, :null]},
+      participation_status: {:union, [{:enum, ["interested", "going", "declined", nil]}, :null]},
       schedule: {:union, [{Janus.Client.EventSchedule, :t}, :null]},
       status:
         {:enum,

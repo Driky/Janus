@@ -47,6 +47,26 @@ defmodule ServerWeb.EventListControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # The Going and Can't make it buttons set the reader's status, which
+  # the list gives as the API spec names it.
+  for {status, answer} <- [{"going", :confirm_attendance}, {"declined", :decline_participation}] do
+    test "GET /api/discord-servers/:discord_server_id/events gives a reader who is #{status} their status",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      reader_id = register_person!(unique_snowflake())
+      board_games = publish!(discord_server_id, "Board games night")
+      {:ok, _interest} = declare!(board_games.id.value, reader_id)
+      {:ok, _answer} = answer!(unquote(answer), board_games.id.value, reader_id)
+      expected_statuses = [unquote(status)]
+
+      conn = get(conn, events_path(discord_server_id, acting_person_id: reader_id))
+
+      assert Enum.map(json_response(conn, 200)["events"], & &1["participation_status"]) ==
+               expected_statuses
+
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
   # A page lies on one side of one event: the request cannot say which.
   test "GET /api/discord-servers/:discord_server_id/events answers the 422 the API spec describes to both older_than and newer_than",
        %{conn: conn, discord_server_id: discord_server_id} do
@@ -213,6 +233,9 @@ defmodule ServerWeb.EventListControllerTest do
 
   defp declare!(event_id, person_id),
     do: Server.EventPlanning.declare_interest(%{event_id: event_id, acting_person_id: person_id})
+
+  defp answer!(answer, event_id, person_id),
+    do: apply(Server.EventPlanning, answer, [%{event_id: event_id, acting_person_id: person_id}])
 
   # A draft by an organizer new to the bot, published in its Discord
   # server's forum channel: Scheduled.

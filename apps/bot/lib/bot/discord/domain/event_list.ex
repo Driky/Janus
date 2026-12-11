@@ -9,8 +9,9 @@ defmodule Bot.Discord.Domain.EventList do
   escaped so it shows as typed, with when it starts in the viewer's own
   zone (Discord timestamp markup), marked tentative for a call for
   interest as every card marks it (`EventCard.marking/1`), or that it has
-  no date yet; its status in words; and the viewer's own status in it,
-  or that they are not on the roster.
+  no date yet; its status in words; and the viewer's own status in it
+  (Interested, Going, or that they can't make it), or that they are not
+  on the roster.
 
   Under it, a dropdown (`open_listed_event`, tied to no event) opens the
   viewer's personal event view of the event picked, each option the
@@ -163,9 +164,10 @@ defmodule Bot.Discord.Domain.EventList do
   # 105 (the viewer's timestamps of a start in year 9999, 39, with
   # " (tentative)", 12, then the status, at most 16, and the viewer's,
   # at most 30, with their separators); so about 5,140 in all, well
-  # within 6000. An empty page's description is under 40. A participation
-  # status the stories to come add (Going, Declined, Withdrawn, Removed)
-  # is shorter than "Not on the roster", so it keeps within this budget.
+  # within 6000. An empty page's description is under 40. The viewer's
+  # status is at most "Not on the roster", 17: "Can't make it" is 13, and
+  # a participation status the stories to come add (Withdrawn, Removed)
+  # must be no longer to keep within this budget.
   # An option's label is the title cut to 100; its description, a plain
   # date (at most 31, in UTC with " (tentative)") and a status, is under
   # 55, so it needs no cut. A property test checks these limits.
@@ -261,7 +263,10 @@ defmodule Bot.Discord.Domain.EventList do
   defp date(_mode, nil = _schedule), do: "No date yet"
   defp date(mode, schedule), do: EventTime.local_date(schedule) <> EventCard.marking(mode)
 
+  # A Declined viewer answered Can't make it, and is told so in the
+  # words of the button, as the Overview tab tells them.
   defp your_status(nil = _no_participation), do: "Not on the roster"
+  defp your_status("declined"), do: "Can't make it"
   defp your_status(status), do: in_words(status)
 
   # A status as the server names it, in words: `took_place` is "Took

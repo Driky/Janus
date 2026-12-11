@@ -5,7 +5,7 @@ defmodule Bot.Discord.Domain.EventListEntry do
   the server names it (`draft`, `scheduled`, ...), its mode, `:fixed_date`
   or `:call_for_interest`, its schedule, nil while it has no start yet,
   and the reader's own participation status in it as the server names it
-  (so far `interested`), nil while they have none. Lighter than the
+  (so far `interested`, `going` or `declined`), nil while they have none. Lighter than the
   `Bot.Discord.Domain.Event`, it is what `/event view` suggests as the
   member types an event's name.
   """

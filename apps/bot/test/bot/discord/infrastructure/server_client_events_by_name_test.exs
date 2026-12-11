@@ -94,6 +94,37 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsByNameTest do
     assert result == {:ok, expected_entries}
   end
 
+  # The generated client refuses a status the API does not list, which
+  # would fail every suggestion: Going and Can't make it are listed.
+  for status <- ["going", "declined"] do
+    test "find_events_by_name reads the member's status when it is #{status}", %{bypass: bypass} do
+      expected_statuses = [unquote(status)]
+
+      body =
+        JSON.encode!([
+          %{
+            "event_id" => @event_id,
+            "title" => "Board games night",
+            "status" => "scheduled",
+            "mode" => "fixed_date",
+            "schedule" => nil,
+            "participation_status" => unquote(status)
+          }
+        ])
+
+      Bypass.expect_once(
+        bypass,
+        "GET",
+        "/api/persons/discord/#{@user_id}/discord-servers/#{@server_id}/events",
+        fn conn -> respond(conn, 200, body) end
+      )
+
+      {:ok, entries} = ServerClient.find_events_by_name(@user_id, @server_id, "games")
+
+      assert Enum.map(entries, & &1.participation_status) == expected_statuses
+    end
+  end
+
   # The name is what the member typed, which no log line carries.
   describe "find_events_by_name gives a coarse reason and logs why it failed, without the name" do
     for {label, status, body, expected_reason} <- [

@@ -80,6 +80,38 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventListTest do
     assert result == {:ok, expected_page}
   end
 
+  # The generated client refuses a status the API does not list, which
+  # would fail the whole page: Going and Can't make it are listed.
+  for status <- ["going", "declined"] do
+    test "list_events reads the Person's status when it is #{status}", %{bypass: bypass} do
+      expected_statuses = [unquote(status)]
+
+      body =
+        JSON.encode!(%{
+          "events" => [
+            %{
+              "event_id" => @event_id,
+              "title" => "Board games night",
+              "status" => "scheduled",
+              "mode" => "fixed_date",
+              "schedule" => nil,
+              "participation_status" => unquote(status)
+            }
+          ],
+          "has_older" => false,
+          "has_newer" => false
+        })
+
+      Bypass.expect_once(bypass, "GET", "/api/discord-servers/#{@server_id}/events", fn conn ->
+        respond(conn, 200, body)
+      end)
+
+      {:ok, page} = ServerClient.list_events(@server_id, @person_id, :first)
+
+      assert Enum.map(page.entries, & &1.participation_status) == expected_statuses
+    end
+  end
+
   # The Older button carries the oldest event of the page it sits under,
   # the Newer button its newest.
   for {page, parameter} <- [{:older_than, "older_than"}, {:newer_than, "newer_than"}] do

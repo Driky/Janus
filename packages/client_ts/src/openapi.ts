@@ -900,10 +900,10 @@ export interface components {
        */
       mode: "fixed_date" | "call_for_interest";
       /**
-       * @description The reading Person's own Participation status in the event, or null while they have no participation in it, or no Person yet. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.
+       * @description The reading Person's own Participation status in the event, or null while they have no participation in it, or no Person yet. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. declined: answered Can't make it, off the roster. Withdrawn and Removed arrive with the stories that add them.
        * @enum {string|null}
        */
-      participation_status: "interested" | null;
+      participation_status: "interested" | "going" | "declined" | null;
       schedule: components["schemas"]["EventSchedule"];
       /**
        * @description Where the event is in its lifecycle, as the Event's status says.

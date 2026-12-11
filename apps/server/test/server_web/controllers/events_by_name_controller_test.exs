@@ -48,6 +48,26 @@ defmodule ServerWeb.EventsByNameControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # The Going and Can't make it buttons set the member's status, which
+  # each suggestion gives as the API spec names it.
+  for {status, answer} <- [{"going", :confirm_attendance}, {"declined", :decline_participation}] do
+    test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events gives a member who is #{status} their status",
+         %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
+      member_id = register_person!(discord_user_id)
+      board_games = publish!(discord_server_id, "Board games night")
+      {:ok, _interest} = declare!(board_games.id.value, member_id)
+      {:ok, _answer} = answer!(unquote(answer), board_games.id.value, member_id)
+      expected_statuses = [unquote(status)]
+
+      conn = get(conn, events_path(discord_user_id, discord_server_id, name: "games"))
+
+      assert Enum.map(json_response(conn, 200), & &1["participation_status"]) ==
+               expected_statuses
+
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
   # A member new to the bot types before their first interaction ends,
   # which registers their Person; the read registers nobody.
   test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events answers a Discord user with no Person the published events only, registering nobody",
@@ -150,6 +170,9 @@ defmodule ServerWeb.EventsByNameControllerTest do
 
   defp declare!(event_id, person_id),
     do: Server.EventPlanning.declare_interest(%{event_id: event_id, acting_person_id: person_id})
+
+  defp answer!(answer, event_id, person_id),
+    do: apply(Server.EventPlanning, answer, [%{event_id: event_id, acting_person_id: person_id}])
 
   # A draft by an organizer new to the bot, published in its Discord
   # server's forum channel: Scheduled.
