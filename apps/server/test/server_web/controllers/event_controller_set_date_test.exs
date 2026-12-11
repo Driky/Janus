@@ -48,7 +48,8 @@ defmodule ServerWeb.EventControllerSetDateTest do
           "starts_at" => "2099-07-03T18:30:00Z",
           "ends_at" => "2099-07-03T22:30:00Z",
           "time_zone" => "Europe/Lisbon",
-          "duration_minutes" => 240
+          "duration_minutes" => 240,
+          "tentative" => false
         }
       }
 

@@ -28,7 +28,7 @@ defmodule ServerWeb.EventBody do
       title: event.title.value,
       status: Atom.to_string(event.status),
       mode: Atom.to_string(event.mode),
-      schedule: schedule(event.schedule),
+      schedule: schedule(event),
       participation_status: participation_status(participation)
     }
   end
@@ -46,7 +46,7 @@ defmodule ServerWeb.EventBody do
       title: event.title.value,
       description: event.description.value,
       mode: Atom.to_string(event.mode),
-      schedule: schedule(event.schedule),
+      schedule: schedule(event),
       place: event.place && event.place.value,
       forum_post: forum_post_body(event.forum_post),
       organizer_ids: Enum.map(event.organizer_ids, & &1.value),
@@ -104,25 +104,27 @@ defmodule ServerWeb.EventBody do
   end
 
   @doc """
-  The `EventSchedule` body of `schedule`, null for an event with no start
-  yet.
+  The `EventSchedule` body of the schedule of `event`, with whether its
+  date is tentative, null for an event with no start yet.
   """
-  @spec schedule(Schedule.t() | nil) ::
+  @spec schedule(Event.t()) ::
           %{
             starts_at: String.t(),
             ends_at: String.t(),
             time_zone: String.t(),
-            duration_minutes: pos_integer()
+            duration_minutes: pos_integer(),
+            tentative: boolean()
           }
           | nil
-  def schedule(nil), do: nil
+  def schedule(%Event{schedule: nil}), do: nil
 
-  def schedule(schedule) do
+  def schedule(%Event{schedule: schedule} = event) do
     %{
       starts_at: DateTime.to_iso8601(schedule.starts_at),
       ends_at: DateTime.to_iso8601(Schedule.ends_at(schedule)),
       time_zone: schedule.time_zone.name,
-      duration_minutes: schedule.duration.minutes
+      duration_minutes: schedule.duration.minutes,
+      tentative: Event.tentative_date?(event)
     }
   end
 end

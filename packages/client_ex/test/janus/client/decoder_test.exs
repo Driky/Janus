@@ -162,13 +162,15 @@ defmodule Janus.Client.DecoderTest do
              "starts_at" => "2027-06-12T16:00:00Z",
              "ends_at" => "2027-06-12T19:00:00Z",
              "time_zone" => "Europe/Paris",
-             "duration_minutes" => 180
+             "duration_minutes" => 180,
+             "tentative" => true
            },
            %Janus.Client.EventSchedule{
              starts_at: ~U[2027-06-12 16:00:00Z],
              ends_at: ~U[2027-06-12 19:00:00Z],
              time_zone: "Europe/Paris",
-             duration_minutes: 180
+             duration_minutes: 180,
+             tentative: true
            }}
         ] do
       test "decodes an Event whose schedule is #{label}" do

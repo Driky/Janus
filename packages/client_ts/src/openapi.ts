@@ -842,7 +842,7 @@ export interface components {
       /** @description Whether the event is frozen after a critical failure: a client (the bot) holds back the event's domain events because one of its critical handlers failed on one of them, until a retry or the Janus admin settles it. Its effects are delayed, never lost, so a client says that the event's updates are paused while a problem is fixed and that nothing anyone does is lost. An event held back only to restore the order of its domain events (frozen for order), which resumes as soon as the client reached the lower versions, is not frozen here. */
       frozen: boolean;
       /**
-       * @description How the event starts, chosen when it is drafted. fixed_date: its schedule is its date, and publishing makes it scheduled. call_for_interest: to see who would come before the date is fixed; its schedule, when it has one, is a tentative date, and publishing makes it gauge interest whether it has one or not.
+       * @description How the event starts, chosen when it is drafted. fixed_date: its schedule is its date, and publishing makes it scheduled. call_for_interest: to see who would come before the date is fixed; its schedule, when it has one, is a tentative date until one of its organizers sets the date (setDate), which fixes it for good and schedules the event (schedule.tentative says which), and publishing makes it gauge interest whether it has one or not.
        * @enum {string}
        */
       mode: "fixed_date" | "call_for_interest";
@@ -863,7 +863,7 @@ export interface components {
       place: string | null;
       schedule: components["schemas"]["EventSchedule"];
       /**
-       * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with a tentative date or none. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed date becomes scheduled when it is published. took_place: its end, its start plus its duration, has passed and the server's scheduler marked it (EventTookPlace); remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.
+       * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with a tentative date or none. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed date becomes scheduled when it is published, a call for interest when one of its organizers sets its date (setDate). took_place: its end, its start plus its duration, has passed and the server's scheduler marked it (EventTookPlace); remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.
        * @enum {string}
        */
       status:
@@ -1139,6 +1139,8 @@ export interface components {
        * @description The instant the event starts, in UTC (RFC 3339, with Z).
        */
       starts_at: string;
+      /** @description Whether the date is tentative, the organizers' guess so far, which a client marks as such: a call for interest's date, until one of its organizers sets the date (setDate), which fixes it for good. A fixed date's is never tentative. */
+      tentative: boolean;
       /** @description The IANA time zone its organizer stated the start in, such as Europe/Paris. */
       time_zone: string;
     } | null;

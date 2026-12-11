@@ -28,7 +28,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
                   "starts_at" => "2027-03-14T18:30:00Z",
                   "ends_at" => "2027-03-14T21:00:00Z",
                   "time_zone" => "Europe/Paris",
-                  "duration_minutes" => 150
+                  "duration_minutes" => 150,
+                  "tentative" => false
                 },
                 "forum_post" => nil,
                 "organizer_ids" => [@person_id],
