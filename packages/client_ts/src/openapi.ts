@@ -113,8 +113,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Draft an event, with a fixed start and duration or as a call for interest, private to its organizers until it is published
-     * @description Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The schedule states the mode: a fixed date, or null for a call for interest, an event with no date yet, which publishing makes gauge interest.
+     * Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published
+     * @description Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest.
      */
     post: operations["draftEvent"];
     delete?: never;
@@ -418,7 +418,7 @@ export interface components {
     };
     /**
      * DraftEventRequest
-     * @description A new event drafted by a member in a Discord server, private to its organizers until it is published. Its schedule states its mode: a fixed date (a start and a duration), or null for a call for interest, with no date yet.
+     * @description A new event drafted by a member in a Discord server, private to its organizers until it is published, in the mode the member chose: a fixed date, whose schedule is its start and duration, or a call for interest, with a tentative date or none.
      */
     DraftEventRequest: {
       /**
@@ -428,9 +428,14 @@ export interface components {
       acting_person_id: string;
       /** @description What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. The length bounds here count characters as people see them (graphemes), as the server counts them, while Discord counts its own way. May be empty. */
       description: string;
-      /** @description An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description or schedule is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction. */
+      /** @description An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description, mode or schedule is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction. */
       idempotency_key: string;
-      /** @description When the event takes place, a fixed date; or null for a call for interest, an event drafted with no date yet, to see who would come, which publishing makes gauge interest. */
+      /**
+       * @description How the event starts. fixed_date: its schedule is its date, which publishing makes scheduled. call_for_interest: to see who would come before the date is fixed, which publishing makes gauge interest; its schedule, when it has one, is a tentative date, which the story that sets a date on a call for interest fixes for good.
+       * @enum {string}
+       */
+      mode: "fixed_date" | "call_for_interest";
+      /** @description When the event takes place: its date for a fixed date, which needs one (null is refused with a 422 naming /schedule); a tentative date for a call for interest, or null for one with no date yet. A tentative start follows the same rules as a fixed one. */
       schedule: components["schemas"]["DraftEventSchedule"] | null;
       server: components["schemas"]["DiscordServerContext"];
       /** @description The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count characters as people see them (graphemes), as the server counts them, over the whole string, whitespace around it included, while Discord counts its own way, so a title within these bounds can still be longer than Discord takes. The server may refuse with a 422 a title that is only whitespace. */
@@ -1556,7 +1561,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a start the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded */
+      /** @description The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded */
       422: {
         headers: {
           [name: string]: unknown;

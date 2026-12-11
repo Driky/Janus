@@ -72,7 +72,7 @@ defmodule ServerWeb.EventControllerTest do
     request =
       register_person!()
       |> draft_request(discord_server_id)
-      |> Map.put("schedule", nil)
+      |> Map.merge(%{"mode" => "call_for_interest", "schedule" => nil})
 
     expected = {"draft", nil}
 
@@ -129,7 +129,11 @@ defmodule ServerWeb.EventControllerTest do
     expected_time_zone = fixed_date["schedule"]["time_zone"]
 
     call_for_interest =
-      Map.merge(fixed_date, %{"idempotency_key" => call_for_interest_key, "schedule" => nil})
+      Map.merge(fixed_date, %{
+        "idempotency_key" => call_for_interest_key,
+        "mode" => "call_for_interest",
+        "schedule" => nil
+      })
 
     _fixed_date = post_json(conn, ~p"/api/events", fixed_date)
 
@@ -396,7 +400,9 @@ defmodule ServerWeb.EventControllerTest do
           {"a date in place of a schedule", %{"date" => "2099-06-12"}, ["schedule"], "/date"},
           {"an empty idempotency key", %{"idempotency_key" => ""}, [], "/idempotency_key"},
           {"no idempotency key", %{}, ["idempotency_key"], "/idempotency_key"},
-          {"a field the spec does not describe", %{"mode" => "poll"}, [], "/mode"}
+          {"a mode the spec does not list, such as a poll", %{"mode" => "poll"}, [], "/mode"},
+          {"no mode", %{}, ["mode"], "/mode"},
+          {"a field the spec does not describe", %{"kind" => "poll"}, [], "/kind"}
         ] do
       test "answers the 422 the API spec describes, naming the field: #{label}", %{
         conn: conn,
@@ -705,7 +711,9 @@ defmodule ServerWeb.EventControllerTest do
       conn
       |> post_json(
         ~p"/api/events",
-        acting_person_id |> draft_request(discord_server_id) |> Map.put("schedule", nil)
+        acting_person_id
+        |> draft_request(discord_server_id)
+        |> Map.merge(%{"mode" => "call_for_interest", "schedule" => nil})
       )
       |> json_response(201)
 
@@ -1421,6 +1429,7 @@ defmodule ServerWeb.EventControllerTest do
       "server" => %{"discord_server_id" => discord_server_id, "administrator" => false},
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
+      "mode" => "fixed_date",
       "schedule" => %{
         "starts_at_local" => "2099-06-12T18:00",
         "time_zone" => "Europe/Paris",

@@ -41,9 +41,9 @@ defmodule ServerWeb.EventController do
   operation :draft,
     operation_id: "draftEvent",
     summary:
-      "Draft an event, with a fixed start and duration or as a call for interest, private to its organizers until it is published",
+      "Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published",
     description:
-      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The schedule states the mode: a fixed date, or null for a call for interest, an event with no date yet, which publishing makes gauge interest.",
+      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest.",
     request_body:
       {"The event to draft, and the Person drafting it", "application/json", DraftEventRequest,
        required: true},
@@ -65,7 +65,7 @@ defmodule ServerWeb.EventController do
         {"The Discord server has no forum channel yet, which a Discord server admin sets with /setup (reason no_forum_channel): an event drafted there could never be published, so nothing is recorded. Checked once the Discord server ID is valid, before the other fields. A retry of a request that drafted its event still gets it",
          "application/json", DraftEventConflict},
       unprocessable_entity:
-        {"The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a start the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded",
+        {"The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded",
          "application/json", ValidationErrorResponse}
     ]
 
@@ -142,16 +142,12 @@ defmodule ServerWeb.EventController do
       discord_server_id: request.server.discord_server_id,
       title: request.title,
       description: request.description,
-      mode: mode_input(request.schedule),
+      mode: request.mode,
       schedule: schedule_input(request.schedule)
     }
   end
 
-  # The schedule states the mode until the request states it.
-  defp mode_input(nil), do: "call_for_interest"
-  defp mode_input(_schedule), do: "fixed_date"
-
-  # A call for interest states a null schedule.
+  # A call for interest with no date yet states a null schedule.
   defp schedule_input(nil), do: nil
 
   defp schedule_input(schedule) do

@@ -11,7 +11,7 @@ defmodule ServerWeb.Schemas.DraftEventRequest do
     %{
       title: "DraftEventRequest",
       description:
-        "A new event drafted by a member in a Discord server, private to its organizers until it is published. Its schedule states its mode: a fixed date (a start and a duration), or null for a call for interest, with no date yet.",
+        "A new event drafted by a member in a Discord server, private to its organizers until it is published, in the mode the member chose: a fixed date, whose schedule is its start and duration, or a call for interest, with a tentative date or none.",
       type: :object,
       properties: %{
         acting_person_id: %Schema{
@@ -35,21 +35,35 @@ defmodule ServerWeb.Schemas.DraftEventRequest do
           description:
             "What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. The length bounds here count characters as people see them (graphemes), as the server counts them, while Discord counts its own way. May be empty."
         },
+        mode: %Schema{
+          type: :string,
+          enum: ["fixed_date", "call_for_interest"],
+          description:
+            "How the event starts. fixed_date: its schedule is its date, which publishing makes scheduled. call_for_interest: to see who would come before the date is fixed, which publishing makes gauge interest; its schedule, when it has one, is a tentative date, which the story that sets a date on a call for interest fixes for good."
+        },
         schedule: %Schema{
           oneOf: [DraftEventSchedule],
           nullable: true,
           description:
-            "When the event takes place, a fixed date; or null for a call for interest, an event drafted with no date yet, to see who would come, which publishing makes gauge interest."
+            "When the event takes place: its date for a fixed date, which needs one (null is refused with a 422 naming /schedule); a tentative date for a call for interest, or null for one with no date yet. A tentative start follows the same rules as a fixed one."
         },
         idempotency_key: %Schema{
           type: :string,
           minLength: 1,
           maxLength: 100,
           description:
-            "An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description or schedule is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction."
+            "An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description, mode or schedule is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction."
         }
       },
-      required: [:acting_person_id, :server, :title, :description, :schedule, :idempotency_key],
+      required: [
+        :acting_person_id,
+        :server,
+        :title,
+        :description,
+        :mode,
+        :schedule,
+        :idempotency_key
+      ],
       additionalProperties: false
     },
     struct?: false,

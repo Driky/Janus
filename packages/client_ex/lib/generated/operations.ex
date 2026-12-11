@@ -46,9 +46,9 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
-  Draft an event, with a fixed start and duration or as a call for interest, private to its organizers until it is published
+  Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published
 
-  Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The schedule states the mode: a fixed date, or null for a call for interest, an event with no date yet, which publishing makes gauge interest.
+  Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest.
 
   ## Request Body
 
