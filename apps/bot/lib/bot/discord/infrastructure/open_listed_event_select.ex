@@ -5,15 +5,19 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   picked carries the event's ID. A pick opens the picker's personal event
   view of that event on its Overview tab, as Details and `/event view`
   show it (`Bot.Discord.Infrastructure.EventViewReply`), in a private
-  follow-up (flag 64): the pick is acknowledged with a deferred update
-  (type 6) of the list, which the view does not replace. Discord keeps
+  follow-up (flag 64), which does not replace the list. Discord keeps
   the option picked shown in the dropdown, and sends no interaction for
-  it picked again, until the list's message is edited, so once the answer
-  is sent the list is drawn again as the pick handed it back, its embeds
-  and components as received
+  it picked again, until the list's message is edited, so the pick is
+  acknowledged with an update of the list (type 7) that draws it again
+  as the pick handed it back, its embeds and components as received
   (`Bot.Discord.Infrastructure.EventListMessage.as_received/1`), without
   asking the server: the dropdown shows no pick, and the same event can
-  be picked again.
+  be picked again. The acknowledgement is the only edit of the list a
+  pick makes, sent before the answer is read, so it cannot undo a newer
+  redraw of the list by Older, Newer or Refresh. An acknowledgement
+  Discord refuses, or whose data cannot be built, is handled as any
+  acknowledgement is (`Bot.Discord.Infrastructure.InteractionHandling`):
+  the pick goes no further.
 
   The list was a snapshot, and Discord hands back whatever the pick
   carries: a value that is no event ID, which the bot never posts and so
@@ -24,12 +28,10 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   refused as `:not_found`, as Details answers an event gone. The server
   failing or refusing, the Person unresolved or a crash get Details'
   answers (`Bot.Discord.Domain.OverviewTab.not_shown/1`). Every answer is
-  a private follow-up, and the list is drawn again after each.
+  a private follow-up.
 
   A follow-up Discord refuses, or whose call crashes, is logged and ends
-  the pick with its answer failed or unknown. A redraw of the list
-  Discord refuses, or whose call crashes, leaves only the pick shown: it
-  is logged, and the pick ends as its answer did. No log line carries the
+  the pick with its answer failed or unknown. No log line carries the
   value picked.
   """
 
@@ -39,14 +41,18 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   alias Bot.Discord.Domain.EventId
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Infrastructure.ActingMember
-  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.EventListMessage
   alias Bot.Discord.Infrastructure.EventViewReply
 
-  require Logger
+  # Discord's interaction response that updates the message a component
+  # sits on.
+  @update_message 7
 
   @impl Bot.Discord.Infrastructure.SelectHandler
-  def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
+  def acknowledgement(interaction, _button_id),
+    do:
+      {:answer_later,
+       %{type: @update_message, data: EventListMessage.as_received(interaction.message)}}
 
   @impl Bot.Discord.Infrastructure.SelectHandler
   def handle(interaction, _button_id, resolution) do
@@ -54,44 +60,13 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
 
     subject = "dropdown interaction #{interaction.id}"
 
-    answer =
-      EventViewReply.follow_up(
-        interaction,
-        subject,
-        resolution,
-        &read(picked_event_id(interaction.data.values), server_id, &1),
-        {OverviewTab.no_longer_available(), :not_found}
-      )
-
-    clear_pick(interaction, subject)
-    answer
-  end
-
-  # The list drawn again as the pick handed it back, which clears the
-  # pick; the answer is sent already, so a failure here leaves only the
-  # pick shown, and is logged.
-  defp clear_pick(interaction, subject) do
-    case DiscordCall.guarded(fn ->
-           discord_api().edit_interaction_response(
-             interaction,
-             EventListMessage.as_received(interaction.message)
-           )
-         end) do
-      {:ok, _message} ->
-        :ok
-
-      {:error, why} ->
-        Logger.error(
-          "Could not draw the event list of the #{subject} again to clear its pick: " <>
-            inspect(why)
-        )
-
-      {:crashed, crash} ->
-        Logger.error(
-          "Drawing the event list of the #{subject} again to clear its pick crashed, " <>
-            "so whether Discord got it is unknown: " <> crash
-        )
-    end
+    EventViewReply.follow_up(
+      interaction,
+      subject,
+      resolution,
+      &read(picked_event_id(interaction.data.values), server_id, &1),
+      {OverviewTab.no_longer_available(), :not_found}
+    )
   end
 
   # The bot posts one option per event, its ID the value, and Discord
@@ -114,6 +89,4 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
-
-  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end
