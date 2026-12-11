@@ -126,6 +126,19 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert card.description == expected_description
   end
 
+  # While the bot holds back the event's domain events behind a failed
+  # critical handler, its organizers are told, in the card's tone, that
+  # nothing they do is lost.
+  test "says a frozen event's updates are paused at the top of its description" do
+    expected_description =
+      "Updates to this event are paused while a problem is fixed. Nothing you do is lost." <>
+        "\n\nBring something to share."
+
+    card = StatusCard.card(event(%{frozen: true}))
+
+    assert card.description == expected_description
+  end
+
   # A cancelled event takes no more interest, so its card offers no
   # Interested button; Details still shows the clicker what the event was.
   test "has only Details, open_event_view:<event_id>, once the event is cancelled" do
