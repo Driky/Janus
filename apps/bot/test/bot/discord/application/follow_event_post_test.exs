@@ -17,16 +17,6 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   setup :set_mox_private
   setup :verify_on_exit!
 
-  # The Person is on the event's roster, Interested, unless a test says
-  # otherwise.
-  setup do
-    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-      {:ok, %PersonalEventView{event: event(%{}), participation_status: "interested", roster: []}}
-    end)
-
-    :ok
-  end
-
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
   @discord_user_id "80351110224678913"
@@ -36,6 +26,16 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
   @cancelled_tag_id "1578694137836731006"
+
+  # The Person is on the event's roster, Interested, unless a test says
+  # otherwise.
+  setup do
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, %PersonalEventView{event: event(%{}), participation_status: "interested", roster: []}}
+    end)
+
+    :ok
+  end
 
   # The follow-system-line spike's finding: a resolved mention in a message
   # the bot edits makes the person follow the post, and they still follow

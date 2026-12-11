@@ -53,10 +53,14 @@ defmodule Bot.Discord.Application.FollowEventPost do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.Following
+  alias Bot.Discord.Domain.PersonalEventView
 
   # The statuses past the point where the event takes interest, cancelled
   # aside: declaring interest is refused then.
   @no_longer_open ["took_place", "settling_up", "done"]
+
+  # The participation statuses of the roster.
+  @on_roster ["interested", "going"]
 
   @typedoc """
   The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
@@ -91,6 +95,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
           | :not_published
           | :cancelled
           | :no_longer_open
+          | :not_on_roster
           | :no_person
           | :no_discord_account
 
@@ -174,10 +179,22 @@ defmodule Bot.Discord.Application.FollowEventPost do
   defp follow_as(%{server: server} = ports, event, person_id) do
     case server.get_person_discord_account(person_id) do
       {:ok, nil} -> {:ok, :no_discord_account}
-      {:ok, discord_user_id} -> mention(ports, event, discord_user_id)
+      {:ok, discord_user_id} -> follow_on_roster(ports, event, person_id, discord_user_id)
       {:error, :not_found} -> {:ok, :no_person}
       {:error, reason} -> {:error, {:read_discord_account, reason}}
     end
+  end
+
+  # Following the post is for the Person on the roster: one who left it
+  # since declaring interest (a late replay, a retry of a frozen event
+  # hours later) follows nothing.
+  defp follow_on_roster(%{server: server} = ports, event, person_id, discord_user_id) do
+    {:ok, %PersonalEventView{participation_status: status}} =
+      server.get_personal_event_view(event.event_id, person_id)
+
+    if status in @on_roster,
+      do: mention(ports, event, discord_user_id),
+      else: {:ok, :not_on_roster}
   end
 
   defp mention(_ports, %Event{forum_post: %EventForumPost{post_id: nil}}, _discord_user_id),

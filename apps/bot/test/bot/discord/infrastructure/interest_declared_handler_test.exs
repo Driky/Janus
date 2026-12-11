@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Infrastructure.InterestDeclaredHandler
   alias Janus.Client.InterestDeclared
   alias Janus.Client.InterestDeclaredData
@@ -21,6 +22,15 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
   @discord_user_id "80351110224678913"
   @forum_id "1578694137836732426"
   @post_id "1578694137836750001"
+
+  # The Person is on the event's roster, Interested.
+  setup do
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, %PersonalEventView{event: event(), participation_status: "interested", roster: []}}
+    end)
+
+    :ok
+  end
 
   # The Person clicked Interested: they follow the event's post, so the
   # mentions and messages posted in it reach them.
