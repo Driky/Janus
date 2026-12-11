@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.EventScheduled
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
@@ -477,6 +478,31 @@ defmodule Server.EventPlanning.Domain.EventTest do
         end)
 
       assert final.place == List.last(set_places, nil)
+    end
+  end
+
+  # Setting a date fixes it for good: the event leaves the call for
+  # interest (or the date poll, once it exists) and is scheduled with the
+  # date set, whatever tentative date it had.
+  for status <- [:gauging_interest, :picking_a_date] do
+    test "sets the date of an event that is #{status}, for one of its organizers, making it scheduled and recording EventScheduled" do
+      set_schedule = %Schedule{
+        starts_at: ~U[2027-07-03 17:30:00Z],
+        time_zone: TimeZone.new!("Europe/Paris"),
+        duration: EventDuration.new!(240)
+      }
+
+      {event, _event_drafted} = draft(:call_for_interest)
+      before_its_date = %{event | status: unquote(status)}
+
+      expected_recorded = [
+        %EventScheduled{event_id: @event_id, person_id: @drafter, schedule: set_schedule}
+      ]
+
+      {:ok, scheduled, recorded} = Event.set_date(before_its_date, set_schedule, @drafter)
+
+      assert {scheduled.status, scheduled.schedule, recorded} ==
+               {:scheduled, set_schedule, expected_recorded}
     end
   end
 
