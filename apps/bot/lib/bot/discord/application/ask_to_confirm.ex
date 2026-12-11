@@ -129,8 +129,12 @@ defmodule Bot.Discord.Application.AskToConfirm do
   """
   @type failure ::
           DrawEventPost.failure()
-          | {:read_event | :read_roster | :read_messages | :post_request | :reopen_post,
-             reason :: term()}
+          | {:read_event
+             | :read_roster
+             | :claim_request
+             | :read_messages
+             | :post_request
+             | :reopen_post, reason :: term()}
           | {:no_time_to_retry, failure()}
 
   @doc "Asks those Interested in the event of `request` to confirm, with `ports`."
@@ -205,6 +209,8 @@ defmodule Bot.Discord.Application.AskToConfirm do
     case ports.server.claim_one_time_effect(effect, ports.claimant, ports.claim_lease) do
       # No run claimed it before: none can have posted any of it.
       {:ok, :first} -> post(ports, event, request, user_ids)
+      # Another run may be posting it right now.
+      {:ok, :held} -> {:error, {:claim_request, :held}}
       {:ok, _claim} -> ask_missing(ports, event, request, user_ids)
     end
   end
