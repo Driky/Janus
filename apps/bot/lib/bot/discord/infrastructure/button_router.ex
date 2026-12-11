@@ -78,6 +78,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     StatusCard.declare_interest_action() => {DeclareInterestButton, :event},
     StatusCard.open_event_view_action() => {OpenEventViewButton, :event},
     OverviewTab.refresh_action() => {RefreshEventViewButton, :event},
+    EventList.newer_action() => {EventListButton, :event},
     EventList.older_action() => {EventListButton, :event}
   }
 
