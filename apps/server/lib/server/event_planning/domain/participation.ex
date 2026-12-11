@@ -59,8 +59,8 @@ defmodule Server.EventPlanning.Domain.Participation do
   participation in it, nil while they have none: the participation it
   leaves them with, Interested, and the domain events it records:
   `InterestDeclared`, then `RosterChanged`, since the Person joins the
-  roster, or, Going already, goes back to Interested, a change of their
-  status on it. A Person already Interested stays so and records nothing,
+  roster, Declined ones coming back to it, or, Going already, goes back to
+  Interested, a change of their status on it. A Person already Interested stays so and records nothing,
   so a repeat click is answered as the first one was. What
   `Server.EventPlanning.Domain.Event.takes_interest/1` refuses is
   refused, and nothing is recorded.
@@ -92,11 +92,13 @@ defmodule Server.EventPlanning.Domain.Participation do
        ),
        do: {:ok, participation, []}
 
+  # Going, or Declined, back on the roster.
   defp interested(
          event_id,
          person_id,
-         %__MODULE__{event_id: event_id, person_id: person_id, status: :going} = participation
-       ) do
+         %__MODULE__{event_id: event_id, person_id: person_id, status: status} = participation
+       )
+       when status in [:going, :declined] do
     recorded = [
       %InterestDeclared{event_id: event_id, person_id: person_id},
       %RosterChanged{event_id: event_id}
