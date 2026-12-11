@@ -256,6 +256,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert {stored.status, last_row} == expected
   end
 
+  # The second of two archivings of one event at once (a replay, two
+  # servers side by side during a deploy): it read the event as took
+  # place, but the stored one is done already, and its EventArchived may
+  # not stay behind.
+  test "refuses to archive an event stored as no longer took place, storing nothing of it" do
+    took_place = took_place!(Uniq.UUID.uuid7())
+    {:ok, archived, recorded} = Event.archive(took_place)
+    :ok = EctoEventRepository.archive(archived, recorded)
+    expected_outbox_count = Repo.aggregate(OutboxRow, :count)
+
+    result = EctoEventRepository.archive(archived, recorded)
+
+    assert {result, Repo.aggregate(OutboxRow, :count)} ==
+             {{:error, :not_took_place}, expected_outbox_count}
+  end
+
   test "stores the post of a published event that has none yet" do
     post_id = ChannelId.new!("1578694137836732500")
     {published, event_published} = published!(Uniq.UUID.uuid7())
