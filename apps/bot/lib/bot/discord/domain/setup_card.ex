@@ -239,9 +239,26 @@ defmodule Bot.Discord.Domain.SetupCard do
   def cancellable(%Event{status: "cancelled"}), do: {:error, :already_cancelled}
   def cancellable(%Event{}), do: {:error, :already_took_place}
 
-  @doc "What the organizer is told, privately, when they keep the event after all."
-  @spec kept() :: String.t()
-  def kept, do: "Nothing changed: the event is not cancelled."
+  @doc """
+  What the organizer is told, privately, in place of the confirmation,
+  when they keep `event` after all: nothing changed, and what the event is
+  as read when they clicked, since the confirmation may be stale: not
+  cancelled, cancelled already by another click or organizer, or past
+  Took place.
+  """
+  @spec kept(Event.t()) :: String.t()
+  def kept(%Event{} = event) do
+    case cancellable(event) do
+      :ok ->
+        "Nothing changed: the event is not cancelled."
+
+      {:error, :already_cancelled} ->
+        "Nothing changed by this click: the event was cancelled already."
+
+      {:error, :already_took_place} ->
+        "Nothing changed: the event already took place."
+    end
+  end
 
   @doc """
   What the member is told, privately, when a confirmed cancel did not

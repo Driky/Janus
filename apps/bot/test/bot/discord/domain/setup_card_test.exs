@@ -444,7 +444,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   end
 
   test "says nothing changed when the organizer keeps the event" do
-    assert SetupCard.kept() == "Nothing changed: the event is not cancelled."
+    assert SetupCard.kept(event()) == "Nothing changed: the event is not cancelled."
   end
 
   # What the member is told, privately, when Yes, cancel it did not cancel.

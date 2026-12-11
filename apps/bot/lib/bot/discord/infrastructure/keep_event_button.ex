@@ -20,11 +20,11 @@ defmodule Bot.Discord.Infrastructure.KeepEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    {:ok, _event} = ReadEvent.run(server(), ButtonId.event_id(button_id), person)
+    {:ok, event} = ReadEvent.run(server(), ButtonId.event_id(button_id), person)
 
     {:ok, _message} =
       discord_api().edit_interaction_response(interaction, %{
-        content: SetupCard.kept(),
+        content: SetupCard.kept(event),
         components: []
       })
 
