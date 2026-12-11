@@ -18,7 +18,8 @@ defmodule Janus.Client.PersonalEventView do
   def __fields__(:t) do
     [
       event: {Janus.Client.Event, :t},
-      participation_status: {:union, [{:enum, ["interested", "going", "declined", nil]}, :null]},
+      participation_status:
+        {:union, [{:enum, ["interested", "going", "declined", "withdrawn", nil]}, :null]},
       roster: [{Janus.Client.RosterParticipant, :t}]
     ]
   end
