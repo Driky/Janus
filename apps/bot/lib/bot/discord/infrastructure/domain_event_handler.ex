@@ -43,10 +43,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   back that domain event and every later one about the Event, in order,
   until the server's retry of the first succeeds, or a Janus admin settles
   it (see `Bot.Discord.Infrastructure.DomainEventStream`). The
-  `InterestDeclared` handler is critical by the first rule
-  (`Bot.Discord.Infrastructure.InterestDeclaredHandler`): following the
+  `InterestDeclared` and `AttendanceConfirmed` handlers are critical by
+  the first rule (`Bot.Discord.Infrastructure.InterestDeclaredHandler`,
+  `Bot.Discord.Infrastructure.AttendanceConfirmedHandler`): following the
   event's post is a one-time effect no redraw repeats, and the messages
-  later posted in the post rely on it. A handler that converges, and
+  later posted in the post rely on it. The `EventScheduled` handler is
+  critical by both (`Bot.Discord.Infrastructure.EventScheduledHandler`):
+  its confirm request is a one-time mention, and its drawing gives the
+  post the Scheduled tag no later domain event redraws. A handler that converges, and
   whose failure a later domain event repairs, as the `RosterChanged`,
   `ParticipationDeclined` and `PlaceSet` handlers' do, is not critical: it leaves
   `critical?/0` out, and its failure is logged and moved past, the next
