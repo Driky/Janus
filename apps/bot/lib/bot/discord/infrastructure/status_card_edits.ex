@@ -19,10 +19,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   one Discord request, the card's edit, and two more when Discord closed
   the post for quiet (the refused edit has the post reopened, then the
   card edited again); an event with no post recorded has its whole post
-  drawn instead, six requests when it creates the post. A change to the
-  roster or the place (`RosterChanged`, `PlaceSet`) never changes the
-  post's title or tag, and creates no post, so a redraw neither retitles
-  nor retags the post nor sweeps the forum for duplicates. A card has at
+  drawn instead, six requests when it creates the post, unless every
+  change the redraw is for is a change to the place (`mark_place/2`),
+  which leaves it to publishing's handler. A change to the roster or the
+  place (`RosterChanged`, `PlaceSet`) never changes the post's title or
+  tag, and creates no post, so a redraw neither retitles nor retags the
+  post nor sweeps the forum for duplicates. A card has at
   most one redraw in flight: a change marked meanwhile is picked up by the
   next, due one window after the one in flight started, or at once when it
   ends if that is later. A mark stays until a redraw of its card starts,
@@ -141,9 +143,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     Discord server after its card last changed, in milliseconds.
   - `:redraw`: redraws the status card of an event, doing for an event
     with no post recorded what its second argument says
-    (`Bot.Discord.Application.UpdateStatusCard.missing_post/0`), and gives its result
-    with the Discord requests it made and the Discord server of the event
-    it read (`Bot.Discord.Infrastructure.RedrawTally.t/0`);
+    (`Bot.Discord.Application.UpdateStatusCard.missing_post/0`), and
+    gives its result with the Discord requests it made and the Discord
+    server of the event it read (`Bot.Discord.Infrastructure.RedrawTally.t/0`);
     `Bot.Discord.Infrastructure.EventPosts.update_status_card/2` by
     default.
   - `:clock`: the time now, in milliseconds, monotonic;

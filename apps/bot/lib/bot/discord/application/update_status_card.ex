@@ -18,7 +18,13 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   2. An event with no post recorded (the run that should have drawn it
      failed, or was killed before recording it) has its whole post drawn
      by `DrawEventPost`, which finds the post or creates it, as it would
-     be without this update.
+     be without this update, after a change to the roster (`:draw`).
+     After a change to the place (`:leave`), it is left to publishing's
+     handler instead (`:no_post_recorded`): a draft's place is set
+     before its publishing, so a bot behind on the stream reads that
+     change once the event is published and before it handles its
+     `EventPublished`, and drawing the post then would race publishing's
+     run to create it.
   3. A cancelled event has its whole post drawn by `DrawEventPost` too,
      which reopens the post when closed, redraws it, then closes and
      locks it again: the card edit alone would leave a cancelled event's
