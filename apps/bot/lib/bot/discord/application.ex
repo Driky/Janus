@@ -12,6 +12,7 @@ defmodule Bot.Discord.Application do
       DraftEvent,
       DrawEventPost,
       EventPostServer,
+      FollowEventPost,
       ForumPosts,
       Forums,
       PingServer,
