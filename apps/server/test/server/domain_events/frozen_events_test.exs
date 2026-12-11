@@ -684,6 +684,27 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert_received {^alert_event, ^telemetry_ref, %{retries: 5}, %{consumer: ^consumer}}
     end
 
+    # Its replay cannot be asked for (the head's outbox row deleted by
+    # hand): that fails as its replay would, so it counts no automatic
+    # retry either, and the schedule gives the unchanged count's delay.
+    test "counts no retry when the head's replay cannot be asked for" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      first_retry_delay = 30_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = delete_outbox_row!(head)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+
+      0 = FrozenEvents.retry_due(now)
+
+      failed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {failed.retries, DateTime.diff(failed.next_retry_at, now, :millisecond),
+              failed.retry_asked_at} == {0, first_retry_delay, nil}
+    end
+
     # The retry job is the one path that asks for replays: it finds the
     # retry due at its next tick.
     test "has the retry job ask for the head's replay at its next tick" do
