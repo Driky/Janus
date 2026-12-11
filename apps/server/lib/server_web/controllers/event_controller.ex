@@ -423,9 +423,16 @@ defmodule ServerWeb.EventController do
     %{event_id: event_id} = conn.private.open_api_spex.params
     input = %{event_id: event_id, acting_person_id: request.acting_person_id}
 
-    case Server.EventPlanning.cancel_event(input) do
-      {:ok, event} -> json(conn, EventBody.event(event))
-      {:error, reason} -> not_cancelled(conn, reason)
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, event} <- Server.EventPlanning.cancel_event(input) do
+      json(conn, EventBody.event(event))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        not_cancelled(conn, reason)
     end
   end
 
