@@ -194,6 +194,29 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
   end
 
   # Discord sends every subcommand under its command's one name.
+  # An autocomplete's event names the command it is for, never what the
+  # member typed.
+  test "emits the telemetry event of an autocomplete as its kind, naming the command it is for" do
+    interaction = autocomplete_interaction("event", "view", "name", "Picnic at Ada's place")
+    telemetry_event = InteractionLog.telemetry_event()
+
+    expected_metadata = %{
+      interaction_id: 1_300_000_000_000_000_008,
+      kind: :autocomplete,
+      command: "event",
+      subcommand: "view",
+      member_id: "80351110224678912",
+      server_id: "1100000000000000001",
+      outcome: :done
+    }
+
+    attach_telemetry(telemetry_event)
+
+    capture_log(fn -> InteractionLog.run(interaction, fn -> :done end) end)
+
+    assert_received {:telemetry, ^telemetry_event, _measurements, ^expected_metadata}
+  end
+
   test "emits the telemetry event of a subcommand naming its command and the subcommand" do
     interaction = subcommand_interaction("event", "new")
     telemetry_event = InteractionLog.telemetry_event()
