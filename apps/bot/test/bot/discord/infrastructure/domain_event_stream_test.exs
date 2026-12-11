@@ -7,6 +7,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # mocks are global.
   use ExUnit.Case, async: false
 
+  # The stream logs as it connects, reconnects, freezes an Event and holds
+  # back its stream messages: every test captures it, so `mix test` prints
+  # it only for a test that failed. The tests that check a line capture it
+  # themselves.
+  @moduletag :capture_log
+
   import Bot.Test.DomainEvents
   import ExUnit.CaptureLog
   import Mox
@@ -143,7 +149,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
                roster_changed_json("0193f1a2-0000-7000-8000-000000001702") <> "\n\n"
            ]}
         ] do
-      @tag :capture_log
       test "saves its position after #{label}", context do
         expected_position = "7421-21"
         test_process = self()
@@ -164,7 +169,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     # A failed handler is logged and not retried: its stream message is dealt
     # with, so a restart does not hand it on again either.
-    @tag :capture_log
     test "saves its position after a domain event whose handler failed", context do
       event = roster_changed("0193f1a2-0000-7000-8000-000000002401")
       position = "7421-81"
@@ -447,7 +451,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     # The server may have parked the stream message it crashed on and saved
     # the checkpoint at it: saving an older unsaved position on the way out
     # would send the restart back before it, to crash and park it again.
-    @tag :capture_log
     test "saves no unsaved position when it crashes on a stream message", context do
       unsaved = roster_changed("0193f1a2-0000-7000-8000-000000002211")
       unsaved_position = "7421-62"
@@ -485,7 +488,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     # The stream refused the position: a restart before the next save would
     # load it again, and be refused again.
-    @tag :capture_log
     test "clears its checkpoint once the server refuses its position with 400", context do
       checkpoint = "18446744073709551615-1"
       reconnect_delay = 10
@@ -513,7 +515,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     # The next save overwrites the checkpoint anyway, and a restart would
     # get the same 400 and clear it again: a loop of resets buys nothing.
-    @tag :capture_log
     test "does not try a failed reset of its checkpoint again", context do
       checkpoint = "18446744073709551615-1"
       reconnect_delay = 10
@@ -687,7 +688,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     # The handlers log why they failed; only the stream knows the server
     # froze the Event, and an operator reading the bot's log learns it
     # here.
-    @tag :capture_log
     test "warns that the server froze the Event, retries it and holds back its later stream messages",
          context do
       event = roster_changed("0193f1a2-0000-7000-8000-000000004502")
@@ -862,7 +862,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   describe "a stream message of a frozen Event" do
     # The log says where each stream message of a frozen Event went, so a
     # gap in what the handlers logged reads as held back, not lost.
-    @tag :capture_log
     test "is logged at info as held back behind the Event's head", context do
       event = roster_changed("0193f1a2-0000-7000-8000-000000004602")
       position = "7421-72"
@@ -1105,7 +1104,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
           {"that is not a DomainEvent envelope", ~s({"type":"RosterChanged"}),
            "the replay is not a DomainEvent envelope: invalid_body at"}
         ] do
-      @tag :capture_log
       test "reports a replay #{label} failed, with why", context do
         parked_position = "7421-1"
         test_process = self()
@@ -1133,7 +1131,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   describe "a replay that crashes" do
     # A replay is out of the stream's order: a crash in it is no stream
     # message's to count, and must not take the stream down.
-    @tag :capture_log
     test "reports it failed with the crash formatted without arguments, and keeps the stream up",
          context do
       parked = roster_changed("0193f1a2-0000-7000-8000-000000003701")
@@ -1163,7 +1160,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     # The server sends an id with every message; without one there is no
     # position for the server to count the crash at, and it goes on as
     # before.
-    @tag :capture_log
     test "reports no crash on a message without an id, and crashes with it", context do
       envelope_id = "0193f1a2-0000-7000-8000-000000003801"
       test_process = self()
@@ -1187,7 +1183,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     # So that the stream supervisor never sees more restarts within its
     # period than it allows, however many stream messages crash in a row.
-    @tag :capture_log
     test "waits the crash restart delay after the report before it crashes", context do
       crashing_position = "7421-1"
       crash_restart_delay = 300
@@ -1224,7 +1219,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
           {"answers 404, being older than the bot", {:unexpected_status, 404}},
           {"refuses the report with 422", {:error_response, 422}}
         ] do
-      @tag :capture_log
       test "crashes without the crash restart delay when the server #{label}", context do
         crashing_position = "7421-1"
 
@@ -1258,7 +1252,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     # A report that raises is a bug in the bot's own reporting, which
     # raises again at every restart: the server never counts the crash.
-    @tag :capture_log
     test "crashes without the crash restart delay when the report itself raises", context do
       crashing_position = "7421-1"
 
@@ -1291,7 +1284,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
           {"the server timed the report out with 408", {:unexpected_status, 408}},
           {"the server limited the rate with 429", {:unexpected_status, 429}}
         ] do
-      @tag :capture_log
       test "waits the crash restart delay when #{label}", context do
         crashing_position = "7421-1"
         crash_restart_delay = 300
@@ -1328,7 +1320,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       end
     end
 
-    @tag :capture_log
     test "emits a telemetry event saying whether the server parked the stream message", context do
       crash_event = [:bot, :domain_event_stream, :crash]
       telemetry_ref = :telemetry_test.attach_event_handlers(self(), [crash_event])
@@ -1410,7 +1401,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     # The report must never raise in its place: the supervisor restarts
     # the process for the crash it had, as it did before crashes were
     # reported, and the log says why the report failed.
-    @tag :capture_log
     test "crashes with its own crash when the report itself raises", context do
       crashing_position = "7421-1"
 
@@ -1436,7 +1426,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     # A crash of the stream process itself, not of a handler: the server
     # counts it, and parks the stream message at the third in a row.
-    @tag :capture_log
     test "reports the crash to the server with its position and the crash formatted without arguments, then crashes",
          context do
       crashing_position = "7421-1"
@@ -1858,7 +1847,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   # A fixed token must not need a restart: the stream keeps trying.
-  @tag :capture_log
   test "logs a rejected API token as an error naming SERVER_API_TOKEN, without the token, and retries",
        context do
     unauthorized = 401
@@ -1893,7 +1881,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
          "[warning] The domain event stream at <base url> failed: the server answered with " <>
            "status 503."}
       ] do
-    @tag :capture_log
     test "logs a #{status} answer to the stream request and retries", context do
       reconnect_delay = 10
       base_url = "http://localhost:#{context.bypass.port}"
@@ -1916,7 +1903,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # Sending the refused Last-Event-ID again would be refused again forever;
   # replaying beats losing domain events, and the remembered envelope IDs skip
   # what the bot handled recently.
-  @tag :capture_log
   test "drops its position after a 400 so the next connect reads from the start", context do
     event_id = "0193f1a2-0000-7000-8000-000000001201"
     refused_position = "5"
@@ -1937,7 +1923,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # A SERVER_BASE_URL that points at another service can answer 200 with a
   # page: per the SSE spec that fails the connection.
-  @tag :capture_log
   test "logs a 200 that is not text/event-stream as an error naming SERVER_BASE_URL and retries",
        context do
     content_type = "text/html; charset=utf-8"
@@ -2049,7 +2034,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
   end
 
-  @tag :capture_log
   test "logs a server it cannot reach as a warning and retries", context do
     reconnect_delay = 10
     base_url = "http://localhost:#{context.bypass.port}"
@@ -2073,7 +2057,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # Bypass cannot cut a response short, so a bare TCP server answers here:
   # it starts a chunked 200, then closes the connection without the last
   # chunk, as a server that crashes or a network that fails does.
-  @tag :capture_log
   test "logs a connection that breaks while streaming as a warning and reconnects", context do
     reconnect_delay = 10
     {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
@@ -2099,7 +2082,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # The server answered, so it is reachable, but no byte of the stream came
   # before the connection closed.
-  @tag :capture_log
   test "logs a 200 that closes before its first byte of stream as failed before it began",
        context do
     {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
@@ -2124,7 +2106,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # A stream that never ends its line or message would grow the parser without
   # bound, and cutting it short would hand on a truncated stream message.
-  @tag :capture_log
   test "drops a connection that sends more than it may hold without ending a message",
        context do
     max_pending_bytes = 16
@@ -2148,7 +2129,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # The connection proved healthy with a keep-alive, but what it sent next
   # could not be read: the drop still counts as a failed connect.
-  @tag :capture_log
   test "backs off from a connection it dropped for sending more than it may hold", context do
     max_pending_bytes = 16
     reconnect_delay = 10
@@ -2182,7 +2162,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
          "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n" <>
            "transfer-encoding: chunked\r\n\r\n7\r\nid: 7\n\n\r\n", 1_000, "7"}
       ] do
-    @tag :capture_log
     test "drops a connection that sends nothing for the stall timeout #{label} and reconnects",
          context do
       stall_timeout = unquote(stall_timeout)
@@ -2267,7 +2246,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
                "#{second.id} (position 2)"
   end
 
-  @tag :capture_log
   test "logs where it resumes each time it connects", context do
     event_id = "0193f1a2-0000-7000-8000-000000000801"
     reconnect_delay = 10
@@ -2293,7 +2271,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   # The server ends every stream when it shuts down, on each deploy.
-  @tag :capture_log
   test "logs at info that the server ended the stream", context do
     reconnect_delay = 10
     base_url = "http://localhost:#{context.bypass.port}"
@@ -2311,7 +2288,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # the error and its stack, rather than return an error. The stream logs
   # it once, naming the error, without the arguments of the stack frames,
   # and keeps trying; the connection process writes no crash report.
-  @tag :capture_log
   test "logs a stream request that exits with an error by its exception and retries", context do
     reconnect_delay = 10
     base_url = "http://localhost:99999"
@@ -2340,7 +2316,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # raise in the connection process. The stream logs it once: the runtime's
   # own report of a crashed process would print the stack frames with their
   # arguments, which can hold the request's headers.
-  @tag :capture_log
   test "logs a stream request that raises once, with no crash report of its own", context do
     base_url = "ftp://localhost:#{context.bypass.port}"
     expected_start = "The domain event stream request to #{base_url} crashed: "
@@ -2360,7 +2335,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # The HTTP client's message names the scheme it refused and the URL, which
   # every line of the stream names already: it holds no secret, and tells
   # the Janus admin what to fix.
-  @tag :capture_log
   test "names the invalid scheme of a SERVER_BASE_URL it cannot request", context do
     base_url = "ftp://localhost:#{context.bypass.port}"
     expected_start = "The domain event stream request to #{base_url} crashed: "
@@ -2379,7 +2353,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # signal from another process, such as one a Janus admin sends from a
   # remote console, ends it with any other reason. That reason can hold
   # anything: the stream logs only its shape.
-  @tag :capture_log
   test "logs only the shape of an exit signal that ends the connection", context do
     {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
     {:ok, port} = :inet.port(listener)
