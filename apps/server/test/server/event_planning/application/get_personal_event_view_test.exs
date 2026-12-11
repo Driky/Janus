@@ -80,6 +80,28 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
     assert result == {:ok, expected_view}
   end
 
+  # A participant who declines leaves the roster, and comes back the way
+  # anyone joins: at its end. The one who came back joined first and
+  # sorts before the viewer by PersonId, so only their return puts the
+  # viewer first.
+  test "lists a participant who declined and declared interest again from their return" do
+    published = publish!()
+    {:ok, _first_interested} = declare(published.id.value, @declined_first_id)
+    {:ok, viewer} = declare(published.id.value, @viewer_id)
+    {:ok, _declined} = decline(published.id.value, @declined_first_id)
+    {:ok, came_back} = declare(published.id.value, @declined_first_id)
+
+    expected_view = %{
+      event: published,
+      participation: viewer,
+      roster: [viewer, came_back]
+    }
+
+    result = view(published.id.value, @viewer_id)
+
+    assert result == {:ok, expected_view}
+  end
+
   # Only Interested puts a Person on the roster: the view still shows
   # the event to one who has not clicked it.
   test "gives a Person with no participation in the event none" do
