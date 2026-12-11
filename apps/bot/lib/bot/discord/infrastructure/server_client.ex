@@ -80,9 +80,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.ResolveDiscordPersonRequest
   alias Janus.Client.RosterParticipant
   alias Janus.Client.SaveConsumerPositionRequest
-  alias Janus.Client.SetForumChannelRequest
   alias Janus.Client.SetDateConflict
   alias Janus.Client.SetDateRequest
+  alias Janus.Client.SetForumChannelRequest
   alias Janus.Client.SetPlaceConflict
   alias Janus.Client.SetPlaceRequest
   alias Janus.Client.StreamCrashResponse

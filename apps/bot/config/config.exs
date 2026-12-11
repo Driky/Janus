@@ -179,8 +179,9 @@ config :bot, :status_card_edits,
 # does, so it shows the place; and an EventArchived draws the event's
 # whole post, which says it took place, with the Done tag, then closes
 # and locks it; and an EventScheduled draws the event's whole post, now
-# Scheduled, then asks everyone Interested to confirm, in a reply in it. ParticipationDeclined has one because a decline by a
-# Person who had no participation records no RosterChanged, yet changes
+# Scheduled, then asks everyone Interested to confirm, in a reply in it.
+# ParticipationDeclined has one because a decline by a Person who had no
+# participation records no RosterChanged, yet changes
 # the Declined count. The AttendanceConfirmed handler only follows: the
 # RosterChanged recorded after it has the card redrawn, so such a click
 # costs at most one redraw; a Person Going was Interested first, but may

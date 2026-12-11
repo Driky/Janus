@@ -4,17 +4,21 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   import ExUnit.CaptureLog
   import Mox
 
+  alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumTag
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.RosterParticipant
   alias Bot.Discord.Infrastructure.EventScheduledHandler
   alias Janus.Client.EventScheduled
   alias Janus.Client.EventScheduledData
   alias Janus.Client.EventScheduledDataSchedule
+  alias Janus.Client.RosterChanged
+  alias Janus.Client.RosterChangedData
 
   setup :set_mox_private
   setup :verify_on_exit!
@@ -54,12 +58,12 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   # The stream hands every domain event to every handler. Any server or
   # Discord call fails the test, since the mocks have no expectation.
   test "leaves every other domain event alone, asking nobody" do
-    roster_changed = %Janus.Client.RosterChanged{
+    roster_changed = %RosterChanged{
       id: "0193f1a2-7b3c-7def-8123-000000000002",
       event_id: @event_id,
       type: "RosterChanged",
       occurred_at: ~U[2026-12-01 18:30:00Z],
-      data: %Janus.Client.RosterChangedData{event_id: @event_id}
+      data: %RosterChangedData{event_id: @event_id}
     }
 
     assert EventScheduledHandler.handle_event(roster_changed) == :ok
@@ -102,7 +106,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
 
       {:ok,
        for n <- 1..100 do
-         %Bot.Discord.Domain.PostMessage{
+         %PostMessage{
            id: Integer.to_string(next + n),
            own?: false,
            content: "",
@@ -171,12 +175,12 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     stub_draw()
 
     [message] =
-      Bot.Discord.Domain.ConfirmRequest.messages(@event_id, @schedule, 7, [@interested_user_id])
+      ConfirmRequest.messages(@event_id, @schedule, 7, [@interested_user_id])
 
     stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id ->
       {:ok,
        [
-         %Bot.Discord.Domain.PostMessage{
+         %PostMessage{
            id: "1578694137836760001",
            own?: true,
            content: message.content,

@@ -16,8 +16,8 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   logged as a warning.
   """
 
-  alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.DateForm
+  alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.PlaceForm
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.DraftEventSubmission

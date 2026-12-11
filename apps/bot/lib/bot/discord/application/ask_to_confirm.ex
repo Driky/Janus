@@ -261,15 +261,17 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp read_again(ports, event, posted) do
     case ports.server.get_event(event.event_id, nil) do
       {:ok, %Event{} = current} ->
-        if Event.post_closed_for_good?(current) do
-          with {:ok, _outcome} <- draw(ports, event.event_id), do: posted
-        else
-          posted
-        end
+        if Event.post_closed_for_good?(current),
+          do: drawn_again(ports, event, posted),
+          else: posted
 
       {:error, reason} ->
         {:error, {:read_event, reason}}
     end
+  end
+
+  defp drawn_again(ports, event, posted) do
+    with {:ok, _outcome} <- draw(ports, event.event_id), do: posted
   end
 
   defp post_each(_ports, _post_id, []), do: :ok
