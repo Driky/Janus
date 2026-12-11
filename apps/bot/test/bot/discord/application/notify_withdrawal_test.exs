@@ -450,6 +450,39 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert received_in_order(2) == [:posted, :closed_and_locked]
   end
 
+  # A cancelled event is off and a done one over for good: their post is
+  # closed and locked, and reopening it to tell the organizers would be
+  # wrong. The post is read, one Discord request, to check it is still
+  # closed and locked, and nothing is posted.
+  for {status, expected_outcome} <- [{"cancelled", :cancelled}, {"done", :no_longer_open}] do
+    test "posts nothing, writing to no post, for a #{status} event whose post is closed and locked" do
+      closed = %ForumPost{
+        id: @post_id,
+        owner_id: @bot_user_id,
+        name: "Picnic by the lake",
+        applied_tag_ids: [@cancelled_tag_id],
+        flags: 0,
+        archived?: true,
+        locked?: true
+      }
+
+      stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+        {:ok, event(%{status: unquote(status)})}
+      end)
+
+      expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+
+      expect(Bot.PostMessagesMock, :list_messages_after, 0, fn _post_id, _after_id ->
+        {:ok, []}
+      end)
+
+      expect(Bot.PostMessagesMock, :create_message, 0, fn _post_id, _notice -> :ok end)
+
+      assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+               {:ok, unquote(expected_outcome)}
+    end
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
