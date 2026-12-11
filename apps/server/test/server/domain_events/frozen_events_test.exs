@@ -307,6 +307,23 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "the head of a frozen Event" do
+    # The Event's order is its versions', not the stream's: a lower version
+    # held after a higher one is handled first.
+    test "is its held stream message with the lowest Event version, whatever their positions" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
+
+      [%{head: head}] = FrozenEvents.list(consumer: consumer)
+
+      assert Position.of(head) == awaited
+    end
+  end
+
   describe "retry_due/2" do
     # The retry reuses the replay of a parked stream message: the
     # consumer's stream claims it once and sends it as event: replay.
