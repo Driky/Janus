@@ -80,6 +80,84 @@ defmodule Bot.Discord.Infrastructure.ServerClientWithdrawTest do
     end
   end
 
+  # The first attempt may have committed after the bot gave up on it. A
+  # retry could land after a newer click of the same member, Interested,
+  # and take them back to Withdrawn, so the call is never tried again: the
+  # member is told to click again, which is their latest answer.
+  @tag :capture_log
+  test "withdraw_participation does not try again when the server does not answer in time, saying it is unavailable",
+       %{bypass: bypass} do
+    timeout_ms = 200
+    expected_reason = :unavailable
+    test_pid = self()
+
+    answers = [
+      &wait_for_the_test_to_end(&1, test_pid),
+      &respond(&1, 200, participation_body())
+    ]
+
+    answers = start_supervised!({Agent, fn -> answers end})
+
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, "POST", "/api/events/#{@event_id}/withdraw", fn conn ->
+      answer = Agent.get_and_update(answers, fn [next | later] -> {next, later} end)
+      answer.(conn)
+    end)
+
+    result = ServerClient.withdraw_participation(@event_id, @person_id, timeout_ms)
+
+    assert result == {:error, expected_reason}
+  end
+
+  # One attempt, logged, then the member is told to try again: a failure
+  # that may come after the server committed it is never retried.
+  describe "withdraw_participation says the server is unavailable after one attempt" do
+    for {label, status} <- [
+          {"fails", 503},
+          {"limits the bot's rate", 429},
+          {"gives up waiting for the request", 408}
+        ] do
+      test "when it #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_line =
+          "[warning] Withdrawing Person #{@person_id} from event #{@event_id} at #{base_url} failed: "
+
+        expected_lines = 1
+
+        Bypass.expect_once(
+          bypass,
+          "POST",
+          "/api/events/#{@event_id}/withdraw",
+          &respond(&1, unquote(status), ~s({"errors":{}}))
+        )
+
+        {result, log} =
+          with_log(fn -> ServerClient.withdraw_participation(@event_id, @person_id) end)
+
+        assert {result, length(String.split(log, expected_line)) - 1} ==
+                 {{:error, :unavailable}, expected_lines}
+      end
+    end
+
+    test "when it cannot be reached", %{bypass: bypass} do
+      expected_reason = :unavailable
+      Bypass.down(bypass)
+
+      {result, _log} =
+        with_log(fn -> ServerClient.withdraw_participation(@event_id, @person_id) end)
+
+      assert result == {:error, expected_reason}
+    end
+  end
+
+  defp wait_for_the_test_to_end(conn, test_pid) do
+    test_ref = Process.monitor(test_pid)
+
+    receive do
+      {:DOWN, ^test_ref, :process, ^test_pid, _reason} -> conn
+    end
+  end
+
   defp participation_body do
     JSON.encode!(%{"event_id" => @event_id, "person_id" => @person_id, "status" => "withdrawn"})
   end
