@@ -14,7 +14,7 @@ defmodule Server.DomainEvents.OneTimeEffects do
   @type key :: %{effect: String.t(), event_id: Ecto.UUID.t(), event_version: pos_integer()}
 
   @typedoc "What a claim answers."
-  @type claim :: :first | :held
+  @type claim :: :first | :resumed | :held
 
   @claim """
   INSERT INTO domain_events.one_time_effects AS effect
@@ -22,14 +22,22 @@ defmodule Server.DomainEvents.OneTimeEffects do
      claimed_at, lease_expires_at)
   VALUES ($1, $2, $3::uuid, $4, 'claimed', $5, 1, now(), now(),
     now() + $6 * interval '1 millisecond')
-  ON CONFLICT (consumer, effect, event_id, event_version) DO UPDATE SET claims = effect.claims
-  RETURNING claimant
+  ON CONFLICT (consumer, effect, event_id, event_version) DO UPDATE SET
+    claimant = CASE WHEN effect.lease_expires_at <= now()
+      THEN EXCLUDED.claimant ELSE effect.claimant END,
+    claims = CASE WHEN effect.lease_expires_at <= now()
+      THEN effect.claims + 1 ELSE effect.claims END,
+    claimed_at = CASE WHEN effect.lease_expires_at <= now()
+      THEN EXCLUDED.claimed_at ELSE effect.claimed_at END,
+    lease_expires_at = CASE WHEN effect.lease_expires_at <= now()
+      THEN EXCLUDED.lease_expires_at ELSE effect.lease_expires_at END
+  RETURNING claimant, claims
   """
 
   @doc "Claims the one-time effect `key` of `consumer` for `claimant`, for `lease_ms`."
   @spec claim(String.t(), key(), String.t(), pos_integer()) :: {:ok, claim()}
   def claim(consumer, key, claimant, lease_ms) do
-    %{rows: [[holder]]} =
+    %{rows: [[holder, claims]]} =
       Repo.query!(@claim, [
         consumer,
         key.effect,
@@ -39,6 +47,10 @@ defmodule Server.DomainEvents.OneTimeEffects do
         lease_ms
       ])
 
-    if holder == claimant, do: {:ok, :first}, else: {:ok, :held}
+    cond do
+      holder != claimant -> {:ok, :held}
+      claims == 1 -> {:ok, :first}
+      true -> {:ok, :resumed}
+    end
   end
 end
