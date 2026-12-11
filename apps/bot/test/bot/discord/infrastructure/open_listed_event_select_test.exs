@@ -117,6 +117,43 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
     assert ended == {:refused, :not_found}
   end
 
+  # The list is a snapshot: by the pick, the server may find no event
+  # the member may see, or fail, as for Details.
+  for {label, read, expected_content, expected_ending} <- [
+        {"no event the member may see", {:error, :not_found},
+         "This event is no longer available.", {:refused, :not_found}},
+        {"a server that cannot be reached", {:error, :unavailable},
+         "Could not show this event: the server could not be reached or failed. " <>
+           "Try again in a moment.", {:refused, :unavailable}},
+        {"a server that refuses", {:error, :rejected},
+         "Could not show this event: the server refused. Ask whoever runs the bot, " <>
+           "whose log says why.", {:refused, :rejected}}
+      ] do
+    test "answers privately as Details does for #{label}" do
+      interaction = select_interaction(@custom_id, [@event_id])
+      read = unquote(Macro.escape(read))
+      expected_edit = %{content: unquote(expected_content)}
+      expected_ending = unquote(Macro.escape(expected_ending))
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id -> read end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} =
+        with_interaction_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == expected_ending
+    end
+  end
+
   defp view(discord_server_id) do
     %PersonalEventView{
       event: %Event{
