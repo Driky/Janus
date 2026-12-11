@@ -14,13 +14,16 @@ defmodule Server.DomainEvents.FrozenEvents do
     stream message at a position: the Event's frozen record is found or
     created, the stream message parked as a held record of it and the
     consumer's checkpoint saved at its position, so the consumer moves past
-    it, in one transaction. A new frozen Event has its first retry due
+    it, in one transaction; once it committed, a warning names the Event,
+    the stream message and the error. A new frozen Event has its first retry due
     after `:first_retry_delay`.
 
   The retry schedule is set in `config/config.exs`
   (`config :janus_server, Server.DomainEvents.FrozenEvents`):
   `:first_retry_delay`, 30 seconds.
   """
+
+  require Logger
 
   alias Server.DomainEvents.{ConsumerPositions, FrozenEventRow, ParkedStreamMessages, Position}
   alias Server.Repo
@@ -49,7 +52,24 @@ defmodule Server.DomainEvents.FrozenEvents do
       end)
 
     :ok = ParkedStreamMessages.announce_notices(held, notices)
+    :ok = announce_frozen(frozen, held)
     {:ok, frozen}
+  end
+
+  # After the commit, never inside the transaction: a rollback would leave
+  # a warning about an Event never frozen.
+  defp announce_frozen(frozen, held) do
+    consumer = frozen.consumer
+    token = Position.to_string(Position.of(held))
+
+    Logger.warning(
+      "froze Event #{frozen.event_id} for consumer #{consumer}: a critical handler failed on " <>
+        "the stream message at position #{token} (#{held.type}, envelope ID " <>
+        "#{held.envelope_id}): #{held.error}. The consumer holds back the Event's later " <>
+        "stream messages until this one is handled, retried from " <>
+        "#{DateTime.to_iso8601(frozen.next_retry_at)}. List the frozen Events with " <>
+        ~s|bin/server eval 'Server.Release.frozen_events("#{consumer}")'|
+    )
   end
 
   # One statement finds the Event's frozen record, created by an overlapping
