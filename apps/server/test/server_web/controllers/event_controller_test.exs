@@ -321,6 +321,9 @@ defmodule ServerWeb.EventControllerTest do
           {"a time zone the server does not know",
            %{"schedule" => %{"time_zone" => "Europe/Pariss"}}, "/schedule/time_zone"},
           {"a fixed date with a null schedule", %{"schedule" => nil}, "/schedule"},
+          {"a draft to draft again from that no event is",
+           %{"drafted_again_from" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a99"},
+           "/drafted_again_from"},
           {"a call for interest's tentative start in the past",
            %{
              "mode" => "call_for_interest",
