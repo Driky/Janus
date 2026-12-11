@@ -1,0 +1,101 @@
+defmodule Server.EventPlanning.Application.ListEventsTest do
+  use Server.DataCase, async: true
+
+  import Server.SnowflakeFixture
+
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.ListEvents
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+
+  @now ~U[2026-12-06 12:00:00Z]
+  @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @reader_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+  # Each test drafts in a Discord server of its own, so the events other
+  # tests draft beside it never show.
+  setup do
+    {:ok, discord_server_id: unique_snowflake()}
+  end
+
+  # An EventId is a UUIDv7, which orders events by the millisecond they
+  # were drafted in; two drafted within one millisecond are ordered by its
+  # random bits, so the expected order is the IDs', as Postgres sorts a
+  # UUID, byte by byte, as its lowercase hex sorts.
+  test "lists the published events of the Discord server newest drafted first, with none beyond them",
+       %{discord_server_id: discord_server_id} do
+    board_games = publish!(discord_server_id, "Board games night")
+    picnic = publish!(discord_server_id, "Picnic by the lake")
+
+    expected = %{
+      event_ids: newest_first([board_games, picnic]),
+      has_older: false,
+      has_newer: false
+    }
+
+    {:ok, page} = list(discord_server_id, @reader_id, :first)
+
+    assert summary(page) == expected
+  end
+
+  defp summary(page),
+    do: %{
+      event_ids: Enum.map(page.entries, & &1.event.id),
+      has_older: page.has_older,
+      has_newer: page.has_newer
+    }
+
+  defp newest_first(events),
+    do: events |> Enum.map(& &1.id) |> Enum.sort_by(& &1.value, :desc)
+
+  defp list(discord_server_id, acting_person_id, page) do
+    ListEvents.run(EctoEventRepository, EctoParticipationRepository, %{
+      discord_server_id: discord_server_id,
+      acting_person_id: acting_person_id,
+      page: page
+    })
+  end
+
+  # A draft by the organizer, published in its Discord server's forum
+  # channel: Scheduled.
+  defp publish!(discord_server_id, title) do
+    draft = draft!(discord_server_id, title)
+
+    {:ok, published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: draft.id.value, acting_person_id: @organizer_id},
+        @now
+      )
+
+    published
+  end
+
+  # A draft by the organizer, private to them.
+  defp draft!(discord_server_id, title) do
+    {:ok, draft, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          acting_person_id: @organizer_id,
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
+          discord_server_id: discord_server_id,
+          title: title,
+          description: "",
+          mode: "fixed_date",
+          schedule: %{
+            starts_at_local: "2027-06-12T18:00",
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          }
+        },
+        @now
+      )
+
+    draft
+  end
+end
