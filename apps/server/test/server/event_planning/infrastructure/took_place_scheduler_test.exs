@@ -121,6 +121,33 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       assert log =~ expected_line
     end
 
+    # A stored event the domain no longer takes (a time zone dropped from
+    # the time zone database, written here with SQL) is logged as an
+    # error naming it, like an event whose marking failed, with what its
+    # mapping raised, and the others are marked all the same.
+    test "logs an error naming a stored event the domain no longer takes, and marks the others" do
+      unreadable = publish!()
+      _other = publish!()
+
+      Repo.query!(
+        "UPDATE event_planning.events SET time_zone = 'Mars/Olympus_Mons' WHERE id = $1",
+        [Ecto.UUID.dump!(unreadable.id.value)]
+      )
+
+      expected_line =
+        "[error] marking event #{unreadable.id.value} as took place failed; the next run " <>
+          "tries it again: ** (Server.EventPlanning.Domain.DomainError) a time zone is an " <>
+          "IANA time zone name"
+
+      log =
+        capture_log(fn ->
+          assert %{marked: 1} =
+                   TookPlaceScheduler.mark(now: @after_their_end, batch_size: @batch_size)
+        end)
+
+      assert log =~ expected_line
+    end
+
     # Only a repository that reads past the run's instant, as this one
     # does, hands the run an event under way, which the domain refuses to
     # mark: the refusal is logged as an error naming the event, with its
