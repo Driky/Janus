@@ -290,6 +290,27 @@ defmodule Server.DomainEvents.FrozenEvents do
   defp next_retry(%FrozenEventRow{next_retry_at: next_retry_at}),
     do: "retried from #{DateTime.to_iso8601(next_retry_at)}"
 
+  @doc """
+  Asks for the next retry of the Event `event_id`, frozen for `consumer`,
+  now: its frozen record's next retry is set to `now`, so the retry job
+  asks for its head's replay at its next tick.
+  """
+  @spec retry_now(String.t(), Ecto.UUID.t(), DateTime.t()) :: {:ok, :retry_due}
+  def retry_now(consumer, event_id, %DateTime{} = now \\ DateTime.utc_now())
+      when is_binary(consumer) do
+    {:ok, answer} =
+      Repo.transact(fn ->
+        consumer
+        |> lock_frozen(event_id)
+        |> Ecto.Changeset.change(next_retry_at: now, updated_at: now)
+        |> Repo.update!()
+
+        {:ok, :retry_due}
+      end)
+
+    {:ok, answer}
+  end
+
   @typedoc """
   A frozen Event as the listing gives it: its record, its head (nil only
   for a frozen Event whose held stream messages were all closed outside the
