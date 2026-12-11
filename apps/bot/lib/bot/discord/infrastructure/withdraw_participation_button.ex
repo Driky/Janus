@@ -21,8 +21,11 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Domain.WithdrawReply
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.OverviewTabMessage
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
@@ -31,7 +34,7 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
   def handle(interaction, button_id, {:resolved, _member, person}) do
     event_id = ButtonId.event_id(button_id)
 
-    case server().withdraw_participation(event_id, person.person_id) do
+    case withdrawn(interaction, event_id, person) do
       :ok ->
         {:ok, view} = ReadPersonalEventView.run(server(), event_id, person)
         edit_tab(interaction, view |> OverviewTab.card() |> OverviewTabMessage.edit(), :done)
@@ -45,6 +48,9 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
 
       {:error, :rejected} ->
         say_privately(interaction, WithdrawReply.not_recorded(), {:refused, :rejected})
+
+      {:error, :crashed} ->
+        say_privately(interaction, WithdrawReply.not_confirmed(), {:refused, :crashed})
     end
   end
 
@@ -56,6 +62,17 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
 
   def handle(interaction, _button_id, :error),
     do: say_privately(interaction, WithdrawReply.not_confirmed(), {:refused, :crashed})
+
+  # A crash of the withdrawal still gets the member an answer, and is
+  # logged without the arguments its stack frames carry.
+  defp withdrawn(interaction, event_id, person) do
+    server().withdraw_participation(event_id, person.person_id)
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+      Logger.error("Withdrawing from the button interaction #{interaction.id} crashed: #{crash}")
+      {:error, :crashed}
+  end
 
   defp refusal_reply(:not_found), do: WithdrawReply.no_longer_available()
   defp refusal_reply(:not_published), do: WithdrawReply.not_published()
