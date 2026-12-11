@@ -100,13 +100,16 @@ defmodule Server.EventPlanning.Domain.Participation do
        ),
        do: {:ok, participation, []}
 
-  # Going, or Declined, back on the roster.
+  # Going, or Declined or Withdrawn, back on the roster. One who withdrew
+  # comes back on their own only while the event accepts new attendees,
+  # which every event does until the story that adds that setting adds the
+  # refusal.
   defp interested(
          event_id,
          person_id,
          %__MODULE__{event_id: event_id, person_id: person_id, status: status} = participation
        )
-       when status in [:going, :declined] do
+       when status in [:going, :declined, :withdrawn] do
     recorded = [
       %InterestDeclared{event_id: event_id, person_id: person_id},
       %RosterChanged{event_id: event_id}
