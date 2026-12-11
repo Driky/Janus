@@ -2925,6 +2925,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       max_backoff: @never,
       stall_timeout: @never,
       recent_event_ids: 100,
+      recent_event_versions: 100,
       max_pending_bytes: 1_048_576,
       consumer: "bot",
       checkpoints: Bot.StreamCheckpointsMock,

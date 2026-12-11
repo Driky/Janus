@@ -58,6 +58,8 @@ config :bot,
 #   handle_info of a chunk);
 # - recent_event_ids: how many envelope IDs of handled domain events the
 #   bot remembers, to skip a domain event delivered again;
+# - recent_event_versions: for how many Events the bot remembers the last
+#   Event version it dispatched, to tell a domain event that comes late;
 # - max_pending_bytes: how much of a line or message not yet ended the
 #   bot holds, in bytes, before it drops the connection; a domain event's
 #   envelope carries IDs and plain facts, far below 1 MiB;
@@ -88,6 +90,7 @@ config :bot, :domain_event_stream,
   stall_timeout: :timer.seconds(45),
   handler_timeout: :timer.seconds(15),
   recent_event_ids: 10_000,
+  recent_event_versions: 10_000,
   max_pending_bytes: 1_048_576
 
 # How the bot draws an event's forum post (Bot.Discord.Infrastructure.

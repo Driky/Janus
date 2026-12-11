@@ -298,6 +298,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.RecentEventIds
+  alias Bot.Discord.Infrastructure.RecentEventVersions
   alias Bot.Discord.Infrastructure.ServerSentEvents
   alias Bot.Discord.Infrastructure.StatusCardEdits
   alias Bot.Discord.Infrastructure.StreamCheckpoints
@@ -332,6 +333,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - `:max_backoff`: the cap on the delay after failed connects, in ms.
   - `:stall_timeout`: how long a connection may send nothing, in ms.
   - `:recent_event_ids`: how many handled envelope IDs to remember.
+  - `:recent_event_versions`: for how many Events to remember the last
+    Event version dispatched.
   - `:max_pending_bytes`: how much of a line or message not yet ended a
     connection may send, in bytes.
   - `:consumer`: the name the server keeps the stream's checkpoint under,
@@ -366,6 +369,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           | {:max_backoff, non_neg_integer()}
           | {:stall_timeout, pos_integer()}
           | {:recent_event_ids, pos_integer()}
+          | {:recent_event_versions, pos_integer()}
           | {:max_pending_bytes, pos_integer()}
           | {:consumer, String.t()}
           | {:checkpoints, module()}
@@ -401,6 +405,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :parser,
     :position,
     :handled,
+    :dispatched_versions,
     frozen: MapSet.new(),
     failures: 0,
     unsaved?: false,
@@ -437,7 +442,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       max_backoff: Keyword.fetch!(options, :max_backoff),
       stall_timeout: Keyword.fetch!(options, :stall_timeout),
       max_pending_bytes: Keyword.fetch!(options, :max_pending_bytes),
-      handled: RecentEventIds.new(Keyword.fetch!(options, :recent_event_ids))
+      handled: RecentEventIds.new(Keyword.fetch!(options, :recent_event_ids)),
+      dispatched_versions:
+        RecentEventVersions.new(Keyword.fetch!(options, :recent_event_versions))
     }
 
     {:ok, state, {:continue, :load}}
@@ -1063,9 +1070,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   defp dispatch_event(event, position, state) do
+    :ok = check_version(event, position, state)
+
     case state.dispatcher.dispatch(event, position, state.dispatch_options) do
       :ok ->
-        state |> remember(event) |> move_position(position)
+        state |> remember(event) |> dispatched(event) |> move_position(position)
 
       {:critical_failure, error} ->
         freeze(event, position, error, state)
@@ -1073,6 +1082,42 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   defp remember(state, event), do: %{state | handled: RecentEventIds.put(state.handled, event.id)}
+
+  # A domain event whose Event version is at or below the last one this
+  # process dispatched for its Event comes late: its successors ran
+  # already, and skipping it would lose its effect, so it is dispatched
+  # all the same, with a warning. A domain event about no Event, or of an
+  # Event the process does not remember, has nothing to compare with.
+  defp check_version(event, position, state) do
+    with event_id when event_id != nil <- about_event(event),
+         event_version when event_version != nil <- Map.get(event, :event_version),
+         last when last != nil <- RecentEventVersions.last(state.dispatched_versions, event_id),
+         true <- event_version <= last do
+      Logger.warning(
+        "Dispatched the domain event #{event.id} (#{event.type}, position #{position}) late: " <>
+          "it carries Event version #{event_version} of Event #{event_id}, which this bot " <>
+          "dispatched up to version #{last} already. Its successors ran before it."
+      )
+    else
+      _in_order -> :ok
+    end
+  end
+
+  # Only a domain event handled counts as dispatched: one a critical
+  # handler failed on is handed on again, in its turn, by the server.
+  defp dispatched(state, event) do
+    case {about_event(event), Map.get(event, :event_version)} do
+      {event_id, event_version} when event_id != nil and event_version != nil ->
+        %{
+          state
+          | dispatched_versions:
+              RecentEventVersions.put(state.dispatched_versions, event_id, event_version)
+        }
+
+      _about_no_event ->
+        state
+    end
+  end
 
   # The server freezes the Event, holding back this stream message and
   # every later one about it, and saves the checkpoint at it. A failed call
