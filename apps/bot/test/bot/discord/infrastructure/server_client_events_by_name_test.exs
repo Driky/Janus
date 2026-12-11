@@ -126,6 +126,47 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsByNameTest do
     end
   end
 
+  # The autocomplete must be answered within Discord's 3 seconds, so the
+  # read gives up early: a server that never answers ends it, as
+  # unavailable, logged without the name.
+  test "find_events_by_name gives up when the server does not answer in time, logging why without the name",
+       %{bypass: bypass, base_url: base_url} do
+    name = "secret plans"
+    timeout_ms = 200
+    expected_reason = :unavailable
+
+    expected_line =
+      "[warning] Finding the events by name of Discord server #{@server_id} for Discord " <>
+        "user #{@user_id} at #{base_url} failed: it did not answer within #{timeout_ms} ms"
+
+    never_answer(bypass)
+
+    {result, log} =
+      with_log(fn -> ServerClient.find_events_by_name(@user_id, @server_id, name, timeout_ms) end)
+
+    assert {result, log =~ expected_line, log =~ name} == {{:error, expected_reason}, true, false}
+  end
+
+  # The request stays open until the test ends, so only the timeout ends
+  # the read.
+  defp never_answer(bypass) do
+    test_pid = self()
+    Bypass.pass(bypass)
+
+    Bypass.stub(
+      bypass,
+      "GET",
+      "/api/persons/discord/#{@user_id}/discord-servers/#{@server_id}/events",
+      fn conn ->
+        test_ref = Process.monitor(test_pid)
+
+        receive do
+          {:DOWN, ^test_ref, :process, ^test_pid, _reason} -> conn
+        end
+      end
+    )
+  end
+
   defp respond(conn, status, body) do
     conn
     |> Plug.Conn.put_resp_content_type("application/json")
