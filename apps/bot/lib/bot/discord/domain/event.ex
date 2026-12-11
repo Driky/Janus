@@ -6,7 +6,9 @@ defmodule Bot.Discord.Domain.Event do
   `:call_for_interest`, its schedule, nil while it has no start yet (a
   call for interest's schedule is a tentative date), its place, nil while none is set, the Discord server
   it belongs to, its forum post reference, nil for a draft, its
-  organizers, in order, and how many participants are Interested in it.
+  organizers, in order, and how many participants are Interested in it
+  and how many are Going, its attendees: the headcount, while plus-ones do
+  not exist.
   """
 
   alias Bot.Discord.Domain.EventForumPost
@@ -20,7 +22,8 @@ defmodule Bot.Discord.Domain.Event do
                 discord_server_id: nil,
                 forum_post: nil,
                 organizers: [],
-                interested_count: 0
+                interested_count: 0,
+                going_count: 0
               ]
 
   @typedoc """
@@ -40,7 +43,8 @@ defmodule Bot.Discord.Domain.Event do
           discord_server_id: String.t() | nil,
           forum_post: EventForumPost.t() | nil,
           organizers: [EventOrganizer.t()],
-          interested_count: non_neg_integer()
+          interested_count: non_neg_integer(),
+          going_count: non_neg_integer()
         }
 
   @doc """
