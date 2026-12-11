@@ -115,6 +115,49 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButtonTest do
     end
   end
 
+  # The withdrawal may or may not have been recorded, and a repeat
+  # withdrawal records nothing more: the member may click again. The tab
+  # stays as it was.
+  for {label, arrangement, reason} <- [
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the Person could not be resolved", :person_unresolved, :unavailable},
+        {"resolving the Person crashed", :resolution_crashed, :crashed}
+      ] do
+    test "leaves the tab as it is, says privately that it could not withdraw the member, and ends refused, when #{label}" do
+      interaction = button_interaction(@custom_id)
+      expected_message = %{content: WithdrawReply.not_confirmed(), flags: 64}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+        {:ok, %{}}
+      end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+      assert ended == {:refused, unquote(reason)}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do:
+      stub(Bot.ServerMock, :withdraw_participation, fn _event_id, _person_id ->
+        {:error, :unavailable}
+      end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
   defp view do
     %PersonalEventView{
       event: %Event{
