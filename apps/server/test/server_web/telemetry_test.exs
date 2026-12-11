@@ -25,4 +25,23 @@ defmodule ServerWeb.TelemetryTest do
     assert %Telemetry.Metrics.Sum{description: ^expected_description} =
              Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
   end
+
+  # Counted as the parked stream messages are, by consumer: the freeze is
+  # visible at once, the alert is the one to alert on.
+  for {metric_name, expected_description} <- [
+        {[:server, :domain_events, :frozen_event, :frozen, :count],
+         "Stream messages a critical handler of their consumer failed on, which froze their Event or found it frozen"},
+        {[:server, :domain_events, :frozen_event, :resumed, :count],
+         "Frozen Events that resumed, every stream message held back for them handled or dismissed"},
+        {[:server, :domain_events, :frozen_event, :alert, :count],
+         "Frozen Events whose head failed too many automatic retries, once per frozen Event: the one to alert on"}
+      ] do
+    test "counts #{Enum.join(metric_name, ".")} by consumer" do
+      metric_name = unquote(metric_name)
+      expected_description = unquote(expected_description)
+
+      assert %Telemetry.Metrics.Counter{description: ^expected_description, tags: [:consumer]} =
+               Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
+    end
+  end
 end
