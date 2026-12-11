@@ -480,6 +480,54 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # A page from a cursor then checks whether any event the reader may see
+  # lies on the cursor's side: it reads the same index, from the cursor
+  # on, and stops at the first such event; planned as above.
+  for {label, side} <- [
+        {"the older events after an EventId", :older_than},
+        {"the newer events before an EventId", :newer_than}
+      ] do
+    test "checks what lies beyond a page of #{label} along the index of the events by their Discord server and ID, under a generic plan" do
+      index = "events_by_discord_server_index"
+      limit = 25
+      cursor = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
+      statement = "beyond_page_#{System.unique_integer([:positive])}"
+      handler_id = {__MODULE__, make_ref()}
+
+      :ok =
+        :telemetry.attach(
+          handler_id,
+          [:server, :repo, :query],
+          &__MODULE__.forward_own_query/4,
+          self()
+        )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      _page =
+        EctoEventRepository.list_page(
+          DiscordServerId.new!(unique_snowflake()),
+          @drafter,
+          {unquote(side), cursor},
+          limit
+        )
+
+      # The check of what lies beyond comes second, after the page's read.
+      [_page_read, {sql, params}] = Enum.filter(received_queries(), &read?/1)
+      _set = Repo.query!("SET LOCAL enable_seqscan = off")
+      _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
+      _set = Repo.query!("SET LOCAL enable_sort = off")
+      _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
+      _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
+      no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
+
+      %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
+
+      _deallocated = Repo.query!("DEALLOCATE #{statement}")
+      assert Enum.join(List.flatten(plan), "\n") =~ "using #{index}"
+    end
+  end
+
   # A page from a cursor reads the page, then checks whether events lie
   # beyond the cursor: one transaction at REPEATABLE READ gives both reads
   # one snapshot, so an event drafted or published between them cannot
