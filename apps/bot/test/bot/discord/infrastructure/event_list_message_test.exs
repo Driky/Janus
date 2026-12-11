@@ -59,4 +59,26 @@ defmodule Bot.Discord.Infrastructure.EventListMessageTest do
 
     assert EventListMessage.edit(card) == expected_edit
   end
+
+  # Discord refuses an action row with no component, and an empty page
+  # has no dropdown: the embed says why, in its description.
+  test "draws a list with no event as an embed with its description, and no dropdown" do
+    card = %{
+      title: "Events",
+      description: "No events in this Discord server yet.",
+      fields: [],
+      picker: nil,
+      controls: []
+    }
+
+    expected_edit = %{
+      content: "",
+      embeds: [
+        %{title: "Events", description: "No events in this Discord server yet.", fields: []}
+      ],
+      components: []
+    }
+
+    assert EventListMessage.edit(card) == expected_edit
+  end
 end
