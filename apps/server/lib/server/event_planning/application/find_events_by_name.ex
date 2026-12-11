@@ -39,11 +39,23 @@ defmodule Server.EventPlanning.Application.FindEventsByName do
   one of `Server.EventPlanning.Domain.ParticipationRepository`.
   """
   @spec run(module(), module(), input()) :: {:ok, [entry()]}
-  def run(events, _participations, %{discord_server_id: discord_server_id} = input) do
+  def run(events, participations, %{discord_server_id: discord_server_id} = input) do
     reader = if input.acting_person_id, do: PersonId.new!(input.acting_person_id)
     name = String.trim(input.name || "")
     found = events.find_by_title(DiscordServerId.new!(discord_server_id), reader, name, @limit)
 
-    {:ok, Enum.map(found, &%{event: &1, participation: nil})}
+    participation_by_event_id = participation_by_event_id(participations, reader, found)
+
+    {:ok,
+     Enum.map(found, &%{event: &1, participation: Map.get(participation_by_event_id, &1.id)})}
+  end
+
+  # A reader with no Person yet has no participation anywhere.
+  defp participation_by_event_id(_participations, nil = _reader, _events), do: %{}
+
+  defp participation_by_event_id(participations, reader, events) do
+    reader
+    |> participations.of_person(Enum.map(events, & &1.id))
+    |> Map.new(&{&1.event_id, &1})
   end
 end

@@ -29,6 +29,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
     end
   end
 
+  # The primary key, the event then the Person, serves it, one probe per
+  # event.
+  @impl true
+  @spec of_person(PersonId.t(), [EventId.t()]) :: [Participation.t()]
+  def of_person(%PersonId{value: person_id}, event_ids) do
+    event_ids = Enum.map(event_ids, & &1.value)
+
+    Repo.all(
+      from participation in ParticipationRecord,
+        where: participation.person_id == ^person_id and participation.event_id in ^event_ids
+    )
+    |> Enum.map(&to_domain/1)
+  end
+
   # The primary key, which starts with the event, serves it. A
   # participation keeps the instant it was stored, which is when its
   # participant joined the event.
