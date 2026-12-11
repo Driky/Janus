@@ -436,6 +436,31 @@ defmodule ServerWeb.DomainEventStreamTest do
       assert message == expected
       assert_schema(message["data"], "FrozenEventResumeNotice", spec)
     end
+
+    # As replays are: claimed before it is written, a resume notice goes
+    # back unsent once the client has gone, so the consumer's next stream
+    # sends it.
+    @tag :capture_log
+    test "gives back a resume notice it claimed but could not write once the client has gone",
+         %{pubsub: pubsub, tasks: tasks} do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      event = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
+      {:ok, _result, [frozen_on]} = record([event], pubsub)
+      position = Position.of(frozen_on)
+      error = "The domain event handler Bot.Notify failed: it returned :error"
+      {:ok, frozen} = FrozenEvents.freeze(consumer, position, gathering_id, error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at, pubsub: pubsub)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+      %{spy: spy, task: task} = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+      assert_receive {:chunk_spy, :chunk, _retry}, @receive_wait
+      :ok = ChunkSpy.close(spy)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, position, 1, :handled, pubsub: pubsub)
+
+      assert {:ok, %Plug.Conn{}} = Task.yield(task, @receive_wait)
+      assert FrozenEvents.claim_resumes(consumer) == [{frozen.id, gathering_id}]
+    end
   end
 
   describe "replays of parked stream messages" do
