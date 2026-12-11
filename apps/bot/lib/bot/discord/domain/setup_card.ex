@@ -48,6 +48,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   @refresh "refresh_setup_card"
   @publish "publish_event"
   @draft_again "draft_again"
+  @cancel "cancel_event"
 
   @doc "The action of the Refresh button, tied to the event. Never renamed."
   @spec refresh_action() :: String.t()
@@ -56,6 +57,13 @@ defmodule Bot.Discord.Domain.SetupCard do
   @doc "The action of the Publish button, tied to the event. Never renamed."
   @spec publish_action() :: String.t()
   def publish_action, do: @publish
+
+  @doc """
+  The action of the Cancel event button, tied to the event, which asks
+  the organizer to confirm. Never renamed.
+  """
+  @spec cancel_action() :: String.t()
+  def cancel_action, do: @cancel
 
   @doc """
   The action of the Draft again button, tied to the event, which is also
@@ -238,8 +246,13 @@ defmodule Bot.Discord.Domain.SetupCard do
         do: control("Draft again", @draft_again, event_id),
         else: control("Publish", @publish, event_id)
 
-    [first, control("Refresh", @refresh, event_id)]
+    [first, control("Refresh", @refresh, event_id), control("Cancel event", @cancel, event_id)]
   end
+
+  # Cancelled is reachable from any status before Took place.
+  defp controls(%Event{status: status, event_id: event_id}, _now)
+       when status in ["gauging_interest", "picking_a_date", "scheduled"],
+       do: [control("Refresh", @refresh, event_id), control("Cancel event", @cancel, event_id)]
 
   defp controls(%Event{event_id: event_id}, _now), do: [control("Refresh", @refresh, event_id)]
 

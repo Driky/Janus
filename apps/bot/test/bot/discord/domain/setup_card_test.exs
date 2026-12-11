@@ -134,7 +134,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   test "has Publish, publish_event:<event_id>, and Refresh, refresh_setup_card:<event_id>, while the event is a draft" do
     expected_controls = [
       {"Publish", "publish_event:#{@event_id}"},
-      {"Refresh", "refresh_setup_card:#{@event_id}"}
+      {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
     controls =
@@ -157,7 +158,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     test "has #{expected_label} and Refresh for a draft that starts #{label}" do
       expected_controls = [
         {unquote(expected_label), "#{unquote(expected_action)}:#{@event_id}"},
-        {"Refresh", "refresh_setup_card:#{@event_id}"}
+        {"Refresh", "refresh_setup_card:#{@event_id}"},
+        {"Cancel event", "cancel_event:#{@event_id}"}
       ]
 
       controls =
@@ -174,7 +176,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   test "has Draft again and Refresh for a call for interest whose tentative start has passed" do
     expected_controls = [
       {"Draft again", "draft_again:#{@event_id}"},
-      {"Refresh", "refresh_setup_card:#{@event_id}"}
+      {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
     controls =
@@ -192,7 +195,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
     expected_controls = [
       {"Publish", "publish_event:#{@event_id}"},
-      {"Refresh", "refresh_setup_card:#{@event_id}"}
+      {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Cancel event", "cancel_event:#{@event_id}"}
     ]
 
     controls =
@@ -220,15 +224,32 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert card.footer == expected_footer
   end
 
-  # Once published (or cancelled), there is nothing to publish.
-  test "has only Refresh once the event is past the draft" do
-    expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
+  # Once published, there is nothing to publish; before it took place, it
+  # can still be cancelled.
+  test "has Refresh and Cancel event once the event is published" do
+    expected_controls = [
+      {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Cancel event", "cancel_event:#{@event_id}"}
+    ]
 
     controls =
       for control <- SetupCard.card(event(%{status: "scheduled"}), @drawn_at).controls,
           do: {control.label, ButtonId.encode(control.button_id)}
 
     assert controls == expected_controls
+  end
+
+  # Cancelled, or past Took place: nothing to publish, nor to cancel.
+  for status <- ["cancelled", "took_place", "settling_up", "done"] do
+    test "has only Refresh once the event is #{status}" do
+      expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
+
+      controls =
+        for control <- SetupCard.card(event(%{status: unquote(status)}), @drawn_at).controls,
+            do: {control.label, ButtonId.encode(control.button_id)}
+
+      assert controls == expected_controls
+    end
   end
 
   # Cancelled is reachable from any status before Took place, a draft
