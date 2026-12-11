@@ -27,4 +27,6 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
 
     :ok
   end
+
+  def handle_event(_domain_event), do: :ok
 end
