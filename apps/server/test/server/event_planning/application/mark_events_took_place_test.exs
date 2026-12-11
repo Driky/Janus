@@ -35,6 +35,19 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
              {1, :took_place, expected_recorded}
   end
 
+  # A backlog, such as the events that ended while the server was down,
+  # is read a batch at a time, so no one read loads it whole.
+  test "marks every scheduled event that ended, batch after batch" do
+    batch_size = 1
+    events = for _n <- 1..3, do: publish!()
+    after_their_end = DateTime.add(@ends_at, 1, :second)
+    expected_statuses = [:took_place, :took_place, :took_place]
+
+    outcome = MarkEventsTookPlace.run(EctoEventRepository, after_their_end, batch_size)
+
+    assert {outcome.marked, Enum.map(events, &stored_status/1)} == {3, expected_statuses}
+  end
+
   defp stored_status(event) do
     {:ok, stored} = EctoEventRepository.fetch(event.id)
     stored.status
