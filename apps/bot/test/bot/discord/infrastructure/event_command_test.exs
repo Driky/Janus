@@ -308,6 +308,36 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
     assert ended == :done
   end
 
+  # Discord takes the suggestions within its 3 seconds, as the
+  # autocomplete's one response, so a read that fails is answered with no
+  # choice rather than none at all, which Discord shows as an error. The
+  # server client logged why, without the name.
+  for reason <- [:unavailable, :rejected] do
+    test "/event view suggests no event, and ends refused, when the server's read ends #{reason}" do
+      reason = unquote(reason)
+      interaction = autocomplete_interaction("event", "view", "name", "games")
+      expected_answer = %{type: 8, data: %{choices: []}}
+      test_pid = self()
+
+      stub(Bot.ServerMock, :find_events_by_name, fn _user_id, _server_id, _name ->
+        {:error, reason}
+      end)
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+        send(test_pid, {:answered, response})
+        {:ok}
+      end)
+
+      {ended, _log} =
+        with_interaction_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert_received {:answered, ^expected_answer}
+      assert ended == {:refused, reason}
+    end
+  end
+
   defp entry(event_id, title) do
     %EventListEntry{
       event_id: event_id,
