@@ -47,6 +47,20 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert ConsumerPositions.fetch(consumer) == {:ok, position}
     end
+
+    # The schedule's first delay (config/config.exs): a cause that passes
+    # within seconds, such as Discord away for a moment, needs nobody.
+    test "sets the first retry 30 seconds after the freeze" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      position = record!(gathering_id)
+      first_retry_delay = 30_000
+
+      {:ok, frozen} = FrozenEvents.freeze(consumer, position, gathering_id, @error)
+
+      assert {frozen.retries, DateTime.diff(frozen.next_retry_at, frozen.frozen_at, :millisecond)} ==
+               {0, first_retry_delay}
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
