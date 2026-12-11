@@ -1,6 +1,63 @@
 defmodule Bot.Discord.Application.AskToConfirm do
   @moduledoc """
-  Asks everyone Interested in an event whose date was set to confirm.
+  Asks everyone Interested in an event whose date was set to confirm,
+  once its `EventScheduled` reaches the bot: the confirm request
+  (`Bot.Discord.Domain.ConfirmRequest`), a reply in the event post that
+  says the date is set, gives it, mentions each participant Interested
+  now who has a Discord account, and offers the status card's Going and
+  Can't make it. A web-only Person is not asked here: email reaches web-only
+  Persons once it exists. A participant Going has confirmed already.
+
+  1. It draws the whole post first (`Bot.Discord.Application.DrawEventPost`),
+     which makes its tag Scheduled and its status card show the date
+     fixed, with Going: no later domain event redraws the tag. A drawing
+     that fails fails the run; a post a moderator deleted, which no other
+     post can replace, is nothing to ask in (`{:post_gone, post_id}`).
+  2. The domain event may be handled long after the date was set (a
+     replay, the retry of a frozen Event), so it reads the event again as
+     it is now: one no longer scheduled (cancelled, took place, ...) asks
+     nobody (`{:not_scheduled, status}`), nor one whose schedule differs
+     from the one the domain event set (`:date_moved`): a later change
+     asks for itself.
+  3. It reads the roster for no Person (`get_event_roster`): nobody
+     Interested with a Discord account asks nobody (`:nobody_to_ask`).
+  4. A replay of the same domain event must never ask twice. The request
+     carries the marker of the domain event's Event version, which
+     identifies exactly that domain event of the Event, so the run looks
+     in the post for the bot's own messages carrying it, and asks only
+     those they did not ask yet; everyone asked already asks nobody
+     (`:asked_already`). The lookup reads the post from a minute before the
+     domain event occurred (`ConfirmRequest.lookup_after/1`), a page of 100
+     at a time, on past a full page, and at most 5 pages, the 500 messages
+     posted first after the domain event. That suffices: a run posts its
+     request seconds after the domain event occurred, so in the first page,
+     and a replay, however late, reads from the domain event on, not from
+     the newest message, so chat posted since never hides the request. Only
+     a first run delayed while 500 messages were posted in the post (its
+     Event frozen for hours while members chat) could post past it. Past
+     the bound the run cannot tell whom it asked, and asks nobody rather
+     than mention people twice (`:lookup_cut`), which the caller logs. A
+     request a moderator deleted is not found, and a replay asks again
+     those it asked.
+  5. It posts the request, split over as many messages as Discord's 2000
+     characters need, each a whole request: `{:asked, count}`, how many it
+     asked. Discord refuses a message in a post closed for quiet: the post
+     is reopened, its lock left as a moderator set it, and the message
+     posted once more, a second refusal failing the run. A post a moderator
+     deleted meanwhile asks nobody, failing nothing.
+  6. A cancel or an archiving may have closed and locked the post after the
+     run read the event, and its posting or reopening may have opened it
+     again: the event is read again once the request is posted, whatever
+     the posting answered, and the whole post of one cancelled or done since
+     is drawn, which closes and locks it.
+
+  A step the server or Discord refuses fails the run with the step and why;
+  one that may pass runs steps 2 to 6 once more, whole, after
+  `retry_delay` (`Bot.Discord.Application.Retry`), and the lookup makes
+  that retry post only what the first attempt did not. A run killed between
+  two messages leaves part of the request posted: the Event's retry, its
+  lookup finding that part, posts the rest. How each drawing ended goes to
+  the ports' `drawn`, for the caller to log what only the log can say.
   """
 
   alias Bot.Discord.Application.DrawEventPost
@@ -16,6 +73,62 @@ defmodule Bot.Discord.Application.AskToConfirm do
   # first after the domain event.
   @max_pages 5
 
+  @typedoc """
+  The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
+  with a server that also reads the event's roster
+  (`Bot.Discord.Application.ConfirmServer`), and posts that also post a
+  reply and read a post's messages
+  (`c:Bot.Discord.Application.ForumPosts.post_message/2`,
+  `c:Bot.Discord.Application.ForumPosts.list_messages_after/2`); and
+  `drawn`, which gets how each drawing of the post ended.
+  """
+  @type ports :: %{
+          server: module(),
+          forums: module(),
+          posts: module(),
+          retry_delay: non_neg_integer(),
+          deadline: integer(),
+          attempt_time: non_neg_integer(),
+          drawn: (DrawEventPost.outcome() -> term())
+        }
+
+  @typedoc """
+  The `EventScheduled` the request is for: the event, the Event version
+  the domain event produced, when it occurred, and the schedule it set.
+  """
+  @type request :: %{
+          event_id: String.t(),
+          event_version: pos_integer(),
+          occurred_at: DateTime.t(),
+          schedule: %{
+            starts_at: DateTime.t(),
+            time_zone: String.t(),
+            duration_minutes: pos_integer()
+          }
+        }
+
+  @typedoc "How a run ended with nothing failed (see the steps above)."
+  @type outcome ::
+          {:asked, pos_integer()}
+          | :asked_already
+          | :nobody_to_ask
+          | :date_moved
+          | :lookup_cut
+          | {:not_scheduled, status :: String.t()}
+          | {:post_gone, post_id :: String.t()}
+
+  @typedoc """
+  Why a run failed: the drawing's failure, the step the server or Discord
+  refused, and why, or a failure that may pass with no time left to retry.
+  """
+  @type failure ::
+          DrawEventPost.failure()
+          | {:read_event | :read_roster | :read_messages | :post_request | :reopen_post,
+             reason :: term()}
+          | {:no_time_to_retry, failure()}
+
+  @doc "Asks those Interested in the event of `request` to confirm, with `ports`."
+  @spec run(ports(), request()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, request) do
     case draw(ports, request.event_id) do
       # Nothing to ask in: a post a moderator deleted, which no other post
