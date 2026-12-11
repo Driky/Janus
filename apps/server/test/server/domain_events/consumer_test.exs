@@ -258,6 +258,27 @@ defmodule Server.DomainEvents.ConsumerTest do
               String.starts_with?(record.last_replay_error, expected_error)} ==
                {[later.event_id], "open", true}
     end
+
+    # The database away is no outcome of the replay: the claim is given
+    # back, so the next catch-up hands it on again, and the catch-up stops.
+    test "gives back a replay the database being away kept it from handling, and stops" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      payload = %{"notebook" => notebook, "body" => "database away"}
+      {:ok, :recorded, [parked]} = record_sent(payload)
+      position = Position.of(parked)
+
+      {_parked, _log} =
+        with_log(fn ->
+          for _crash <- 1..3, do: StreamCrashes.report(consumer, position, "an earlier crash")
+          ParkedStreamMessages.replay(consumer, position, "ada", wake: false)
+        end)
+
+      {outcome, _log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
+
+      [record] = ParkedStreamMessages.list(consumer: consumer)
+      assert {outcome, record.status, record.replay_sent_at} == {:database_away, "replaying", nil}
+    end
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
