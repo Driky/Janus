@@ -164,7 +164,9 @@ config :bot, :status_card_edits,
 # forum post, and a RosterChanged marks its status card changed in the
 # status card edits (see :status_card_edits above), which redraw the card
 # with the counts the server gives then, collapsing the changes of a
-# window into one edit. InterestDeclared has none: the RosterChanged
+# window into one edit, and an EventCancelled draws the event's whole
+# post, which says it is off, then closes and locks it. InterestDeclared
+# has none: the RosterChanged
 # recorded after it has the card redrawn, so a click costs at most one
 # redraw. Every draw of an event's post draws it again
 # (Bot.Discord.Application.DrawEventPost), and every redraw of its card
@@ -173,7 +175,8 @@ config :bot, :status_card_edits,
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
-    Bot.Discord.Infrastructure.RosterChangedHandler
+    Bot.Discord.Infrastructure.RosterChangedHandler,
+    Bot.Discord.Infrastructure.EventCancelledHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the
