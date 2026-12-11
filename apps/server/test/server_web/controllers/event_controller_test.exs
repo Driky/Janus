@@ -1631,6 +1631,31 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @set_place_operation_id)
   end
 
+  # Every reader sees a published event, but only its organizers set its
+  # place, whatever their role in its Discord server.
+  test "PUT /api/events/:event_id/place answers the 403 the API spec describes to a Person who does not organize the published event, setting no place",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
+    other_person_id = register_person!()
+
+    expected_body = %{
+      "errors" => %{"detail" => "Only the event's organizers may set its place."}
+    }
+
+    conn =
+      put_json(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/place",
+        set_place_request(other_person_id, "The lakeside pavilion")
+      )
+
+    {:ok, read} =
+      Server.EventPlanning.get_event(%{event_id: published["event_id"], acting_person_id: nil})
+
+    assert {json_response(conn, 403), read.place} == {expected_body, nil}
+    assert_operation_response(conn, @set_place_operation_id)
+  end
+
   defp put_json(conn, path, request) do
     conn
     |> put_req_header("content-type", "application/json")
