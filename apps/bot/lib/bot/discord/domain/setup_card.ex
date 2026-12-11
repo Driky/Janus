@@ -56,6 +56,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   @publish "publish_event"
   @draft_again "draft_again"
   @cancel "cancel_event"
+  @confirm_cancel "confirm_cancel_event"
+  @keep "keep_event"
 
   @doc "The action of the Refresh button, tied to the event. Never renamed."
   @spec refresh_action() :: String.t()
@@ -71,6 +73,20 @@ defmodule Bot.Discord.Domain.SetupCard do
   """
   @spec cancel_action() :: String.t()
   def cancel_action, do: @cancel
+
+  @doc """
+  The action of the Yes, cancel it button, tied to the event, which
+  cancels it. Never renamed.
+  """
+  @spec confirm_cancel_action() :: String.t()
+  def confirm_cancel_action, do: @confirm_cancel
+
+  @doc """
+  The action of the Keep it button, tied to the event, which answers that
+  nothing changed. Never renamed.
+  """
+  @spec keep_action() :: String.t()
+  def keep_action, do: @keep
 
   @doc """
   The action of the Draft again button, tied to the event, which is also
@@ -95,6 +111,26 @@ defmodule Bot.Discord.Domain.SetupCard do
       fields: schedule_fields(event.mode, event.schedule) ++ forum_post_fields(event.forum_post),
       footer: footer(event.status),
       controls: controls(event, now)
+    }
+  end
+
+  @typedoc "A private message beside the card: its text and the buttons under it."
+  @type message :: %{content: String.t(), controls: [control()]}
+
+  @doc """
+  What a click on Cancel event is answered with, privately, before
+  anything is cancelled: cancelling `event` is public and cannot be
+  undone, so the organizer confirms it with Yes, cancel it, a danger
+  button, or answers Keep it.
+  """
+  @spec cancel_confirmation(Event.t()) :: message()
+  def cancel_confirmation(%Event{event_id: event_id, title: title}) do
+    %{
+      content: "Cancel #{title}? Everyone will see it is off, and this cannot be undone.",
+      controls: [
+        Map.put(control("Yes, cancel it", @confirm_cancel, event_id), :style, :danger),
+        control("Keep it", @keep, event_id)
+      ]
     }
   end
 
