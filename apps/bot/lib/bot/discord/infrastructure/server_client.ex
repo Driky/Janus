@@ -818,6 +818,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp decline_conflict("not_published"), do: :not_published
   defp decline_conflict("no_longer_open"), do: :no_longer_open
+  defp decline_conflict("withdrawn"), do: :withdrawn
 
   @impl true
   def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)
