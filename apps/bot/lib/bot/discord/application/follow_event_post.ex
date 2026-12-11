@@ -202,7 +202,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
         case posts.reopen_closed_post(post_id) do
           :ok -> edited(post_id, posts.edit_first_message_text(post_id, mention))
           # A moderator deleted it since the refused mention.
-          {:error, :unknown_channel} -> {:error, {:post_gone, post_id}}
+          {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
           {:error, reason} -> {:error, {:reopen_post, reason}}
         end
 
