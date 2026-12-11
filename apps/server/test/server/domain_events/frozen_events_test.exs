@@ -625,6 +625,29 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert_received {^alert_event, ^telemetry_ref, %{count: 1, retries: 5}, ^expected_metadata}
     end
 
+    # A lagging overlapping bot held a stream message below the one whose
+    # retries fail, which is the head now: the alert names the one that
+    # failed, with its own error.
+    test "names the held stream message whose replay failed, not the head held below it since" do
+      alert_event = [:server, :domain_events, :frozen_event, :alert]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      below = record!(gathering_id)
+      failing = record!(gathering_id)
+      failing_token = Position.to_string(failing)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, failing, gathering_id, @error)
+      fail_retries(consumer, failing, frozen, 4)
+      1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
+      {:ok, :held} = FrozenEvents.hold(consumer, below, gathering_id)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, failing, 5, {:failed, @error})
+
+      assert_received {^alert_event, ^telemetry_ref, %{count: 1},
+                       %{consumer: ^consumer, position: ^failing_token}}
+    end
+
     # The retries go on past the threshold: one alert per frozen Event.
     test "alerts once, not at each failed retry after the threshold" do
       alert_event = [:server, :domain_events, :frozen_event, :alert]
