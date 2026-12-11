@@ -411,6 +411,22 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert_received {^alert_event, ^telemetry_ref, %{count: 1, retries: 5}, ^expected_metadata}
     end
+
+    # The retries go on past the threshold: one alert per frozen Event.
+    test "alerts once, not at each failed retry after the threshold" do
+      alert_event = [:server, :domain_events, :frozen_event, :alert]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+
+      fail_retries(consumer, head, frozen, 6)
+
+      assert_received {^alert_event, ^telemetry_ref, %{retries: 5}, %{consumer: ^consumer}}
+      refute_received {^alert_event, ^telemetry_ref, _measurements, %{consumer: ^consumer}}
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
