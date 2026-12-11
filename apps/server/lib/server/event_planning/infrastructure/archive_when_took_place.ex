@@ -17,6 +17,8 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace do
 
   @behaviour Server.DomainEvents.ConsumerHandler
 
+  require Logger
+
   alias Server.DomainEvents.StoredEvent
   alias Server.EventPlanning.Application.ArchiveEvent
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -24,7 +26,7 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace do
   @impl true
   def handle(%StoredEvent{type: "EventTookPlace", payload: %{"event_id" => event_id}}) do
     case ArchiveEvent.run(EctoEventRepository, %{event_id: event_id}) do
-      {:ok, :archived} -> :ok
+      {:ok, :archived} -> report_archived(event_id)
       # Delivered again (a crash before the checkpoint's save, a replay):
       # nothing more to do.
       {:ok, :already_done} -> :ok
@@ -32,4 +34,8 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace do
   end
 
   def handle(%StoredEvent{}), do: :ok
+
+  defp report_archived(event_id) do
+    Logger.info("archived event #{event_id}, which took place with no expenses: it is done")
+  end
 end

@@ -1,5 +1,7 @@
 defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
-  use Server.DataCase, async: true
+  # Runs apart from the async tests (async: false): its log tests raise
+  # the global log level to info.
+  use Server.DataCase, async: false
 
   import ExUnit.CaptureLog
 
@@ -32,8 +34,9 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
   end
 
   test "logs at info each event it archived" do
-    # This process only: the tests beside it keep the level of the tests.
-    :ok = Logger.put_process_level(self(), :info)
+    previous_level = Logger.level()
+    Logger.configure(level: :info)
+    on_exit(fn -> Logger.configure(level: previous_level) end)
     event = publish!()
     event_took_place = mark_took_place!(event)
 
