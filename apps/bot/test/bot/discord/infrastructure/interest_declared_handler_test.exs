@@ -159,8 +159,8 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
   # and did not reopen it, warns of it and does not freeze the event.
   test "succeeds, warning that the post of a cancelled event may be left open, when Discord refuses to read it" do
     expected_line =
-      "[warning] Event #{@event_id} is cancelled, and its forum post #{@post_id} may be left " <>
-        "open: Discord refused at read_post: :missing_access."
+      "[warning] Event #{@event_id} is cancelled or done, and its forum post #{@post_id} may " <>
+        "be left open: Discord refused at read_post: :missing_access."
 
     stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
       {:ok, %{event() | status: "cancelled"}}

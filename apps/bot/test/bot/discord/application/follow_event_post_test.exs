@@ -26,6 +26,7 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
   @cancelled_tag_id "1578694137836731006"
+  @done_tag_id "1578694137836731005"
 
   # The Person is on the event's roster, Interested, unless a test says
   # otherwise.
@@ -111,6 +112,104 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
 
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :cancelled}
     assert_received :closed_and_locked
+  end
+
+  # A done event takes no more interest, and its post, like a cancelled
+  # one's, ends closed and locked for good: nothing is followed, and the
+  # post is read, one Discord request, to check it is still closed.
+  test "follows nothing, writing to no post, for a done event whose post is closed and locked" do
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "done"})} end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post(%{archived?: true})} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :no_longer_open}
+  end
+
+  # An earlier follow may have reopened the post the archiving's run
+  # closed and locked, and stopped before it could close it again: the
+  # post found open has its whole post drawn, which closes and locks it,
+  # as for a cancelled event.
+  test "closes and locks the post of a done event when it finds it open" do
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "done"})} end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post(%{archived?: false})} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, [@done_tag_id] -> :ok end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :no_longer_open}
+    assert_received :closed_and_locked
+  end
+
+  # The follow read the event while it was scheduled, and the
+  # archiving's run closed the post since, so the mention was
+  # refused and the follow reopened it. The event read again once the
+  # edits are done says it is done: its whole post is drawn, which closes
+  # and locks it again, so a follow never leaves a done event's post open.
+  test "draws the whole post of an event done since it read it once the Person follows, closing and locking it" do
+    stale = event(%{})
+    done = %{stale | status: "done"}
+
+    reopened = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: stale.title,
+      applied_tag_ids: [@done_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: true
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, done} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, reopened} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->
+      send(test_pid, {:text_edited, text})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      send(test_pid, :card_redrawn)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
+
+    assert [_mention, {:text_edited, %{content: ""}}, :card_redrawn, :closed_and_locked] =
+             received_in_order(4)
   end
 
   # A merge of two Persons will leave one gone, while the domain events
@@ -621,7 +720,7 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   # event past the point where it takes interest, its post likely closed
   # for quiet long ago: declaring interest is refused then, so the follow
   # it led to is not done either, reopening nothing.
-  for status <- ["took_place", "settling_up", "done"] do
+  for status <- ["took_place", "settling_up"] do
     test "follows nothing, touching no post, for an event that is #{status} and takes no more interest" do
       expect(Bot.ServerMock, :get_event, fn @event_id, nil ->
         {:ok, event(%{status: unquote(status)})}
@@ -981,6 +1080,13 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
         %ForumTag{
           id: @cancelled_tag_id,
           name: "Cancelled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
+        %ForumTag{
+          id: @done_tag_id,
+          name: "Done",
           moderated: true,
           emoji_id: nil,
           emoji_name: nil
