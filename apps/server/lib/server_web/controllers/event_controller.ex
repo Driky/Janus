@@ -481,7 +481,10 @@ defmodule ServerWeb.EventController do
          "application/json", ErrorResponse},
       conflict:
         {"The place cannot be set, and nothing is recorded: the event took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
-         "application/json", SetPlaceConflict}
+         "application/json", SetPlaceConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the place is over 1024 characters once trimmed (/place). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
     ]
 
   # The web layer checks with Identity that the acting Person exists, then
@@ -495,9 +498,16 @@ defmodule ServerWeb.EventController do
       place: request.place
     }
 
-    case Server.EventPlanning.set_place(input) do
-      {:ok, event} -> json(conn, EventBody.event(event))
-      {:error, reason} -> place_not_set(conn, reason)
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, event} <- Server.EventPlanning.set_place(input) do
+      json(conn, EventBody.event(event))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        place_not_set(conn, reason)
     end
   end
 
