@@ -3,11 +3,12 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
   # the global log level to info.
   use Server.DataCase, async: false
 
+  import Ecto.Query
   import ExUnit.CaptureLog
 
   import Server.SnowflakeFixture
 
-  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed, StoredEvent}
+  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed, OutboxRow, Position, StoredEvent}
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
@@ -147,6 +148,40 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
 
     {:ok, stored} = EctoEventRepository.fetch(event.id)
     assert stored.status == :done
+  end
+
+  # Two servers side by side during a rolling deploy both run the
+  # consumer, and may both hand the same EventTookPlace to the policy:
+  # archiving is conditional, so the event records one EventArchived, and
+  # the checkpoint ends past it whichever server saves last (at the
+  # EventArchived itself when a consumer read it after the other recorded
+  # it, so the test asks only that it is not before the EventTookPlace).
+  test "archives an event once when two durable consumers of the same name catch up at once" do
+    consumer = "test:archive_when_took_place_#{System.unique_integer([:positive])}"
+    event = publish!()
+    expected_archived = 1
+    :ok = ConsumerPositions.save(consumer, Feed.last_position())
+    event_took_place = mark_took_place!(event)
+    took_place_at = Position.of(event_took_place)
+
+    _outcomes =
+      [
+        Task.async(fn -> Consumer.catch_up(consumer, ArchiveWhenTookPlace) end),
+        Task.async(fn -> Consumer.catch_up(consumer, ArchiveWhenTookPlace) end)
+      ]
+      |> Task.await_many()
+
+    archived =
+      Repo.one(
+        from row in OutboxRow,
+          where: row.type == "EventArchived" and row.payload["event_id"] == ^event.id.value,
+          select: count()
+      )
+
+    {:ok, checkpoint} = ConsumerPositions.fetch(consumer)
+
+    assert {archived, Position.compare(checkpoint, took_place_at) in [:eq, :gt]} ==
+             {expected_archived, true}
   end
 
   # The consumer hands the policy every domain event of the outbox.
