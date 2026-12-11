@@ -4,6 +4,7 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
   # mode, and the log handler that forwards lines is global.
   use Server.DataCase, async: false
 
+  import ExUnit.CaptureLog
   import Server.SnowflakeFixture
 
   alias Server.EventPlanning.Application.DraftEvent
@@ -28,6 +29,24 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       _outcome = TookPlaceScheduler.mark(now: @after_their_end, batch_size: @batch_size)
 
       assert_received {@marked_event, ^telemetry_ref, %{count: 2}, _metadata}
+    end
+
+    test "logs at info how many events it marked, and at what instant" do
+      previous_level = Logger.level()
+      Logger.configure(level: :info)
+      on_exit(fn -> Logger.configure(level: previous_level) end)
+      _events = [publish!(), publish!()]
+
+      expected_line =
+        "[info] marked 2 scheduled events as took place, their end having passed at " <>
+          DateTime.to_iso8601(@after_their_end)
+
+      log =
+        capture_log([level: :info], fn ->
+          TookPlaceScheduler.mark(now: @after_their_end, batch_size: @batch_size)
+        end)
+
+      assert log =~ expected_line
     end
   end
 
