@@ -800,6 +800,36 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received :closed_and_locked
   end
 
+  # The notice is posted, so the retry of the frozen event finds it and
+  # tells nobody again: all it does is close the cancelled event's post.
+  # The run fails with a reason of its own, not the drawing's out of
+  # time, which the retry repairs by drawing the post and telling the
+  # organizers. The run's clock is a counter here, which the slow post of
+  # the notice moves on.
+  test "fails, saying no time was left to close it, when the post of an event cancelled since cannot be drawn in time" do
+    clock = start_supervised!({Agent, fn -> 0 end})
+    slow_post = 600
+    stale = event(%{})
+    cancelled = %{stale | status: "cancelled"}
+
+    timed =
+      ports(%{clock: fn -> Agent.get(clock, & &1) end, deadline: 1000, attempt_time: 500})
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice ->
+      Agent.update(clock, &(&1 + slow_post))
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, 0, fn _post_id -> :ok end)
+
+    assert NotifyWithdrawal.run(timed, @envelope_id, @event_id, @person_id) ==
+             {:error, :no_time_to_close}
+  end
+
   # A cancelled event is off and a done one over for good: their post is
   # closed and locked, and reopening it to tell the organizers would be
   # wrong. The post is read, one Discord request, to check it is still
