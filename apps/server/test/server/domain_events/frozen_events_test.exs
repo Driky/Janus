@@ -542,6 +542,17 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert {next_record.status, next_record.replay_requested_by} ==
                {"replaying", FrozenEvents.resume()}
     end
+
+    test "resumes the frozen Event when its head was the last held record" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, head, @janus_admin, @reason)
+
+      assert Repo.get!(FrozenEventRow, frozen.id).status == "resumed"
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
