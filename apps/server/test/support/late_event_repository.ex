@@ -47,6 +47,12 @@ defmodule Server.EventPlanning.LateEventRepository do
   end
 
   @impl true
+  def ended_scheduled(now, limit), do: EctoEventRepository.ended_scheduled(now, limit)
+
+  @impl true
+  def mark_took_place(event, events), do: EctoEventRepository.mark_took_place(event, events)
+
+  @impl true
   def record_forum_post(event_id, post_id),
     do: EctoEventRepository.record_forum_post(event_id, post_id)
 

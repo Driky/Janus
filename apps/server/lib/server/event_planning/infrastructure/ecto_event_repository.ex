@@ -130,6 +130,41 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  @impl true
+  @spec ended_scheduled(DateTime.t(), pos_integer()) :: [Event.t()]
+  def ended_scheduled(%DateTime{} = now, limit) do
+    naive_now = DateTime.to_naive(now)
+
+    from(record in EventRecord,
+      where:
+        record.status == ^:scheduled and
+          fragment(
+            "(? AT TIME ZONE 'UTC') + make_interval(mins => ?)",
+            record.starts_at,
+            record.duration_minutes
+          ) < type(^naive_now, :naive_datetime_usec),
+      limit: ^limit
+    )
+    |> Repo.all()
+    |> Enum.map(&to_domain/1)
+  end
+
+  @impl true
+  @spec mark_took_place(Event.t(), [struct()]) :: :ok
+  def mark_took_place(%Event{} = event, events) do
+    {:ok, :marked, _published} =
+      DomainEvents.transact(fn ->
+        query = from record in EventRecord, where: record.id == ^event.id.value
+
+        {1, nil} =
+          Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()])
+
+        {:ok, :marked, events}
+      end)
+
+    :ok
+  end
+
   # First writer wins in the statement itself: a row that has a post keeps
   # it, so of two records racing with different posts, the second waits
   # for the first one's row lock, finds a post and updates nothing. The

@@ -13,6 +13,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
 
@@ -47,6 +48,17 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   """
   @callback cancel(Event.t(), [EventCancelled.t()]) ::
               {:ok, Event.t()} | {:error, :not_cancellable}
+
+  @doc """
+  The scheduled events whose end has passed at `now`, at most `limit`.
+  """
+  @callback ended_scheduled(DateTime.t(), pos_integer()) :: [Event.t()]
+
+  @doc """
+  Stores the marking of an event as took place, its new status, and the
+  domain events marking it recorded, all or nothing.
+  """
+  @callback mark_took_place(Event.t(), [EventTookPlace.t()]) :: :ok
 
   @doc """
   Stores `post_id` as the forum post of the published event with the ID,
