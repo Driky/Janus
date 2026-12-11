@@ -129,7 +129,7 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
 
       expected_line =
         "[warning] marking event #{failing.id.value} as took place could not run, the " <>
-          "database is away; the next run tries it again:"
+          "database is away; the run stops there, and the next one tries again:"
 
       log =
         capture_log(fn ->

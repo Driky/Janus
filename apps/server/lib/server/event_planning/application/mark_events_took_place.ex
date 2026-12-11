@@ -55,19 +55,31 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`, at `now`, the current
   instant, reading at most `batch_size` events at a time.
-  """
-  @spec run(module(), DateTime.t(), pos_integer()) :: outcome()
-  def run(events, %DateTime{} = now, batch_size),
-    do: mark_batches(events, now, batch_size, nil, %{marked: 0, failed: [], stopped_by: nil})
 
-  defp mark_batches(events, now, batch_size, cursor, outcome) do
+  `stops_run?` is given the kind and the reason of each event whose
+  marking failed: one it accepts, such as the database being away, which
+  every event after it would meet too, stops the run there, as its
+  `stopped_by`, rather than being reported in `failed` and gone past. By
+  default none stops it.
+  """
+  @spec run(module(), DateTime.t(), pos_integer(), (:error | :exit | :throw, term() -> boolean())) ::
+          outcome()
+  def run(events, %DateTime{} = now, batch_size, stops_run? \\ &never_stops_run?/2) do
+    outcome = %{marked: 0, failed: [], stopped_by: nil}
+    mark_batches(events, now, batch_size, stops_run?, nil, outcome)
+  end
+
+  defp never_stops_run?(_kind, _reason), do: false
+
+  defp mark_batches(events, now, batch_size, stops_run?, cursor, outcome) do
     case read(events, now, cursor, batch_size) do
       {:ok, {batch, cursor}} ->
-        outcome = Enum.reduce(batch, outcome, &tally(mark(events, &1, now), &2))
+        outcome =
+          Enum.reduce_while(batch, outcome, &tally(mark(events, &1, now), &2, stops_run?))
 
-        if length(batch) < batch_size,
+        if outcome.stopped_by || length(batch) < batch_size,
           do: finish(outcome),
-          else: mark_batches(events, now, batch_size, cursor, outcome)
+          else: mark_batches(events, now, batch_size, stops_run?, cursor, outcome)
 
       {:stopped, failure} ->
         finish(%{outcome | stopped_by: failure})
@@ -85,9 +97,14 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
       {:stopped, %{event_id: nil, kind: :error, reason: error, stacktrace: __STACKTRACE__}}
   end
 
-  defp tally(:marked, outcome), do: %{outcome | marked: outcome.marked + 1}
-  defp tally(:skipped, outcome), do: outcome
-  defp tally({:failed, failure}, outcome), do: %{outcome | failed: [failure | outcome.failed]}
+  defp tally(:marked, outcome, _stops_run?), do: {:cont, %{outcome | marked: outcome.marked + 1}}
+  defp tally(:skipped, outcome, _stops_run?), do: {:cont, outcome}
+
+  defp tally({:failed, failure}, outcome, stops_run?) do
+    if stops_run?.(failure.kind, failure.reason),
+      do: {:halt, %{outcome | stopped_by: failure}},
+      else: {:cont, %{outcome | failed: [failure | outcome.failed]}}
+  end
 
   defp mark(events, event, now) do
     {:ok, took_place, recorded} = Event.mark_took_place(event, now)

@@ -115,7 +115,7 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
     now = Keyword.fetch!(options, :now)
     batch_size = Keyword.fetch!(options, :batch_size)
     events = Keyword.get(options, :events, EctoEventRepository)
-    outcome = MarkEventsTookPlace.run(events, now, batch_size)
+    outcome = MarkEventsTookPlace.run(events, now, batch_size, &database_away?/2)
     if outcome.marked > 0, do: report_marked(outcome.marked, now)
     Enum.each(outcome.failed, &report_failed/1)
     if outcome.stopped_by, do: report_stopped(outcome.stopped_by)
@@ -124,11 +124,15 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   end
 
   # The database away for a moment (Postgres restarting, the pool out of
-  # connections) is routine. Any other failure (a missing table or grant,
-  # a bug) would fail the same way again, so it is logged as an error,
-  # where it stays visible, and tried again at the next run.
-  defp report_stopped(%{reason: reason} = failure) do
-    if is_exception(reason) and Feed.retryable?(reason) do
+  # connections) is routine, and stops the run: every event after the one
+  # that met it would meet it too. Any other failure (a missing table or
+  # grant, a bug) would fail the same way again, so it is logged as an
+  # error, where it stays visible. Either way the next run tries again.
+  defp database_away?(:error, reason), do: is_exception(reason) and Feed.retryable?(reason)
+  defp database_away?(_kind, _reason), do: false
+
+  defp report_stopped(%{event_id: nil, kind: kind, reason: reason} = failure) do
+    if database_away?(kind, reason) do
       Logger.warning(
         "marking events as took place could not run, the database is away; the next " <>
           "run tries again: " <> Exception.message(reason)
@@ -136,29 +140,22 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
     else
       Logger.error(
         "marking events as took place failed; the next run tries again: " <>
-          Exception.format(failure.kind, reason, failure.stacktrace)
+          Exception.format(kind, reason, failure.stacktrace)
       )
     end
   end
 
-  # The database away for a moment is routine; any other failure is
-  # logged as an error. Either way the event stays scheduled, and the next
-  # run reads it again.
-  defp report_failed(%{event_id: event_id, kind: :error, reason: reason} = failure)
-       when is_exception(reason) do
-    if Feed.retryable?(reason) do
-      Logger.warning(
-        "marking event #{event_id} as took place could not run, the database is away; " <>
-          "the next run tries it again: " <> Exception.message(reason)
-      )
-    else
-      report_error(failure)
-    end
+  # Only the database away stops a run at an event.
+  defp report_stopped(%{event_id: event_id, reason: reason}) do
+    Logger.warning(
+      "marking event #{event_id} as took place could not run, the database is away; the " <>
+        "run stops there, and the next one tries again: " <> Exception.message(reason)
+    )
   end
 
-  defp report_failed(failure), do: report_error(failure)
-
-  defp report_error(%{event_id: event_id} = failure) do
+  # An event that failed otherwise stays scheduled, and the next run reads
+  # it again.
+  defp report_failed(%{event_id: event_id} = failure) do
     Logger.error(
       "marking event #{event_id} as took place failed; the next run tries it again: " <>
         Exception.format(failure.kind, failure.reason, failure.stacktrace)
