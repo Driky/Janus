@@ -63,6 +63,24 @@ defmodule Bot.Discord.Infrastructure.SetDateSubmissionTest do
     assert {when_field.name, ended} == {"When", :done}
   end
 
+  # What the bot cannot read never reaches the server: the card stays as
+  # it was, and a private message beside it says what to write.
+  test "says privately what to write when the start cannot be read, asking the server nothing, and ends refused" do
+    interaction = modal_submit_interaction(@custom_id, %{@typed | "start" => "3 July"})
+    expected_message = %{content: DateForm.failure(:invalid_start), flags: 64}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert ended == {:refused, :invalid_start}
+  end
+
   # A call for interest whose date was set: scheduled, its date fixed.
   defp scheduled do
     %Event{
