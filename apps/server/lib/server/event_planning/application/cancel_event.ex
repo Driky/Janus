@@ -60,20 +60,32 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   # An event cancelled already records nothing, and nothing changes.
   defp store(_events, cancelled, [], _acting_person_id), do: {:ok, cancelled}
 
-  # Another cancel stored its own first, between the read above and this
-  # write, or the event moved on past where it may be cancelled: read
-  # again, the cancel is answered as the event now says, recording
-  # nothing.
   defp store(events, cancelled, recorded, acting_person_id) do
     case events.cancel(cancelled, recorded) do
-      :ok ->
-        {:ok, cancelled}
+      :ok -> {:ok, cancelled}
+      {:error, :not_cancellable} -> as_it_is(events, cancelled.id, acting_person_id)
+    end
+  end
 
-      {:error, :not_cancellable} ->
-        {:ok, event} = events.fetch(cancelled.id)
+  # Another cancel stored its own first, between the read above and the
+  # write, or the event moved on past where it may be cancelled: read
+  # again, the cancel is answered as the event now says, recording
+  # nothing. The event read again is cancelled already, or past Took
+  # place: the repository refused the cancel because the stored event was
+  # one of those, and an event never leaves them, so cancelling it again
+  # records nothing or is refused. Events are never deleted, so it is
+  # found; a repository that answered it missing would find no event to
+  # cancel either.
+  defp as_it_is(events, event_id, acting_person_id) do
+    case events.fetch(event_id) do
+      {:ok, event} ->
+        case Event.cancel(event, acting_person_id) do
+          {:ok, as_it_is, []} -> {:ok, as_it_is}
+          {:error, reason} -> {:error, reason}
+        end
 
-        with {:ok, as_it_is, []} <- Event.cancel(event, acting_person_id),
-             do: {:ok, as_it_is}
+      {:error, :not_found} ->
+        {:error, :not_found}
     end
   end
 
