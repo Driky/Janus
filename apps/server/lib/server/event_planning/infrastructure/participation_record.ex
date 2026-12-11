@@ -16,6 +16,7 @@ defmodule Server.EventPlanning.Infrastructure.ParticipationRecord do
     field :event_id, :binary_id, primary_key: true
     field :person_id, :binary_id, primary_key: true
     field :status, Ecto.Enum, values: [:interested, :going, :declined]
+    field :joined_at, :utc_datetime_usec
 
     timestamps()
   end

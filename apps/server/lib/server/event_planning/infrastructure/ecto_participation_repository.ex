@@ -30,8 +30,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   end
 
   # The primary key, which starts with the event, serves it. A
-  # participation keeps the instant it was stored, which is when its
-  # participant joined the event.
+  # participation on the roster holds the instant its participant joined
+  # it, `joined_at`.
   @impl true
   @spec roster(EventId.t()) :: [Participation.t()]
   def roster(%EventId{value: event_id}) do
@@ -40,7 +40,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
         where:
           participation.event_id == ^event_id and
             participation.status in ^Participation.roster_statuses(),
-        order_by: [participation.inserted_at, participation.person_id]
+        order_by: [participation.joined_at, participation.person_id]
     )
     |> Enum.map(&to_domain/1)
   end
@@ -76,6 +76,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
       event_id: participation.event_id.value,
       person_id: participation.person_id.value,
       status: participation.status,
+      joined_at: if(participation.status in Participation.roster_statuses(), do: now),
       inserted_at: now,
       updated_at: now
     }
@@ -108,9 +109,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   # of two changes racing, the update that comes second waits for the
   # first one's transaction, then finds the row in another status and
   # changes nothing, and this one returns an error, which rolls its
-  # transaction back, so the losing domain events are never recorded. The
-  # participation keeps the instant it was stored, when its participant
-  # joined the event.
+  # transaction back, so the losing domain events are never recorded. A
+  # participant who joins the roster takes the instant they join it, and
+  # one already on it keeps theirs.
   @impl true
   @spec update(Participation.t(), Participation.status(), [struct()]) ::
           :ok | {:error, :status_changed | :no_longer_open}
@@ -129,15 +130,24 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   end
 
   defp change_status(participation, from, events) do
+    now = DateTime.utc_now()
+
     changed =
       Repo.update_all(
         from(stored in ParticipationRecord,
           where:
             stored.event_id == ^participation.event_id.value and
               stored.person_id == ^participation.person_id.value and
-              stored.status == ^from
+              stored.status == ^from,
+          update: [
+            set: [
+              status: ^participation.status,
+              joined_at: coalesce(stored.joined_at, ^now),
+              updated_at: ^now
+            ]
+          ]
         ),
-        set: [status: participation.status, updated_at: DateTime.utc_now()]
+        []
       )
 
     case changed do
