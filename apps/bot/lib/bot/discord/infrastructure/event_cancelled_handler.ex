@@ -53,12 +53,24 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
   @impl true
   def handle_event(%EventCancelled{data: %{event_id: event_id}}) do
     case EventPosts.draw(event_id) do
-      {:error, {:no_status_tag, _status}} -> :ok
+      {:error, {:no_status_tag, status}} -> no_post_ever(event_id, status)
       drawn -> logged(drawn, event_id)
     end
   end
 
   def handle_event(_domain_event), do: :ok
+
+  # No retry can create the post: a locked forum requires a tag on every
+  # post, and the server reads the event in a status the bot has no tag
+  # for. Nothing can be drawn, ever, so the Event does not freeze.
+  defp no_post_ever(event_id, status) do
+    Logger.warning(
+      "The cancelled event #{event_id} has no forum post, and its status, #{status}, has no " <>
+        "tag to create one with, so it will not get a post."
+    )
+
+    :ok
+  end
 
   defp logged(drawn, event_id) do
     with {:error, failure} = failed <- drawn do
