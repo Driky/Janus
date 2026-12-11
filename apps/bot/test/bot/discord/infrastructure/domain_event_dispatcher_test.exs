@@ -162,6 +162,30 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     assert {{:critical_failure, ^expected_error}, _log} = result
   end
 
+  # A handler that converges is not critical: its failure is logged and
+  # moved past, as before, whether it leaves critical?/0 out or says false.
+  test "returns ok when only handlers that are not critical failed", %{
+    task_supervisor: task_supervisor
+  } do
+    event = roster_changed("0193f1a2-0000-7000-8000-000000000012")
+    position = "7421-22"
+    handlers = [Bot.CriticalDomainEventHandlerMock, Bot.DomainEventHandlerMock]
+    stub(Bot.CriticalDomainEventHandlerMock, :critical?, fn -> false end)
+    expect(Bot.CriticalDomainEventHandlerMock, :handle_event, fn ^event -> {:error, :gone} end)
+    expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event -> {:error, :gone} end)
+
+    {result, _log} =
+      with_log(fn ->
+        DomainEventDispatcher.dispatch(event, position,
+          handlers: handlers,
+          task_supervisor: task_supervisor,
+          timeout: 1_000
+        )
+      end)
+
+    assert result == :ok
+  end
+
   # A handler's error can carry the domain event, or a Discord response body:
   # the log names the shape of what it returned, never the values in it.
   test "logs only the shape of what a failing handler returned", %{
