@@ -17,7 +17,10 @@ defmodule Bot.Discord.Infrastructure.EventListButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Infrastructure.ActingMember
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.EventListMessage
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
@@ -27,9 +30,8 @@ defmodule Bot.Discord.Infrastructure.EventListButton do
     %{server_id: server_id} = ActingMember.ids(interaction)
     which = which(ButtonId.action(button_id), ButtonId.event_id(button_id))
 
-    case server().list_events(server_id, person.person_id, which) do
-      {:ok, page} ->
-        edit = page |> EventList.card(card_of(which)) |> EventListMessage.edit()
+    case redrawn(interaction, server_id, person, which) do
+      {:ok, edit} ->
         {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
         :done
 
@@ -45,6 +47,22 @@ defmodule Bot.Discord.Infrastructure.EventListButton do
     do: say_not_redrawn(interaction, :unavailable)
 
   def handle(interaction, _button_id, :error), do: say_not_redrawn(interaction, :crashed)
+
+  # Reading the page and drawing the list are the risky steps: a crash of
+  # either leaves the list as it was, with a private notice.
+  defp redrawn(interaction, server_id, person, which) do
+    with {:ok, page} <- server().list_events(server_id, person.person_id, which),
+         do: {:ok, page |> EventList.card(card_of(which)) |> EventListMessage.edit()}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Redrawing the event list of the button interaction #{interaction.id} crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
 
   # The list stays as it was, still true as of its last draw: a private
   # message beside it says it did not change. Editing the list instead
