@@ -23,7 +23,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
            | :cancelled
            | :no_person
            | :no_discord_account}
-          | {:error, {:mention | :reopen_post, term()} | {:post_gone, String.t()}}
+          | {:error, {:read_event | :mention | :reopen_post, term()} | {:post_gone, String.t()}}
   def run(ports, event_id, person_id) do
     case follow(ports, event_id, person_id) do
       :draw_post -> draw_then_follow(ports, event_id, person_id)
@@ -44,6 +44,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
       {:ok, %Event{status: "cancelled"}} -> {:ok, :cancelled}
       {:ok, %Event{} = event} -> follow_as(ports, event, person_id)
       {:error, :not_found} -> {:ok, :not_published}
+      {:error, reason} -> {:error, {:read_event, reason}}
     end
   end
 
