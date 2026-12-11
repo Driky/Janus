@@ -5,7 +5,11 @@ defmodule Bot.Discord.Domain.SetupCard do
   forum post is once it is published, and the controls to set it up,
   Publish while it is a draft (Draft again in its place once its start
   has passed, a call for interest's tentative one included, which a call
-  for interest with no date never has), then Refresh. A call for
+  for interest with no date never has), then Refresh, then Cancel event,
+  a danger button, on every status before Took place, which asks the
+  organizer to confirm privately (Yes, cancel it, or Keep it) before the
+  event is cancelled. Once the event is cancelled, or took place, the
+  card offers Refresh alone and shows the status. A call for
   interest with no date shows that it has no date yet in place of its
   start, end and duration. Only the organizer sees it, so it is a
   snapshot. Discord lets the bot edit it for 15 minutes after the

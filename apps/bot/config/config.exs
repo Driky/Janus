@@ -166,9 +166,8 @@ config :bot, :status_card_edits,
 # with the counts the server gives then, collapsing the changes of a
 # window into one edit, and an EventCancelled draws the event's whole
 # post, which says it is off, then closes and locks it. InterestDeclared
-# has none: the RosterChanged
-# recorded after it has the card redrawn, so a click costs at most one
-# redraw. Every draw of an event's post draws it again
+# has none: the RosterChanged recorded after it has the card redrawn, so
+# a click costs at most one redraw. Every draw of an event's post draws it again
 # (Bot.Discord.Application.DrawEventPost), and every redraw of its card
 # edits it again (Bot.Discord.Application.UpdateStatusCard), so they
 # converge.
