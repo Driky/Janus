@@ -43,6 +43,17 @@ defmodule Bot.Discord.Domain.Event do
           interested_count: non_neg_integer()
         }
 
+  # The statuses whose post ends closed and locked, only moderators writing
+  # in it again: an event off, or over for good.
+  @closed_for_good ["cancelled", "done"]
+
+  @doc """
+  Whether the post of `event` must end closed and locked whenever it is
+  drawn: the event is cancelled, off, or done, over for good.
+  """
+  @spec post_closed_for_good?(t()) :: boolean()
+  def post_closed_for_good?(%__MODULE__{status: status}), do: status in @closed_for_good
+
   @doc """
   When the event was created, in Unix milliseconds: the server's EventId
   is a UUIDv7, whose first 48 bits are its creation time.

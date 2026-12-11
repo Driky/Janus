@@ -227,7 +227,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
           {:ok, :drawn} -> sweep(ports, event, scan)
           {:ok, {:post_gone, _post_id}} = gone -> {gone, scan}
           {:error, _failure} = failed -> {failed, scan}
-          {:cancelled_since, current} -> ensure_post(ports, current, scan)
+          {:closed_since, current} -> ensure_post(ports, current, scan)
         end
 
       # A moderator deleted it. The reference is first writer wins, so no
@@ -270,15 +270,19 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # whose edit landed after that one reads it cancelled. A cancel's run
   # that comes after this run's edits draws the post itself. A read that
   # fails fails the run, which runs again when the failure may pass.
-  defp read_again(drawn, ports, %Event{status: status} = event) when status != "cancelled" do
+  defp read_again(drawn, ports, %Event{} = event) do
+    if Event.post_closed_for_good?(event),
+      do: drawn,
+      else: read_current(drawn, ports, event)
+  end
+
+  defp read_current(drawn, ports, event) do
     case ports.server.get_event(event.event_id, nil) do
-      {:ok, %Event{status: "cancelled"} = current} -> {:cancelled_since, current}
+      {:ok, %Event{status: "cancelled"} = current} -> {:closed_since, current}
       {:ok, %Event{}} -> drawn
       {:error, reason} -> {:error, {:read_event, reason}}
     end
   end
-
-  defp read_again(drawn, _ports, _event), do: drawn
 
   defp edit_status_card(ports, event, post_id) do
     case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
@@ -303,11 +307,13 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # Discord refuses to edit a closed post, and whatever stopped the
   # drawing after the post was reopened, its status card gone or a step
   # Discord refused: the post must not stay open.
-  defp close(ports, %Event{status: "cancelled"}, post_id, drawn) do
-    with :ok <- step(:close_and_lock_post, ports.posts.close_and_lock_post(post_id)), do: drawn
+  defp close(ports, %Event{} = event, post_id, drawn) do
+    if Event.post_closed_for_good?(event) do
+      with :ok <- step(:close_and_lock_post, ports.posts.close_and_lock_post(post_id)), do: drawn
+    else
+      drawn
+    end
   end
-
-  defp close(_ports, _event, _post_id, drawn), do: drawn
 
   # Discord allows two renames of a channel in 10 minutes, and Nostrum
   # would wait out the limit, so a post already right is left alone.
