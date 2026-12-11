@@ -3,6 +3,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsByNameTest do
   # environment, which the client reads.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Bot.Discord.Domain.EventListEntry
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ServerClient
@@ -90,6 +92,38 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsByNameTest do
 
     assert_received {:query, ^expected_query}
     assert result == {:ok, expected_entries}
+  end
+
+  # The name is what the member typed, which no log line carries.
+  describe "find_events_by_name gives a coarse reason and logs why it failed, without the name" do
+    for {label, status, body, expected_reason} <- [
+          {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
+          {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
+          {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
+          {"a refused request", 422, ~s({"errors":{"detail":"Unprocessable"}}), :rejected}
+        ] do
+      test "when the server answers #{label}", %{bypass: bypass, base_url: base_url} do
+        name = "secret plans"
+        expected_reason = unquote(expected_reason)
+
+        expected_line =
+          "[warning] Finding the events by name of Discord server #{@server_id} for Discord " <>
+            "user #{@user_id} at #{base_url} failed: "
+
+        Bypass.expect_once(
+          bypass,
+          "GET",
+          "/api/persons/discord/#{@user_id}/discord-servers/#{@server_id}/events",
+          &respond(&1, unquote(status), unquote(body))
+        )
+
+        {result, log} =
+          with_log(fn -> ServerClient.find_events_by_name(@user_id, @server_id, name) end)
+
+        assert {result, log =~ expected_line, log =~ name} ==
+                 {{:error, expected_reason}, true, false}
+      end
+    end
   end
 
   defp respond(conn, status, body) do
