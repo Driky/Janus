@@ -222,10 +222,14 @@ defmodule Server.EventPlanning.Domain.Participation do
   the roster. A participant already Withdrawn stays so and records
   nothing, so a repeat click is answered as the first one was.
   """
-  @spec withdraw_participation(Event.t(), PersonId.t(), t()) ::
-          {:ok, t(), [ParticipantWithdrew.t() | RosterChanged.t()]}
+  @spec withdraw_participation(Event.t(), PersonId.t(), t() | nil) ::
+          {:ok, t(), [ParticipantWithdrew.t() | RosterChanged.t()]} | {:error, :not_on_roster}
   def withdraw_participation(%Event{} = event, %PersonId{} = person_id, participation),
     do: withdrawn(event.id, person_id, participation)
+
+  # Withdrawing is leaving the roster: a Person who never joined it has
+  # nothing to withdraw from.
+  defp withdrawn(_event_id, _person_id, nil), do: {:error, :not_on_roster}
 
   defp withdrawn(
          event_id,
