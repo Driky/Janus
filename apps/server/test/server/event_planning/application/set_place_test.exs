@@ -124,6 +124,24 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
     end
   end
 
+  # A set racing a publish of the same draft: the publish stores its forum
+  # channel between this set's read and its write. The event stored is a
+  # published event with the place, which every reader sees and whose post
+  # the bot draws, so the answer must not show the draft as read, with no
+  # forum post reference.
+  test "answers a set of the place that a publish overtook with the published event, with its place" do
+    draft = draft!()
+    publish = %{event_id: draft.id.value, acting_person_id: @organizer_id}
+
+    LateEventRepository.compete_before_set_place(fn ->
+      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, publish, @now)
+    end)
+
+    result = SetPlace.run(LateEventRepository, Map.put(publish, :place, "The lakeside pavilion"))
+
+    assert result == EctoEventRepository.fetch(draft.id)
+  end
+
   defp compete(:cancel, event_id),
     do:
       CancelEvent.run(EctoEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
