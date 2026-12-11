@@ -6,7 +6,8 @@ defmodule Bot.Discord.Infrastructure.EventListMessage do
   (component type 3) in an action row of its own, then the list's
   buttons in another (`Bot.Discord.Infrastructure.ButtonRow`). `/events`
   shows the list and its buttons redraw it through this one edit, so
-  each shows the same card.
+  each shows the same card. A pick in its dropdown draws it again as the
+  pick handed it back (`as_received/1`), to clear the pick.
   """
 
   alias Bot.Discord.Domain.ButtonId

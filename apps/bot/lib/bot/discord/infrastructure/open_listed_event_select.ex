@@ -3,11 +3,17 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   The handler of the dropdown under the event list (`open_listed_event`,
   tied to no event, see `Bot.Discord.Domain.EventList`), whose option
   picked carries the event's ID. A pick opens the picker's personal event
-  view of that event on its Overview tab, in a new private reply, as
-  Details and `/event view` open it
-  (`Bot.Discord.Infrastructure.EventViewReply`), the list staying as it
-  is: the pick is acknowledged with a deferred private reply (type 5,
-  flag 64), which is then edited to show the view.
+  view of that event on its Overview tab, as Details and `/event view`
+  show it (`Bot.Discord.Infrastructure.EventViewReply`), in a private
+  follow-up (flag 64): the pick is acknowledged with a deferred update
+  (type 6) of the list, which the view does not replace. Discord keeps
+  the option picked shown in the dropdown, and sends no interaction for
+  it picked again, until the list's message is edited, so once the answer
+  is sent the list is drawn again as the pick handed it back, its embeds
+  and components as received
+  (`Bot.Discord.Infrastructure.EventListMessage.as_received/1`), without
+  asking the server: the dropdown shows no pick, and the same event can
+  be picked again.
 
   The list was a snapshot, and Discord hands back whatever the pick
   carries: a value that is no event ID, which the bot never posts and so
@@ -17,7 +23,14 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   (`Bot.Discord.Domain.OverviewTab.no_longer_available/0`), ending
   refused as `:not_found`, as Details answers an event gone. The server
   failing or refusing, the Person unresolved or a crash get Details'
-  answers (`Bot.Discord.Domain.OverviewTab.not_shown/1`).
+  answers (`Bot.Discord.Domain.OverviewTab.not_shown/1`). Every answer is
+  a private follow-up, and the list is drawn again after each.
+
+  A follow-up Discord refuses, or whose call crashes, is logged and ends
+  the pick with its answer failed or unknown. A redraw of the list
+  Discord refuses, or whose call crashes, leaves only the pick shown: it
+  is logged, and the pick ends as its answer did. No log line carries the
+  value picked.
   """
 
   @behaviour Bot.Discord.Infrastructure.SelectHandler
