@@ -577,6 +577,20 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
            ) == {:error, {:no_time_to_retry, {:mention, unavailable}}}
   end
 
+  # A late replay, or the retry of a frozen event hours later, can find the
+  # event past the point where it takes interest, its post likely closed
+  # for quiet long ago: declaring interest is refused then, so the follow
+  # it led to is not done either, reopening nothing.
+  for status <- ["took_place", "settling_up", "done"] do
+    test "follows nothing, touching no post, for an event that is #{status} and takes no more interest" do
+      expect(Bot.ServerMock, :get_event, fn @event_id, nil ->
+        {:ok, event(%{status: unquote(status)})}
+      end)
+
+      assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :no_longer_open}
+    end
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
