@@ -84,6 +84,18 @@ defmodule Bot.Discord.Domain.WithdrawalNoticeTest do
     assert result == {:nobody_to_mention, [web_only_id]}
   end
 
+  # A web-only Person has no Discord account to mention.
+  test "names a participant with no Discord account by their display name" do
+    organizers = [organizer("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "80351110224678913")]
+    participant = %{discord_user_id: nil, display_name: "Bea"}
+    expected_description = "Bea withdrew from this event."
+
+    {:ok, notice, _unmentionable} =
+      WithdrawalNotice.notice(organizers, @participant_id, participant, @envelope_id)
+
+    assert notice.embed.description == expected_description
+  end
+
   defp organizer(person_id, discord_user_id),
     do: %EventOrganizer{
       person_id: person_id,
