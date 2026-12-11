@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Domain.OverviewTabTest do
   use ExUnit.Case, async: true
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.OverviewTab
@@ -169,6 +170,22 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     card = OverviewTab.card(view(%{event: %{event() | place: place}}))
 
     assert Enum.find(card.fields, &(&1.name == "Place")) == expected_place_field
+  end
+
+  # The tab is a private card, a snapshot, so it offers Refresh, which
+  # reads the view again and redraws it in place, on every status: a
+  # cancelled event's view is still readable. The custom ID is posted on
+  # the tab and kept by Discord, so this pins it.
+  for status <-
+        ~w(draft gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
+    test "offers Refresh, refresh_event_view:<event_id>, while the event is #{status}" do
+      {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
+      expected_controls = [%{label: "Refresh", button_id: refresh_button_id}]
+
+      card = OverviewTab.card(view(%{event: %{event() | status: unquote(status)}}))
+
+      assert card.controls == expected_controls
+    end
   end
 
   defp participant(person_id, discord_user_id, status) do
