@@ -17,6 +17,12 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   def run(%{drawn: drawn} = ports, request) do
     case DrawEventPost.run(Map.delete(ports, :drawn), request.event_id) do
+      # Nothing to ask in: a post a moderator deleted, which no other post
+      # can replace, now or on a retry.
+      {:ok, {:post_gone, _post_id} = gone} ->
+        drawn.(gone)
+        {:ok, gone}
+
       {:ok, outcome} ->
         drawn.(outcome)
         ask_if_scheduled(ports, request)
