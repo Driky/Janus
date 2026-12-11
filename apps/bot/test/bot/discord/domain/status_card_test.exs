@@ -73,6 +73,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
         %{name: "Duration", value: "3 hours"},
         %{name: "Going", value: "0"},
         %{name: "Interested", value: "0"},
+        %{name: "Declined", value: "0"},
         %{name: "Organizers", value: "<@80351110224678912>"}
       ],
       footer: "Event ID #{@event_id}"
@@ -90,6 +91,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
       %{name: "When", value: "No date yet."},
       %{name: "Going", value: "0"},
       %{name: "Interested", value: "2"},
+      %{name: "Declined", value: "0"},
       %{name: "Organizers", value: "<@80351110224678912>"}
     ]
 
@@ -106,6 +108,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
       %{name: "When", value: "No date yet."},
       %{name: "Going", value: "3"},
       %{name: "Interested", value: "2"},
+      %{name: "Declined", value: "0"},
       %{name: "Organizers", value: "<@80351110224678912>"}
     ]
 
@@ -266,6 +269,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
       %{name: "When", value: "No date yet."},
       %{name: "Going", value: "0"},
       %{name: "Interested", value: "0"},
+      %{name: "Declined", value: "0"},
       %{name: "Organizers", value: "<@80351110224678912>"}
     ]
 

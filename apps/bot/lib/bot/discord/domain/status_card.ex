@@ -93,6 +93,7 @@ defmodule Bot.Discord.Domain.StatusCard do
           [
             EventCard.field("Going", Integer.to_string(event.going_count)),
             EventCard.field("Interested", Integer.to_string(event.interested_count)),
+            EventCard.field("Declined", Integer.to_string(event.declined_count)),
             EventCard.field("Organizers", organizers(event.organizers))
           ],
       footer: post_marker(event.event_id),
