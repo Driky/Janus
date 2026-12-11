@@ -78,6 +78,25 @@ defmodule ServerWeb.OneTimeEffectControllerTest do
       assert_operation_response(completed, "completeOneTimeEffect")
       assert json_response(claimed_again, 200) == %{"claim" => "completed"}
     end
+
+    # A client completes its own effects only, so the web app cannot make
+    # the bot skip one.
+    test "answers the 403 the API spec describes to the web app acting for the bot, completing nothing",
+         %{conn: conn} do
+      event_id = Ecto.UUID.generate()
+      expected_status = 403
+
+      %{"claim" => "first"} =
+        conn |> claim(@consumer, event_id, Ecto.UUID.generate()) |> json_response(200)
+
+      refused = conn |> put_api_token(:web) |> complete(@consumer, event_id)
+      # A lease runs, so another claimant is held off, not told completed.
+      claimed_again = claim(conn, @consumer, event_id, Ecto.UUID.generate())
+
+      assert json_response(refused, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+      assert_operation_response(refused, "completeOneTimeEffect")
+      assert json_response(claimed_again, 200) == %{"claim" => "held"}
+    end
   end
 
   defp claim(conn, consumer, event_id, claimant),
