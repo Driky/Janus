@@ -1,0 +1,110 @@
+defmodule Server.EventPlanning.Application.DeclineParticipationTest do
+  use Server.DataCase, async: true
+
+  import Server.SnowflakeFixture
+
+  alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.DeclineParticipation
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.Participation
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+
+  @now ~U[2026-12-06 12:00:00Z]
+  @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+  # A Person who never clicked Interested tells the organizers they are not
+  # coming: they become a participant, Declined, and since they never were
+  # on the roster, no RosterChanged is recorded.
+  test "stores a Person with no participation Declined and records ParticipationDeclined only" do
+    event_id = publish!()
+
+    expected_participation = %Participation{
+      event_id: EventId.new!(event_id),
+      person_id: PersonId.new!(@person_id),
+      status: :declined
+    }
+
+    expected_recorded = [
+      {"ParticipationDeclined", %{"event_id" => event_id, "person_id" => @person_id}}
+    ]
+
+    result = decline(event_id, @person_id)
+
+    assert {result,
+            EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
+            recorded()} ==
+             {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
+  end
+
+  defp decline(event_id, person_id) do
+    DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id
+    })
+  end
+
+  # The domain events an RSVP answer records, in the outbox, oldest first;
+  # drafting and publishing record others.
+  defp recorded do
+    Repo.all(
+      from row in OutboxRow,
+        where:
+          row.type in [
+            "InterestDeclared",
+            "AttendanceConfirmed",
+            "ParticipationDeclined",
+            "RosterChanged"
+          ],
+        order_by: [row.transaction_id, row.sequence],
+        select: {row.type, row.payload}
+    )
+  end
+
+  # A draft by the organizer in `mode`, published in its Discord server's
+  # forum channel: a fixed date is Scheduled, a call for interest Gauging
+  # interest.
+  defp publish!(mode \\ :fixed_date) do
+    draft = draft!(mode)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: draft.id.value, acting_person_id: @organizer_id},
+        @now
+      )
+
+    draft.id.value
+  end
+
+  # A draft by the organizer in `mode`, private to them.
+  defp draft!(mode) do
+    {:ok, draft, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          acting_person_id: @organizer_id,
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
+          discord_server_id: "1100000000000000001",
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          mode: Atom.to_string(mode),
+          schedule: %{
+            starts_at_local: "2027-06-12T18:00",
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          }
+        },
+        @now
+      )
+
+    draft
+  end
+end
