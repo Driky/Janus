@@ -26,14 +26,16 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   Why an event was not drafted:
 
     * `:person_unresolved`: the server did not resolve who acts;
-    * `:missing_start`: a duration was typed with no start, which a call
-      for interest leaves empty too, and the bot asked the server nothing;
-    * `:invalid_start`, `:invalid_duration`: the bot could not read the
-      start or the duration, and asked the server nothing;
-    * `:missing_duration`, `:missing_time_zone`,
-      `:missing_duration_and_time_zone`: a start was typed, which makes a
-      fixed date, without its duration, its time zone or both, and the bot
+    * `:missing_start`: a duration was typed with no start in a call for
+      interest's form, whose date is optional but needs both, and the bot
       asked the server nothing;
+    * `:invalid_start`, `:invalid_duration`: the bot could not read the
+      start, an empty one included in a fixed date's form, or the
+      duration, and asked the server nothing;
+    * `:missing_duration`, `:missing_time_zone`,
+      `:missing_duration_and_time_zone`: a start was typed, of a fixed or
+      tentative date, without its duration, its time zone or both, and the
+      bot asked the server nothing;
     * `:unavailable`: the server could not be reached, timed out, failed
       (5xx), gave up waiting for the request (408) or limited the bot's
       rate (429), even after one more try;
@@ -66,11 +68,6 @@ defmodule Bot.Discord.Domain.DraftEventReply do
 
   @prefix "Your event was not drafted: "
 
-  # A start makes a fixed date; the member may have meant a call for
-  # interest, which leaves it empty, and the duration too.
-  @call_for_interest_hint "Leave both the start and the duration empty for a call for " <>
-                            "interest, with no date yet. Try again."
-
   # The actions of the forms whose submission is drafted.
   @new_event_form DraftEventForm.action(:fixed_date)
   @call_for_interest_form DraftEventForm.action(:call_for_interest)
@@ -90,7 +87,8 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   def failure(:missing_start),
     do:
       @prefix <>
-        "a duration needs a start, such as 2027-03-14 19:30. " <> @call_for_interest_hint
+        "a duration needs a start, such as 2027-03-14 19:30, or leave both empty for no " <>
+        "date yet. Try again."
 
   def failure(:invalid_start),
     do:
@@ -107,19 +105,18 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   def failure(:missing_duration),
     do:
       @prefix <>
-        "a start needs a duration, such as 2h30, 90m or 1d. " <> @call_for_interest_hint
+        "a start needs a duration, such as 2h30, 90m or 1d. Try again."
 
   def failure(:missing_time_zone),
     do:
       @prefix <>
-        "a start needs a time zone, an IANA name such as Europe/Paris. " <>
-        @call_for_interest_hint
+        "a start needs a time zone, an IANA name such as Europe/Paris. Try again."
 
   def failure(:missing_duration_and_time_zone),
     do:
       @prefix <>
         "a start needs a duration, such as 2h30, and a time zone, an IANA name such as " <>
-        "Europe/Paris. " <> @call_for_interest_hint
+        "Europe/Paris. Try again."
 
   def failure(:unavailable),
     do: @prefix <> "the server could not be reached or failed. Try again in a moment."
