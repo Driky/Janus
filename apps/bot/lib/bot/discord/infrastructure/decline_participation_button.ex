@@ -1,11 +1,29 @@
 defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
   @moduledoc """
   The handler of the Can't make it button on an event's status card
-  (`decline_participation:<event_id>`, see `Bot.Discord.Domain.StatusCard`).
-  A click asks the server to decline the participation of the Person who
-  clicked, which makes them Declined. The click is acknowledged with a
-  deferred private reply (type 5, flag 64), which is then edited to say
-  how it went (see `Bot.Discord.Domain.DeclineReply`).
+  (`decline_participation:<event_id>`, see `Bot.Discord.Domain.StatusCard`),
+  which the card offers wherever it offers Interested. A click asks the
+  server to decline the participation of the Person who clicked, which
+  makes them Declined, off the event's roster, whether or not they had a
+  participation. The status card is public, so the click is acknowledged
+  with a deferred private reply (type 5, flag 64), which is then edited to
+  say how it went (see `Bot.Discord.Domain.DeclineReply`). The click never
+  edits the status card: the server records `ParticipationDeclined`, then
+  `RosterChanged` when the Person was on the roster, from which the bot
+  redraws it.
+
+  The reply says the member is marked as not coming and can click
+  Interested to come back, whether this click declined or they had
+  declined already; that the event is no longer available, when there is
+  no event the Person may see; that it is not published yet, for a draft;
+  that it took place or was cancelled, for an event that took place, is
+  settling up, done or cancelled, from a card drawn before the event moved
+  on; that Janus could not record it and to ask whoever runs the bot, when
+  the server refused it in a way that does not pass with time; and
+  otherwise, when the server could not be reached or failed, the Person
+  could not be resolved or the bot crashed, which is logged without its
+  arguments, that Janus could not mark them as not coming and that
+  clicking Can't make it again is safe.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
