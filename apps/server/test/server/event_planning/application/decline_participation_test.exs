@@ -80,6 +80,18 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
     end
   end
 
+  # A repeat click is answered as the first one was, and the bot hears of
+  # the decline once.
+  test "answers a Person who declines again with their participation, recording nothing more" do
+    event_id = publish!()
+    {:ok, first} = decline(event_id, @person_id)
+    expected_recorded_count = 1
+
+    result = decline(event_id, @person_id)
+
+    assert {result, length(recorded())} == {{:ok, first}, expected_recorded_count}
+  end
+
   defp decline(event_id, person_id) do
     DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
       event_id: event_id,
