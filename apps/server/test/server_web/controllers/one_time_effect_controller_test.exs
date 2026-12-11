@@ -60,6 +60,26 @@ defmodule ServerWeb.OneTimeEffectControllerTest do
     end
   end
 
+  describe "POST /api/domain-events/consumers/:consumer/one-time-effects/completions" do
+    test "completes the effect, which every later claim then answers completed, and answers 204, as the API spec describes",
+         %{conn: conn} do
+      event_id = Ecto.UUID.generate()
+      first_claimant = Ecto.UUID.generate()
+      expected_status = 204
+
+      %{"claim" => "first"} =
+        conn |> claim(@consumer, event_id, first_claimant) |> json_response(200)
+
+      completed = complete(conn, @consumer, event_id)
+      # The first claimant's own claim would take it again, were it not done.
+      claimed_again = claim(conn, @consumer, event_id, first_claimant)
+
+      assert response(completed, expected_status) == ""
+      assert_operation_response(completed, "completeOneTimeEffect")
+      assert json_response(claimed_again, 200) == %{"claim" => "completed"}
+    end
+  end
+
   defp claim(conn, consumer, event_id, claimant),
     do:
       post_json(conn, ~p"/api/domain-events/consumers/#{consumer}/one-time-effects/claims", %{
@@ -69,6 +89,14 @@ defmodule ServerWeb.OneTimeEffectControllerTest do
         "claimant" => claimant,
         "lease_seconds" => @lease_seconds
       })
+
+  defp complete(conn, consumer, event_id),
+    do:
+      post_json(
+        conn,
+        ~p"/api/domain-events/consumers/#{consumer}/one-time-effects/completions",
+        %{"effect" => @effect, "event_id" => event_id, "event_version" => @event_version}
+      )
 
   defp post_json(conn, path, body) do
     conn
