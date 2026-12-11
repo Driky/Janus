@@ -16,6 +16,7 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.OverviewTabMessage
 
   require Logger
@@ -74,7 +75,9 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
     message = %{content: OverviewTab.refresh_failure(reason), flags: 64}
 
     # Nostrum answers {:ok} when it does not wait for the created message.
-    case discord_api().create_followup_message(interaction, message) do
+    case DiscordCall.guarded(fn ->
+           discord_api().create_followup_message(interaction, message)
+         end) do
       {:ok} ->
         {:refused, reason}
 
@@ -88,13 +91,22 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
         )
 
         {:answer_failed, {:refused, reason}}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that says the overview tab of the button interaction " <>
+            "#{interaction.id} was not refreshed crashed, so whether Discord got it is unknown: " <>
+            crash
+        )
+
+        {:answer_unknown, {:refused, reason}}
     end
   end
 
   # The click is a new interaction, so Discord lets the bot edit the tab
   # for 15 minutes from now, however old the tab is.
   defp edit_tab(interaction, edit, answer) do
-    case discord_api().edit_interaction_response(interaction, edit) do
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
       {:ok, _message} ->
         answer
 
@@ -105,6 +117,14 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
         )
 
         {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that refreshes the overview tab of the button interaction " <>
+            "#{interaction.id} crashed, so whether Discord got it is unknown: #{crash}"
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
