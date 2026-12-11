@@ -216,8 +216,23 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   defp place(_events, nil), do: {:ok, nil}
 
   defp place(events, drafted_again_from) do
-    case events.fetch(EventId.new!(drafted_again_from)) do
-      {:ok, source} -> {:ok, source.place}
+    with {:ok, source_id} <- source_id(drafted_again_from),
+         {:ok, source} <- source(events, source_id) do
+      {:ok, source.place}
+    end
+  end
+
+  # No event has an ID that is no EventId.
+  defp source_id(drafted_again_from) do
+    case EventId.new(drafted_again_from) do
+      {:ok, source_id} -> {:ok, source_id}
+      {:error, {:invalid, _message}} -> {:error, not_a_source()}
+    end
+  end
+
+  defp source(events, source_id) do
+    case events.fetch(source_id) do
+      {:ok, source} -> {:ok, source}
       {:error, :not_found} -> {:error, not_a_source()}
     end
   end
