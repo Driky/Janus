@@ -1,6 +1,8 @@
 defmodule Bot.Discord.Infrastructure.NostrumAllowedMentionsTest do
   use ExUnit.Case, async: true
 
+  alias Nostrum.Api.Helpers
+
   # ForumThreads hands Nostrum's Message.edit/3 the allowed mentions in
   # Nostrum's own forms, which it turns into Discord's object before the
   # request with this helper. The follow-system-line spike observed
@@ -16,7 +18,7 @@ defmodule Bot.Discord.Infrastructure.NostrumAllowedMentionsTest do
       expected = %{content: "", allowed_mentions: unquote(Macro.escape(expected_wire_form))}
 
       prepared =
-        Nostrum.Api.Helpers.prepare_allowed_mentions(%{
+        Helpers.prepare_allowed_mentions(%{
           content: "",
           allowed_mentions: unquote(Macro.escape(nostrum_form))
         })
