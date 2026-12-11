@@ -210,12 +210,9 @@ defmodule Server.DomainEvents.ConsumerTest do
     test "hands a parked domain event a Janus admin asked to replay to its handler, and reports it handled" do
       consumer = new_consumer()
       notebook = new_notebook_reported()
-      # Only a domain event the stream sends can be replayed.
-      sent_type = "RosterChanged"
       payload = %{"notebook" => notebook, "body" => "Bring the tent"}
 
-      {:ok, :recorded, [parked]} =
-        DomainEvents.transact(fn -> {:ok, :recorded, [WireEvent.new(sent_type, payload)]} end)
+      {:ok, :recorded, [parked]} = record_sent(payload)
 
       position = Position.of(parked)
       error = "** (RuntimeError) a bug since fixed"
@@ -230,6 +227,36 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       [record] = ParkedStreamMessages.list(consumer: consumer, include_closed: true)
       assert {handled(), record.status} == {[parked.event_id], "replayed"}
+    end
+
+    # The cause is not fixed yet: the record opens again with the error,
+    # for the Janus admin to replay again or dismiss, and the consumer
+    # reads on.
+    test "reports a replay its handler crashed on as failed, with the error, and reads on" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      payload = %{"notebook" => notebook, "body" => "crash"}
+      {:ok, :recorded, [parked]} = record_sent(payload)
+      position = Position.of(parked)
+
+      {:ok, _note_ids, [later]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the map"]))
+
+      expected_error = "** (RuntimeError) the consumer spy crashed, as asked"
+
+      {_parked, _log} =
+        with_log(fn ->
+          for _crash <- 1..3, do: StreamCrashes.report(consumer, position, "an earlier crash")
+          ParkedStreamMessages.replay(consumer, position, "ada", wake: false)
+        end)
+
+      {_outcome, _log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
+
+      [record] = ParkedStreamMessages.list(consumer: consumer)
+
+      assert {handled(), record.status,
+              String.starts_with?(record.last_replay_error, expected_error)} ==
+               {[later.event_id], "open", true}
     end
   end
 
@@ -251,6 +278,14 @@ defmodule Server.DomainEvents.ConsumerTest do
             {%Position{transaction_id: crash.transaction_id, sequence: crash.sequence},
              crash.crashes}
       )
+
+  # A domain event of a type the stream sends, as only those can be
+  # replayed, with the payload given.
+  defp record_sent(payload),
+    do:
+      DomainEvents.transact(fn ->
+        {:ok, :recorded, [WireEvent.new("RosterChanged", payload)]}
+      end)
 
   # The envelope IDs the spy reported, in the order it handled them.
   defp handled do
