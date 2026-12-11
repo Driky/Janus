@@ -152,6 +152,20 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert card.description == expected_description
   end
 
+  # The line that says a cancelled event is off takes 31 of the 4096
+  # characters, so the description is cut shorter after it.
+  test "cuts a cancelled event's description so that it fits in 4096 characters after the line saying it is off" do
+    accented = "e\u0301"
+    description = String.duplicate(accented, 4000)
+
+    expected_description =
+      "Cancelled: this event is off.\n\n" <> String.duplicate(accented, 2032) <> "\u2026"
+
+    card = StatusCard.card(event(%{status: "cancelled", description: description}))
+
+    assert card.description == expected_description
+  end
+
   # A call for interest's date is tentative, marked as the setup card and
   # the Overview tab mark it, its values those of a fixed date.
   test "marks a call for interest's date and duration as tentative" do
