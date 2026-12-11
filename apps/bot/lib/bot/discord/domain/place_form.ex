@@ -45,4 +45,17 @@ defmodule Bot.Discord.Domain.PlaceForm do
       ]
     }
   end
+
+  @doc """
+  The place a submitted form asks for, from its fields by their IDs: as
+  typed, which the server trims, a blank one clearing the place, or nil,
+  no place, for a field Discord handed back empty or left out.
+  """
+  @spec read(%{String.t() => String.t()}) :: String.t() | nil
+  def read(submitted) do
+    case Map.get(submitted, "place", "") do
+      "" -> nil
+      place -> place
+    end
+  end
 end
