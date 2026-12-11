@@ -195,9 +195,8 @@ defmodule Server.DomainEvents.FrozenEvents do
       "froze Event #{frozen.event_id} for consumer #{consumer}: a critical handler failed on " <>
         "the stream message at position #{token} (#{held.type}, envelope ID " <>
         "#{held.envelope_id}): #{held.error}. The consumer holds back the Event's later " <>
-        "stream messages until this one is handled, retried from " <>
-        "#{DateTime.to_iso8601(frozen.next_retry_at)}. List the frozen Events with " <>
-        ~s|bin/server eval 'Server.Release.frozen_events("#{consumer}")'|
+        "stream messages until this one is handled, #{next_retry(frozen)}. List the frozen " <>
+        ~s|Events with bin/server eval 'Server.Release.frozen_events("#{consumer}")'|
     )
 
     :telemetry.execute(@frozen_event, %{count: 1}, %{
@@ -208,6 +207,14 @@ defmodule Server.DomainEvents.FrozenEvents do
       envelope_id: held.envelope_id
     })
   end
+
+  # A frozen Event found frozen already may have no next retry: a retry of
+  # its head is replaying, and its outcome sets the next one should it fail.
+  defp next_retry(%FrozenEventRow{next_retry_at: nil}),
+    do: "a retry of its head being in flight"
+
+  defp next_retry(%FrozenEventRow{next_retry_at: next_retry_at}),
+    do: "retried from #{DateTime.to_iso8601(next_retry_at)}"
 
   @typedoc """
   A frozen Event as the listing gives it: its record, its head (nil only
