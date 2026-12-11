@@ -2,9 +2,11 @@ defmodule Bot.Discord.Application.Retry do
   @moduledoc """
   The one retry the use cases that write an event's post give a run a
   failure that may pass stopped (`Bot.Discord.Application.DrawEventPost`,
-  `Bot.Discord.Application.UpdateStatusCard` and
-  `Bot.Discord.Application.FollowEventPost`, which also reads
-  `time_left/1` to start each attempt only with an attempt's time left):
+  `Bot.Discord.Application.UpdateStatusCard`,
+  `Bot.Discord.Application.FollowEventPost` and
+  `Bot.Discord.Application.NotifyWithdrawal`, the last two of which also
+  read `time_left/1` to start each attempt only with an attempt's time
+  left):
   the server away, timing out, failing or limiting the bot's rate,
   Discord failing for a moment, or the bot still connecting to Discord.
   Every step of those runs is idempotent, so the run is tried again once,
