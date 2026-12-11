@@ -55,6 +55,18 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :not_published}
   end
 
+  # A cancelled event's post is closed and locked; reopening it so someone
+  # follows an event that is off would be wrong. Interest declared before
+  # the cancel is handled after it when its stream message is retried, as
+  # the head of a frozen Event, or replayed.
+  test "follows nothing, touching no post, for a cancelled event" do
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      {:ok, event(%{status: "cancelled"})}
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :cancelled}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
