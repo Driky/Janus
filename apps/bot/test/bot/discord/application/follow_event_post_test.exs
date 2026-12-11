@@ -12,9 +12,20 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumTag
+  alias Bot.Discord.Domain.PersonalEventView
 
   setup :set_mox_private
   setup :verify_on_exit!
+
+  # The Person is on the event's roster, Interested, unless a test says
+  # otherwise.
+  setup do
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, %PersonalEventView{event: event(%{}), participation_status: "interested", roster: []}}
+    end)
+
+    :ok
+  end
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
@@ -589,6 +600,23 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
 
       assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :no_longer_open}
     end
+  end
+
+  # A late replay, or the retry of a frozen event, can come after the
+  # Person left the roster: following its post is for those on it, so
+  # nothing is followed.
+  test "follows nothing, touching no post, for a Person no longer on the event's roster" do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, %PersonalEventView{event: event(%{}), participation_status: nil, roster: []}}
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :not_on_roster}
   end
 
   # The ports of a run: the mocks, a retry at once, and an attempt given
