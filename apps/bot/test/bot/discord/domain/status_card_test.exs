@@ -117,6 +117,16 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     end
   end
 
+  # Whoever opens the post sees first that the event is off: the line
+  # leads the description, which comes right under the title.
+  test "says a cancelled event is off at the top of its description" do
+    expected_description = "Cancelled: this event is off.\n\nBring something to share."
+
+    card = StatusCard.card(event(%{status: "cancelled"}))
+
+    assert card.description == expected_description
+  end
+
   # An embed's description cannot be empty.
   for {label, description} <- [{"none", ""}, {"only whitespace", "  \n "}] do
     test "says the event has no description when it has #{label}" do
