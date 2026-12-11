@@ -27,9 +27,9 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   arguments, leaves that line and says the setup card's Cancel event asks
   again (`Bot.Discord.Domain.SetupCard.published_since/0`), with no
   button. A draft-only cancel answered with an event that has a forum
-  post, published then cancelled by someone else before the click, says
-  this click cancelled nothing and the event was cancelled already
-  (`Bot.Discord.Domain.SetupCard.cancelled_already_by_another/0`).
+  post, published then cancelled by another click or organizer before
+  this click, says this click cancelled nothing and the event was
+  cancelled already (`Bot.Discord.Domain.SetupCard.cancelled_already/0`).
 
   The confirmation says instead, with no button left, that the event is
   no longer available when there is no event the Person may see, and why
@@ -76,7 +76,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
       {:error, :already_cancelled} ->
         edit_reply(
           interaction,
-          %{content: SetupCard.cancelled_already_by_another(), components: []},
+          %{content: SetupCard.cancelled_already(), components: []},
           {:refused, :already_cancelled}
         )
 
@@ -162,8 +162,9 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
 
   # The server cancels a draft-only cancel only while the event is a
   # draft, so one answered with a published event, which has its forum
-  # post, found it cancelled already: someone published it, then someone
-  # cancelled it, before this click, which cancelled nothing.
+  # post, found it cancelled already: it was published, then cancelled by
+  # another click or organizer, before this click, which cancelled
+  # nothing.
   defp cancelled_by_this_click(button_id, %Event{forum_post: forum_post}) do
     if draft_only?(button_id) and forum_post != nil,
       do: {:error, :already_cancelled},
