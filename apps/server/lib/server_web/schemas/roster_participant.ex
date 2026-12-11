@@ -31,9 +31,9 @@ defmodule ServerWeb.Schemas.RosterParticipant do
         },
         status: %Schema{
           type: :string,
-          enum: ["interested"],
+          enum: ["interested", "going"],
           description:
-            "The participant's Participation status, one of those on the roster. interested: on the roster, not yet committed. Going arrives with the story that adds it."
+            "The participant's Participation status, one of those on the roster. interested: on the roster, not yet committed. going: on the roster, committed, an attendee counted in the event's headcount and its cost splits."
         }
       },
       required: [:person_id, :display_name, :discord_user_id, :status],

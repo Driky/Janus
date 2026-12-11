@@ -16,15 +16,15 @@ defmodule ServerWeb.Schemas.PersonalEventView do
         participation_status: %Schema{
           type: :string,
           nullable: true,
-          enum: ["interested", nil],
+          enum: ["interested", "going", nil],
           description:
-            "The Person's own Participation status in the event, or null while they have no participation in it. It always agrees with roster: a status that puts the Person on the roster is given only when roster lists them. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them."
+            "The Person's own Participation status in the event, or null while they have no participation in it. It always agrees with roster: a status that puts the Person on the roster is given only when roster lists them. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. Declined, Withdrawn and Removed arrive with the stories that add them."
         },
         roster: %Schema{
           type: :array,
           items: ServerWeb.Schemas.RosterParticipant,
           description:
-            "The participants on the event's roster (so far those Interested), in the order they joined the event, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it."
+            "The participants on the event's roster, those Interested and those Going, in the order they joined the event, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it."
         }
       },
       required: [:event, :participation_status, :roster],
