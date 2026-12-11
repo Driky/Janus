@@ -376,6 +376,49 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # A Discord server's events, newest drafted first, are read along the
+  # index of the events by their Discord server and ID, backward, so a
+  # read stops at its limit rather than sort the Discord server's events
+  # first. The title's match, a substring in any case, no B-tree serves,
+  # so the read filters the index's rows by it. Planned as above, with no
+  # values and sequential scans turned off, for a reader with a Person,
+  # whose visibility adds their drafts.
+  test "finds events by title along the index of the events by their Discord server and ID, under a generic plan" do
+    index = "events_by_discord_server_index"
+    limit = 25
+    statement = "find_by_title_#{System.unique_integer([:positive])}"
+    handler_id = {__MODULE__, make_ref()}
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:server, :repo, :query],
+        &__MODULE__.forward_own_query/4,
+        self()
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+
+    _events =
+      EctoEventRepository.find_by_title(
+        DiscordServerId.new!(unique_snowflake()),
+        @drafter,
+        "games",
+        limit
+      )
+
+    assert_received {:query, sql, params}
+    _set = Repo.query!("SET LOCAL enable_seqscan = off")
+    _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
+    _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
+    no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
+
+    %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
+
+    _deallocated = Repo.query!("DEALLOCATE #{statement}")
+    assert Enum.join(List.flatten(plan), "\n") =~ "Index Scan Backward using #{index}"
+  end
+
   @doc false
   # Forwards to the test the SQL of the queries its own process runs, not
   # those of the tests running beside it.
