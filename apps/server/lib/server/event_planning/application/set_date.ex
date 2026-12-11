@@ -30,8 +30,15 @@ defmodule Server.EventPlanning.Application.SetDate do
 
     with {:ok, schedule} <- StatedSchedule.parse(input.schedule, now),
          {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
+         :ok <- may_see(event, acting_person_id),
          {:ok, scheduled, recorded} <- Event.set_date(event, schedule, acting_person_id) do
       events.set_date(scheduled, recorded)
     end
+  end
+
+  # A draft the Person does not organize answers as a missing event would:
+  # telling them apart would reveal it.
+  defp may_see(event, acting_person_id) do
+    if Event.visible_to?(event, acting_person_id), do: :ok, else: {:error, :not_found}
   end
 end
