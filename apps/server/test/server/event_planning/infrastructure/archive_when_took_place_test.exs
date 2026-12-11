@@ -7,7 +7,7 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
 
   import Server.SnowflakeFixture
 
-  alias Server.DomainEvents.{Feed, StoredEvent}
+  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed, StoredEvent}
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
@@ -86,6 +86,26 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
     :ok = ArchiveWhenTookPlace.handle(event_took_place)
 
     assert ArchiveWhenTookPlace.handle(event_took_place) == :ok
+  end
+
+  # The whole way, as the composition root runs it: the scheduler marks
+  # the event, its commit wakes the consumer, which archives it.
+  test "archives an event once the scheduler marked it, run by a durable consumer of the outbox" do
+    consumer = "test:archive_when_took_place_#{System.unique_integer([:positive])}"
+    event = publish!()
+    :ok = ConsumerPositions.save(consumer, Feed.last_position())
+
+    pid =
+      start_supervised!(
+        {Consumer, consumer: consumer, handler: ArchiveWhenTookPlace, poll_interval: 60_000}
+      )
+
+    _state = :sys.get_state(pid)
+    %{marked: 1} = MarkEventsTookPlace.run(EctoEventRepository, @after_its_end, @batch_size)
+    _state = :sys.get_state(pid)
+
+    {:ok, stored} = EctoEventRepository.fetch(event.id)
+    assert stored.status == :done
   end
 
   # The consumer hands the policy every domain event of the outbox.
