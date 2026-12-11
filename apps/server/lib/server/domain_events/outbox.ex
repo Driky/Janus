@@ -25,24 +25,43 @@ defmodule Server.DomainEvents.Outbox do
 
   require Logger
 
-  alias Server.DomainEvents.{ConsumerPositions, Contract, OutboxRow, Position, Published}
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    Contract,
+    OutboxRow,
+    Position,
+    Published,
+    VersionedDomainEvent
+  }
+
   alias Server.Repo
 
   @doc """
   Inserts one row per domain event, in list order, and returns the domain
-  events as published, with the identity Postgres gave each row.
+  events as published, with the identity Postgres gave each row. A domain
+  event about an Event comes as a `Server.DomainEvents.VersionedDomainEvent`,
+  whose Event version its row carries.
   """
   @spec append([struct()]) :: [Published.t()]
   def append([]), do: []
 
   def append(events) do
-    rows = Enum.map(events, &%OutboxRow{type: Contract.type(&1), payload: Contract.payload(&1)})
+    rows = Enum.map(events, &row/1)
 
     # One insert per domain event, in list order, so each row is paired with
     # its own domain event without relying on the order a multi-row
     # RETURNING gives.
-    Enum.zip_with(rows, events, &published(Repo.insert!(&1), &2))
+    Enum.zip_with(rows, events, &published(Repo.insert!(&1), domain_event(&2)))
   end
+
+  defp row(%VersionedDomainEvent{domain_event: domain_event, event_version: event_version}),
+    do: %{row(domain_event) | event_version: event_version}
+
+  defp row(domain_event),
+    do: %OutboxRow{type: Contract.type(domain_event), payload: Contract.payload(domain_event)}
+
+  defp domain_event(%VersionedDomainEvent{domain_event: domain_event}), do: domain_event
+  defp domain_event(domain_event), do: domain_event
 
   @doc """
   Folds the outbox into transaction 0 after a restore, moving the
@@ -195,6 +214,7 @@ defmodule Server.DomainEvents.Outbox do
       transaction_id: row.transaction_id,
       sequence: row.sequence,
       event_id: row.event_id,
+      event_version: row.event_version,
       type: row.type,
       occurred_at: row.occurred_at,
       event: event

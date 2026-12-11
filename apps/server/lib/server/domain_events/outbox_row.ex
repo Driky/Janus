@@ -2,6 +2,8 @@ defmodule Server.DomainEvents.OutboxRow do
   @moduledoc """
   A row of `domain_events.outbox`. Postgres sets `transaction_id`,
   `sequence`, `event_id` and `occurred_at` when the row is inserted.
+  `event_version` is the Event version of a domain event about an Event,
+  nil for one about no Event.
 
   Never set `transaction_id` explicitly, with `Repo.insert`, `insert_all`
   or raw SQL, in a migration or backfill included: a row must take the
@@ -23,6 +25,7 @@ defmodule Server.DomainEvents.OutboxRow do
   schema "outbox" do
     field :transaction_id, :integer, read_after_writes: true
     field :event_id, Ecto.UUID, read_after_writes: true
+    field :event_version, :integer
     field :type, :string
     field :payload, :map
     field :occurred_at, :utc_datetime_usec, read_after_writes: true

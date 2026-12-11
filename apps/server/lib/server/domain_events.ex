@@ -43,7 +43,8 @@ defmodule Server.DomainEvents do
       Position,
       Published,
       StoredEvent,
-      StreamCrashes
+      StreamCrashes,
+      VersionedDomainEvent
     ]
 
   require Logger
