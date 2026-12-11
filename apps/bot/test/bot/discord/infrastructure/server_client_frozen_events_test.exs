@@ -92,7 +92,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientFrozenEventsTest do
       connection: connection
     } do
       position = "742-20"
-      gathering_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+      # An Event ID no other test names: the tests run async, and another
+      # test's log capture takes every process's lines.
+      gathering_id = "0193f1a2-7b3c-7def-8123-0000000045ff"
       expected_reason = {:error_response, 503}
 
       expected_line =
