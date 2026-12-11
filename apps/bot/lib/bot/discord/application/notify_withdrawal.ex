@@ -336,6 +336,8 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
         left =
           for notice <- duplicates(found),
               {:error, reason} <- [messages.delete_message(post_id, notice.id)],
+              # Another run's sweep deleted it first.
+              reason != :unknown_message,
               do: {notice.id, reason}
 
         swept.(swept(post_id, left))
