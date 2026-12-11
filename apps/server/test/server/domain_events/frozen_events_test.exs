@@ -15,7 +15,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     ParkedStreamMessageRow,
     ParkedStreamMessages,
     Position,
-    StreamCrashes
+    StreamCrashes,
+    VersionedDomainEvent
   }
 
   alias Server.DomainEventsFixture.WireEvent
@@ -228,6 +229,24 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert {answer, parked, ConsumerPositions.fetch(consumer)} ==
                {{:ok, :not_frozen}, [], :none}
+    end
+
+    # A stream message read before one of its Event with a lower Event
+    # version: the server checks it itself, and freezes the Event for
+    # order, so the lower version is handled first.
+    test "holds back an early stream message of an Event not frozen, freezing the Event for order" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      _awaited = record_version!(gathering_id, 1)
+
+      answer = FrozenEvents.hold(consumer, early, gathering_id)
+
+      held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: early.sequence)
+      frozen = Repo.get!(FrozenEventRow, held.frozen_event_id)
+
+      assert {answer, held.reason, held.status, frozen.event_id, frozen.cause} ==
+               {{:ok, :held}, "held", "open", gathering_id, "out_of_order"}
     end
 
     # The order a crash report takes the locks in too (see "a crash parked
@@ -1108,6 +1127,20 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     {:ok, [published]} =
       Repo.transact(fn -> {:ok, Outbox.append(Server.DomainEventsFixture.versioned([event]))} end)
 
+    Position.of(published)
+  end
+
+  # Records one RosterChanged about the Event `gathering_id` with the Event
+  # version `event_version`, whatever versions its outbox holds, and returns
+  # its position: the outbox's order then differs from the versions'.
+  defp record_version!(gathering_id, event_version) do
+    event =
+      VersionedDomainEvent.new(
+        WireEvent.new("RosterChanged", %{"event_id" => gathering_id}),
+        event_version
+      )
+
+    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     Position.of(published)
   end
 
