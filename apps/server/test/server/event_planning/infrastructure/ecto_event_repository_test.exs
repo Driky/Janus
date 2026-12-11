@@ -25,6 +25,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   alias Server.EventPlanning.Infrastructure.EventRecord
 
   @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
+  @reader PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
   @forum_channel_id ChannelId.new!("1578694137836732426")
   @now ~U[2026-12-06 12:00:00Z]
 
@@ -519,6 +520,192 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # The pages below are read by @reader, who organizes none of the events
+  # stored, all drafted by @drafter: @drafter's drafts are events @reader
+  # may not see.
+  test "says no older events lie beyond a full first page when the only older ones are drafts the reader may not see" do
+    discord_server_id = unique_snowflake()
+    limit = 25
+    [first_draft, second_draft | published] = event_ids(limit + 2)
+
+    _drafts =
+      for event_id <- [first_draft, second_draft], do: store!(:draft, discord_server_id, event_id)
+
+    _published = for event_id <- published, do: store!(:published, discord_server_id, event_id)
+    expected = %{event_ids: Enum.reverse(published), has_older: false, has_newer: false}
+
+    page =
+      EctoEventRepository.list_page(
+        DiscordServerId.new!(discord_server_id),
+        @reader,
+        :first,
+        limit
+      )
+
+    assert summary(page) == expected
+  end
+
+  test "says no newer events lie beyond a full page of newer events when the only newer ones are drafts the reader may not see" do
+    discord_server_id = unique_snowflake()
+    limit = 25
+    [cursor | rest] = event_ids(limit + 3)
+    {published, drafts} = Enum.split(rest, limit)
+
+    _published =
+      for event_id <- [cursor | published], do: store!(:published, discord_server_id, event_id)
+
+    _drafts = for event_id <- drafts, do: store!(:draft, discord_server_id, event_id)
+    expected = %{event_ids: Enum.reverse(published), has_older: true, has_newer: false}
+
+    page =
+      EctoEventRepository.list_page(
+        DiscordServerId.new!(discord_server_id),
+        @reader,
+        {:newer_than, EventId.new!(cursor)},
+        limit
+      )
+
+    assert summary(page) == expected
+  end
+
+  # The page reads one event more than the limit: exactly the limit leaves
+  # none beyond.
+  test "says no older events lie beyond a first page of exactly 25 events" do
+    discord_server_id = unique_snowflake()
+    limit = 25
+    published = event_ids(limit)
+    _published = for event_id <- published, do: store!(:published, discord_server_id, event_id)
+    expected = %{event_ids: Enum.reverse(published), has_older: false, has_newer: false}
+
+    page =
+      EctoEventRepository.list_page(
+        DiscordServerId.new!(discord_server_id),
+        @reader,
+        :first,
+        limit
+      )
+
+    assert summary(page) == expected
+  end
+
+  # Newer clicked under a list whose newest event is still the newest.
+  test "lists no events newer than the newest one, saying older ones lie beyond" do
+    discord_server_id = unique_snowflake()
+    limit = 25
+    [older, newest] = event_ids(2)
+
+    _published =
+      for event_id <- [older, newest], do: store!(:published, discord_server_id, event_id)
+
+    expected = %{event_ids: [], has_older: true, has_newer: false}
+
+    page =
+      EctoEventRepository.list_page(
+        DiscordServerId.new!(discord_server_id),
+        @reader,
+        {:newer_than, EventId.new!(newest)},
+        limit
+      )
+
+    assert summary(page) == expected
+  end
+
+  # A cursor is an EventId as a bound only: the event it names, gone or
+  # one the reader may not see, is neither listed nor counted as lying
+  # beyond the page. No use case deletes an event yet, so a deleted one is
+  # removed here by hand, as a list already shown would still carry it.
+  for {label, cursor_arrangement} <- [
+        {"whose event was deleted", :deleted},
+        {"whose event is a draft the reader may not see", :draft},
+        {"whose event is of another Discord server", :elsewhere}
+      ] do
+    test "lists the older events after a cursor #{label}, revealing nothing of it" do
+      discord_server_id = unique_snowflake()
+      limit = 25
+      [older, cursor] = event_ids(2)
+      _older = store!(:published, discord_server_id, older)
+      _cursor = store!(unquote(cursor_arrangement), discord_server_id, cursor)
+      expected = %{event_ids: [older], has_older: false, has_newer: false}
+
+      page =
+        EctoEventRepository.list_page(
+          DiscordServerId.new!(discord_server_id),
+          @reader,
+          {:older_than, EventId.new!(cursor)},
+          limit
+        )
+
+      assert summary(page) == expected
+    end
+
+    test "lists the newer events before a cursor #{label}, revealing nothing of it" do
+      discord_server_id = unique_snowflake()
+      limit = 25
+      [cursor, newer] = event_ids(2)
+      _cursor = store!(unquote(cursor_arrangement), discord_server_id, cursor)
+      _newer = store!(:published, discord_server_id, newer)
+      expected = %{event_ids: [newer], has_older: false, has_newer: false}
+
+      page =
+        EctoEventRepository.list_page(
+          DiscordServerId.new!(discord_server_id),
+          @reader,
+          {:newer_than, EventId.new!(cursor)},
+          limit
+        )
+
+      assert summary(page) == expected
+    end
+  end
+
+  defp summary(page),
+    do: %{
+      event_ids: Enum.map(page.events, & &1.id.value),
+      has_older: page.has_older,
+      has_newer: page.has_newer
+    }
+
+  # EventIds ordered as numbered, oldest first, under a prefix of their
+  # own so no other test stores them. Events drafted one after the other
+  # may share a millisecond, which orders their UUIDv7s at random, so the
+  # tests that need an order give it.
+  defp event_ids(count) do
+    prefix = binary_part(Uniq.UUID.uuid7(), 0, 24)
+
+    for number <- 1..count,
+        do:
+          (prefix <> String.pad_leading(Integer.to_string(number, 16), 12, "0"))
+          |> String.downcase()
+  end
+
+  # An event of the Discord server drafted by @drafter: a draft, private
+  # to them, published, deleted after its publishing, or published in
+  # another Discord server.
+  defp store!(:draft, discord_server_id, event_id) do
+    {event, event_drafted} = draft(event_id, discord_server_id)
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+    event
+  end
+
+  defp store!(:published, discord_server_id, event_id) do
+    {published, event_published} = published!(event_id, discord_server_id)
+    :ok = EctoEventRepository.publish(published, [event_published])
+    published
+  end
+
+  defp store!(:deleted, discord_server_id, event_id) do
+    published = store!(:published, discord_server_id, event_id)
+
+    {1, nil} =
+      Repo.delete_all(from request in DraftRequestRecord, where: request.event_id == ^event_id)
+
+    {1, nil} = Repo.delete_all(from event in EventRecord, where: event.id == ^event_id)
+    published
+  end
+
+  defp store!(:elsewhere, _discord_server_id, event_id),
+    do: store!(:published, unique_snowflake(), event_id)
+
   defp received_queries do
     receive do
       {:query, sql, params} -> [{sql, params} | received_queries()]
@@ -556,7 +743,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert {length(Enum.uniq(ids)), Enum.all?(ids, &match?(%EventId{}, &1))} == {count, true}
   end
 
-  defp draft(event_id) do
+  defp draft(event_id, discord_server_id \\ "1100000000000000001") do
     schedule = %Schedule{
       starts_at: ~U[2027-06-12 16:00:00Z],
       time_zone: TimeZone.new!("Europe/Paris"),
@@ -565,7 +752,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
     Event.draft(
       EventId.new!(event_id),
-      DiscordServerId.new!("1100000000000000001"),
+      DiscordServerId.new!(discord_server_id),
       @drafter,
       Title.new!("Picnic by the lake"),
       Description.new!("Bring something to share."),
@@ -576,8 +763,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   # A draft added, then published in @forum_channel_id, as the use case
   # hands it to the repository: not stored as published yet.
-  defp published!(event_id) do
-    {event, event_drafted} = draft(event_id)
+  defp published!(event_id, discord_server_id \\ "1100000000000000001") do
+    {event, event_drafted} = draft(event_id, discord_server_id)
     :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
     {:ok, published, event_published} = Event.publish(event, @forum_channel_id, @now)
     {published, event_published}
