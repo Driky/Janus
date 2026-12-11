@@ -118,6 +118,33 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
     end
   end
 
+  # A bug in the bot is logged without the arguments its stack frames
+  # carry, which hold what the member typed, and the member still gets an
+  # answer.
+  test "says privately the place was not set, logs the crash without the place and ends refused as crashed, when setting it crashes" do
+    interaction = modal_submit_interaction(@custom_id, %{"place" => @place})
+    expected_message = %{content: PlaceForm.failure(:crashed), flags: 64}
+
+    expected_line =
+      "[error] Setting the place of the event of the form submission 1300000000000000006 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :set_place, fn _event_id, request ->
+      raise ArgumentError, "bad port: " <> request.place
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert {log =~ expected_line, log =~ @place, ended} == {true, false, {:refused, :crashed}}
+  end
+
   defp resolve(:crash), do: raise("resolving crashed")
   defp resolve(failure), do: failure
 
