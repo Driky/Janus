@@ -202,6 +202,25 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
              {:error, {:mention, :post_closed}}
   end
 
+  test "fails with the reopen's step when Discord refuses to reopen the post it closed" do
+    refusal = :missing_permissions
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> {:error, refusal} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+             {:error, {:reopen_post, refusal}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
