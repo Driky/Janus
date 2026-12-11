@@ -58,6 +58,13 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
     assert_received {:posted, %{mentions: [@organizer_discord_user_id]}}
   end
 
+  # The notice is a one-time message that no later domain event of the
+  # Event repeats: skipping a failed one loses it for good, so a failure
+  # freezes the Event and the server retries it.
+  test "is critical" do
+    assert ParticipantWithdrewHandler.critical?()
+  end
+
   defp withdrew do
     %ParticipantWithdrew{
       id: @envelope_id,
