@@ -96,6 +96,29 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {frozen.id, [frozen.id, frozen.id]}
     end
 
+    # An overlapping bot whose batch was read before the first freeze fails
+    # on a later stream message of the Event while the head's retry is
+    # replaying: the frozen Event has no next retry then, its replay's
+    # outcome sets it.
+    test "warns that a retry of the head is in flight when the Event is frozen again while its head is replaying" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      second = record!(gathering_id)
+
+      expected_line =
+        "The consumer holds back the Event's later stream messages until this one is " <>
+          "handled, a retry of its head being in flight."
+
+      log =
+        capture_log(fn ->
+          {:ok, _frozen} = FrozenEvents.freeze(consumer, second, gathering_id, @error)
+        end)
+
+      assert log =~ expected_line
+    end
+
     # Visible at once, but a warning: a failure that passes within minutes
     # alerts nobody (see the alert of report_replay).
     test "logs a warning naming the consumer, the Event, the stream message and the error, with the command that lists the frozen Events" do
