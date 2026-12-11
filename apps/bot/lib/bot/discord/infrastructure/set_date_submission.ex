@@ -12,6 +12,23 @@ defmodule Bot.Discord.Infrastructure.SetDateSubmission do
   `EventScheduled`, from which the bot draws the event's post and asks
   everyone interested to confirm
   (`Bot.Discord.Infrastructure.EventScheduledHandler`).
+
+  When the date was not set, the card stays as it was and a private
+  message beside it says why (`Bot.Discord.Domain.DateForm.failure/1`),
+  the interaction ending refused with the reason: what the bot cannot read
+  (a start or a duration it cannot read, a duration or time zone missing),
+  which never reaches the server; no event the Person may see
+  (`:not_found`); a Person who does not organize it
+  (`:not_an_organizer`); a draft (`:not_published`); an event scheduled
+  already (`:already_scheduled`), which a second submission of the same
+  form meets too; one that took place (`:already_took_place`) or is
+  cancelled (`:already_cancelled`); a zone the server does not know
+  (`:unknown_time_zone`); a start it refuses, past or skipped by the
+  zone's clocks, in its words (`{:refused_start, why}`); the server
+  unreachable or failing, or the Person not resolved (`:unavailable`); the
+  server refusing (`:rejected`); or a crash in the bot (`:crashed`,
+  logged without its arguments). A crash drawing the card once the date
+  is set says the date is set and to refresh the card.
   """
 
   @behaviour Bot.Discord.Infrastructure.ModalHandler

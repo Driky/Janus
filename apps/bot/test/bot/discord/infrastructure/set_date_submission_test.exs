@@ -81,6 +81,41 @@ defmodule Bot.Discord.Infrastructure.SetDateSubmissionTest do
     assert ended == {:refused, :invalid_start}
   end
 
+  # The card stays as it was, still true as of its last draw: a private
+  # message beside it says why the date was not set, and the interaction
+  # log names the refusal.
+  for reason <- [
+        :not_found,
+        :not_an_organizer,
+        :not_published,
+        :already_scheduled,
+        :already_took_place,
+        :already_cancelled,
+        :unknown_time_zone,
+        {:refused_start, "the start is in the past"},
+        :unavailable,
+        :rejected
+      ] do
+    test "says privately why the date was not set when the server answers #{inspect(reason)}, leaving the card, and ends refused" do
+      reason = unquote(Macro.escape(reason))
+      interaction = modal_submit_interaction(@custom_id, @typed)
+      expected_message = %{content: DateForm.failure(reason), flags: 64}
+      test_pid = self()
+
+      expect(Bot.ServerMock, :set_date, fn @event_id, _request -> {:error, reason} end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+      assert ended == {:refused, reason}
+    end
+  end
+
   # Without the Person, the date cannot be set for them: an unresolved
   # Person is the server's failure, and a resolution that crashed the
   # bot's. The server is not asked.
