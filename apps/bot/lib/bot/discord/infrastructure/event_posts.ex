@@ -10,7 +10,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   `Bot.Discord.Application.UpdateStatusCard`, which only edits the status
   card, with the counts the server gives then, for the status card edits
   (`Bot.Discord.Infrastructure.StatusCardEdits`) after a change to the
-  event's roster; it runs the use case with tallied ports instead, which
+  event's roster or place; it runs the use case with tallied ports instead, which
   count its Discord requests and note its event's Discord server (see
   `Bot.Discord.Infrastructure.RedrawTally`), and reports both.
 
@@ -45,7 +45,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
   @doc """
   Updates the status card of the post of the event `event_id` after a
-  change to its roster: `:ok` once it is updated, or when there is
+  change to its roster or place: `:ok` once it is updated, or when there is
   nothing to update (the event is not published, or its post is gone,
   which this logs), or why the update failed, with what the update spent
   and learnt (see `Bot.Discord.Infrastructure.RedrawTally`): the Discord

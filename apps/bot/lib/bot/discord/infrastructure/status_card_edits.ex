@@ -20,8 +20,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   the post for quiet (the refused edit has the post reopened, then the
   card edited again); an event with no post recorded has its whole post
   drawn instead, six requests when it creates the post. A change to the
-  roster never changes the post's title or tag, and creates no post, so a
-  redraw neither retitles nor retags the post nor sweeps the forum for
+  roster or the place (`RosterChanged`, `PlaceSet`) never changes the
+  post's title or tag, and creates no post, so a redraw neither retitles nor retags the post nor sweeps the forum for
   duplicates. A card has at most one redraw in flight: a change marked
   meanwhile is picked up by the next, due one window after the one in
   flight started, or at once when it ends if that is later. A mark stays
@@ -80,8 +80,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   on publishing and on the setup card's Refresh and Publish, which run
   outside the budget; a second bot during a deploy). A redraw may race
   such a writer's edit of the same card, but each reads the event when it
-  runs, so the next change to the roster or Refresh leaves the card
-  right. A card is forgotten once it
+  runs, so the next change to the roster or the place, or Refresh, leaves
+  the card right. A card is forgotten once it
   is quiet: no change waiting, no redraw in flight and its window passed.
   So the edits hold only the busy cards. An event's Discord server is
   dropped the next time the edits handle a mark, a wake they set or the
@@ -102,13 +102,14 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   runs once more after a failure that may pass, and retrying a lasting one
   (a permission the bot lacks) would only fail again every window. The
   changes the failed redraw was for stay unshown until the next change to
-  the event's roster, or the organizer's Refresh on the setup card, which
+  the event's roster or place, or the organizer's Refresh on the setup card, which
   draws the whole post, redraws the card. A change marked while the
   failed redraw was in flight is still redrawn after it.
 
   The edits hold their marks in memory only. A change marked but not yet
   redrawn when the bot stops (a deploy, a crash) is not redrawn until the
-  next change to the event's roster or the organizer's Refresh, since the
+  next change to the event's roster or place, or the organizer's Refresh,
+  since the
   stream's checkpoint has moved past the domain event that marked it.
   `Bot.Discord.Infrastructure.StatusCardEditsSupervisor` starts them,
   under this module's name, with the task supervisor of their redraws;
@@ -190,7 +191,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   status card edits `server`, those running under this module's name by
   default. When they are not running, as between a crash and their
   restart, the change is logged as a warning, and not redrawn until the
-  next change to the event's roster or the organizer's Refresh.
+  next change to the event's roster or place, or the organizer's Refresh.
   """
   @spec mark(GenServer.server(), String.t()) :: :ok
   def mark(server \\ __MODULE__, event_id) do

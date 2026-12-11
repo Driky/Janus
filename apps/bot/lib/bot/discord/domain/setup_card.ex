@@ -1,12 +1,17 @@
 defmodule Bot.Discord.Domain.SetupCard do
   @moduledoc """
   The private setup card an organizer sees once they drafted an event, and
-  each time they refresh or publish it: the event as it is, where its
-  forum post is once it is published, and the controls to set it up,
-  Publish while it is a draft (Draft again in its place once its start
-  has passed, a call for interest's tentative one included, which a call
-  for interest with no date never has), then Refresh, then Cancel event,
-  a danger button, on every status before Took place, which asks the
+  each time they refresh or publish it or set its place: the event as it
+  is, where it takes place (or that no place is set yet: a draft has no
+  post and no Overview tab, so this is where its organizer sees the place
+  they set), where its forum post is once it is published, and the
+  controls to set it up, Publish while it is a draft (Draft again in its
+  place once its start has passed, a call for interest's tentative one
+  included, which a call for interest with no date never has), then
+  Refresh, then Set place, which opens the Set place form
+  (`Bot.Discord.Domain.PlaceForm`), then Cancel event, a danger button,
+  both while the event is a draft, gauging interest, picking a date or
+  scheduled; Cancel event asks the
   organizer to confirm privately (Yes, cancel it, or Keep it) before the
   event is cancelled. Once the event is cancelled, or took place, the
   card offers Refresh alone and shows the status. A call for

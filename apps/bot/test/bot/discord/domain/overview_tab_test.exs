@@ -72,8 +72,8 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert card.fields == expected_fields
   end
 
-  # Nothing sets a place yet, and Discord refuses a field with an empty
-  # value.
+  # An event has no place until its organizers set one, and Discord
+  # refuses a field with an empty value.
   test "says an event with no place has none set yet" do
     expected_place_field = %{name: "Place", value: "No place set yet."}
 
@@ -82,8 +82,8 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert Enum.find(card.fields, &(&1.name == "Place")) == expected_place_field
   end
 
-  # Nothing writes a place yet and its column takes any text, and Discord
-  # refuses a field whose value is empty once trimmed.
+  # The server keeps no blank place, but its column takes any text, and
+  # Discord refuses a field whose value is empty once trimmed.
   for {label, place} <- [{"empty", ""}, {"whitespace-only", " \n\t "}] do
     test "says an event whose place is #{label} has none set yet" do
       expected_place_field = %{name: "Place", value: "No place set yet."}
