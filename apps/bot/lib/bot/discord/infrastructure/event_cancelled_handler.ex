@@ -11,8 +11,17 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
   alias Bot.Discord.Infrastructure.EventPosts
   alias Janus.Client.EventCancelled
 
+  require Logger
+
   @impl true
   def handle_event(%EventCancelled{data: %{event_id: event_id}}) do
-    EventPosts.draw(event_id)
+    with {:error, failure} = failed <- EventPosts.draw(event_id) do
+      Logger.error(
+        "Drawing the forum post of cancelled event #{event_id} failed: " <>
+          "#{EventPosts.describe(failure)}. The organizer's Refresh on the setup card draws it again."
+      )
+
+      failed
+    end
   end
 end
