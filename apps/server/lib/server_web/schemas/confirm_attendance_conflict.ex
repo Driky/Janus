@@ -23,7 +23,7 @@ defmodule ServerWeb.Schemas.ConfirmAttendanceConflict do
               type: :string,
               enum: ["not_published", "no_longer_open", "not_scheduled", "not_on_roster"],
               description:
-                "not_published: the event is a draft, which only its organizers see, and takes no Going until it is published and scheduled. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more Going. not_scheduled: the event gauges interest or picks a date, and takes Going once its date is fixed for good, when it is scheduled. not_on_roster: the Person has no participation in the event: anyone joins its roster as Interested first, then confirms Going."
+                "not_published: the event is a draft, which only its organizers see, and takes no Going until it is published and scheduled. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more Going. not_scheduled: the event gauges interest or picks a date, and takes Going once its date is fixed for good, when it is scheduled. not_on_roster: the Person is not on the event's roster, having no participation in it or being Declined: anyone joins its roster as Interested first, then confirms Going."
             }
           },
           required: [:detail, :reason],

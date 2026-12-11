@@ -14,8 +14,9 @@ defmodule Server.EventPlanning.Domain.Event do
   (`Server.EventPlanning.Domain.ForumPostReference`).
 
   Once published, it takes declarations of interest (`takes_interest/1`)
-  until it took place or is cancelled, and once scheduled, its date fixed
-  for good, confirmations of Going (`takes_going/1`) too. Once scheduled,
+  and declines, Can't make it (`takes_decline/1`), until it took place or
+  is cancelled, and once scheduled, its date fixed for good,
+  confirmations of Going (`takes_going/1`) too. Once scheduled,
   it is marked as took place (`mark_took_place/2`) when its end has
   passed, by the scheduler; cancelling it is refused from then on.
 

@@ -10,8 +10,12 @@ defmodule Server.EventPlanning.Domain.Participation do
   on it becomes Going, an attendee, by confirming attendance
   (`confirm_attendance/3`) once the event is scheduled; a Going
   participant who declares interest is Interested again, since both are
-  RSVP answers. Declined, Withdrawn and Removed, and the plus-ones, join it
-  with the stories that add them.
+  RSVP answers. Can't make it is the third answer
+  (`decline_participation/3`): anyone who may see a published event that
+  still takes interest becomes Declined, a participant off the roster,
+  whether or not they had a participation, and comes back the way anyone
+  joins, Interested first, then Going. Withdrawn and Removed, and the
+  plus-ones, join it with the stories that add them.
 
   Every change to the roster (a Person joining it or leaving it, or a
   participant's status changing between Interested and Going) records
@@ -33,7 +37,7 @@ defmodule Server.EventPlanning.Domain.Participation do
 
   @typedoc """
   Where the participant stands: so far Interested or Going, both on the
-  roster.
+  roster, or Declined, off it.
   """
   @type status :: :interested | :going | :declined
 

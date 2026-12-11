@@ -1,8 +1,9 @@
 defmodule Server.EventPlanning.Application.DeclareInterest do
   @moduledoc """
   Declares the acting Person's interest in an event: they join its
-  roster, Interested, or, Going already, go back to Interested, since
-  Interested is an RSVP answer too. It records `InterestDeclared`, then
+  roster, Interested, a participant who declined coming back to it, or,
+  Going already, go back to Interested, since Interested is an RSVP
+  answer too. It records `InterestDeclared`, then
   `RosterChanged`, in the same transaction, as every change to the
   roster does, a status change between Interested and Going included (see
   `Server.EventPlanning.Domain.Participation`); the bot reads
@@ -28,12 +29,12 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   event taking place) committed in between refuses the declaration as no
   longer open, so an Interested participation and its domain events never
   land on an event that no longer takes interest. A new participation is
-  stored only when the Person has none, and a Going one goes back to
-  Interested only from Going, the status it was read in: of two changes
+  stored only when the Person has none, and a Going or Declined one
+  becomes Interested only from the status it was read in: of two changes
   of the same participation racing, the second stores nothing, and its
   declaration is decided again from the participation stored, which
   answers one Interested already with it, recording nothing, or records
-  Interested from the Going another request left, so no domain event is
+  Interested from the Going or Declined another request left, so no domain event is
   ever recorded for a change that did not happen.
 
   The decision is made again as often as the write loses, with no cap: a

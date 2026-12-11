@@ -326,14 +326,14 @@ defmodule ServerWeb.EventController do
     operation_id: "declareInterest",
     summary: "Declare interest in a published event, joining its roster as Interested",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and records the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and a participant Declined comes back to the roster Interested, as anyone joins; both record the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person declaring interest", "application/json", DeclareInterestRequest,
        required: true},
     responses: [
       ok:
-        {"The Person is Interested, on the event's roster: newly, again after being Going, or as they were already",
+        {"The Person is Interested, on the event's roster: newly, again after being Going or Declined, or as they were already",
          "application/json", Participation},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       not_found:
@@ -405,7 +405,7 @@ defmodule ServerWeb.EventController do
     summary:
       "Confirm attendance at a scheduled event, a participant on its roster becoming Going",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.",
+      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first, a participant who declined included. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The participant confirming attendance", "application/json", ConfirmAttendanceRequest,
@@ -419,7 +419,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
-        {"The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); or the Person has no participation in it, never having declared interest (reason not_on_roster). The reasons are checked in that order",
+        {"The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order",
          "application/json", ConfirmAttendanceConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",

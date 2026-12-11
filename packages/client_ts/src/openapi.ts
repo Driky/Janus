@@ -174,7 +174,7 @@ export interface paths {
     put?: never;
     /**
      * Confirm attendance at a scheduled event, a participant on its roster becoming Going
-     * @description Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.
+     * @description Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first, a participant who declined included. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.
      */
     post: operations["confirmAttendance"];
     delete?: never;
@@ -194,7 +194,7 @@ export interface paths {
     put?: never;
     /**
      * Declare interest in a published event, joining its roster as Interested
-     * @description Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and records the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
+     * @description Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and a participant Declined comes back to the roster Interested, as anyone joins; both record the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
      */
     post: operations["declareInterest"];
     delete?: never;
@@ -434,7 +434,7 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description not_published: the event is a draft, which only its organizers see, and takes no Going until it is published and scheduled. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more Going. not_scheduled: the event gauges interest or picks a date, and takes Going once its date is fixed for good, when it is scheduled. not_on_roster: the Person has no participation in the event: anyone joins its roster as Interested first, then confirms Going.
+         * @description not_published: the event is a draft, which only its organizers see, and takes no Going until it is published and scheduled. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more Going. not_scheduled: the event gauges interest or picks a date, and takes Going once its date is fixed for good, when it is scheduled. not_on_roster: the Person is not on the event's roster, having no participation in it or being Declined: anyone joins its roster as Interested first, then confirms Going.
          * @enum {string}
          */
         reason: "not_published" | "no_longer_open" | "not_scheduled" | "not_on_roster";
@@ -2071,7 +2071,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); or the Person has no participation in it, never having declared interest (reason not_on_roster). The reasons are checked in that order */
+      /** @description The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order */
       409: {
         headers: {
           [name: string]: unknown;
@@ -2117,7 +2117,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The Person is Interested, on the event's roster: newly, again after being Going, or as they were already */
+      /** @description The Person is Interested, on the event's roster: newly, again after being Going or Declined, or as they were already */
       200: {
         headers: {
           [name: string]: unknown;

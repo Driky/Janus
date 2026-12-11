@@ -102,7 +102,8 @@ defmodule Server.EventPlanning do
 
   @doc """
   Declares the acting Person's interest in an event, which puts them on
-  its roster, Interested, and records `InterestDeclared`, then
+  its roster, Interested, a Going or Declined participant included, and
+  records `InterestDeclared`, then
   `RosterChanged`, or answers a Person already Interested with their
   participation, recording nothing;
   see `Server.EventPlanning.Application.DeclareInterest`.
