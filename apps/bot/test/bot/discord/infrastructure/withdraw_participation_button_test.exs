@@ -10,6 +10,7 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButtonTest do
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.RosterParticipant
+  alias Bot.Discord.Domain.WithdrawReply
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.OverviewTabMessage
 
@@ -69,6 +70,49 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButtonTest do
     assert_received {:read_for, @person_id}
     assert_received {:edited, ^expected_edit}
     assert ended == :done
+  end
+
+  # Each refusal of the server is told apart, privately, so the member
+  # learns why, and the tab stays as it was, still true as of its last
+  # draw: an event deleted or one they may not see; a draft, which has no
+  # roster, so no tab offers Withdraw on one, though the server still
+  # answers so; an event that took place, is settling up, done or
+  # cancelled since the tab was drawn; and a member no longer on the
+  # roster, who declined on the status card since.
+  for {label, refusal, reply} <- [
+        {"the event is no longer available", :not_found, :no_longer_available},
+        {"the event is not published yet", :not_published, :not_published},
+        {"the event took place or was cancelled", :no_longer_open, :no_longer_open},
+        {"the member is not on the roster", :not_on_roster, :not_on_roster}
+      ] do
+    test "leaves the tab as it is, says privately that #{label}, and ends refused as #{refusal}" do
+      interaction = button_interaction(@custom_id)
+      refusal = unquote(refusal)
+      expected_message = %{content: apply(WithdrawReply, unquote(reply), []), flags: 64}
+      test_pid = self()
+
+      stub(Bot.ServerMock, :withdraw_participation, fn @event_id, @person_id ->
+        {:error, refusal}
+      end)
+
+      expect(Bot.ServerMock, :get_personal_event_view, 0, fn _event_id, _person_id ->
+        {:ok, view()}
+      end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+        {:ok, %{}}
+      end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+      assert ended == {:refused, refusal}
+    end
   end
 
   defp view do
