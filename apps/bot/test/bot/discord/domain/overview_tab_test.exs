@@ -14,7 +14,9 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
   # Paris is on UTC+1 in December. The roster lists the viewer too, in
   # the order its participants joined.
-  test "shows the event's title, when, duration, place, who is Interested and the viewer's status" do
+  test "shows the event's title, when, duration, place, who is Interested and the viewer's status, with Refresh" do
+    {:ok, refresh_button_id} = ButtonId.new(OverviewTab.refresh_action(), @event_id)
+
     roster = [
       participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "80351110224678913", "interested"),
       participant(@viewer_person_id, @viewer_discord_user_id, "interested")
@@ -34,12 +36,13 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
         %{name: "Interested (2)", value: "<@80351110224678913>, <@80351110224678912>"},
         %{name: "Your status", value: "Interested"}
       ],
-      footer: "Overview"
+      footer: "Overview",
+      controls: [%{label: "Refresh", button_id: refresh_button_id}]
     }
 
     card = OverviewTab.card(view(%{roster: roster}))
 
-    assert Map.delete(card, :controls) == expected_card
+    assert card == expected_card
   end
 
   # A call for interest's date is tentative, marked as the setup card and
