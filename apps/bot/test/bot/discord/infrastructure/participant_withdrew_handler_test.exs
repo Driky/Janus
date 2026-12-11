@@ -86,6 +86,25 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
     assert ParticipantWithdrewHandler.handle_event(roster_changed) == :ok
   end
 
+  # A failure a retry could repair fails the handler, which freezes the
+  # Event: the server retries it until the notice is posted. The line
+  # names the Person by PersonId alone, never their names.
+  test "fails, logging why and that the event is frozen, when Discord refuses the notice" do
+    expected_line =
+      "[error] Telling the organizers of event #{@event_id} that Person #{@person_id} " <>
+        "withdrew failed: Discord refused at post_notice: :missing_permissions. " <>
+        "The event is frozen until it succeeds."
+
+    stub(Bot.PostMessagesMock, :create_message, fn @post_id, _notice ->
+      {:error, :missing_permissions}
+    end)
+
+    {result, log} = with_log(fn -> ParticipantWithdrewHandler.handle_event(withdrew()) end)
+
+    assert {result, log =~ expected_line, log =~ "Bea"} ==
+             {{:error, {:post_notice, :missing_permissions}}, true, false}
+  end
+
   defp withdrew do
     %ParticipantWithdrew{
       id: @envelope_id,
