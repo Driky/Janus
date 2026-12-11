@@ -123,12 +123,13 @@ defmodule Server.DomainEvents.OneTimeEffects do
   """
   @spec complete(String.t(), key()) :: :ok
   def complete(consumer, key) do
-    Repo.query!(@complete, [
-      consumer,
-      key.effect,
-      Ecto.UUID.dump!(key.event_id),
-      key.event_version
-    ])
+    _completed =
+      Repo.query!(@complete, [
+        consumer,
+        key.effect,
+        Ecto.UUID.dump!(key.event_id),
+        key.event_version
+      ])
 
     :ok
   end

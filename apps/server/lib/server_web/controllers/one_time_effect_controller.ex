@@ -76,7 +76,10 @@ defmodule ServerWeb.OneTimeEffectController do
 
   def complete(%{body_params: request} = conn, _params) do
     %{consumer: consumer} = conn.private.open_api_spex.params
-    :ok = OneTimeEffects.complete(consumer, request)
+
+    :ok =
+      OneTimeEffects.complete(consumer, Map.take(request, [:effect, :event_id, :event_version]))
+
     send_resp(conn, :no_content, "")
   end
 end
