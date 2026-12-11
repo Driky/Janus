@@ -62,6 +62,25 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
     assert received_in_order(3) == expected_steps
   end
 
+  # The dispatcher logs only the shape of what a handler returns, so the
+  # handler logs why, with what fixes it, as an error.
+  test "logs why it could not draw the post, with what fixes it, and returns the failure" do
+    untagged_forum = %{forum() | available_tags: []}
+
+    expected_line =
+      "[error] Drawing the forum post of cancelled event #{@event_id} failed: the forum has " <>
+        "no Cancelled tag (someone renamed or deleted it): run /setup again. The organizer's " <>
+        "Refresh on the setup card draws it again."
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open_post()} end)
+
+    {result, log} = with_log(fn -> EventCancelledHandler.handle_event(event_cancelled()) end)
+
+    assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Cancelled"}}, true}
+  end
+
   defp event_cancelled do
     %EventCancelled{
       id: "0193f1a2-7b3c-7def-8123-000000000003",
