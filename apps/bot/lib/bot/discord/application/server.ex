@@ -175,6 +175,20 @@ defmodule Bot.Discord.Application.Server do
               {:ok, Event.t()} | {:error, cancel_failure()}
 
   @typedoc """
+  Who sets the place, and the place: the acting Person, and the place as
+  typed, or nil to clear it. Only the event's organizers set it, whatever
+  their role in its Discord server, so the Discord server the member acts
+  in does not go with it.
+  """
+  @type set_place_request :: %{person_id: String.t(), place: String.t() | nil}
+
+  @doc """
+  Sets the place of the event `event_id`, or clears it. Returns the event
+  as the server stored it.
+  """
+  @callback set_place(event_id :: String.t(), set_place_request()) :: {:ok, Event.t()}
+
+  @typedoc """
   Why the server did not record the Person's interest: no event the
   Person may see (`:not_found`); the event is a draft its organizer sees
   (`:not_published`); it took place, is settling up, done or cancelled

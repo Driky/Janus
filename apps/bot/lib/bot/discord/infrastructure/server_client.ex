@@ -64,6 +64,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.RosterParticipant
   alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
+  alias Janus.Client.SetPlaceRequest
   alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ValidationErrorResponse
 
@@ -426,6 +427,22 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
        do: :already_took_place
 
   defp cancel_failure(reason, _details), do: read_failure(reason)
+
+  @impl true
+  def set_place(event_id, request), do: set_place(event_id, request, @timeout_ms)
+
+  @doc """
+  Sets the place of an event like `set_place/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec set_place(String.t(), Server.set_place_request(), pos_integer(), keyword()) ::
+          {:ok, Event.t()}
+  def set_place(event_id, request, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %SetPlaceRequest{acting_person_id: request.person_id, place: request.place}
+    {:ok, event} = Operations.set_place(event_id, body, options)
+    {:ok, to_event(event)}
+  end
 
   @impl true
   def declare_interest(event_id, person_id),
