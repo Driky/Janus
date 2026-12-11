@@ -68,6 +68,26 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
     assert ended == :done
   end
 
+  # A draft the Person no longer organizes, or an event gone: nothing is
+  # left to confirm, so no button stays.
+  test "says the event is no longer available in place of the confirmation when the server finds none the Person may see, and ends refused" do
+    interaction = button_interaction(@custom_id)
+    expected_edit = %{content: "This event is no longer available to you.", components: []}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :cancel_event, fn @event_id, _request -> {:error, :not_found} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :not_found}
+  end
+
   defp cancelled do
     %Event{
       event_id: @event_id,
