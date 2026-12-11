@@ -65,7 +65,10 @@ defmodule Bot.Discord.Domain.SetupCard do
   @draft_again "draft_again"
   @cancel "cancel_event"
   @confirm_cancel "confirm_cancel_event"
+  @confirm_cancel_draft "confirm_cancel_draft"
   @keep "keep_event"
+
+  @published_since "Nothing was cancelled: this event was published since you were asked."
 
   # The statuses an event can be cancelled from: every one before Took
   # place, as the server's rule has it.
@@ -92,6 +95,15 @@ defmodule Bot.Discord.Domain.SetupCard do
   """
   @spec confirm_cancel_action() :: String.t()
   def confirm_cancel_action, do: @confirm_cancel
+
+  @doc """
+  The action of the Yes, cancel it button on the confirmation drawn for a
+  draft, tied to the event, which cancels it only while it is still a
+  draft: once published since, cancelling it would be public, which the
+  organizer never agreed to. Never renamed.
+  """
+  @spec confirm_cancel_draft_action() :: String.t()
+  def confirm_cancel_draft_action, do: @confirm_cancel_draft
 
   @doc """
   The action of the Keep it button, tied to the event, which answers that
@@ -147,11 +159,58 @@ defmodule Bot.Discord.Domain.SetupCard do
     %{
       content: "Cancel #{escaped_title}? #{consequence}",
       controls: [
-        Map.put(control("Yes, cancel it", @confirm_cancel, event_id), :style, :danger),
+        Map.put(control("Yes, cancel it", confirm_action(event), event_id), :style, :danger),
         control("Keep it", @keep, event_id)
       ]
     }
   end
+
+  # A draft's organizer consents to a private cancel only: its Yes cancels
+  # it only while it is still a draft.
+  defp confirm_action(%Event{status: "draft"}), do: @confirm_cancel_draft
+  defp confirm_action(%Event{}), do: @confirm_cancel
+
+  @doc """
+  What Yes on a draft's confirmation is answered with, privately, in its
+  place, when the event was published and cancelled since the organizer
+  was asked, by another click or organizer: this click cancelled nothing,
+  as Keep it says of an event cancelled already.
+  """
+  @spec cancelled_already() :: String.t()
+  def cancelled_already,
+    do: "Nothing was cancelled by this click: the event was cancelled already."
+
+  @doc """
+  What Yes on a draft's confirmation is answered with, privately, in its
+  place, when `event` was published since the organizer was asked: nothing
+  was cancelled, since they consented to cancel a private draft only, and
+  the confirmation for the event as it is now asks again, with its Yes,
+  cancel it, which cancels it publicly, and Keep it; or, once the event
+  was cancelled or took place since, why nothing can be confirmed, with
+  no button.
+  """
+  @spec published_since_confirmation(Event.t()) :: message()
+  def published_since_confirmation(%Event{} = event) do
+    case cancellable(event) do
+      :ok ->
+        confirmation = cancel_confirmation(event)
+        %{confirmation | content: @published_since <> " " <> confirmation.content}
+
+      # Cancelled or took place since it was published: nothing is left to
+      # confirm.
+      {:error, reason} ->
+        %{content: @published_since <> " " <> cancel_failure(reason), controls: []}
+    end
+  end
+
+  @doc """
+  What Yes on a draft's confirmation is answered with, privately, in its
+  place, when the event was published since the organizer was asked and
+  could not be read again to ask them anew: nothing was cancelled, and
+  Cancel event on the setup card asks again.
+  """
+  @spec published_since() :: String.t()
+  def published_since, do: @published_since <> " Cancel event on the setup card asks again."
 
   defp cancel_consequence(%Event{status: "draft"}),
     do:
@@ -193,9 +252,50 @@ defmodule Bot.Discord.Domain.SetupCard do
   def cancellable(%Event{status: "cancelled"}), do: {:error, :already_cancelled}
   def cancellable(%Event{}), do: {:error, :already_took_place}
 
-  @doc "What the organizer is told, privately, when they keep the event after all."
-  @spec kept() :: String.t()
-  def kept, do: "Nothing changed: the event is not cancelled."
+  @doc """
+  What the organizer is told, privately, in place of the confirmation,
+  when they keep `event` after all: nothing changed, and what the event is
+  as read when they clicked, since the confirmation may be stale: not
+  cancelled, cancelled already by another click or organizer, or past
+  Took place.
+  """
+  @spec kept(Event.t()) :: String.t()
+  def kept(%Event{} = event) do
+    case cancellable(event) do
+      :ok ->
+        "Nothing changed: the event is not cancelled."
+
+      {:error, :already_cancelled} ->
+        "Nothing changed by this click: the event was cancelled already."
+
+      {:error, :already_took_place} ->
+        "Nothing changed: the event already took place."
+    end
+  end
+
+  @doc """
+  What the organizer is told, privately, in place of the confirmation,
+  when they keep the event after all but it could not be read to say what
+  it is now: nothing changed, which stays true, and why it could not be
+  checked, in the words the other cards use for that cause: the server
+  could not be reached or failed, or could not say who acts
+  (`:unavailable`), refused (`:rejected`), or the bot failed (`:crashed`).
+  """
+  @spec kept_unchecked(:unavailable | :rejected | :crashed) :: String.t()
+  def kept_unchecked(:unavailable),
+    do:
+      "Nothing changed. Could not check the event's status just now: the server could not " <>
+        "be reached or failed. Try again in a moment."
+
+  def kept_unchecked(:rejected),
+    do:
+      "Nothing changed. Could not check the event's status just now: the server refused. " <>
+        "Ask whoever runs the bot, whose log says why."
+
+  def kept_unchecked(:crashed),
+    do:
+      "Nothing changed. Could not check the event's status just now: something went wrong " <>
+        "in the bot. Try again, and if it happens again, ask whoever runs the bot."
 
   @doc """
   What the member is told, privately, when a confirmed cancel did not

@@ -13,10 +13,12 @@ defmodule Server.EventPlanning.Application do
       DeclareInterest,
       DeclineParticipation,
       DraftEvent,
+      FindEventsByName,
       GetDraftToDraftAgain,
       GetEvent,
       GetPersonalEventView,
       LatestTimeZone,
+      ListEvents,
       MarkEventsTookPlace,
       PublishEvent,
       RecordForumPost

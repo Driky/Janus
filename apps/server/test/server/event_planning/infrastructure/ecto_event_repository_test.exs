@@ -21,6 +21,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   alias Server.EventPlanning.Infrastructure.EventRecord
 
   @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
+  @reader PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
   @forum_channel_id ChannelId.new!("1578694137836732426")
   @now ~U[2026-12-06 12:00:00Z]
 
@@ -376,6 +377,431 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # A Discord server's events, newest drafted first, are read along the
+  # index of the events by their Discord server and ID, backward, so a
+  # read stops at its limit rather than sort the Discord server's events
+  # first. The title's match, a substring in any case, no B-tree serves,
+  # so the read filters the index's rows by it. Planned as above, with no
+  # values and sequential scans turned off, for a reader with a Person,
+  # whose visibility adds their drafts. Sorts and bitmap scans are turned
+  # off too, so what this proves is that a plan reading the index in the
+  # query's order exists for it, with no Sort node even with sorts turned
+  # off; not that the planner prefers it under real statistics, which the
+  # few rows of a test database, whatever its other tests left in them,
+  # cannot stand for (on them, reading the index of the events by Discord
+  # server and time then sorting can cost less).
+  test "finds events by title along the index of the events by their Discord server and ID, under a generic plan" do
+    index = "events_by_discord_server_index"
+    limit = 25
+    statement = "find_by_title_#{System.unique_integer([:positive])}"
+    handler_id = {__MODULE__, make_ref()}
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:server, :repo, :query],
+        &__MODULE__.forward_own_query/4,
+        self()
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+
+    _events =
+      EctoEventRepository.find_by_title(
+        DiscordServerId.new!(unique_snowflake()),
+        @drafter,
+        "games",
+        limit
+      )
+
+    assert_received {:query, sql, params}
+    _set = Repo.query!("SET LOCAL enable_seqscan = off")
+    _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
+    _set = Repo.query!("SET LOCAL enable_sort = off")
+    _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
+    _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
+    no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
+
+    %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
+
+    _deallocated = Repo.query!("DEALLOCATE #{statement}")
+    assert Enum.join(List.flatten(plan), "\n") =~ "Index Scan Backward using #{index}"
+  end
+
+  # A page of the event list reads the same index, backward for the first
+  # page and the older events after a cursor, forward for the newer ones
+  # before it, so each read stops at its limit; planned as above, so this
+  # too proves that such a plan exists, with no Sort node, not that the
+  # planner prefers it under real statistics.
+  for {label, page, scan} <- [
+        {"the first page", :first, "Index Scan Backward using"},
+        {"the older events after an EventId", :older_than, "Index Scan Backward using"},
+        {"the newer events before an EventId", :newer_than, "Index Scan using"}
+      ] do
+    test "lists #{label} along the index of the events by their Discord server and ID, under a generic plan" do
+      index = "events_by_discord_server_index"
+      limit = 25
+      cursor = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
+      page = page(unquote(page), cursor)
+      statement = "list_page_#{System.unique_integer([:positive])}"
+      handler_id = {__MODULE__, make_ref()}
+
+      :ok =
+        :telemetry.attach(
+          handler_id,
+          [:server, :repo, :query],
+          &__MODULE__.forward_own_query/4,
+          self()
+        )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      _page =
+        EctoEventRepository.list_page(
+          DiscordServerId.new!(unique_snowflake()),
+          @drafter,
+          page,
+          limit
+        )
+
+      [{sql, params}] = Enum.filter(received_queries(), &read?/1)
+      _set = Repo.query!("SET LOCAL enable_seqscan = off")
+      _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
+      _set = Repo.query!("SET LOCAL enable_sort = off")
+      _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
+      _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
+      no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
+
+      %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
+
+      _deallocated = Repo.query!("DEALLOCATE #{statement}")
+      assert Enum.join(List.flatten(plan), "\n") =~ "#{unquote(scan)} #{index}"
+    end
+  end
+
+  # A page from a cursor also checks whether any event the reader may see
+  # lies on the cursor's side, in the same statement: the page reads the
+  # index one way and the check reads it from the cursor outward, the
+  # other way, stopping at the first such event, so the one plan holds a
+  # backward and a forward scan of the index. Planned as above, proving
+  # that such a plan exists, not that the planner prefers it under real
+  # statistics.
+  for {label, side} <- [
+        {"the older events after an EventId", :older_than},
+        {"the newer events before an EventId", :newer_than}
+      ] do
+    test "lists #{label} and checks what lies beyond them along the index of the events by their Discord server and ID, both ways, under a generic plan" do
+      index = "events_by_discord_server_index"
+      limit = 25
+      cursor = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
+      statement = "beyond_page_#{System.unique_integer([:positive])}"
+      backward_scan = "Index Scan Backward using #{index}"
+      forward_scan = "Index Scan using #{index}"
+      handler_id = {__MODULE__, make_ref()}
+
+      :ok =
+        :telemetry.attach(
+          handler_id,
+          [:server, :repo, :query],
+          &__MODULE__.forward_own_query/4,
+          self()
+        )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      _page =
+        EctoEventRepository.list_page(
+          DiscordServerId.new!(unique_snowflake()),
+          @drafter,
+          {unquote(side), cursor},
+          limit
+        )
+
+      [{sql, params}] = Enum.filter(received_queries(), &read?/1)
+      _set = Repo.query!("SET LOCAL enable_seqscan = off")
+      _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
+      _set = Repo.query!("SET LOCAL enable_sort = off")
+      _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
+      _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
+      no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
+
+      %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
+
+      _deallocated = Repo.query!("DEALLOCATE #{statement}")
+      plan = Enum.join(List.flatten(plan), "\n")
+      assert {plan =~ backward_scan, plan =~ forward_scan} == {true, true}
+    end
+  end
+
+  # A page from a cursor reads the page and checks whether events lie
+  # beyond the cursor in one statement, so both come from one snapshot at
+  # any isolation level, inside a transaction or not: an event drafted or
+  # published meanwhile cannot make the page and what it says lies beyond
+  # it disagree.
+  for {label, side} <- [
+        {"the older events after an EventId", :older_than},
+        {"the newer events before an EventId", :newer_than}
+      ] do
+    test "lists #{label} and checks what lies beyond them in one statement" do
+      limit = 25
+      cursor = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
+      expected_statements = ["SELECT"]
+      handler_id = {__MODULE__, make_ref()}
+
+      :ok =
+        :telemetry.attach(
+          handler_id,
+          [:server, :repo, :query],
+          &__MODULE__.forward_own_query/4,
+          self()
+        )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      _page =
+        EctoEventRepository.list_page(
+          DiscordServerId.new!(unique_snowflake()),
+          @drafter,
+          {unquote(side), cursor},
+          limit
+        )
+
+      :telemetry.detach(handler_id)
+      assert Enum.map(received_queries(), &statement/1) == expected_statements
+    end
+  end
+
+  # A caller may read a page inside a transaction of its own that has
+  # read already, at Postgres's default level, as a transaction outside
+  # the tests runs; the page then reads in that transaction's snapshot.
+  test "lists the older events after a cursor inside a transaction that has read already" do
+    discord_server_id = unique_snowflake()
+    limit = 25
+    [oldest, older, cursor, newer] = event_ids(4)
+
+    _published =
+      for event_id <- [oldest, older, cursor, newer],
+          do: store!(:published, discord_server_id, event_id)
+
+    expected = {:ok, %{event_ids: [older, oldest], has_older: false, has_newer: true}}
+
+    listed =
+      Repo.transaction(fn ->
+        _read = Repo.query!("SELECT 1")
+
+        discord_server_id
+        |> DiscordServerId.new!()
+        |> EctoEventRepository.list_page(@reader, {:older_than, EventId.new!(cursor)}, limit)
+        |> summary()
+      end)
+
+    assert listed == expected
+  end
+
+  # The pages below are read by @reader, who organizes none of the events
+  # stored, all drafted by @drafter: @drafter's drafts are events @reader
+  # may not see.
+  test "says no older events lie beyond a full first page when the only older ones are drafts the reader may not see" do
+    discord_server_id = unique_snowflake()
+    limit = 25
+    [first_draft, second_draft | published] = event_ids(limit + 2)
+
+    _drafts =
+      for event_id <- [first_draft, second_draft], do: store!(:draft, discord_server_id, event_id)
+
+    _published = for event_id <- published, do: store!(:published, discord_server_id, event_id)
+    expected = %{event_ids: Enum.reverse(published), has_older: false, has_newer: false}
+
+    page =
+      EctoEventRepository.list_page(
+        DiscordServerId.new!(discord_server_id),
+        @reader,
+        :first,
+        limit
+      )
+
+    assert summary(page) == expected
+  end
+
+  test "says no newer events lie beyond a full page of newer events when the only newer ones are drafts the reader may not see" do
+    discord_server_id = unique_snowflake()
+    limit = 25
+    [cursor | rest] = event_ids(limit + 3)
+    {published, drafts} = Enum.split(rest, limit)
+
+    _published =
+      for event_id <- [cursor | published], do: store!(:published, discord_server_id, event_id)
+
+    _drafts = for event_id <- drafts, do: store!(:draft, discord_server_id, event_id)
+    expected = %{event_ids: Enum.reverse(published), has_older: true, has_newer: false}
+
+    page =
+      EctoEventRepository.list_page(
+        DiscordServerId.new!(discord_server_id),
+        @reader,
+        {:newer_than, EventId.new!(cursor)},
+        limit
+      )
+
+    assert summary(page) == expected
+  end
+
+  # The page reads one event more than the limit: exactly the limit leaves
+  # none beyond.
+  test "says no older events lie beyond a first page of exactly 25 events" do
+    discord_server_id = unique_snowflake()
+    limit = 25
+    published = event_ids(limit)
+    _published = for event_id <- published, do: store!(:published, discord_server_id, event_id)
+    expected = %{event_ids: Enum.reverse(published), has_older: false, has_newer: false}
+
+    page =
+      EctoEventRepository.list_page(
+        DiscordServerId.new!(discord_server_id),
+        @reader,
+        :first,
+        limit
+      )
+
+    assert summary(page) == expected
+  end
+
+  # Newer clicked under a list whose newest event is still the newest.
+  test "lists no events newer than the newest one, saying older ones lie beyond" do
+    discord_server_id = unique_snowflake()
+    limit = 25
+    [older, newest] = event_ids(2)
+
+    _published =
+      for event_id <- [older, newest], do: store!(:published, discord_server_id, event_id)
+
+    expected = %{event_ids: [], has_older: true, has_newer: false}
+
+    page =
+      EctoEventRepository.list_page(
+        DiscordServerId.new!(discord_server_id),
+        @reader,
+        {:newer_than, EventId.new!(newest)},
+        limit
+      )
+
+    assert summary(page) == expected
+  end
+
+  # A cursor is an EventId as a bound only: the event it names, gone or
+  # one the reader may not see, is neither listed nor counted as lying
+  # beyond the page. No use case deletes an event yet, so a deleted one is
+  # removed here by hand, as a list already shown would still carry it.
+  for {label, cursor_arrangement} <- [
+        {"whose event was deleted", :deleted},
+        {"whose event is a draft the reader may not see", :draft},
+        {"whose event is of another Discord server", :elsewhere}
+      ] do
+    test "lists the older events after a cursor #{label}, revealing nothing of it" do
+      discord_server_id = unique_snowflake()
+      limit = 25
+      [older, cursor] = event_ids(2)
+      _older = store!(:published, discord_server_id, older)
+      _cursor = store!(unquote(cursor_arrangement), discord_server_id, cursor)
+      expected = %{event_ids: [older], has_older: false, has_newer: false}
+
+      page =
+        EctoEventRepository.list_page(
+          DiscordServerId.new!(discord_server_id),
+          @reader,
+          {:older_than, EventId.new!(cursor)},
+          limit
+        )
+
+      assert summary(page) == expected
+    end
+
+    test "lists the newer events before a cursor #{label}, revealing nothing of it" do
+      discord_server_id = unique_snowflake()
+      limit = 25
+      [cursor, newer] = event_ids(2)
+      _cursor = store!(unquote(cursor_arrangement), discord_server_id, cursor)
+      _newer = store!(:published, discord_server_id, newer)
+      expected = %{event_ids: [newer], has_older: false, has_newer: false}
+
+      page =
+        EctoEventRepository.list_page(
+          DiscordServerId.new!(discord_server_id),
+          @reader,
+          {:newer_than, EventId.new!(cursor)},
+          limit
+        )
+
+      assert summary(page) == expected
+    end
+  end
+
+  defp summary(page),
+    do: %{
+      event_ids: Enum.map(page.events, & &1.id.value),
+      has_older: page.has_older,
+      has_newer: page.has_newer
+    }
+
+  # EventIds ordered as numbered, oldest first, under a prefix of their
+  # own so no other test stores them. Events drafted one after the other
+  # may share a millisecond, which orders their UUIDv7s at random, so the
+  # tests that need an order give it.
+  defp event_ids(count) do
+    prefix = binary_part(Uniq.UUID.uuid7(), 0, 24)
+
+    for number <- 1..count,
+        do:
+          (prefix <> String.pad_leading(Integer.to_string(number, 16), 12, "0"))
+          |> String.downcase()
+  end
+
+  # An event of the Discord server drafted by @drafter: a draft, private
+  # to them, published, deleted after its publishing, or published in
+  # another Discord server.
+  defp store!(:draft, discord_server_id, event_id) do
+    {event, event_drafted} = draft(event_id, discord_server_id)
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+    event
+  end
+
+  defp store!(:published, discord_server_id, event_id) do
+    {published, event_published} = published!(event_id, discord_server_id)
+    :ok = EctoEventRepository.publish(published, [event_published])
+    published
+  end
+
+  defp store!(:deleted, discord_server_id, event_id) do
+    published = store!(:published, discord_server_id, event_id)
+
+    {1, nil} =
+      Repo.delete_all(from request in DraftRequestRecord, where: request.event_id == ^event_id)
+
+    {1, nil} = Repo.delete_all(from event in EventRecord, where: event.id == ^event_id)
+    published
+  end
+
+  defp store!(:elsewhere, _discord_server_id, event_id),
+    do: store!(:published, unique_snowflake(), event_id)
+
+  defp received_queries do
+    receive do
+      {:query, sql, params} -> [{sql, params} | received_queries()]
+    after
+      0 -> []
+    end
+  end
+
+  # A read is told apart from any other statement, as a transaction's
+  # begin or commit, by its verb alone.
+  defp statement({"SELECT " <> _read, _params}), do: "SELECT"
+  defp statement({sql, _params}), do: sql
+
+  defp read?(query), do: statement(query) == "SELECT"
+
+  defp page(:first, _cursor), do: :first
+  defp page(towards, cursor), do: {towards, cursor}
+
   @doc false
   # Forwards to the test the SQL of the queries its own process runs, not
   # those of the tests running beside it.
@@ -395,7 +821,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert {length(Enum.uniq(ids)), Enum.all?(ids, &match?(%EventId{}, &1))} == {count, true}
   end
 
-  defp draft(event_id) do
+  defp draft(event_id, discord_server_id \\ "1100000000000000001") do
     schedule = %Schedule{
       starts_at: ~U[2027-06-12 16:00:00Z],
       time_zone: TimeZone.new!("Europe/Paris"),
@@ -404,7 +830,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
     Event.draft(
       EventId.new!(event_id),
-      DiscordServerId.new!("1100000000000000001"),
+      DiscordServerId.new!(discord_server_id),
       @drafter,
       Title.new!("Picnic by the lake"),
       Description.new!("Bring something to share."),
@@ -415,8 +841,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   # A draft added, then published in @forum_channel_id, as the use case
   # hands it to the repository: not stored as published yet.
-  defp published!(event_id) do
-    {event, event_drafted} = draft(event_id)
+  defp published!(event_id, discord_server_id \\ "1100000000000000001") do
+    {event, event_drafted} = draft(event_id, discord_server_id)
     :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
     {:ok, published, event_published} = Event.publish(event, @forum_channel_id, @now)
     {published, event_published}

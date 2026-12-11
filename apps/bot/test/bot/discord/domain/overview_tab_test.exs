@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Domain.OverviewTabTest do
   use ExUnit.Case, async: true
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.OverviewTab
@@ -13,7 +14,9 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
   # Paris is on UTC+1 in December. The roster lists the viewer too, in
   # the order its participants joined.
-  test "shows the event's title, when, duration, place, who is Going, who is Interested and the viewer's status" do
+  test "shows the event's title, when, duration, place, who is Going, who is Interested and the viewer's status, with Refresh" do
+    {:ok, refresh_button_id} = ButtonId.new(OverviewTab.refresh_action(), @event_id)
+
     roster = [
       participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "80351110224678913", "interested"),
       participant(@viewer_person_id, @viewer_discord_user_id, "interested")
@@ -34,7 +37,8 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
         %{name: "Interested (2)", value: "<@80351110224678913>, <@80351110224678912>"},
         %{name: "Your status", value: "Interested"}
       ],
-      footer: "Overview"
+      footer: "Overview",
+      controls: [%{label: "Refresh", button_id: refresh_button_id}]
     }
 
     card = OverviewTab.card(view(%{roster: roster}))
@@ -234,6 +238,22 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     parts = [card.title, card.footer] ++ Enum.flat_map(card.fields, &[&1.name, &1.value])
 
     assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
+  end
+
+  # The tab is a private card, a snapshot, so it offers Refresh, which
+  # reads the view again and redraws it in place, on every status: a
+  # cancelled event's view is still readable. The custom ID is posted on
+  # the tab and kept by Discord, so this pins it.
+  for status <-
+        ~w(draft gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
+    test "offers Refresh, refresh_event_view:<event_id>, while the event is #{status}" do
+      {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
+      expected_controls = [%{label: "Refresh", button_id: refresh_button_id}]
+
+      card = OverviewTab.card(view(%{event: %{event() | status: unquote(status)}}))
+
+      assert card.controls == expected_controls
+    end
   end
 
   defp participant(person_id, discord_user_id, status) do

@@ -17,8 +17,9 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   The command table holds one `Bot.Discord.Infrastructure.CommandHandler`
   per command, `Bot.Discord.Infrastructure.PingCommand` for `/ping`,
-  `Bot.Discord.Infrastructure.SetupCommand` for `/setup` and
-  `Bot.Discord.Infrastructure.EventCommand` for `/event`, checked once the
+  `Bot.Discord.Infrastructure.SetupCommand` for `/setup`,
+  `Bot.Discord.Infrastructure.EventCommand` for `/event` and
+  `Bot.Discord.Infrastructure.EventsCommand` for `/events`, checked once the
   consumer is compiled. A slash command is run through its handler, looked up
   by the command's name, and for a command with subcommands by a subcommand
   its definition declares too (`Bot.Discord.Infrastructure.CommandInvocation`),
@@ -27,14 +28,23 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   handler, such as one an older version left registered, is logged as a
   warning and otherwise ignored, and so is a subcommand no handler declares,
   such as one a newer version registered: during a rolling deploy both
-  bots get every interaction, and the newer one answers it. A button click
+  bots get every interaction, and the newer one answers it. An
+  autocomplete of a command's option goes to the handler of that command,
+  found the same way, through
+  `Bot.Discord.Infrastructure.InteractionHandling.run_autocomplete/3`,
+  which answers it with the handler's choices, resolving no Person, when
+  that handler implements `autocomplete/1` and its definition marks the
+  focused option for it; any other, such as one a newer version marked,
+  is logged as a warning and left unanswered, as a command with no
+  handler is. A button click
   goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its
   custom ID alone, and a form's submission to
   `Bot.Discord.Infrastructure.ModalRouter`, which routes it by the form's
-  custom ID the same way. Any other interaction, a select menu's included,
-  is ignored. A refused Discord call is logged, never raised.
+  custom ID the same way, and a pick in a dropdown (a string select) to
+  `Bot.Discord.Infrastructure.SelectRouter`, which routes it by the
+  dropdown's custom ID the same way. Any other interaction is ignored. A refused Discord call is logged, never raised.
 
-  Every command, click and form submission it hands on runs inside
+  Every command, autocomplete, click, form submission and pick it hands on runs inside
   `Bot.Discord.Infrastructure.InteractionLog`, which logs how it ended,
   an unhandled command included (`{:not_acknowledged, :no_handler}`).
 
@@ -50,10 +60,12 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.CommandInvocation
   alias Bot.Discord.Infrastructure.EventCommand
+  alias Bot.Discord.Infrastructure.EventsCommand
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionLog
   alias Bot.Discord.Infrastructure.ModalRouter
   alias Bot.Discord.Infrastructure.PingCommand
+  alias Bot.Discord.Infrastructure.SelectRouter
   alias Bot.Discord.Infrastructure.SetupCommand
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
@@ -61,12 +73,14 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Nostrum.Struct.User
 
   # Discord's interaction types for a slash command, a message component
-  # and a form's submission, and the component type of a button. Other
-  # components, such as select menus, are not routed yet, so they fall
-  # through to Nostrum's catch-all, which ignores them.
+  # and a form's submission, and the component types of a button and a
+  # string select. Other components are not routed, so they fall through
+  # to Nostrum's catch-all, which ignores them.
   @application_command 2
   @message_component 3
   @button 2
+  @string_select 3
+  @application_command_autocomplete 4
   @modal_submit 5
 
   # Each slash command's handler. The bot registers exactly these commands,
@@ -78,7 +92,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # compiled, which, unlike a check in the module body, does not make the
   # consumer recompile whenever a handler or what it calls changes. The
   # definitions are read at runtime for the same reason.
-  @command_handlers [PingCommand, SetupCommand, EventCommand]
+  @command_handlers [PingCommand, SetupCommand, EventCommand, EventsCommand]
 
   @after_verify __MODULE__
 
@@ -128,12 +142,36 @@ defmodule Bot.Discord.Infrastructure.Consumer do
     end)
   end
 
+  # An autocomplete goes to the handler of the command it is for, found as
+  # a command's is, which answers it with its choices.
+  def handle_event(
+        {:INTERACTION_CREATE,
+         %Interaction{type: @application_command_autocomplete, data: %{name: name}} =
+           interaction, _ws_state}
+      ) do
+    InteractionLog.run(interaction, fn ->
+      focused = CommandInvocation.focused_option(interaction.data)
+
+      case Enum.find(@command_handlers, &suggests?(&1, interaction.data, focused)) do
+        nil -> log_unhandled_autocomplete(interaction, focused)
+        handler -> InteractionHandling.run_autocomplete(handler, interaction, name)
+      end
+    end)
+  end
+
   def handle_event(
         {:INTERACTION_CREATE,
          %Interaction{type: @message_component, data: %{component_type: @button}} = interaction,
          _ws_state}
       ),
       do: InteractionLog.run(interaction, fn -> ButtonRouter.route(interaction) end)
+
+  def handle_event(
+        {:INTERACTION_CREATE,
+         %Interaction{type: @message_component, data: %{component_type: @string_select}} =
+           interaction, _ws_state}
+      ),
+      do: InteractionLog.run(interaction, fn -> SelectRouter.route(interaction) end)
 
   def handle_event(
         {:INTERACTION_CREATE, %Interaction{type: @modal_submit} = interaction, _ws_state}
@@ -157,6 +195,38 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
     for %{type: ^subcommand_type, name: name} <- Map.get(definition, :options, []), do: name
   end
+
+  # A handler suggests for an option its definition marks for autocomplete,
+  # in a command and subcommand it takes, and only when it answers
+  # autocompletes at all: a newer version may have marked one this
+  # version does not suggest for.
+  defp suggests?(handler, data, focused) do
+    definition = handler.definition()
+
+    # The table walk test already fails for a marked option whose handler
+    # cannot answer, so the last check, function_exported?, guards a build
+    # that skipped it.
+    handles?(definition, data) and focused != nil and
+      CommandInvocation.autocompletes?(definition, focused) and
+      function_exported?(Code.ensure_loaded!(handler), :autocomplete, 1)
+  end
+
+  # Left to a newer version, as a command with no handler is. It names the
+  # option by its name, never what the member typed in it.
+  defp log_unhandled_autocomplete(interaction, focused) do
+    command = CommandInvocation.logged_name(interaction.data)
+    option = focused |> option_name() |> inspect(printable_limit: 32, limit: 10)
+
+    Logger.warning(
+      "The autocomplete interaction #{interaction.id} is ignored: the bot suggests nothing " <>
+        "for the option #{option} of the command #{command}."
+    )
+
+    {:not_acknowledged, :no_handler}
+  end
+
+  defp option_name({_path, name}), do: name
+  defp option_name(nil = _none_focused), do: nil
 
   # A command the bot no longer registers, such as one an older version
   # left registered, still reaches it, and so does a subcommand a newer

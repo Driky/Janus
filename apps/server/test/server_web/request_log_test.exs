@@ -54,6 +54,21 @@ defmodule ServerWeb.RequestLogTest do
     assert log =~ expected_tag
   end
 
+  # The name is what a member typed, on each keystroke of an autocomplete:
+  # no line carries it, the request's parameters and the query's included,
+  # even at debug, the level of both lines, which development logs at.
+  test "logs no line holding the name findEventsByName is asked for, even at debug", %{conn: conn} do
+    name = "secret plans"
+    path = ~p"/api/persons/discord/80351110224678912/discord-servers/1100000000000000001/events"
+    Logger.configure(level: :debug)
+
+    conn = put_api_token(conn, :bot)
+
+    log = capture_log([level: :debug], fn -> get(conn, path, name: name) end)
+
+    assert {log =~ "GET " <> path, log =~ name} == {true, false}
+  end
+
   # At info, not warning: the public host gets internet scanners, which would
   # bury real warnings, and a misconfigured client of our own already logs a
   # warning of its own.

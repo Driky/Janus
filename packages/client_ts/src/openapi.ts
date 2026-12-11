@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+  "/api/discord-servers/{discord_server_id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the events of a Discord server as the acting Person may see them, a page at a time
+     * @description Both clients may call it: the bot for the Person its interaction resolved (/events), the web app for the Person of its signed-in session. It answers at most 25 events, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the acting Person organizes; each with the Person's own status in it. Without older_than or newer_than it answers the first page.
+     */
+    get: operations["listEvents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/discord-servers/{discord_server_id}/forum-channel": {
     parameters: {
       query?: never;
@@ -194,7 +214,7 @@ export interface paths {
     put?: never;
     /**
      * Cancel an event before it took place, so that everyone knows it is off
-     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did.
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did. A cancel given only while the event is a draft (only_while_draft), as the bot sends for the confirmation it drew for a draft, is refused once the event was published, recording nothing, even when the publish commits while the cancel runs.
      */
     post: operations["cancelEvent"];
     delete?: never;
@@ -340,6 +360,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/persons/discord/{discord_user_id}/discord-servers/{discord_server_id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find the events of a Discord server whose title contains a name, as a Discord member may see them
+     * @description Only the bot may call it: it names Discord IDs. The bot suggests the events it answers as a member types an event's name in /event view, an autocomplete Discord sends on each keystroke and takes an answer to within 3 seconds, before and without the member's Person being resolved: it registers nobody. It answers at most 25 events, as Discord takes at most 25 suggestions, newest drafted first, by the visibility getEvent applies: every published event, whatever its status, and the drafts, cancelled ones included, the member's Person organizes; a Discord user with no Person yet sees published events only.
+     */
+    get: operations["findEventsByName"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/persons/discord/{discord_user_id}/events/{event_id}/draft-again-defaults": {
     parameters: {
       query?: never;
@@ -453,10 +493,10 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description already_took_place: the event took place, is settling up or done, and Cancelled is reachable only before Took place.
+         * @description already_took_place: the event took place, is settling up or done, and Cancelled is reachable only before Took place. no_longer_a_draft: the cancel was given only while the event is a draft (only_while_draft), and it was published since.
          * @enum {string}
          */
-        reason: "already_took_place";
+        reason: "already_took_place" | "no_longer_a_draft";
       };
     };
     /**
@@ -469,6 +509,8 @@ export interface components {
        * @description The internal ID of the Person cancelling the event (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
        */
       acting_person_id: string;
+      /** @description Whether the cancel was consented to only while the event is a draft, private to its organizers, as on the bot's confirmation drawn for a draft: true refuses it, recording nothing, once the event was published (409, reason no_longer_a_draft), since cancelling it would then be public. An event cancelled already is still answered as it is. False, or left out, cancels the event whatever its status before Took place. */
+      only_while_draft?: boolean;
     };
     /**
      * ConfirmAttendanceConflict
@@ -842,6 +884,55 @@ export interface components {
       /** @description The event's forum post, a thread of the forum channel, as a snowflake's decimal string, or null until the bot records the post it created. */
       post_id: string | null;
     } | null;
+    /**
+     * EventListEntry
+     * @description One event of an event list, as the Person who reads the list may see it: what a client needs to name the event, place it in time and say where the Person stands in it, and to open it (getPersonalEventView, by its event_id). Lighter than the Event, it carries no organizers, roster or counts.
+     */
+    EventListEntry: {
+      /**
+       * Format: uuid
+       * @description The event's internal ID (EventId), a UUIDv7.
+       */
+      event_id: string;
+      /**
+       * @description How the event starts, as the Event's mode says.
+       * @enum {string}
+       */
+      mode: "fixed_date" | "call_for_interest";
+      /**
+       * @description The reading Person's own Participation status in the event, or null while they have no participation in it, or no Person yet. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.
+       * @enum {string|null}
+       */
+      participation_status: "interested" | null;
+      schedule: components["schemas"]["EventSchedule"];
+      /**
+       * @description Where the event is in its lifecycle, as the Event's status says.
+       * @enum {string}
+       */
+      status:
+        | "draft"
+        | "gauging_interest"
+        | "picking_a_date"
+        | "scheduled"
+        | "took_place"
+        | "settling_up"
+        | "done"
+        | "cancelled";
+      /** @description The event's title, also the title of its forum post. */
+      title: string;
+    };
+    /**
+     * EventListPage
+     * @description One page of the event list of a Discord server, as the Person who reads it may see it: at most 25 events, newest drafted first (by EventId, a UUIDv7), and whether events they may see lie beyond the page on either side, which a client pages to with older_than (the page's last event_id) or newer_than (its first).
+     */
+    EventListPage: {
+      /** @description At most 25 events, newest drafted first, each with the reader's own status in it. Empty when the Discord server has no event the reader may see on this side of the page asked for. */
+      events: components["schemas"]["EventListEntry"][];
+      /** @description Whether events the reader may see were drafted after this page's. */
+      has_newer: boolean;
+      /** @description Whether events the reader may see were drafted before this page's. */
+      has_older: boolean;
+    };
     /**
      * EventOrganizer
      * @description A Person who organizes an event, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.
@@ -1384,6 +1475,65 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  listEvents: {
+    parameters: {
+      query: {
+        /** @description The internal ID of the Person who reads the list (PersonId, never a Discord ID). */
+        acting_person_id: string;
+        /** @description An EventId, the last of the page the client shows: the page answered is the 25 events drafted right before it, still newest first. Not with newer_than. */
+        older_than?: string;
+        /** @description An EventId, the first of the page the client shows: the page answered is the 25 events drafted right after it, still newest first. Not with older_than. */
+        newer_than?: string;
+      };
+      header?: never;
+      path: {
+        /** @description The Discord server whose events are listed: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+        discord_server_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of the events, newest drafted first, each with the acting Person's own status in it, and whether events lie beyond it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EventListPage"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The Discord server ID is not a snowflake, the acting Person ID is not a UUID, a cursor is not an EventId (a UUIDv7 in lowercase), the acting Person ID is missing, the acting Person does not exist, or both older_than and newer_than are given */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
   setForumChannel: {
     parameters: {
       query?: never;
@@ -2325,7 +2475,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place) */
+      /** @description The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place), or the cancel was given only while the event is a draft and it was published since (reason no_longer_a_draft). The reasons are checked in that order */
       409: {
         headers: {
           [name: string]: unknown;
@@ -2972,6 +3122,72 @@ export interface operations {
         };
       };
       /** @description The body is not the request described here */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  findEventsByName: {
+    parameters: {
+      query?: {
+        /** @description What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. At most 100 characters, as a title holds, and no NUL character, which no title holds. The server counts the 100 in graphemes, as it counts a title, while JSON Schema counts code points, which are never fewer, so a client that keeps within 100 code points is always accepted. */
+        name?: string;
+      };
+      header?: never;
+      path: {
+        /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+        discord_user_id: string;
+        /** @description The Discord server the member types in, whose events are found: a snowflake, as its decimal string with no leading zero. */
+        discord_server_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description At most 25 events, newest drafted first, each with the member's own status in it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EventListEntry"][];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The client is not the bot, which alone may name Discord members */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The Discord user ID or the Discord server ID is not a snowflake, or the name is longer than 100 characters or holds a NUL character */
       422: {
         headers: {
           [name: string]: unknown;

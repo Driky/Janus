@@ -43,6 +43,7 @@ defmodule Server.DataCase do
   """
   def setup_sandbox(tags) do
     pid = Sandbox.start_owner!(Server.Repo, shared: not tags[:async])
+
     on_exit(fn -> Sandbox.stop_owner(pid) end)
   end
 

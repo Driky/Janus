@@ -21,9 +21,9 @@ defmodule ServerWeb.Schemas.CancelEventConflict do
             detail: %Schema{type: :string, description: "Why, in words."},
             reason: %Schema{
               type: :string,
-              enum: ["already_took_place"],
+              enum: ["already_took_place", "no_longer_a_draft"],
               description:
-                "already_took_place: the event took place, is settling up or done, and Cancelled is reachable only before Took place."
+                "already_took_place: the event took place, is settling up or done, and Cancelled is reachable only before Took place. no_longer_a_draft: the cancel was given only while the event is a draft (only_while_draft), and it was published since."
             }
           },
           required: [:detail, :reason],

@@ -55,6 +55,36 @@ defmodule Bot.Discord.Domain.DiscordText do
   @spec escape_markdown(String.t()) :: String.t()
   def escape_markdown(text), do: Regex.replace(@markdown_characters, text, "\\\\\\0")
 
+  @doc """
+  `text` escaped as `escape_markdown/1` escapes it, within `max`
+  characters: as it is when it fits, else the escape of its longest start
+  of whole graphemes that fits with an ellipsis after it, the whitespace
+  the cut may leave at its end dropped. The cut falls between graphemes
+  of `text`, so never between a backslash and the character it escapes.
+  """
+  @spec escape_markdown_within(String.t(), pos_integer()) :: String.t()
+  def escape_markdown_within(text, max) do
+    escaped = escape_markdown(text)
+
+    if character_count(escaped) <= max,
+      do: escaped,
+      else: escaped_start(String.trim_trailing(text), max - 1) <> @ellipsis
+  end
+
+  # The escape of the longest start of whole graphemes of `text` whose
+  # escape fits within `max` characters, its trailing whitespace dropped.
+  defp escaped_start(text, max) do
+    text
+    |> String.graphemes()
+    |> Enum.reduce_while("", fn grapheme, kept ->
+      if character_count(escape_markdown(kept <> grapheme)) <= max,
+        do: {:cont, kept <> grapheme},
+        else: {:halt, kept}
+    end)
+    |> String.trim_trailing()
+    |> escape_markdown()
+  end
+
   @doc "How many characters (code points) Discord counts in `text`."
   @spec character_count(String.t()) :: non_neg_integer()
   def character_count(text), do: text |> String.to_charlist() |> length()

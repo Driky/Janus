@@ -57,6 +57,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.DraftEventSchedule
   alias Janus.Client.Error
   alias Janus.Client.EventForumPost
+  alias Janus.Client.EventListEntry
   alias Janus.Client.EventOrganizer
   alias Janus.Client.EventSchedule
   alias Janus.Client.ForumChannelResponse
@@ -352,6 +353,86 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
+  @impl true
+  def find_events_by_name(user_id, server_id, name),
+    do: find_events_by_name(user_id, server_id, name, @defaults_timeout_ms)
+
+  @doc """
+  Finds events by name like `find_events_by_name/3`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec find_events_by_name(String.t(), String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, [Bot.Discord.Domain.EventListEntry.t()]} | {:error, :unavailable | :rejected}
+  def find_events_by_name(user_id, server_id, name, timeout_ms, client_options \\ []) do
+    options = [name: name] ++ operation_options(timeout_ms, client_options)
+
+    case Operations.find_events_by_name(user_id, server_id, options) do
+      {:ok, entries} ->
+        {:ok, Enum.map(entries, &to_event_list_entry/1)}
+
+      # The name is what the member typed: the line names the Discord
+      # server and the user only.
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Finding the events by name of Discord server #{server_id} for Discord user " <>
+              user_id,
+          response: "EventListEntry list"
+        }
+
+        Logger.warning(
+          failure_line(call, options[:base_url], without_arguments(error), timeout_ms)
+        )
+
+        {:error, if(may_pass?(reason), do: :unavailable, else: :rejected)}
+    end
+  end
+
+  @impl true
+  def list_events(server_id, person_id, page),
+    do: list_events(server_id, person_id, page, @timeout_ms)
+
+  @doc """
+  Reads a page of a Discord server's events like `list_events/3`, giving
+  up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`.
+  """
+  @spec list_events(
+          String.t(),
+          String.t(),
+          Server.event_list_page(),
+          pos_integer(),
+          keyword()
+        ) :: {:ok, Bot.Discord.Domain.EventListPage.t()} | {:error, :unavailable | :rejected}
+  def list_events(server_id, person_id, page, timeout_ms, client_options \\ []) do
+    options =
+      [acting_person_id: person_id] ++
+        cursor(page) ++ operation_options(timeout_ms, client_options)
+
+    case Operations.list_events(server_id, options) do
+      {:ok, page} ->
+        {:ok,
+         %Bot.Discord.Domain.EventListPage{
+           entries: Enum.map(page.events, &to_event_list_entry/1),
+           has_older: page.has_older,
+           has_newer: page.has_newer
+         }}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Listing the events of Discord server #{server_id} for Person #{person_id}",
+          response: "EventListPage"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, if(may_pass?(reason), do: :unavailable, else: :rejected)}
+    end
+  end
+
+  # The page's cursor, as listEvents takes it: none for the first page.
+  defp cursor(:first), do: []
+  defp cursor({side, event_id}) when side in [:older_than, :newer_than], do: [{side, event_id}]
+
   defp reader(nil), do: "for a reader acting for no Person"
   defp reader(person_id), do: "for Person #{person_id}"
 
@@ -409,7 +490,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           {:ok, Event.t()} | {:error, Server.cancel_failure()}
   def cancel_event(event_id, request, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
-    body = %CancelEventRequest{acting_person_id: request.person_id}
+
+    body = %CancelEventRequest{
+      acting_person_id: request.person_id,
+      only_while_draft: Map.get(request, :only_while_draft)
+    }
 
     case Operations.cancel_event(event_id, body, options) do
       {:ok, event} ->
@@ -436,6 +521,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
          errors: %{reason: "already_took_place"}
        }),
        do: :already_took_place
+
+  defp cancel_failure({:error_response, 409}, %CancelEventConflict{
+         errors: %{reason: "no_longer_a_draft"}
+       }),
+       do: :no_longer_a_draft
 
   defp cancel_failure(reason, _details), do: read_failure(reason)
 
@@ -735,6 +825,23 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       going_count: event.participation_counts.going,
       declined_count: event.participation_counts.declined,
       frozen: event.frozen
+    }
+  end
+
+  # A crashed request's details are the crash formatted with its
+  # arguments, the query holding the name among them: the line says it
+  # crashed and nothing more.
+  defp without_arguments(%Error{reason: :request_crashed} = error), do: %{error | details: nil}
+  defp without_arguments(error), do: error
+
+  defp to_event_list_entry(%EventListEntry{} = entry) do
+    %Bot.Discord.Domain.EventListEntry{
+      event_id: entry.event_id,
+      title: entry.title,
+      status: entry.status,
+      mode: to_mode(entry.mode),
+      schedule: to_schedule(entry.schedule),
+      participation_status: entry.participation_status
     }
   end
 
@@ -1056,6 +1163,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp cause(_call, %Error{reason: :unreachable, details: exception}, _timeout_ms),
     do: "the server is unreachable (#{Exception.message(exception)})"
+
+  defp cause(_call, %Error{reason: :request_crashed, details: nil}, _timeout_ms),
+    do: "the request crashed"
 
   defp cause(_call, %Error{reason: :request_crashed, details: details}, _timeout_ms),
     do: "the request crashed: #{details}"

@@ -29,17 +29,33 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   commits in between, a published event, cancelled, with the forum
   channel the publish fixed, which every reader sees and whose post the
   bot draws, never the draft as it read it.
+
+  A cancel given only while a draft (`only_while_draft`), the one an
+  organizer confirmed while the event was private, is also refused,
+  recording nothing, once the event was published (`:no_longer_a_draft`),
+  checked last: cancelling it would be public, which they never agreed
+  to. The repository then stores it only while the stored event is still
+  a draft, so a publish that commits between the read and the write
+  leaves it refused as well, never a published event cancelled.
   """
 
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
 
-  @typedoc "The event to cancel, and the acting Person."
-  @type input :: %{event_id: String.t(), acting_person_id: String.t()}
+  @typedoc """
+  The event to cancel, and the acting Person, and, optionally, whether
+  the cancel was consented to only while the event is a draft
+  (`only_while_draft`, false when left out).
+  """
+  @type input :: %{
+          required(:event_id) => String.t(),
+          required(:acting_person_id) => String.t(),
+          optional(:only_while_draft) => boolean()
+        }
 
   @typedoc "Why a cancel was refused."
-  @type error :: :not_found | :not_an_organizer | :already_took_place
+  @type error :: :not_found | :not_an_organizer | :already_took_place | :no_longer_a_draft
 
   @doc """
   Runs the use case with `events`, an implementation of
@@ -48,22 +64,23 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   @spec run(module(), input()) :: {:ok, Event.t()} | {:error, error()}
   def run(events, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
+    options = [only_while_draft: Map.get(input, :only_while_draft, false)]
 
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
-         {:ok, cancelled, recorded} <- Event.cancel(event, acting_person_id) do
-      store(events, cancelled, recorded, acting_person_id)
+         {:ok, cancelled, recorded} <- Event.cancel(event, acting_person_id, options) do
+      store(events, cancelled, recorded, acting_person_id, options)
     end
   end
 
   # An event cancelled already records nothing, and nothing changes.
-  defp store(_events, cancelled, [], _acting_person_id), do: {:ok, cancelled}
+  defp store(_events, cancelled, [], _acting_person_id, _options), do: {:ok, cancelled}
 
-  defp store(events, cancelled, recorded, acting_person_id) do
-    case events.cancel(cancelled, recorded) do
+  defp store(events, cancelled, recorded, acting_person_id, options) do
+    case events.cancel(cancelled, recorded, options) do
       {:ok, stored} -> {:ok, stored}
-      {:error, :not_cancellable} -> as_it_is(events, cancelled.id, acting_person_id)
+      {:error, :not_cancellable} -> as_it_is(events, cancelled.id, acting_person_id, options)
     end
   end
 
@@ -76,10 +93,10 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   # records nothing or is refused. Events are never deleted, so it is
   # found; a repository that answered it missing would find no event to
   # cancel either.
-  defp as_it_is(events, event_id, acting_person_id) do
+  defp as_it_is(events, event_id, acting_person_id, options) do
     case events.fetch(event_id) do
       {:ok, event} ->
-        case Event.cancel(event, acting_person_id) do
+        case Event.cancel(event, acting_person_id, options) do
           {:ok, as_it_is, []} -> {:ok, as_it_is}
           {:error, reason} -> {:error, reason}
         end

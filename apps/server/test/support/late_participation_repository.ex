@@ -35,6 +35,9 @@ defmodule Server.EventPlanning.LateParticipationRepository do
   defdelegate fetch(event_id, person_id), to: EctoParticipationRepository
 
   @impl true
+  defdelegate of_person(person_id, event_ids), to: EctoParticipationRepository
+
+  @impl true
   defdelegate roster(event_id), to: EctoParticipationRepository
 
   @impl true

@@ -334,6 +334,36 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # A draft's organizer consented to cancel it while it was private: once
+  # published since, cancelling it would be public, which they never
+  # agreed to.
+  for status <- [:gauging_interest, :picking_a_date, :scheduled] do
+    test "refuses a cancel given only while a draft once the event is #{status}" do
+      {event, _event_drafted} = draft()
+      published = %{event | status: unquote(status)}
+
+      assert Event.cancel(published, @drafter, only_while_draft: true) ==
+               {:error, :no_longer_a_draft}
+    end
+  end
+
+  test "cancels a draft for one of its organizers when the cancel is given only while a draft" do
+    {draft, _event_drafted} = draft()
+
+    {:ok, cancelled, _recorded} = Event.cancel(draft, @drafter, only_while_draft: true)
+
+    assert cancelled.status == :cancelled
+  end
+
+  # A retried click on a draft's confirmation, or another organizer's
+  # cancel first: the event is off already, whatever it was when asked.
+  test "answers a cancel given only while a draft of an event cancelled already with it as it is, recording nothing" do
+    {event, _event_drafted} = draft()
+    cancelled = %{event | status: :cancelled}
+
+    assert Event.cancel(cancelled, @drafter, only_while_draft: true) == {:ok, cancelled, []}
+  end
+
   # A retried click, or two clicks racing: the event is off already.
   test "answers a cancel of an event cancelled already with the event as it is, recording nothing" do
     {event, _event_drafted} = draft()

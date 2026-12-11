@@ -7,6 +7,8 @@ defmodule Bot.Discord.Application.Server do
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventListEntry
+  alias Bot.Discord.Domain.EventListPage
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.PersonalEventView
 
@@ -114,6 +116,44 @@ defmodule Bot.Discord.Application.Server do
   @callback get_personal_event_view(event_id :: String.t(), person_id :: String.t()) ::
               {:ok, PersonalEventView.t()} | {:error, read_failure()}
 
+  @doc """
+  Finds at most 25 events of the Discord server `server_id` whose title
+  contains `name`, as the Discord user `user_id` may see them, newest
+  drafted first, each with their own participation status in it. The
+  server registers nobody for it, so it can come before the Person is
+  resolved, on each keystroke of an autocomplete. The implementation waits
+  briefly, since Discord takes the suggestions within its 3 seconds.
+  Returns the entries, or a coarse reason, the implementation having
+  logged the whole cause, never the name.
+  """
+  @callback find_events_by_name(
+              user_id :: String.t(),
+              server_id :: String.t(),
+              name :: String.t()
+            ) :: {:ok, [EventListEntry.t()]} | {:error, :unavailable | :rejected}
+
+  @typedoc """
+  Which page of a Discord server's events to read, newest drafted first:
+  the first, or the events drafted right before the event with the ID
+  (`{:older_than, event_id}`, the page an Older button carries the oldest
+  event of) or right after it (`{:newer_than, event_id}`, a Newer
+  button's newest).
+  """
+  @type event_list_page :: :first | {:older_than, String.t()} | {:newer_than, String.t()}
+
+  @doc """
+  Reads the page `page` of the events of the Discord server `server_id`
+  as the Person `person_id` may see them: at most 25, newest drafted
+  first, each with their own participation status in it, and whether
+  events lie beyond the page on either side. Returns the page, or a
+  coarse reason, the implementation having logged the whole cause.
+  """
+  @callback list_events(
+              server_id :: String.t(),
+              person_id :: String.t(),
+              page :: event_list_page()
+            ) :: {:ok, EventListPage.t()} | {:error, :unavailable | :rejected}
+
   @typedoc """
   Who publishes: the acting Person. Only the event's organizers publish
   it, whatever their role in its Discord server, so the Discord server
@@ -150,20 +190,32 @@ defmodule Bot.Discord.Application.Server do
   @typedoc """
   Who cancels: the acting Person. Only the event's organizers cancel it,
   whatever their role in its Discord server, so the Discord server the
-  member acts in does not go with it.
+  member acts in does not go with it. With `only_while_draft: true`, the
+  cancel an organizer confirmed while the event was a draft, the server
+  cancels it only while it still is one.
   """
-  @type cancel_request :: %{person_id: String.t()}
+  @type cancel_request :: %{
+          required(:person_id) => String.t(),
+          optional(:only_while_draft) => boolean()
+        }
 
   @typedoc """
   Why the server did not cancel: no event the Person may see
   (`:not_found`); the Person does not organize the event
   (`:not_an_organizer`); the event took place, is settling up or done
-  (`:already_took_place`); the server could not be reached, timed out,
-  failed, gave up waiting for the request or limited the bot's rate
-  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  (`:already_took_place`); the cancel was given only while a draft and
+  the event was published since (`:no_longer_a_draft`); the server could
+  not be reached, timed out, failed, gave up waiting for the request or
+  limited the bot's rate (`:unavailable`); or it refused the request
+  otherwise (`:rejected`).
   """
   @type cancel_failure ::
-          :not_found | :not_an_organizer | :already_took_place | :unavailable | :rejected
+          :not_found
+          | :not_an_organizer
+          | :already_took_place
+          | :no_longer_a_draft
+          | :unavailable
+          | :rejected
 
   @doc """
   Cancels the event `event_id`, before it took place: it is off. An event
