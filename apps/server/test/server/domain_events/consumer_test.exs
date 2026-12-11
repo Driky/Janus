@@ -421,6 +421,45 @@ defmodule Server.DomainEvents.ConsumerTest do
       assert {outcome, log =~ expected_line} == {:database_away, true}
     end
 
+    # A missing table or grant is no database away: the same report fails
+    # the same way until someone fixes it, so it is an error.
+    test "logs an error when the report of a replay's outcome fails otherwise, and ends the catch-up with the failure" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      payload = %{"notebook" => notebook, "body" => "Bring the tent"}
+      {:ok, :recorded, [parked]} = record_sent(payload)
+      position = Position.of(parked)
+
+      failure = %Postgrex.Error{
+        postgres: %{
+          code: :undefined_table,
+          pg_code: "42P01",
+          message: ~s|relation "domain_events.parked_stream_messages" does not exist|
+        }
+      }
+
+      :ok = ReportReplayFails.fail_with(failure)
+
+      expected_line =
+        "[error] consumer #{consumer} handed the replay at position " <>
+          "#{Position.to_string(position)} to its handler but could not report how it " <>
+          "went, so it stays replaying with no outcome until a Janus admin asks for it " <>
+          "again: ** (Postgrex.Error) undefined_table\n"
+
+      {_parked, _log} =
+        with_log(fn ->
+          for _crash <- 1..3, do: StreamCrashes.report(consumer, position, "an earlier crash")
+          ParkedStreamMessages.replay(consumer, position, "ada", wake: false)
+        end)
+
+      {outcome, log} =
+        with_log(fn ->
+          Consumer.catch_up(consumer, ConsumerSpy, parked_stream_messages: ReportReplayFails)
+        end)
+
+      assert {outcome, log =~ expected_line} == {:failed, true}
+    end
+
     # A missing table or grant fails every read the same way: the consumer
     # says so as an error and lives on, rather than crash its process,
     # which would only restart it to fail the same way. Postgres's error
