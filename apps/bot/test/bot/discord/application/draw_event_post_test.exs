@@ -626,6 +626,47 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert_received :closed_and_locked
   end
 
+  # The run reopened a cancelled event's post to redraw it, and Discord
+  # refused a step of the redraw for good: the run fails with that step,
+  # but the post must not stay open.
+  for {label, card_answer, retag_answer, expected_failure} <- [
+        {"the status card's edit", {:error, :missing_permissions}, :ok,
+         {:edit_status_card, :missing_permissions}},
+        {"the retag", :ok, {:error, :missing_permissions}, {:edit_post, :missing_permissions}}
+      ] do
+    test "closes and locks a cancelled event's post it reopened when Discord refuses #{label}" do
+      cancelled =
+        event(%{
+          status: "cancelled",
+          forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+        })
+
+      closed = %{post(@post_id, @bot_user_id, cancelled.title) | archived?: true, locked?: true}
+      test_pid = self()
+
+      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+      expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+      stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+      expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+      expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+        unquote(card_answer)
+      end)
+
+      stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids ->
+        unquote(retag_answer)
+      end)
+
+      expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+        send(test_pid, :closed_and_locked)
+        :ok
+      end)
+
+      assert DrawEventPost.run(ports(), @event_id) == {:error, unquote(expected_failure)}
+      assert_received :closed_and_locked
+    end
+  end
+
   # An event retitled, or whose status moved on, since the post was drawn.
   for {label, post_title, post_tag_ids} <- [
         {"a title that changed", "Picnic", ["1578694137836731003"]},
