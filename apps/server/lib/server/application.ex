@@ -26,6 +26,7 @@ defmodule Server.Application do
       ] ++
         retention() ++
         took_place_scheduler() ++
+        durable_consumers() ++
         [
           # Start to serve requests, typically the last entry
           ServerWeb.Endpoint
@@ -56,6 +57,25 @@ defmodule Server.Application do
 
     {enabled?, options} = Keyword.pop!(options, :enabled)
     if enabled?, do: [{Server.EventPlanning.Infrastructure.TookPlaceScheduler, options}], else: []
+  end
+
+  # The durable consumers of the outbox that run in the server, each a
+  # process of its own under the name its checkpoint is kept under. The
+  # tests run them themselves.
+  defp durable_consumers do
+    options = Application.fetch_env!(:janus_server, Server.DomainEvents.Consumer)
+    {enabled?, options} = Keyword.pop!(options, :enabled)
+
+    if enabled? do
+      for {consumer, :durable, handler} <- DomainEventHandlers.durable_consumers() do
+        Supervisor.child_spec(
+          {Server.DomainEvents.Consumer, [consumer: consumer, handler: handler] ++ options},
+          id: {Server.DomainEvents.Consumer, consumer}
+        )
+      end
+    else
+      []
+    end
   end
 
   # Tell Phoenix to update the endpoint configuration
