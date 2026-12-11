@@ -12,13 +12,25 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   alias Bot.Discord.Infrastructure.EventPosts
   alias Janus.Client.InterestDeclared
 
+  require Logger
+
   @impl true
   def critical?, do: true
 
   @impl true
   def handle_event(%InterestDeclared{data: %{event_id: event_id, person_id: person_id}}) do
-    {:ok, _outcome} = EventPosts.follow(event_id, person_id)
-    :ok
+    case EventPosts.follow(event_id, person_id) do
+      {:ok, _outcome} ->
+        :ok
+
+      {:error, failure} = failed ->
+        Logger.error(
+          "Making Person #{person_id} follow the forum post of event #{event_id} failed: " <>
+            "#{EventPosts.describe(failure)}. The event is frozen until it succeeds."
+        )
+
+        failed
+    end
   end
 
   def handle_event(_domain_event), do: :ok
