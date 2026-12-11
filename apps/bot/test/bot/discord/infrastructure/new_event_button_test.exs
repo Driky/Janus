@@ -25,16 +25,40 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
     stub_guild_without_admin_rights()
   end
 
-  # Discord opens a form only as the click's first answer (interaction
-  # response type 9), within its 3 seconds, so the zone the server suggests
-  # is read before that, and the Person is resolved only after.
-  test "opens the form to draft an event, its zone prefilled with the one the server suggests, and ends the click done" do
+  # A form cannot say which mode the member wants before it opens, and the
+  # date fields differ by mode: the click answers with the choice, seen
+  # only by the member, whose buttons each open the form of their mode.
+  test "answers the click privately with the choice of the event's mode, Fixed date or Call for interest, and ends it done" do
     interaction = button_interaction(StartHere.new_event_action())
-    time_zone = "America/New_York"
     test_pid = self()
 
-    expect(Bot.ServerMock, :new_event_defaults, fn @user_id, @guild_id ->
-      {:ok, %{time_zone: time_zone, forum_channel?: true}}
+    expected_answer = %{
+      type: 4,
+      data: %{
+        content:
+          "How do you want to start your event? Fixed date: you know when it takes place. " <>
+            "Call for interest: see who would come before you fix the date, with a " <>
+            "tentative date or none.",
+        flags: 64,
+        components: [
+          %{
+            type: 1,
+            components: [
+              %{type: 2, style: 2, label: "Fixed date", custom_id: "draft_event"},
+              %{
+                type: 2,
+                style: 2,
+                label: "Call for interest",
+                custom_id: "draft_call_for_interest"
+              }
+            ]
+          }
+        ]
+      }
+    }
+
+    stub(Bot.ServerMock, :new_event_defaults, fn @user_id, @guild_id ->
+      {:ok, %{time_zone: "America/New_York", forum_channel?: true}}
     end)
 
     expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
@@ -44,8 +68,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
 
     {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
-    assert_received {:answered, %{type: 9, data: %{custom_id: "draft_event"} = form}}
-    assert time_zone_input(form).value == time_zone
+    assert_received {:answered, ^expected_answer}
     assert ended == :done
   end
 
