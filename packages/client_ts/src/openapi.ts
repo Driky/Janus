@@ -340,6 +340,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/persons/{person_id}/discord-account": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the Discord account linked to a Person
+     * @description Domain events and every context but Identity and Access name Persons by PersonId alone; a client that mentions a Person in Discord reads their Discord account here. The bot reads it when a Person declared interest, to make them follow the event's post.
+     */
+    get: operations["getPersonDiscordAccount"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/ping": {
     parameters: {
       query?: never;
@@ -985,6 +1005,14 @@ export interface components {
        * @enum {string}
        */
       status: "interested";
+    };
+    /**
+     * PersonDiscordAccount
+     * @description The Discord account linked to a Person, which a client needs to mention them in Discord: the bot makes a Person who declared interest follow the event's post by mentioning them.
+     */
+    PersonDiscordAccount: {
+      /** @description The Person's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only Person). */
+      discord_user_id: string | null;
     };
     /**
      * PersonalEventView
@@ -2753,6 +2781,49 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  getPersonDiscordAccount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The Person's internal ID (PersonId, never a Discord ID), a UUIDv7. */
+        person_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The Person's Discord account */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonDiscordAccount"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };

@@ -284,6 +284,30 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Read the Discord account linked to a Person
+
+  Domain events and every context but Identity and Access name Persons by PersonId alone; a client that mentions a Person in Discord reads their Discord account here. The bot reads it when a Person declared interest, to make them follow the event's post.
+  """
+  @spec get_person_discord_account(person_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.PersonDiscordAccount.t()} | {:error, Janus.Client.Error.t()}
+  def get_person_discord_account(person_id, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [person_id: person_id],
+      call: {Janus.Client.Operations, :get_person_discord_account},
+      url: "/api/persons/#{person_id}/discord-account",
+      method: :get,
+      response: [
+        {200, {Janus.Client.PersonDiscordAccount, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Read the personal event view of the acting Person for an event
 
   Both clients may call it: the bot for the Person its interaction resolved (the status card's Details button), the web app for the Person of its signed-in session. Unlike getEvent, it is always for a Person, since it gives their own status. The event is found as getEvent finds it: a draft only its organizers see.
