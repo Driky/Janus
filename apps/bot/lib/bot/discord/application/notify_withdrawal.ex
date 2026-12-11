@@ -123,13 +123,18 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
 
   @typedoc """
   How the sweep for duplicates of the notice ended: nothing left but the
-  oldest notice; or, in the post, duplicates Discord refused to delete,
-  each with why, which stay until a moderator deletes them.
+  oldest notice; in the post, duplicates Discord refused to delete, each
+  with why; or the sweep stopped in the post, Discord refusing to list
+  its messages or too little time left to read the next page, with how
+  many pages it read. What it left stays until a moderator deletes it.
   """
   @type sweep ::
           :swept
           | {:duplicates_left, post_id :: String.t(),
              [{message_id :: String.t(), reason :: term()}]}
+          | {:sweep_stopped, post_id :: String.t(),
+             {:read_messages, reason :: term()}
+             | {:search_out_of_time, pages_read :: non_neg_integer()}}
 
   @typedoc """
   How a run ended: the notice is posted, or was posted already for this
@@ -328,7 +333,8 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # every notice of the domain event, and all but the oldest, the lowest
   # snowflake, are deleted, so every run that ends leaves the same one.
   # The notice is posted whatever the sweep meets: a duplicate Discord
-  # refuses to delete is handed to the ports' `swept`, for the caller to
+  # refuses to delete, and a sweep Discord refuses to list for or that
+  # runs out of time, are handed to the ports' `swept`, for the caller to
   # warn of, rather than fail the run, which would freeze the Event for a
   # retry that posts nothing new.
   defp sweep(%{messages: messages, swept: swept} = ports, post_id, bot_user_id, envelope_id) do
@@ -345,8 +351,11 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
 
         swept.(swept(post_id, left))
 
-      _stopped ->
-        :ok
+      {:out_of_time, pages_read} ->
+        swept.({:sweep_stopped, post_id, {:search_out_of_time, pages_read}})
+
+      {:error, refusal} ->
+        swept.({:sweep_stopped, post_id, {:read_messages, refusal}})
     end
   end
 
