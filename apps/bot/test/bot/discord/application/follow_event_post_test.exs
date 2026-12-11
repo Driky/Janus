@@ -46,6 +46,15 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert received_in_order(2) == [{:text_edited, mention}, {:text_edited, cleared}]
   end
 
+  # A draft, or an event no longer there: a reader acting for no Person
+  # sees neither, and it has no post to follow. A domain event replayed
+  # long after it was recorded can find the event gone.
+  test "follows nothing for an event the server does not show a reader acting for no Person" do
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :not_published}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
