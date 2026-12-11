@@ -27,6 +27,7 @@ defmodule Server.EventPlanning.Domain.Participation do
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.InterestDeclared
+  alias Server.EventPlanning.Domain.ParticipationDeclined
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.RosterChanged
 
@@ -34,7 +35,7 @@ defmodule Server.EventPlanning.Domain.Participation do
   Where the participant stands: so far Interested or Going, both on the
   roster.
   """
-  @type status :: :interested | :going
+  @type status :: :interested | :going | :declined
 
   @enforce_keys [:event_id, :person_id, :status]
   defstruct @enforce_keys
@@ -149,4 +150,18 @@ defmodule Server.EventPlanning.Domain.Participation do
          %__MODULE__{event_id: event_id, person_id: person_id, status: :going} = participation
        ),
        do: {:ok, participation, []}
+
+  @doc """
+  Declines the participation of `person_id` in `event`, given their
+  participation in it, nil while they have none: the participation it
+  leaves them with, Declined, and the domain events it records:
+  `ParticipationDeclined` alone for a Person with no participation, who
+  never was on the roster.
+  """
+  @spec decline_participation(Event.t(), PersonId.t(), t() | nil) ::
+          {:ok, t(), [ParticipationDeclined.t()]}
+  def decline_participation(%Event{} = event, %PersonId{} = person_id, nil) do
+    participation = %__MODULE__{event_id: event.id, person_id: person_id, status: :declined}
+    {:ok, participation, [%ParticipationDeclined{event_id: event.id, person_id: person_id}]}
+  end
 end

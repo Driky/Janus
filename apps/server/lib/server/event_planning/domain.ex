@@ -26,6 +26,7 @@ defmodule Server.EventPlanning.Domain do
       IdempotencyKey,
       InterestDeclared,
       Participation,
+      ParticipationDeclined,
       ParticipationRepository,
       PersonId,
       RosterChanged,
