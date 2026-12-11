@@ -364,6 +364,16 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:ok, withdrawn, []}
   end
 
+  # Withdrawing is leaving the roster: a Person who never joined it has
+  # nothing to withdraw from.
+  test "refuses a withdrawal to a Person with no participation as not on the roster" do
+    event = event(:scheduled)
+
+    result = Participation.withdraw_participation(event, @person, nil)
+
+    assert result == {:error, :not_on_roster}
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
