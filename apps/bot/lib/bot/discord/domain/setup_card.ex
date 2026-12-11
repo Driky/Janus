@@ -162,18 +162,30 @@ defmodule Bot.Discord.Domain.SetupCard do
       "#{title} is cancelled: everyone will see it is off. " <>
         "Refresh the setup card to see it."
 
+  @doc """
+  Whether `event` can still be cancelled, as a setup card drawn earlier
+  may offer Cancel event after it moved on: every status before Took
+  place can; one cancelled already cannot (`:already_cancelled`).
+  """
+  @spec cancellable(Event.t()) :: :ok | {:error, :already_cancelled}
+  def cancellable(%Event{status: "cancelled"}), do: {:error, :already_cancelled}
+  def cancellable(%Event{}), do: :ok
+
   @doc "What the organizer is told, privately, when they keep the event after all."
   @spec kept() :: String.t()
   def kept, do: "Nothing changed: the event is not cancelled."
 
   @doc """
   What the member is told, privately, when a confirmed cancel did not
-  cancel the event: only its organizers cancel it (`:not_an_organizer`);
-  it already took place (`:already_took_place`); or as for a refresh.
+  cancel the event, or a click on Cancel event found nothing to confirm:
+  only its organizers cancel it (`:not_an_organizer`); it already took
+  place (`:already_took_place`); it is cancelled already
+  (`:already_cancelled`); or as for a refresh.
   """
   @spec cancel_failure(
           :not_an_organizer
           | :already_took_place
+          | :already_cancelled
           | :unavailable
           | :rejected
           | :crashed
@@ -185,6 +197,9 @@ defmodule Bot.Discord.Domain.SetupCard do
     do:
       "Could not cancel this event: it already took place, and only an event that has " <>
         "not can be cancelled."
+
+  def cancel_failure(:already_cancelled),
+    do: "Could not cancel this event: it is cancelled already."
 
   def cancel_failure(:unavailable),
     do:

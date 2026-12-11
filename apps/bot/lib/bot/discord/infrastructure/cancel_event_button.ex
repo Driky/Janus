@@ -50,7 +50,7 @@ defmodule Bot.Discord.Infrastructure.CancelEventButton do
           {:refused, :not_found}
         )
 
-      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
+      {:error, reason} when reason in [:already_cancelled, :unavailable, :rejected, :crashed] ->
         say_not_cancelled(interaction, reason)
     end
   end
@@ -67,7 +67,8 @@ defmodule Bot.Discord.Infrastructure.CancelEventButton do
   # crash of either still gets the member an answer, and is logged
   # without the arguments its stack frames carry.
   defp confirmation(interaction, event_id, person) do
-    with {:ok, event} <- ReadEvent.run(server(), event_id, person) do
+    with {:ok, event} <- ReadEvent.run(server(), event_id, person),
+         :ok <- SetupCard.cancellable(event) do
       confirmation = SetupCard.cancel_confirmation(event)
 
       {:ok,
