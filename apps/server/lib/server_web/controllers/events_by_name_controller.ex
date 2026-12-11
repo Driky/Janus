@@ -64,15 +64,26 @@ defmodule ServerWeb.EventsByNameController do
   def index(conn, _params) do
     params = conn.private.open_api_spex.params
 
-    {:ok, entries} =
-      Server.EventPlanning.find_events_by_name(%{
-        discord_server_id: params.discord_server_id,
-        acting_person_id: person_id(params.discord_user_id),
-        name: Map.get(params, :name)
-      })
+    with :ok <- valid(:discord_user_id, DiscordUserId.new(params.discord_user_id)),
+         :ok <- valid(:discord_server_id, DiscordServerId.new(params.discord_server_id)) do
+      {:ok, entries} =
+        Server.EventPlanning.find_events_by_name(%{
+          discord_server_id: params.discord_server_id,
+          acting_person_id: person_id(params.discord_user_id),
+          name: Map.get(params, :name)
+        })
 
-    json(conn, Enum.map(entries, &entry_body/1))
+      json(conn, Enum.map(entries, &entry_body/1))
+    else
+      {:error, {:invalid, field, message}} ->
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/#{field}", message: message}])
+    end
   end
+
+  # The spec's snowflake pattern ends with `$`, which lets one trailing
+  # newline through: the domain's rule refuses it.
+  defp valid(_field, {:ok, _valid}), do: :ok
+  defp valid(field, {:error, {:invalid, message}}), do: {:error, {:invalid, field, message}}
 
   # ServerWeb.RequireApiToken assigned the client.
   defp require_bot(%{assigns: %{api_client: :bot}} = conn, _opts), do: conn
