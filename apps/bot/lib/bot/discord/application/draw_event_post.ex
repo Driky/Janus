@@ -219,20 +219,19 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp redraw(ports, event, %ForumPost{id: post_id} = post) do
     with {:ok, forum} <- fetch_forum(ports, event),
          {:ok, tag_ids} <- tag_ids(forum, event, post),
-         :ok <- reopen(ports, post) do
-      case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
-        :ok ->
-          with {:ok, :drawn} <- retitle(ports, event, post, tag_ids),
-               do: close(ports, event, post_id)
+         :ok <- reopen(ports, post),
+         {:ok, :drawn} <- edit_status_card(ports, event, post_id),
+         {:ok, :drawn} <- retitle(ports, event, post, tag_ids),
+         do: close(ports, event, post_id)
+  end
 
-        # A moderator deleted the status card, which can never be edited
-        # again: the post is left as it is.
-        {:error, :unknown_message} ->
-          {:ok, {:post_gone, post_id}}
-
-        {:error, reason} ->
-          {:error, {:edit_status_card, reason}}
-      end
+  defp edit_status_card(ports, event, post_id) do
+    case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
+      :ok -> {:ok, :drawn}
+      # A moderator deleted the status card, which can never be edited
+      # again: the post is left as it is.
+      {:error, :unknown_message} -> {:ok, {:post_gone, post_id}}
+      {:error, reason} -> {:error, {:edit_status_card, reason}}
     end
   end
 
