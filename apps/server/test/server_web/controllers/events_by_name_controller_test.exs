@@ -48,6 +48,40 @@ defmodule ServerWeb.EventsByNameControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # A member new to the bot types before their first interaction ends,
+  # which registers their Person; the read registers nobody.
+  test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events answers a Discord user with no Person the published events only, registering nobody",
+       %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
+    name = "games"
+    board_games = publish!(discord_server_id, "Board games night")
+    _draft = draft!(discord_server_id, register_person!(unique_snowflake()), "Board games draft")
+    expected_event_ids = [board_games.id.value]
+
+    conn = get(conn, events_path(discord_user_id, discord_server_id, name: name))
+
+    assert Enum.map(json_response(conn, 200), & &1["event_id"]) == expected_event_ids
+    assert Server.Identity.person_id_for_discord_user(discord_user_id) == {:error, :not_found}
+    assert_operation_response(conn, @operation_id)
+  end
+
+  for {label, discord_user_id, discord_server_id, pointer} <- [
+        {"a Discord user ID that is not a snowflake", "ada", "1100000000000000001",
+         "/discord_user_id"},
+        {"a Discord server ID that is not a snowflake", "80351110224678912", "0123",
+         "/discord_server_id"}
+      ] do
+    test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events answers the 422 the API spec describes to #{label}",
+         %{conn: conn} do
+      expected_pointers = [unquote(pointer)]
+
+      conn = get(conn, events_path(unquote(discord_user_id), unquote(discord_server_id), []))
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
   # Only the bot reads Discord interactions, so only it names members by
   # their Discord ID.
   test "GET /api/persons/discord/:discord_user_id/discord-servers/:discord_server_id/events answers 403 to a client other than the bot",
