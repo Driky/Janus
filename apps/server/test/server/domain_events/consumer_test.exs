@@ -186,6 +186,26 @@ defmodule Server.DomainEvents.ConsumerTest do
       assert log =~ expected_line
     end
 
+    # A generic runner cannot know what its handler's exceptions carry: a
+    # MatchError holds the value it failed on, a Postgrex error the detail
+    # of a constraint, with its key values. The module and the stack
+    # frames' place say what failed.
+    test "keeps the message of an exception its handler raised out of the log and the crash record" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["crash with the payload"]
+      expected_banner = "** (MatchError)\n"
+      :ok = ConsumerPositions.save(consumer, Feed.last_position())
+      {:ok, _note_ids, _crashing} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      {_outcome, log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
+
+      %StreamCrashRow{error: recorded} = Repo.get(StreamCrashRow, consumer)
+
+      assert {String.starts_with?(recorded, expected_banner), log =~ expected_banner,
+              recorded =~ notebook, log =~ notebook} == {true, true, false, false}
+    end
+
     test "logs a warning naming the domain event the database being away kept it from handling" do
       consumer = new_consumer()
       notebook = new_notebook_reported()

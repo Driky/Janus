@@ -8,7 +8,8 @@ defmodule Server.DomainEventsFixture.ConsumerSpy do
   other tests committed.
 
   A note's body scripts what handling it does: `"crash"` raises, as a bug
-  would; `"database away"` raises the error of a pool that could not hand
+  would; `"crash with the payload"` raises a `MatchError` that holds the
+  stored domain event's payload, as a match on a value it carried would; `"database away"` raises the error of a pool that could not hand
   out a connection; `"database away once"` raises it the first time the
   process handling it handles it, and handles it the next.
   """
@@ -36,6 +37,8 @@ defmodule Server.DomainEventsFixture.ConsumerSpy do
   def handle(_stored), do: :ok
 
   defp act(_pid, "crash", _stored), do: raise("the consumer spy crashed, as asked")
+
+  defp act(_pid, "crash with the payload", stored), do: raise(MatchError, term: stored.payload)
 
   defp act(_pid, "database away", _stored),
     do: raise(DBConnection.ConnectionError, "the connection to Postgres was lost")
