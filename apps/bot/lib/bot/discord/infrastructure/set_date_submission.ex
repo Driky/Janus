@@ -25,14 +25,20 @@ defmodule Bot.Discord.Infrastructure.SetDateSubmission do
 
   @impl Bot.Discord.Infrastructure.ModalHandler
   def handle(interaction, form_id, {:resolved, _member, person}) do
-    {:ok, schedule} = DateForm.read(SetupCardChange.submitted(interaction))
-    event_id = ButtonId.event_id(form_id)
+    case DateForm.read(SetupCardChange.submitted(interaction)) do
+      {:ok, schedule} ->
+        event_id = ButtonId.event_id(form_id)
 
-    make = fn person_id ->
-      server().set_date(event_id, %{person_id: person_id, schedule: schedule})
+        make = fn person_id ->
+          server().set_date(event_id, %{person_id: person_id, schedule: schedule})
+        end
+
+        SetupCardChange.make(interaction, person.person_id, Map.put(change(), :make, make))
+
+      # What the bot cannot read never reaches the server.
+      {:error, reason} ->
+        SetupCardChange.not_made(interaction, change(), reason)
     end
-
-    SetupCardChange.make(interaction, person.person_id, Map.put(change(), :make, make))
   end
 
   # What the date change says, apart from how it is made.
