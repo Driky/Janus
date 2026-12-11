@@ -70,6 +70,21 @@ defmodule Server.DomainEvents.StreamCrashesTest do
       assert {report, ConsumerPositions.fetch(consumer), Repo.get(StreamCrashRow, consumer),
               parked} == {expected_report, {:ok, position}, nil, expected_parked}
     end
+
+    # Two servers side by side during a rolling deploy both run a consumer
+    # that runs in the server: the one that parks a domain event behind
+    # the checkpoint the other saved further along must not move it back.
+    test "keeps a later checkpoint of a consumer that runs in the server" do
+      consumer = "server:" <> unique_consumer()
+      position = record_stream_message!()
+      later = %Position{position | sequence: position.sequence + 1}
+      error = "** (RuntimeError) the stream could not get past it"
+      :ok = ConsumerPositions.advance(consumer, later)
+
+      for _crash <- 1..3, do: StreamCrashes.report(consumer, position, error)
+
+      assert ConsumerPositions.fetch(consumer) == {:ok, later}
+    end
   end
 
   describe "report/3, once it parks" do
