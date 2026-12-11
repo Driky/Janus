@@ -5,6 +5,7 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.PostMessage
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @event_version 7
@@ -80,4 +81,30 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
       assert messages |> Enum.map(&{&1.embed, &1.buttons}) |> Enum.uniq() |> length() == 1
     end
   end
+
+  # A replay of the domain event finds whom the request asked already:
+  # the bot's own messages carrying this Event version's marker, never a
+  # member's message copying it, nor the request of another domain event.
+  test "reads whom the bot's request of this Event version asked, from the messages of a post" do
+    [request] =
+      ConfirmRequest.messages(@event_id, @schedule, @event_version, ["111111111111111111"])
+
+    [other_version] = ConfirmRequest.messages(@event_id, @schedule, 8, ["222222222222222222"])
+
+    [copied] =
+      ConfirmRequest.messages(@event_id, @schedule, @event_version, ["333333333333333333"])
+
+    posted = [
+      posted(request, true),
+      posted(other_version, true),
+      posted(copied, false),
+      %PostMessage{id: "4", own?: true, content: "<@444444444444444444>", footer: nil}
+    ]
+
+    assert ConfirmRequest.asked(posted, @event_version) == MapSet.new(["111111111111111111"])
+  end
+
+  # A message as Discord gives it back once posted, by the bot or not.
+  defp posted(message, own?),
+    do: %PostMessage{id: "1", own?: own?, content: message.content, footer: message.embed.footer}
 end
