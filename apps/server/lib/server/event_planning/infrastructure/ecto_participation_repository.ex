@@ -103,14 +103,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
     end
   end
 
+  # The new status and its domain events, in one transaction, conditional
+  # on the stored participation still being in the status the caller read:
+  # of two changes racing, the update that comes second waits for the
+  # first one's transaction, then finds the row in another status and
+  # changes nothing, and this one returns an error, which rolls its
+  # transaction back, so the losing domain events are never recorded. The
+  # participation keeps the instant it was stored, when its participant
+  # joined the event.
   @impl true
   @spec update(Participation.t(), Participation.status(), [struct()]) ::
-          :ok | {:error, :no_longer_open}
-  def update(%Participation{} = participation, _from, events) do
+          :ok | {:error, :status_changed | :no_longer_open}
+  def update(%Participation{} = participation, from, events) do
     result =
       DomainEvents.transact(fn ->
         if open_for?(participation.event_id, participation.status),
-          do: change_status(participation, events),
+          do: change_status(participation, from, events),
           else: {:error, :no_longer_open}
       end)
 
@@ -120,17 +128,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
     end
   end
 
-  defp change_status(participation, events) do
-    Repo.update_all(
-      from(stored in ParticipationRecord,
-        where:
-          stored.event_id == ^participation.event_id.value and
-            stored.person_id == ^participation.person_id.value
-      ),
-      set: [status: participation.status, updated_at: DateTime.utc_now()]
-    )
+  defp change_status(participation, from, events) do
+    changed =
+      Repo.update_all(
+        from(stored in ParticipationRecord,
+          where:
+            stored.event_id == ^participation.event_id.value and
+              stored.person_id == ^participation.person_id.value and
+              stored.status == ^from
+        ),
+        set: [status: participation.status, updated_at: DateTime.utc_now()]
+      )
 
-    {:ok, :stored, events}
+    case changed do
+      {1, nil} -> {:ok, :stored, events}
+      {0, nil} -> {:error, :status_changed}
+    end
   end
 
   # The event's status, read in the transaction that stores the

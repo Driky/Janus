@@ -44,14 +44,17 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   @doc """
   Stores the new status of a participation already stored, which it held
   as `from` when the caller read it, and the domain events of the change
-  recorded, all or nothing. Refused when the event, as stored when the
-  change is, no longer takes the new status (`:no_longer_open`), which
-  happens when it was cancelled, or took place, after the caller read it:
-  nothing is stored then.
+  recorded, all or nothing. Refused when the stored participation is no
+  longer in `from` (`:status_changed`), which happens when two changes of
+  it race: nothing is stored then, and the caller reads the one stored
+  first. Refused too when the event, as stored when the change is, no
+  longer takes the new status (`:no_longer_open`), which happens when it
+  was cancelled, or took place, after the caller read it: nothing is
+  stored then either.
   """
   @callback update(
               Participation.t(),
               from :: Participation.status(),
               [InterestDeclared.t() | AttendanceConfirmed.t() | RosterChanged.t()]
-            ) :: :ok | {:error, :no_longer_open}
+            ) :: :ok | {:error, :status_changed | :no_longer_open}
 end
