@@ -188,6 +188,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
     case server.get_event(event_id, nil) do
       {:ok, %Event{status: "cancelled"}} -> {:cancelled_since, followed}
       {:ok, %Event{}} -> followed
+      # Gone since: no post is left to close.
+      {:error, :not_found} -> followed
       {:error, reason} -> {:error, {:read_event, reason}}
     end
   end
