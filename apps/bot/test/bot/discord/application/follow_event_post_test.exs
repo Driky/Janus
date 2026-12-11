@@ -515,6 +515,42 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
            ) == {:error, :no_time_to_follow}
   end
 
+  # Drawing a post with none recorded can spend most of the handler's
+  # time, slowed by Discord's rate limits, here 300 milliseconds: the
+  # follow after it starts only with an attempt's time left, rather than
+  # be killed between the mention and its clearing.
+  test "does not follow once drawing the post left too little time before its deadline" do
+    unrecorded = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}})
+    attempt_time = 1_000
+    deadline = System.monotonic_time(:millisecond) + attempt_time + 200
+    slow_create = 300
+
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, unrecorded} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, _tag_ids, _message ->
+      Process.sleep(slow_create)
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, event(%{})} end)
+
+    assert FollowEventPost.run(
+             ports(%{deadline: deadline, attempt_time: attempt_time}),
+             @event_id,
+             @person_id
+           ) == {:error, :no_time_to_follow}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
