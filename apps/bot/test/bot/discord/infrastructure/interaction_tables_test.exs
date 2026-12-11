@@ -15,6 +15,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   import Mox
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventListPage
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Infrastructure.ButtonHandler
@@ -82,6 +83,10 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub(Bot.ServerMock, :cancel_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :declare_interest, fn _event_id, _person_id -> :ok end)
     stub(Bot.ServerMock, :find_events_by_name, fn _user_id, _server_id, _name -> {:ok, []} end)
+
+    stub(Bot.ServerMock, :list_events, fn _server_id, _person_id, _page ->
+      {:ok, %EventListPage{entries: [], has_older: false, has_newer: false}}
+    end)
 
     stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
       {:ok, %PersonalEventView{event: event(), participation_status: nil, roster: []}}
