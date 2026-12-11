@@ -1,0 +1,68 @@
+defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
+  use ExUnit.Case, async: true
+
+  import Bot.Test.Mailbox
+  import Mox
+
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Infrastructure.InterestDeclaredHandler
+  alias Janus.Client.InterestDeclared
+  alias Janus.Client.InterestDeclaredData
+
+  setup :set_mox_private
+  setup :verify_on_exit!
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
+  @discord_user_id "80351110224678913"
+  @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
+
+  # The Person clicked Interested: they follow the event's post, so the
+  # mentions and messages posted in it reach them.
+  test "makes the Person who declared interest follow the event's post" do
+    mention = %{content: "<@#{@discord_user_id}>", mentions: [@discord_user_id]}
+    cleared = %{content: "", mentions: []}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+
+    expect(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->
+      send(test_pid, {:text_edited, text})
+      :ok
+    end)
+
+    assert InterestDeclaredHandler.handle_event(interest_declared()) == :ok
+    assert received_in_order(2) == [{:text_edited, mention}, {:text_edited, cleared}]
+  end
+
+  defp interest_declared do
+    %InterestDeclared{
+      id: "0193f1a2-7b3c-7def-8123-000000000001",
+      event_id: @event_id,
+      type: "InterestDeclared",
+      occurred_at: ~U[2026-12-01 18:30:00Z],
+      data: %InterestDeclaredData{event_id: @event_id, person_id: @person_id}
+    }
+  end
+
+  # A published event whose post is recorded.
+  defp event do
+    %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      status: "gauging_interest",
+      mode: :call_for_interest,
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
+      organizers: []
+    }
+  end
+end
