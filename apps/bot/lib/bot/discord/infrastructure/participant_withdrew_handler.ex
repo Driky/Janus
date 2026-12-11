@@ -13,6 +13,9 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandler do
   alias Janus.Client.ParticipantWithdrew
 
   @impl true
+  def critical?, do: true
+
+  @impl true
   def handle_event(%ParticipantWithdrew{
         id: envelope_id,
         data: %{event_id: event_id, person_id: person_id}
