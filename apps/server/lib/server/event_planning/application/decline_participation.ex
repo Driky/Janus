@@ -79,37 +79,9 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
     current = current(participations, event.id, person_id)
 
     with {:ok, participation, recorded} <-
-           Participation.decline_participation(event, person_id, current) do
-      participations
-      |> store(current, participation, recorded)
-      |> stored(participations, event, participation)
-    end
+           Participation.decline_participation(event, person_id, current),
+         do: store(participations, event, current, participation, recorded)
   end
-
-  # A Person already Declined records nothing, and nothing changes: no
-  # write is needed.
-  defp store(_participations, _current, _participation, []), do: :ok
-
-  defp store(participations, nil, participation, recorded),
-    do: participations.add(participation, recorded)
-
-  defp store(participations, current, participation, recorded),
-    do: participations.update(participation, current.status, recorded)
-
-  defp stored(:ok, _participations, _event, participation), do: {:ok, participation}
-
-  # Another change of the same Person's participation stored first,
-  # between the read above and this write, and recorded its own domain
-  # events: another answer that stored their first participation, or
-  # changed the one read. The decline is decided again from the
-  # participation stored (see the moduledoc for why this ends).
-  defp stored({:error, reason}, participations, event, participation)
-       when reason in [:participation_exists, :status_changed],
-       do: decline(participations, event, participation.person_id)
-
-  # The event was cancelled, or took place, since it was read.
-  defp stored({:error, :no_longer_open}, _participations, _event, _participation),
-    do: {:error, :no_longer_open}
 
   # No event has an ID that is no EventId.
   defp event_id(event_id) do
@@ -131,4 +103,34 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
       {:error, :not_found} -> nil
     end
   end
+
+  # A Person already Declined records nothing, and nothing changes.
+  defp store(_participations, _event, _current, participation, []), do: {:ok, participation}
+
+  defp store(participations, event, nil, participation, recorded) do
+    result = participations.add(participation, recorded)
+    stored(result, participations, event, participation)
+  end
+
+  # A participant Interested or Going is Declined, a change from the status
+  # they were read in.
+  defp store(participations, event, current, participation, recorded) do
+    result = participations.update(participation, current.status, recorded)
+    stored(result, participations, event, participation)
+  end
+
+  defp stored(:ok, _participations, _event, participation), do: {:ok, participation}
+
+  # Another change of the same Person's participation stored first,
+  # between the read above and this write, and recorded its own domain
+  # events: another answer that stored their first participation, or
+  # changed the one read. The decline is decided again from the
+  # participation stored (see the moduledoc for why this ends).
+  defp stored({:error, reason}, participations, event, participation)
+       when reason in [:participation_exists, :status_changed],
+       do: decline(participations, event, participation.person_id)
+
+  # The event was cancelled, or took place, since it was read.
+  defp stored({:error, :no_longer_open}, _participations, _event, _participation),
+    do: {:error, :no_longer_open}
 end
