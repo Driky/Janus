@@ -107,6 +107,29 @@ defmodule Bot.Discord.Domain.OverviewTab do
       "Could not show this event: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
 
+  @doc """
+  What the member is told, privately, when a refresh of the tab failed
+  and the tab was left as it was: the server could not be reached or
+  failed, or could not say who acts (`:unavailable`), refused
+  (`:rejected`), or the bot failed (`:crashed`). Clicking Refresh again is
+  safe, since it only reads.
+  """
+  @spec refresh_failure(:unavailable | :rejected | :crashed) :: String.t()
+  def refresh_failure(:unavailable),
+    do:
+      "Could not refresh this tab: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def refresh_failure(:rejected),
+    do:
+      "Could not refresh this tab: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def refresh_failure(:crashed),
+    do:
+      "Could not refresh this tab: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
   # An event with no start yet, such as a call for interest, has nothing
   # to show in either zone, nor a duration. The date poll, which will have
   # no start either until its date is chosen, must revisit this.

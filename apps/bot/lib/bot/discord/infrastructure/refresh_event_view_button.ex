@@ -34,7 +34,27 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
           %{content: OverviewTab.no_longer_available(), embeds: [], components: []},
           {:refused, :not_found}
         )
+
+      {:error, reason} when reason in [:unavailable, :rejected] ->
+        say_not_refreshed(interaction, reason)
     end
+  end
+
+  # Without the Person, the view cannot be read for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: say_not_refreshed(interaction, :unavailable)
+
+  def handle(interaction, _button_id, :error), do: say_not_refreshed(interaction, :crashed)
+
+  # The tab stays as it was, still true as of its last draw: a private
+  # message beside it says the refresh failed. Editing the tab instead
+  # would drop the view it shows for an error.
+  defp say_not_refreshed(interaction, reason) do
+    message = %{content: OverviewTab.refresh_failure(reason), flags: 64}
+    discord_api().create_followup_message(interaction, message)
+    {:refused, reason}
   end
 
   defp edit_tab(interaction, edit, answer) do
