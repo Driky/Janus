@@ -4,7 +4,12 @@ defmodule Bot.Discord.Domain.DateForm do
   the custom ID `set_date:<event_id>`, tied to the event whose date it
   sets: the New event form's date fields (the start on the wall clock of
   an IANA time zone, the duration and the time zone), all required, since
-  the date it sets is fixed for good.
+  the date it sets is fixed for good. The Reschedule form, which the setup
+  card's Reschedule button opens on a scheduled event, shares its fields,
+  prefilled the same way with the event's current date, under its own
+  custom ID, `reschedule:<event_id>`, whose submission moves the date
+  (`reschedule_form/2`), and its refusals are said in its own words
+  (`reschedule_failure/1`).
   """
 
   alias Bot.Discord.Domain.ButtonId

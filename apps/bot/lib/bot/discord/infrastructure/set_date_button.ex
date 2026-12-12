@@ -1,8 +1,12 @@
 defmodule Bot.Discord.Infrastructure.SetDateButton do
   @moduledoc """
   The handler of the Set date button on a setup card
-  (`set_date:<event_id>`, see `Bot.Discord.Domain.SetupCard`). A click is
-  acknowledged with the Set date form itself (interaction response type 9,
+  (`set_date:<event_id>`, see `Bot.Discord.Domain.SetupCard`), and of the
+  Reschedule button that takes its place on a scheduled event's
+  (`reschedule:<event_id>`), which opens the Reschedule form, the same
+  fields prefilled the same way, with the event's current date
+  (`Bot.Discord.Domain.DateForm.reschedule_form/2`), its warnings naming
+  that form. A click is acknowledged with the Set date form itself (interaction response type 9,
   `Bot.Discord.Domain.DateForm`), tied to the event, since Discord opens a
   form only as an interaction's first answer, within its 3 seconds.
 

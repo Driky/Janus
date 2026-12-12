@@ -9,8 +9,10 @@ defmodule Bot.Discord.Domain.SetupCard do
   place once its start has passed, a call for interest's tentative one
   included, which a call for interest with no date never has), then
   Refresh, then Set date while the event gauges interest or picks a date,
-  which opens the Set date form (`Bot.Discord.Domain.DateForm`), then Set
-  place, which opens the Set place form
+  which opens the Set date form (`Bot.Discord.Domain.DateForm`), or
+  Reschedule in its place while the event is scheduled, which opens the
+  Reschedule form, the Set date form's fields prefilled with its current
+  date, then Set place, which opens the Set place form
   (`Bot.Discord.Domain.PlaceForm`), then Cancel event, a danger button,
   both while the event is a draft, gauging interest, picking a date or
   scheduled; Cancel event asks the
