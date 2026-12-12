@@ -15,17 +15,39 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   def new, do: %__MODULE__{entries: %{}}
 
   @doc """
-  Records that `error` failed what `key` names, and says how to log it:
-  `:full` for a failure not logged yet, `:quiet` for the same failure
-  again.
+  Records that `error` failed what `key` names at `now`, and says how to
+  log it: `:full` for a failure not logged yet; `{:repeated,
+  logged_in_full_at, failures_since}` for the same failure again once
+  `interval` (in ms) passed since its last line, with when it was logged
+  in full and how many times it failed since; `:quiet` for the same
+  failure again within the interval.
   """
-  @spec failed(t(), term(), Exception.t()) :: {:full | :quiet, t()}
-  def failed(%__MODULE__{entries: entries} = throttle, key, error) do
+  @spec failed(t(), term(), Exception.t(), DateTime.t(), pos_integer()) ::
+          {:full | {:repeated, DateTime.t(), pos_integer()} | :quiet, t()}
+  def failed(%__MODULE__{entries: entries} = throttle, key, error, now, interval) do
     identity = identity(error)
 
-    case entries do
-      %{^key => ^identity} -> {:quiet, throttle}
-      _new_failure -> {:full, %{throttle | entries: Map.put(entries, key, identity)}}
+    {verdict, entry} =
+      case entries do
+        %{^key => %{identity: ^identity} = entry} ->
+          repeated(entry, now, interval)
+
+        _new_failure ->
+          {:full,
+           %{identity: identity, logged_in_full_at: now, last_logged_at: now, failures_since: 0}}
+      end
+
+    {verdict, %{throttle | entries: Map.put(entries, key, entry)}}
+  end
+
+  defp repeated(entry, now, interval) do
+    entry = %{entry | failures_since: entry.failures_since + 1}
+    due_at = DateTime.add(entry.last_logged_at, interval, :millisecond)
+
+    if DateTime.compare(now, due_at) == :lt do
+      {:quiet, entry}
+    else
+      {{:repeated, entry.logged_in_full_at, entry.failures_since}, %{entry | last_logged_at: now}}
     end
   end
 
