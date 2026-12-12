@@ -449,9 +449,10 @@ defmodule Server.ReleaseTest do
   end
 
   # What a Janus admin needs to decide: why it is frozen, what failed,
-  # since when, how often it was retried and whether they were alerted.
+  # since when, how often it was retried, since when it is a critical
+  # failure and when they are alerted, or whether they were.
   @tag :capture_log
-  test "frozen_events prints each frozen Event of the consumer, with its cause, its head, how many stream messages it holds back and its retries" do
+  test "frozen_events prints each frozen Event of the consumer, with its cause, its head, how many stream messages it holds back, its retries and when the Janus admin is alerted" do
     owner = Sandbox.start_owner!(Server.Repo, shared: true)
     on_exit(fn -> Sandbox.stop_owner(owner) end)
     Application.put_env(@app, :ecto_repos, [Server.Repo])
@@ -462,6 +463,8 @@ defmodule Server.ReleaseTest do
     behind = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
     {:ok, frozen} = FrozenEvents.freeze(consumer, Position.of(head), gathering_id, error)
     {:ok, :held} = FrozenEvents.hold(consumer, Position.of(behind), gathering_id)
+    alert_after = 600_000
+    alert_due_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
 
     expected_output = """
     1 frozen Events of consumer bot:
@@ -469,7 +472,9 @@ defmodule Server.ReleaseTest do
     cause critical_failure, holds back 2 stream messages; head \
     #{Position.to_string(Position.of(head))}: RosterChanged, Event version 1, envelope ID \
     #{head.event_id}, open; 0 retries, next retry at \
-    #{DateTime.to_iso8601(frozen.next_retry_at)}, not alerted; error: #{error}
+    #{DateTime.to_iso8601(frozen.next_retry_at)}; critical failure since \
+    #{DateTime.to_iso8601(frozen.critical_failure_at)}, alert due at \
+    #{DateTime.to_iso8601(alert_due_at)}; error: #{error}
     """
 
     output = capture_io(fn -> Release.frozen_events(consumer) end)
