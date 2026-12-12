@@ -138,10 +138,12 @@ defmodule Server.EventPlanning.Domain.Participation do
   leaves them with, Going, and the domain events it records:
   `AttendanceConfirmed`, then `RosterChanged`, since their status on the
   roster changes from Interested. A participant already Going stays so and
-  records nothing, so a repeat click is answered as the first one was.
-  Refused, recording nothing, in this order: what
-  `Server.EventPlanning.Domain.Event.takes_going/1` refuses (a draft, an
-  event no longer open, one not scheduled yet), then, given
+  records nothing, so a repeat click is answered as the first one was,
+  whatever date its button was drawn for, a reschedule having turned
+  everyone Going back to Interested. Refused, recording nothing, in this
+  order: what `Server.EventPlanning.Domain.Event.takes_going/1` refuses
+  (a draft, an event no longer open, one not scheduled yet), then, for a
+  participant not Going yet, given
   `seen_schedule_event_version:`, the number of the date the member's
   button was drawn for, a date that changed since (`:date_changed`, see
   `Server.EventPlanning.Domain.Event.answers_current_date/2`), then a
@@ -157,9 +159,18 @@ defmodule Server.EventPlanning.Domain.Participation do
              :not_published | :no_longer_open | :not_scheduled | :date_changed | :not_on_roster}
   def confirm_attendance(%Event{} = event, %PersonId{} = person_id, participation, options \\ []) do
     with :ok <- Event.takes_going(event),
-         :ok <- Event.answers_current_date(event, options[:seen_schedule_event_version]),
+         :ok <- answers_current_date(event, participation, :going, options),
          do: going(event.id, person_id, participation)
   end
+
+  # A participant already in the status the answer asks for is answered as
+  # the harmless repeat it is, whatever date the button was drawn for: a
+  # reschedule turns everyone Going back to Interested, so one Going now
+  # confirmed the current date.
+  defp answers_current_date(_event, %__MODULE__{status: status}, status, _options), do: :ok
+
+  defp answers_current_date(event, _participation, _status, options),
+    do: Event.answers_current_date(event, options[:seen_schedule_event_version])
 
   # Anyone joins as Interested first: a Person with no participation is not
   # on the roster, and neither is a participant who declined or withdrew,
