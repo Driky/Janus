@@ -85,7 +85,11 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   # A crash of the confirmation still gets the member an answer, and is
   # logged without the arguments its stack frames carry.
   defp confirmed(interaction, button_id, person) do
-    server().confirm_attendance(ButtonId.event_id(button_id), person.person_id, nil)
+    server().confirm_attendance(
+      ButtonId.event_id(button_id),
+      person.person_id,
+      ButtonId.schedule_event_version(button_id)
+    )
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
