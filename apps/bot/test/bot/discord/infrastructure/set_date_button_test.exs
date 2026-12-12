@@ -64,6 +64,37 @@ defmodule Bot.Discord.Infrastructure.SetDateButtonTest do
               }, :done}
   end
 
+  # Reschedule shares the Set date form and how it is opened: the event
+  # is read for its current date, which the form opens with, under the
+  # Reschedule form's custom ID.
+  test "opens the Reschedule form tied to the event from Reschedule, prefilled with its current date" do
+    interaction = button_interaction("reschedule:#{@event_id}")
+    test_pid = self()
+    scheduled = %{event(fixed_schedule()) | status: "scheduled", mode: :fixed_date}
+
+    expect(Bot.ServerMock, :get_event_briefly, fn @event_id -> {:ok, scheduled} end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:answered,
+                     %{
+                       type: 9,
+                       data: %{custom_id: "reschedule:" <> @event_id, title: "Reschedule"} = form
+                     }}
+
+    assert {input_values(form), ended} ==
+             {%{
+                "start" => "2026-12-12 19:00",
+                "duration" => "2h30",
+                "time_zone" => "Europe/Paris"
+              }, :done}
+  end
+
   # Each read gives up at its own short timeout in the server client, but
   # one can hang past it (a connect, a pool checkout): the two reads then
   # share one wait, so the form goes out once it is over, within Discord's
@@ -162,6 +193,8 @@ defmodule Bot.Discord.Infrastructure.SetDateButtonTest do
       tentative: true
     }
   end
+
+  defp fixed_schedule, do: %{tentative_schedule() | tentative: false}
 
   defp event(schedule) do
     %Event{
