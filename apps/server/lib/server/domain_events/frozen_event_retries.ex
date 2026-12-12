@@ -41,7 +41,7 @@ defmodule Server.DomainEvents.FrozenEventRetries do
 
   require Logger
 
-  alias Server.DomainEvents.{Feed, FrozenEvents}
+  alias Server.DomainEvents.{FailureLogThrottle, Feed, FrozenEvents}
 
   @typedoc "- `:interval`: the time between two runs, in ms."
   @type option :: {:interval, pos_integer()}
@@ -53,21 +53,26 @@ defmodule Server.DomainEvents.FrozenEventRetries do
   def init(options) do
     interval = Keyword.fetch!(options, :interval)
     _timer = Process.send_after(self(), :run, interval)
-    {:ok, interval}
+    {:ok, %{interval: interval, throttle: FailureLogThrottle.new()}}
   end
 
   @impl GenServer
-  def handle_info(:run, interval) do
-    :ok = run(interval)
+  def handle_info(:run, %{interval: interval} = state) do
+    throttle = run(state)
     _timer = Process.send_after(self(), :run, interval)
-    {:noreply, interval}
+    {:noreply, %{state | throttle: throttle}}
   end
 
-  defp run(interval) do
-    _requested = FrozenEvents.retry_due(DateTime.utc_now())
-    :ok
+  # A run that fails as a whole keeps the throttle of the run before: what
+  # its own retries and alerts logged is lost, which at worst logs one of
+  # them in full once more.
+  defp run(%{interval: interval, throttle: throttle}) do
+    {_requested, throttle} = FrozenEvents.retry_due(DateTime.utc_now(), throttle, [])
+    throttle
   rescue
-    error -> report_failure(error, __STACKTRACE__, interval)
+    error ->
+      :ok = report_failure(error, __STACKTRACE__, interval)
+      throttle
   end
 
   # The database away for a moment is routine. Any other failure would fail
