@@ -14,6 +14,7 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
   alias Server.DomainEventsFixture.WireEvent
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
+  @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
 
   describe "retry_due/2" do
     # The failure that is skipped is logged, naming the frozen record, so
@@ -47,7 +48,7 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       second_id = Ecto.UUID.generate()
       {:ok, first} = FrozenEvents.freeze(consumer, record!(first_id), first_id, @error)
       {:ok, second} = FrozenEvents.freeze(consumer, record!(second_id), second_id, @error)
-      alert_at = DateTime.add(second.critical_failure_at, alert_after(), :millisecond)
+      alert_at = DateTime.add(second.critical_failure_at, @alert_after, :millisecond)
       :ok = fail_write!(second, "connection_failure", "NEW.alerted_at IS NOT NULL")
 
       assert_raise Postgrex.Error, fn -> FrozenEvents.retry_due(alert_at) end
@@ -66,7 +67,7 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       other_id = Ecto.UUID.generate()
       {:ok, failing} = FrozenEvents.freeze(consumer, record!(failing_id), failing_id, @error)
       {:ok, other} = FrozenEvents.freeze(consumer, record!(other_id), other_id, @error)
-      alert_at = DateTime.add(other.critical_failure_at, alert_after(), :millisecond)
+      alert_at = DateTime.add(other.critical_failure_at, @alert_after, :millisecond)
       :ok = fail_write!(failing, "raise_exception", "NEW.alerted_at IS NULL")
 
       _requested = FrozenEvents.retry_due(alert_at)
@@ -83,7 +84,7 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       other_id = Ecto.UUID.generate()
       {:ok, failing} = FrozenEvents.freeze(consumer, record!(failing_id), failing_id, @error)
       {:ok, other} = FrozenEvents.freeze(consumer, record!(other_id), other_id, @error)
-      alert_at = DateTime.add(other.critical_failure_at, alert_after(), :millisecond)
+      alert_at = DateTime.add(other.critical_failure_at, @alert_after, :millisecond)
       :ok = fail_write!(failing, "raise_exception", "NEW.alerted_at IS NOT NULL")
 
       _requested = FrozenEvents.retry_due(alert_at)
@@ -91,9 +92,6 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       assert alerted_events(telemetry_ref, consumer) == [other.event_id]
     end
   end
-
-  defp alert_after,
-    do: Application.fetch_env!(:janus_server, FrozenEvents)[:alert_after]
 
   # Makes each update of `frozen` that meets `condition` (SQL on OLD and
   # NEW) raise the Postgres error `error_code` (a condition name, such as

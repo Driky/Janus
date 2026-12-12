@@ -23,6 +23,7 @@ defmodule Server.ReleaseTest do
   alias Server.ReleaseTestRepo
 
   @app :janus_server
+  @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
 
   @moduletag :tmp_dir
 
@@ -464,8 +465,7 @@ defmodule Server.ReleaseTest do
     behind = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
     {:ok, frozen} = FrozenEvents.freeze(consumer, Position.of(head), gathering_id, error)
     {:ok, :held} = FrozenEvents.hold(consumer, Position.of(behind), gathering_id)
-    alert_after = 600_000
-    alert_due_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+    alert_due_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
 
     expected_output = """
     1 frozen Events of consumer bot:
@@ -493,9 +493,8 @@ defmodule Server.ReleaseTest do
     gathering_id = Ecto.UUID.generate()
     error = "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
     head = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
-    alert_after = 600_000
     {:ok, frozen} = FrozenEvents.freeze(consumer, Position.of(head), gathering_id, error)
-    alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+    alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
     _requested = FrozenEvents.retry_due(alert_at)
 
     expected_text =

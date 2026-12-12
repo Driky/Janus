@@ -21,6 +21,14 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
   alias Server.DomainEventsFixture.WireEvent
 
+  @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
+
+  # The default alert_after, pinned once here; the tests read it from the
+  # config, so they keep passing when it is tuned there.
+  test "alerts the Janus admin 10 minutes into a critical failure by default" do
+    assert @alert_after == :timer.minutes(10)
+  end
+
   # The marker of the automatic retry's replays, pinned once here; the
   # tests use FrozenEvents.automatic_retry/0.
   test "names the automatic retry as who asks for its replays" do
@@ -37,8 +45,6 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   test "names the resume as who asks for the replays of the held stream messages after the head" do
     assert FrozenEvents.resume() == "resume"
   end
-
-  @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
 
   @janus_admin "ada"
   @reason "the notification went out by hand"
@@ -1390,10 +1396,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
-      alert_after = 600_000
       {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
       1 = FrozenEvents.retry_due(frozen.next_retry_at)
-      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+      alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
       just_before = DateTime.add(alert_at, -1, :microsecond)
 
       _requested = FrozenEvents.retry_due(just_before)
@@ -1440,10 +1445,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
-      alert_after = 600_000
       {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
       1 = FrozenEvents.retry_due(frozen.next_retry_at)
-      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+      alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
 
       _requested = FrozenEvents.retry_due(alert_at)
 
@@ -1456,7 +1460,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       }
 
       assert alerts(telemetry_ref, consumer) == [
-               {%{count: 1, retries: 1, critical_failure_duration: alert_after},
+               {%{count: 1, retries: 1, critical_failure_duration: @alert_after},
                 expected_metadata}
              ]
     end
@@ -1468,10 +1472,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
-      alert_after = 600_000
       {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
       :ok = fail_retries(consumer, head, frozen, 4)
-      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+      alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
       just_before = DateTime.add(alert_at, -1, :microsecond)
 
       _requested = FrozenEvents.retry_due(just_before)
@@ -1490,10 +1493,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
-      alert_after = 600_000
       {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
       :ok = fail_retries_asked_for(consumer, gathering_id, head, 3, frozen.frozen_at)
-      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+      alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
       just_before = DateTime.add(alert_at, -1, :microsecond)
 
       _requested = FrozenEvents.retry_due(just_before)
@@ -1580,14 +1582,13 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       gathering_id = Ecto.UUID.generate()
       first_head = record!(gathering_id)
       second_head = record!(gathering_id)
-      alert_after = 600_000
       {:ok, first} = FrozenEvents.freeze(consumer, first_head, gathering_id, @error)
 
       {:ok, _dismissed} =
         ParkedStreamMessages.dismiss(consumer, first_head, @janus_admin, @reason)
 
       {:ok, second} = FrozenEvents.freeze(consumer, second_head, gathering_id, @error)
-      alert_at = DateTime.add(second.critical_failure_at, alert_after, :millisecond)
+      alert_at = DateTime.add(second.critical_failure_at, @alert_after, :millisecond)
 
       _requested = FrozenEvents.retry_due(alert_at)
 
@@ -1605,13 +1606,12 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
       token = Position.to_string(head)
-      alert_after = 600_000
       replay_error = "The domain event handler Bot.Notify failed: it returned :error"
       {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
       :ok = fail_retries(consumer, head, frozen, 1)
       1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
       :ok = ParkedStreamMessages.report_replay(consumer, head, 2, {:failed, replay_error})
-      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+      alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
       held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
 
       # Two retries failed, and the run that alerts asks for a third first.
@@ -1643,11 +1643,10 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       gathering_id = Ecto.UUID.generate()
       below = record!(gathering_id)
       failing = record!(gathering_id)
-      alert_after = 600_000
       {:ok, frozen} = FrozenEvents.freeze(consumer, failing, gathering_id, @error)
       :ok = fail_retries(consumer, failing, frozen, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, below, gathering_id)
-      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+      alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
 
       failed =
         Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: failing.sequence)

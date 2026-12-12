@@ -28,6 +28,8 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
 
+  @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
+
   setup do
     Sandbox.mode(Repo, :auto)
     on_exit(fn -> Sandbox.mode(Repo, :manual) end)
@@ -168,9 +170,8 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
     consumer = "consumer_#{System.unique_integer([:positive])}"
     gathering_id = Ecto.UUID.generate()
     on_exit(fn -> delete_stored(consumer, gathering_id) end)
-    alert_after = 600_000
     {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
-    alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+    alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
 
     first =
       Task.async(fn ->
