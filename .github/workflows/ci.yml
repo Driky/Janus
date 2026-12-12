@@ -1,5 +1,5 @@
-# Builds and tests every app on each push and pull request, and releases
-# main to production once everything passed.
+# Builds and tests every app on each pull request and each push to main,
+# and releases main to production once everything passed.
 #
 # One job per app, so each app is one required status check (server, bot,
 # web), and one for the release tool in tools/deploy (deploy). Each job runs
@@ -19,7 +19,7 @@
 # of this workflow rather than a separate workflow started by `workflow_run`:
 # it then runs in the same run, on the same commit, as the checks it waits
 # for, and `needs` names exactly those checks. This file is also linted
-# (actionlint, in the deploy job) and its dry run runs on every branch,
+# (actionlint, in the deploy job) and its dry run runs on every pull request,
 # while a `workflow_run` workflow only ever runs from the default branch's
 # copy, so it could not be tried before it is merged.
 #
@@ -29,22 +29,24 @@
 name: CI
 
 on:
-  # Push covers every branch, including ones without a pull request yet.
-  # Pull request also tests the merge with the base branch and covers forks.
-  # A branch with an open pull request therefore runs both, on purpose: they
-  # test different commits, and neither run is skipped or cancelled in favour
-  # of the other, so a required check can never be satisfied by a skip.
+  # Pull request covers every branch once it has one, forks included, and
+  # tests the merge with the base branch. Push covers main only, where the
+  # release runs. A branch without a pull request gets no run: pushing every
+  # branch as well ran each change twice and used up the Actions minutes,
+  # and the pre-push gate in lefthook.yml already runs the same checks
+  # before any push.
   push:
+    branches: [main]
   pull_request:
 
-# A newer push to the same branch or pull request supersedes the running one,
-# except on main, where every commit keeps its own result: a run on main is
-# never cancelled while it runs. GitHub keeps at most one pending run per
-# group, though, so when main gets several pushes while a run is going, a
-# newer pending run replaces the older one, whose commit then gets no run
-# of its own. Its changes still deploy: the release diffs against each
-# service's last recorded deploy, not against the previous push, so the
-# newer run's release picks them up.
+# A newer push to the same pull request supersedes the running one, except
+# on main, where every commit keeps its own result: a run on main is never
+# cancelled while it runs. GitHub keeps at most one pending run per group,
+# though, so when main gets several pushes while a run is going, a newer
+# pending run replaces the older one, whose commit then gets no run of its
+# own. Its changes still deploy: the release diffs against each service's
+# last recorded deploy, not against the previous push, so the newer run's
+# release picks them up.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
