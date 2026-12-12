@@ -51,6 +51,23 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
 
       assert alerted_events(telemetry_ref, consumer) == [failing.event_id, other.event_id]
     end
+
+    # An alert that fails the same way at every run never holds back the
+    # alerts of the other frozen Events: it is logged, and the run goes on.
+    test "alerts the other frozen Events though the alert of one fails" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      failing_id = Ecto.UUID.generate()
+      other_id = Ecto.UUID.generate()
+      {:ok, failing} = FrozenEvents.freeze(consumer, record!(failing_id), failing_id, @error)
+      {:ok, other} = FrozenEvents.freeze(consumer, record!(other_id), other_id, @error)
+      alert_at = DateTime.add(other.critical_failure_at, alert_after(), :millisecond)
+      :ok = fail_write!(failing, "raise_exception", "NEW.alerted_at IS NOT NULL")
+
+      _requested = FrozenEvents.retry_due(alert_at)
+
+      assert alerted_events(telemetry_ref, consumer) == [other.event_id]
+    end
   end
 
   defp alert_after,
