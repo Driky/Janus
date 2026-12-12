@@ -81,6 +81,10 @@ defmodule Server.EventPlanning.FailingEventRepository do
   end
 
   @impl true
+  def due_for_archiving(now, archiving_delay, cursor, limit),
+    do: EctoEventRepository.due_for_archiving(now, archiving_delay, cursor, limit)
+
+  @impl true
   def next_id, do: EctoEventRepository.next_id()
 
   @impl true

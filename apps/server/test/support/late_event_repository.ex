@@ -91,6 +91,10 @@ defmodule Server.EventPlanning.LateEventRepository do
   def ended_scheduled(now, cursor, limit),
     do: EctoEventRepository.ended_scheduled(now, cursor, limit)
 
+  @impl true
+  def due_for_archiving(now, archiving_delay, cursor, limit),
+    do: EctoEventRepository.due_for_archiving(now, archiving_delay, cursor, limit)
+
   @doc "Commits `write` before this process's next marking as took place, once."
   @spec compete_before_mark((-> term())) :: :ok
   def compete_before_mark(write) do

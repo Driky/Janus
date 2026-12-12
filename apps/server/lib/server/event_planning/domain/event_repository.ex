@@ -108,16 +108,19 @@ defmodule Server.EventPlanning.Domain.EventRepository do
             ) :: {:ok, Event.t()} | {:error, :changed_since_read}
 
   @typedoc """
-  Where a read of the ended scheduled events stopped: the end and the ID
-  of the last event it read, as the store computed and ordered them, not
-  as rebuilt from the event read, which could differ from the stored one.
+  Where a read of the ended scheduled events, or of the events due for
+  archiving, stopped: the instant it ordered by (the end, or the instant
+  the event took place) and the ID of the last event it read, as the
+  store computed and ordered them, not as rebuilt from the event read,
+  which could differ from the stored one.
   Only the repository looks inside it; the caller hands it back to read
   on.
   """
   @type cursor :: term()
 
   @typedoc """
-  An event the read of the ended scheduled events read: the event, or,
+  An event a read of the ended scheduled events, or of the events due for
+  archiving, read: the event, or,
   for one stored as the domain no longer takes it (a rule tightened since
   it was written, or a row written past the repository), its ID and what
   mapping it raised.
@@ -134,6 +137,20 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   event read with them, nil when it read none.
   """
   @callback ended_scheduled(DateTime.t(), cursor() | nil, pos_integer()) ::
+              {[read()], cursor() | nil}
+
+  @doc """
+  The events that took place whose archiving delay, `archiving_delay` in
+  milliseconds, has passed at `now` since they were marked as took place,
+  as `Server.EventPlanning.Domain.Event.archive/3` decides it (a delay
+  ending at `now` has not passed), at most `limit`, the one marked first
+  first, then by ID: from the first, or past `cursor`, where the caller's
+  last read stopped, in that order, so a caller that leaves one as it is
+  still reads on past it. Each is answered as read, an event the domain
+  no longer takes included. Answers the cursor of the last event read
+  with them, nil when it read none.
+  """
+  @callback due_for_archiving(DateTime.t(), non_neg_integer(), cursor() | nil, pos_integer()) ::
               {[read()], cursor() | nil}
 
   @doc """

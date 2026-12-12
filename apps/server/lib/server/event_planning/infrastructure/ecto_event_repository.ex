@@ -405,6 +405,30 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     {Enum.map(rows, fn {record, _ends_at} -> read(record) end), last_cursor(rows)}
   end
 
+  # The instant a run's archiving delay has passed for an event is the
+  # instant it took place plus the delay: compared the other way round,
+  # the event is due when it took place before `now` less the delay, as
+  # the domain decides it.
+  @impl true
+  @spec due_for_archiving(DateTime.t(), non_neg_integer(), cursor() | nil, pos_integer()) ::
+          {[EventRepository.read()], cursor() | nil}
+  def due_for_archiving(%DateTime{time_zone: "Etc/UTC"} = now, archiving_delay, _cursor, limit) do
+    due_before = DateTime.add(now, -archiving_delay, :millisecond)
+
+    rows =
+      from(record in EventRecord,
+        where:
+          fragment("? = 'took_place'", record.status) and
+            record.took_place_at < ^due_before,
+        order_by: [record.took_place_at, record.id],
+        limit: ^limit,
+        select: {record, record.took_place_at}
+      )
+      |> Repo.all()
+
+    {Enum.map(rows, fn {record, _took_place_at} -> read(record) end), last_cursor(rows)}
+  end
+
   # The domain's rules may have changed since the row was written (a rule
   # tightened, a time zone dropped from the time zone database), or the
   # row was written past the repository: whatever mapping it raises names
