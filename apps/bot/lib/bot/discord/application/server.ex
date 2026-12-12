@@ -554,15 +554,22 @@ defmodule Bot.Discord.Application.Server do
   @doc """
   Declines the participation of the Person `person_id` in the event
   `event_id`, Can't make it, which makes them Declined, off its roster,
-  whether or not they had a participation. A Person already Declined is
+  whether or not they had a participation, for the date numbered
+  `drawn_for`, the event's `schedule_event_version` when the Can't make
+  it clicked was drawn, or nil for a button drawn with no number (posted
+  before the server numbered dates, or for an event not scheduled), which
+  the server takes whatever the date. A Person already Declined is
   answered the same, the server recording nothing. Returns `:ok`, or a
   coarse reason, the implementation having logged the whole cause.
   Declining is the Person's own, whatever their role in the event's
   Discord server, so the Discord server the member acts in does not go
   with it.
   """
-  @callback decline_participation(event_id :: String.t(), person_id :: String.t()) ::
-              :ok | {:error, decline_participation_failure()}
+  @callback decline_participation(
+              event_id :: String.t(),
+              person_id :: String.t(),
+              drawn_for :: pos_integer() | nil
+            ) :: :ok | {:error, decline_participation_failure()}
 
   @typedoc """
   Why the server did not record the participant Withdrawn: no event the

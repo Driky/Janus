@@ -41,7 +41,7 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
       {:ok}
     end)
 
-    expect(Bot.ServerMock, :decline_participation, fn @event_id, person_id ->
+    expect(Bot.ServerMock, :decline_participation, fn @event_id, person_id, nil ->
       send(test_pid, {:declined_for, person_id})
       :ok
     end)
@@ -77,7 +77,7 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
       expected_edit = %{content: apply(DeclineReply, unquote(reply), [])}
       test_pid = self()
 
-      stub(Bot.ServerMock, :decline_participation, fn @event_id, @person_id ->
+      stub(Bot.ServerMock, :decline_participation, fn @event_id, @person_id, nil ->
         {:error, refusal}
       end)
 
@@ -126,7 +126,7 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
     expected_edit = %{content: DeclineReply.not_recorded()}
     test_pid = self()
 
-    stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id ->
+    stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id, _drawn_for ->
       {:error, :rejected}
     end)
 
@@ -152,7 +152,7 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
 
     test_pid = self()
 
-    stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id ->
+    stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id, _drawn_for ->
       raise ArgumentError, "bad port"
     end)
 
@@ -178,7 +178,7 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
       "[error] Could not edit the private reply of the button interaction 1300000000000000002 " <>
         "after declining participation: "
 
-    stub(Bot.ServerMock, :decline_participation, fn @event_id, @person_id -> :ok end)
+    stub(Bot.ServerMock, :decline_participation, fn @event_id, @person_id, nil -> :ok end)
 
     stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
       {:error, %Nostrum.Error.ApiError{status_code: 401, response: %{code: 50_027}}}
@@ -200,7 +200,7 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
         "1300000000000000002 after declining participation crashed, so whether Discord got it " <>
         "is unknown: ** (exit) time out"
 
-    stub(Bot.ServerMock, :decline_participation, fn @event_id, @person_id -> :ok end)
+    stub(Bot.ServerMock, :decline_participation, fn @event_id, @person_id, nil -> :ok end)
 
     stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
       exit(:timeout)
@@ -215,7 +215,7 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
 
   defp arrange(:server_unavailable),
     do:
-      stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id ->
+      stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id, _drawn_for ->
         {:error, :unavailable}
       end)
 

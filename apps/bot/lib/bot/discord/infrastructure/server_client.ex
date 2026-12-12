@@ -1062,11 +1062,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp attendance_conflict("not_on_roster"), do: :not_on_roster
 
   @impl true
-  def decline_participation(event_id, person_id),
-    do: decline_participation(event_id, person_id, @timeout_ms)
+  def decline_participation(event_id, person_id, drawn_for),
+    do: decline_participation(event_id, person_id, drawn_for, @timeout_ms)
 
   @doc """
-  Declines a Person's participation like `decline_participation/2`,
+  Declines a Person's participation like `decline_participation/3`,
   giving up after `timeout_ms` milliseconds, with `client_options` as for
   `ping/2`. A failure is logged. The call is never tried again: a
   timeout, a lost connection or a 5xx may come after the server committed
@@ -1075,11 +1075,20 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   failure is `:unavailable`, and the member's next click is their latest
   answer.
   """
-  @spec decline_participation(String.t(), String.t(), pos_integer(), keyword()) ::
-          :ok | {:error, Server.decline_participation_failure()}
-  def decline_participation(event_id, person_id, timeout_ms, client_options \\ []) do
+  @spec decline_participation(
+          String.t(),
+          String.t(),
+          pos_integer() | nil,
+          pos_integer(),
+          keyword()
+        ) :: :ok | {:error, Server.decline_participation_failure()}
+  def decline_participation(event_id, person_id, drawn_for, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
-    body = %DeclineParticipationRequest{acting_person_id: person_id}
+
+    body = %DeclineParticipationRequest{
+      acting_person_id: person_id,
+      expected_schedule_event_version: drawn_for
+    }
 
     case Operations.decline_participation(event_id, body, options) do
       {:ok, _participation} ->
