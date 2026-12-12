@@ -71,8 +71,11 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   # gets an event ID exactly when it expects one.
   #
   # An action, once a button carrying it has been posted, is never renamed,
-  # removed or given another meaning, its tie to an event included: Discord
-  # keeps the buttons already posted (see the README's "Buttons").
+  # removed or given another meaning, and its tie to an event is only ever
+  # widened compatibly, to one that still accepts every custom ID posted
+  # under the old one, as `:event_and_date` widened `:event` for Going and
+  # Can't make it: Discord keeps the buttons already posted (see the
+  # README's "Buttons").
   @routes %{
     "ping" => {PingButton, :no_event},
     StartHere.new_event_action() => {NewEventButton, :no_event},
