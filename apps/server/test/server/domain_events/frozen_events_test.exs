@@ -1644,6 +1644,22 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert {log =~ expected_line, Enum.reject(expected_commands, &(log =~ &1))} == {true, []}
     end
 
+    # The alert of a freeze whose first retry is in flight counts one.
+    test "counts one automatic retry in the singular" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
+
+      expected_text =
+        ". 1 automatic retry so far, and the retries go on, at most 10 minutes apart."
+
+      log = capture_log(fn -> _requested = FrozenEvents.retry_due(alert_at) end)
+
+      assert log =~ expected_text
+    end
+
     # A lagging overlapping bot held a stream message below the one whose
     # replays failed, which is the head now: the alert names the one that
     # failed too, which the last error is about.
