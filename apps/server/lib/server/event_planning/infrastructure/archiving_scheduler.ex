@@ -35,7 +35,7 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
         Keyword.fetch!(options, :batch_size)
       )
 
-    report_archived(outcome.archived, now)
+    if outcome.archived > 0, do: report_archived(outcome.archived, now)
     :telemetry.execute(@archived_event, %{count: outcome.archived}, %{})
     outcome
   end
