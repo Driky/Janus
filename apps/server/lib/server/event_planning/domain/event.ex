@@ -29,7 +29,13 @@ defmodule Server.EventPlanning.Domain.Event do
   the store recorded about the event, so the store numbers it when it
   stores that change, and this module never sets it; nil until then, and
   for an event scheduled before the store kept it. A click on a button
-  drawn for another date carries another version, and is refused.
+  drawn for another date carries another version, and is refused. Its
+  `date_changed_since_publishing` says whether a change after publishing,
+  a date set or a reschedule that moved the moment, set that moment:
+  false while publishing set it, or while the event has no date fixed.
+  The store writes it in the statement that numbers the schedule, and
+  this module never sets it either. A button with no number is taken only
+  while it is false (see `answers_current_date/2`).
 
   Once published, it takes declarations of interest (`takes_interest/1`),
   declines, Can't make it (`takes_decline/1`), and withdrawals
@@ -243,10 +249,17 @@ defmodule Server.EventPlanning.Domain.Event do
   event of Event version `seen`, the schedule's number when the button
   was drawn (see the moduledoc), answers the date `event` has: refused
   (`:date_changed`) once another change set its date since, since the
-  member never saw that one. `nil`, a button drawn with no number (before
-  the store kept it, or for an event not scheduled), is taken as it is.
+  member never saw that one. `nil`, a button drawn with no number (by a
+  bot older than the number, or for an event not scheduled), is taken
+  only while the date is the one publishing set: once a date set or a
+  reschedule changed it (`date_changed_since_publishing`), the post was
+  drawn again with numbered buttons, so one with none was drawn for an
+  older date.
   """
   @spec answers_current_date(t(), pos_integer() | nil) :: :ok | {:error, :date_changed}
+  def answers_current_date(%__MODULE__{date_changed_since_publishing: true}, nil = _seen),
+    do: {:error, :date_changed}
+
   def answers_current_date(%__MODULE__{}, nil = _seen), do: :ok
   def answers_current_date(%__MODULE__{schedule_event_version: seen}, seen), do: :ok
   def answers_current_date(%__MODULE__{}, _seen), do: {:error, :date_changed}
