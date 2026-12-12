@@ -24,10 +24,12 @@ defmodule Server.DomainEvents.FrozenEventRetries do
   asked for only while it is still open, so several server nodes running
   this job never ask twice for one, nor alert twice of one.
 
-  A run that fails because the database is away
+  One frozen Event whose retry or alert fails is logged as an error by
+  `retry_due/2`, which goes on with the others, so it never holds back
+  their retries or alerts. A run that fails because the database is away
   (`Server.DomainEvents.Feed.retryable?/1`) logs a warning; any other
-  failure, such as a missing table or grant, logs an error with the
-  exception. Either way the process lives on and runs again at the next
+  failure of the whole run, such as a missing table or grant, logs an
+  error with the exception. Either way the process lives on and runs again at the next
   interval, as `Server.DomainEvents.Retention` does. The tests turn the
   process off (`enabled: false` in `config/test.exs`) and call
   `retry_due/2` themselves, or start it.
