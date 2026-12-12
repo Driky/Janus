@@ -59,6 +59,43 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     refute_received {:other_handled, _interaction, _button_id}
   end
 
+  # Going and Can't make it drawn for a scheduled event's date carry its
+  # number; those posted before the number existed, and those of an event
+  # not scheduled, carry none, and still reach the handler.
+  for {label, custom_id, schedule_event_version} <- [
+        {"with the number of a date", "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef:5",
+         5},
+        {"with none", "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef", nil}
+      ] do
+    test "routes a click on a button drawn for a date to its action's handler, #{label}" do
+      event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+      routes = %{"confirm_attendance" => {Bot.ButtonHandlerMock, :event_and_date}}
+      interaction = button_interaction(unquote(custom_id))
+      test_pid = self()
+
+      stub_guild_without_admin_rights()
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :not_under_test} end)
+
+      stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id ->
+        {:answer_later, %{type: 6}}
+      end)
+
+      stub(Bot.ButtonHandlerMock, :handle, fn _interaction, button_id, _resolution ->
+        send(
+          test_pid,
+          {:handled, ButtonId.event_id(button_id), ButtonId.schedule_event_version(button_id)}
+        )
+
+        :ok
+      end)
+
+      capture_interaction_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+      assert_received {:handled, ^event_id, unquote(schedule_event_version)}
+    end
+  end
+
   # A button whose action was retired, or a custom ID the bot never made.
   # Discord shows "This interaction failed" for a click left unanswered for
   # 3 seconds, so the member who clicked is told, privately, instead.

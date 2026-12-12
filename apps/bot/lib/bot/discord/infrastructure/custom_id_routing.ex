@@ -12,7 +12,8 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
 
   An interaction it cannot route, because its custom ID is malformed, its
   action has no route, or it carries an event ID its action does not take
-  or lacks one its action needs, is answered privately that the button,
+  or lacks one its action needs, or the number of a date its action does
+  not take, is answered privately that the button,
   form or dropdown no longer works, and logged as a warning, without resolving the
   Person: no handler takes it. An answer Discord refuses, or whose call
   crashes, is logged as an error.
@@ -26,8 +27,14 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
 
   require Logger
 
-  @typedoc "Whether an action's custom IDs carry an event ID (`:event`) or not (`:no_event`)."
-  @type event_tie :: :event | :no_event
+  @typedoc """
+  Whether an action's custom IDs carry an event ID (`:event`) or not
+  (`:no_event`), or an event ID and, when drawn for the date of a
+  scheduled event, the number of that date, with or without it
+  (`:event_and_date`: Going and Can't make it, whose buttons drawn before
+  the number existed, or for an event not scheduled, carry none).
+  """
+  @type event_tie :: :event | :no_event | :event_and_date
 
   @typedoc "The handler of each action, and its tie to an event."
   @type routes :: %{String.t() => {module(), event_tie()}}
@@ -51,7 +58,8 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
   def route(interaction, routes, kind) do
     with {:ok, custom_id} <- ButtonId.decode(interaction.data.custom_id),
          {:ok, {handler, event_tie}} <- fetch_route(routes, ButtonId.action(custom_id)),
-         :ok <- check_event_tie(event_tie, ButtonId.event_id(custom_id)) do
+         :ok <- check_event_tie(event_tie, ButtonId.event_id(custom_id)),
+         :ok <- check_date_tie(event_tie, ButtonId.schedule_event_version(custom_id)) do
       kind.run.(handler, interaction, custom_id)
     else
       {:error, reason} -> answer_no_longer_works(interaction, reason, kind)
@@ -79,8 +87,19 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
   # action's tie, so its handler never gets one.
   defp check_event_tie(:no_event, nil = _event_id), do: :ok
   defp check_event_tie(:no_event, _event_id), do: {:error, :unexpected_event_id}
-  defp check_event_tie(:event, nil = _event_id), do: {:error, :missing_event_id}
-  defp check_event_tie(:event, _event_id), do: :ok
+
+  defp check_event_tie(tie, nil = _event_id) when tie in [:event, :event_and_date],
+    do: {:error, :missing_event_id}
+
+  defp check_event_tie(tie, _event_id) when tie in [:event, :event_and_date], do: :ok
+
+  # Only an action drawn for a date takes its number, so a handler that
+  # expects none never gets one.
+  defp check_date_tie(:event_and_date, _schedule_event_version), do: :ok
+  defp check_date_tie(_tie, nil = _schedule_event_version), do: :ok
+
+  defp check_date_tie(_tie, _schedule_event_version),
+    do: {:error, :unexpected_schedule_event_version}
 
   defp answer_no_longer_works(interaction, reason, kind) do
     # Discord caps a custom ID at 100 characters; the gateway's word is not

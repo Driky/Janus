@@ -52,7 +52,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
 
   @typedoc """
   Whether an action's buttons are tied to an event, and so carry its ID in
-  their custom ID (`<action>:<event_id>`), or to none (`<action>`).
+  their custom ID (`<action>:<event_id>`), or to none (`<action>`), or to
+  an event and the number of the date they were drawn for
+  (`<action>:<event_id>:<schedule_event_version>`, or `<action>:<event_id>`
+  when drawn for none).
   """
   @type event_tie :: CustomIdRouting.event_tie()
 
@@ -60,7 +63,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   @type routes :: %{String.t() => {module(), event_tie()}}
 
   # Each action's handler, and whether its buttons carry an event ID
-  # (:event) or not (:no_event). A click whose custom ID disagrees with its
+  # (:event) or not (:no_event), or an event ID and, when drawn for a
+  # scheduled event's date, its number (:event_and_date: Going and Can't
+  # make it, whose buttons posted before the number existed carry none and
+  # still work). A click whose custom ID disagrees with its
   # action's tie is answered that the button no longer works, so a handler
   # gets an event ID exactly when it expects one.
   #
@@ -84,8 +90,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.confirm_cancel_draft_action() => {ConfirmCancelEventButton, :event},
     SetupCard.keep_action() => {KeepEventButton, :event},
     StatusCard.declare_interest_action() => {DeclareInterestButton, :event},
-    StatusCard.confirm_attendance_action() => {ConfirmAttendanceButton, :event},
-    StatusCard.decline_participation_action() => {DeclineParticipationButton, :event},
+    StatusCard.confirm_attendance_action() => {ConfirmAttendanceButton, :event_and_date},
+    StatusCard.decline_participation_action() => {DeclineParticipationButton, :event_and_date},
     StatusCard.open_event_view_action() => {OpenEventViewButton, :event},
     OverviewTab.refresh_action() => {RefreshEventViewButton, :event},
     OverviewTab.withdraw_action() => {WithdrawParticipationButton, :event},
