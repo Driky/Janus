@@ -160,18 +160,16 @@ defmodule Server.Release do
   @spec replay_parked_stream_message(String.t(), String.t(), String.t()) ::
           {:ok, ParkedStreamMessageRow.t()} | {:error, term()}
   def replay_parked_stream_message(consumer, position, janus_admin) do
-    with_live_consumer(consumer, fn ->
-      with_position(position, fn position ->
-        fn -> ParkedStreamMessages.replay(consumer, position, janus_admin, wake: false) end
-        |> with_repo()
-        |> print_outcome(fn replaying ->
-          "Asked for replay #{replaying.replays} of the parked stream message at position " <>
-            "#{Position.to_string(position)} of consumer #{consumer}. " <>
-            "The consumer's stream sends it at its next poll, within seconds, and the " <>
-            "consumer reports how it went:" <>
-            " list the parked stream messages to see it replayed, or open again." <>
-            unanswered(replaying)
-        end)
+    with_live_consumer_at(consumer, position, fn position ->
+      fn -> ParkedStreamMessages.replay(consumer, position, janus_admin, wake: false) end
+      |> with_repo()
+      |> print_outcome(fn replaying ->
+        "Asked for replay #{replaying.replays} of the parked stream message at position " <>
+          "#{Position.to_string(position)} of consumer #{consumer}. " <>
+          "The consumer's stream sends it at its next poll, within seconds, and the " <>
+          "consumer reports how it went:" <>
+          " list the parked stream messages to see it replayed, or open again." <>
+          unanswered(replaying)
       end)
     end)
   end
@@ -195,17 +193,15 @@ defmodule Server.Release do
   @spec dismiss_parked_stream_message(String.t(), String.t(), String.t(), String.t()) ::
           {:ok, ParkedStreamMessageRow.t()} | {:error, term()}
   def dismiss_parked_stream_message(consumer, position, janus_admin, reason) do
-    with_live_consumer(consumer, fn ->
-      with_position(position, fn position ->
-        fn ->
-          ParkedStreamMessages.dismiss(consumer, position, janus_admin, reason, wake: false)
-        end
-        |> with_repo()
-        |> print_outcome(fn _dismissed ->
-          "Dismissed the parked stream message at position #{Position.to_string(position)} " <>
-            "of consumer #{consumer}: the consumer never gets it again, and its record " <>
-            "stays, closed, for the audit trail."
-        end)
+    with_live_consumer_at(consumer, position, fn position ->
+      fn ->
+        ParkedStreamMessages.dismiss(consumer, position, janus_admin, reason, wake: false)
+      end
+      |> with_repo()
+      |> print_outcome(fn _dismissed ->
+        "Dismissed the parked stream message at position #{Position.to_string(position)} " <>
+          "of consumer #{consumer}: the consumer never gets it again, and its record " <>
+          "stays, closed, for the audit trail."
       end)
     end)
   end
@@ -295,8 +291,9 @@ defmodule Server.Release do
   defp print_outcome({:error, refusal}, _text), do: print_refusal(refusal)
 
   # A retired consumer runs nowhere: nothing would act on what is asked
-  # for it, and retention deletes its records at its next run.
-  defp with_live_consumer(consumer, fun) do
+  # for it, and retention deletes its records at its next run. Otherwise
+  # `fun` gets the position `text` names.
+  defp with_live_consumer_at(consumer, text, fun) do
     if Retention.retired?(consumer) do
       IO.puts(
         "Refused: consumer #{consumer} is retired, nothing consumes its stream messages any " <>
@@ -305,7 +302,7 @@ defmodule Server.Release do
 
       {:error, :retired_consumer}
     else
-      fun.()
+      with_position(text, fun)
     end
   end
 
