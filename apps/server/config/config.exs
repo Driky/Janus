@@ -129,7 +129,7 @@ config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 #   retry or alert of a frozen record that keeps failing with the same
 #   error, as one short line without the stack trace; a failure with an
 #   error it holds no entry of is logged in full, and at each failure the
-#   job forgets its other errors whose last line is this old or more.
+#   job forgets its other errors whose last failure is this old or more.
 #   10 minutes, as max_retry_delay: a retry failing at every run, 5
 #   seconds apart, logs one short line per 10 minutes rather than 120
 #   stack traces, which would bury the Janus admin's alert. It holds no
