@@ -11,6 +11,10 @@ defmodule Server.Repo.Migrations.AddTookPlaceAtToEventPlanningEvents do
   # have been marked. An event Took place gets its whole archiving delay
   # from there, and is archived once it has passed; a Done one stays Done.
   #
+  # The check holds what the marking guarantees: an event that took place,
+  # and every status past it (settling up, done), has the instant, and an
+  # event before it has none, whatever writes the row.
+  #
   # The events that took place by that instant, then their ID: the
   # archiving job reads the ones whose archiving delay has passed, the one
   # marked first first, a batch at a time. The status is the literal of
@@ -32,6 +36,12 @@ defmodule Server.Repo.Migrations.AddTookPlaceAtToEventPlanningEvents do
     WHERE event.status IN ('took_place', 'settling_up', 'done')
     """
 
+    create constraint(:events, :took_place_at_once_took_place,
+             prefix: "event_planning",
+             check:
+               "(status IN ('took_place', 'settling_up', 'done')) = (took_place_at IS NOT NULL)"
+           )
+
     create index(:events, [:took_place_at, :id],
              prefix: "event_planning",
              name: :events_took_place_by_took_place_at_index,
@@ -40,6 +50,8 @@ defmodule Server.Repo.Migrations.AddTookPlaceAtToEventPlanningEvents do
   end
 
   def down do
+    drop constraint(:events, :took_place_at_once_took_place, prefix: "event_planning")
+
     drop index(:events, [:took_place_at, :id],
            prefix: "event_planning",
            name: :events_took_place_by_took_place_at_index

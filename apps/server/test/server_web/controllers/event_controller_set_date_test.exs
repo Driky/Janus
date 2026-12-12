@@ -259,7 +259,8 @@ defmodule ServerWeb.EventControllerSetDateTest do
   end
 
   # The scheduler marks a scheduled event once its end passed; the test
-  # stores the status directly, as the story that marks it does.
+  # stores the status directly, with the instant it took place, as the
+  # story that marks it does.
   defp arrange!("already_took_place", conn, discord_server_id) do
     published = publish_call_for_interest!(conn, discord_server_id)
     event_id = published["event_id"]
@@ -269,7 +270,7 @@ defmodule ServerWeb.EventControllerSetDateTest do
         from(event in Server.EventPlanning.Infrastructure.EventRecord,
           where: event.id == ^event_id
         ),
-        set: [status: :took_place]
+        set: [status: :took_place, took_place_at: DateTime.utc_now()]
       )
 
     {event_id, hd(published["organizer_ids"])}

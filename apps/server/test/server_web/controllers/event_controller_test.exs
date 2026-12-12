@@ -2663,7 +2663,7 @@ defmodule ServerWeb.EventControllerTest do
     )
   end
 
-  # The stored event, Took place.
+  # The stored event, Took place, with the instant it did.
   defp took_place!(event_id) do
     import Ecto.Query
 
@@ -2672,7 +2672,7 @@ defmodule ServerWeb.EventControllerTest do
         from(event in Server.EventPlanning.Infrastructure.EventRecord,
           where: event.id == ^event_id
         ),
-        set: [status: :took_place]
+        set: [status: :took_place, took_place_at: DateTime.utc_now()]
       )
   end
 
