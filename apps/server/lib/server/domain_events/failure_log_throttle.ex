@@ -111,7 +111,13 @@ defmodule Server.DomainEvents.FailureLogThrottle do
         interval
       ) do
     identity = identity(error)
-    logged = Map.get(earlier, key, %{})
+
+    logged =
+      earlier
+      |> Map.get(key, %{})
+      |> Map.reject(fn {logged_identity, entry} ->
+        logged_identity != identity and forgotten?(entry, now, interval)
+      end)
 
     {verdict, entry} =
       case logged do
@@ -125,13 +131,20 @@ defmodule Server.DomainEvents.FailureLogThrottle do
     {verdict, %{throttle | entries: Map.put(entries, key, Map.put(logged, identity, entry))}}
   end
 
+  # Another error than the one failing now is forgotten once its last
+  # line is an interval old or more, so a key holds at most the errors
+  # logged within one interval.
+  defp forgotten?(entry, now, interval), do: not before_due?(entry, now, interval)
+
+  defp before_due?(entry, now, interval),
+    do: DateTime.compare(now, DateTime.add(entry.last_logged_at, interval, :millisecond)) == :lt
+
   # The bound is inclusive: a failure right at the interval past the last
   # line is logged.
   defp repeated(entry, now, interval) do
     entry = %{entry | failures_since: entry.failures_since + 1}
-    due_at = DateTime.add(entry.last_logged_at, interval, :millisecond)
 
-    if DateTime.compare(now, due_at) == :lt do
+    if before_due?(entry, now, interval) do
       {:quiet, entry}
     else
       {{:repeated, entry.logged_in_full_at, entry.failures_since}, %{entry | last_logged_at: now}}
