@@ -81,12 +81,62 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
 
       assert log =~ expected_line
     end
+
+    # The database goes away as the run archives its first event (SQLSTATE
+    # 08006, as for a lost connection, from a trigger created in the
+    # test's transaction): every event after it would fail the same way,
+    # so the run stops there, with one warning naming the event, and the
+    # next run tries them all again.
+    test "stops a run at the first event it could not archive because the database is away, warning once" do
+      [failing, left_took_place] = took_place!([publish!("2027-06-12T17:00"), publish!()])
+      :ok = fail_archiving!(failing.id.value, "connection_failure")
+      expected_warnings = 1
+
+      expected_line =
+        "[warning] archiving event #{failing.id.value} could not run, the database is away; " <>
+          "the run stops there, and the next one tries again:"
+
+      log = capture_log(fn -> archive(@after_their_delay) end)
+
+      warnings = Regex.scan(~r/\[warning\] archiving .* could not run, the database is away/, log)
+
+      assert {length(warnings), log =~ expected_line, stored_status(left_took_place)} ==
+               {expected_warnings, true, :took_place}
+    end
   end
 
   defp archive(now, options \\ []) do
     ArchivingScheduler.archive(
       [now: now, batch_size: @batch_size, archive_after: @archiving_delay] ++ options
     )
+  end
+
+  defp stored_status(event) do
+    {:ok, stored} = EctoEventRepository.fetch(event.id)
+    stored.status
+  end
+
+  # Makes the update of the event with the ID raise the Postgres error
+  # `error_code` (a condition name, such as connection_failure), from a
+  # trigger created in the test's transaction, which rolls back with it.
+  defp fail_archiving!(event_id, error_code) do
+    _created =
+      Repo.query!("""
+      CREATE FUNCTION event_planning.fail_archiving() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'the update of the event failed' USING ERRCODE = '#{error_code}';
+      END
+      $$
+      """)
+
+    _created =
+      Repo.query!(
+        "CREATE TRIGGER fail_archiving BEFORE UPDATE ON event_planning.events " <>
+          "FOR EACH ROW WHEN (OLD.id = '#{event_id}') " <>
+          "EXECUTE FUNCTION event_planning.fail_archiving()"
+      )
+
+    :ok
   end
 
   defp took_place!(events) do
