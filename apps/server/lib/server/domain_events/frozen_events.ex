@@ -248,6 +248,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   # record is held for changes while it reads it.
   @lock_attempts 3
 
+  # How often a failure that repeats, for one frozen record's retry or
+  # alert, is logged again as a short line, in ms.
+  @default_repeated_failure_log_interval 600_000
+
   # Enough doublings for a delay of 1 ms to pass any cap a timestamp holds.
   @max_doublings 64
 
@@ -745,7 +749,7 @@ defmodule Server.DomainEvents.FrozenEvents do
     {retried, throttle} =
       Enum.map_reduce(due, throttle, fn frozen, throttle ->
         frozen
-        |> isolated("retry", throttle, fn -> retry(frozen.id, now, stuck_before) end)
+        |> isolated("retry", now, throttle, fn -> retry(frozen.id, now, stuck_before) end)
         |> tap(fn {retried, _throttle} -> warn_retried(retried) end)
       end)
 
@@ -761,13 +765,21 @@ defmodule Server.DomainEvents.FrozenEvents do
   # back the others, nor the alert, the safety net for it. The database
   # away fails every one of them, so that failure ends the run, which the
   # retry job reports once, as a warning, and runs again.
-  defp isolated(frozen, what, throttle, fun) do
+  defp isolated(frozen, what, now, throttle, fun) do
     {fun.(), throttle}
   rescue
     error ->
       if Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
 
-      {verdict, throttle} = FailureLogThrottle.failed(throttle, frozen.id, error)
+      {verdict, throttle} =
+        FailureLogThrottle.failed(
+          throttle,
+          frozen.id,
+          error,
+          now,
+          @default_repeated_failure_log_interval
+        )
+
       :ok = log_failure(verdict, frozen, what, error, __STACKTRACE__)
       {:failed, throttle}
   end
@@ -778,6 +790,15 @@ defmodule Server.DomainEvents.FrozenEvents do
         "consumer #{frozen.consumer} failed; the retry job goes on with the other frozen " <>
         "Events and tries it again at its next run: " <>
         Exception.format(:error, error, stacktrace)
+    )
+  end
+
+  defp log_failure({:repeated, logged_in_full_at, failures_since}, frozen, what, error, _stack) do
+    Logger.error(
+      "the #{what} of the frozen record #{frozen.id} of Event #{frozen.event_id} for " <>
+        "consumer #{frozen.consumer} still fails, with the same #{inspect(error.__struct__)} " <>
+        "as logged in full at #{DateTime.to_iso8601(logged_in_full_at)}: " <>
+        count_text(failures_since, "failure") <> " since"
     )
   end
 
@@ -807,7 +828,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   # Only the transaction is isolated: once it committed, the alert is no
   # longer tried again, whatever its announcement does.
   defp alert_isolated(frozen, alert_before, now, throttle) do
-    case isolated(frozen, "alert", throttle, fn -> alert(frozen.id, alert_before, now) end) do
+    case isolated(frozen, "alert", now, throttle, fn -> alert(frozen.id, alert_before, now) end) do
       {:failed, throttle} ->
         throttle
 
