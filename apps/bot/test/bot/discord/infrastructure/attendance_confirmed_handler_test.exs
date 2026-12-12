@@ -55,6 +55,26 @@ defmodule Bot.Discord.Infrastructure.AttendanceConfirmedHandlerTest do
     assert received_in_order(2) == [{:text_edited, mention}, {:text_edited, cleared}]
   end
 
+  # A Person who confirmed Going and withdrew before the handler ran (a
+  # late replay, or the retry of a frozen Event) is off the roster, and
+  # comes back only on their own: their post is not followed. Any edit of
+  # the post fails the test, since the mock has no expectation.
+  test "follows nothing for a Person who withdrew since they confirmed Going" do
+    withdrawn = %PersonalEventView{event: event(), participation_status: "withdrawn", roster: []}
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, withdrawn}
+    end)
+
+    assert AttendanceConfirmedHandler.handle_event(attendance_confirmed()) == :ok
+  end
+
   # The stream hands every domain event to every handler; the
   # RosterChanged recorded after AttendanceConfirmed has the card redrawn
   # by its own handler. Any server or Discord call fails the test, since
