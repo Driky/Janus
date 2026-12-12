@@ -83,7 +83,12 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
   # Discord hands back whatever custom ID a message carries, and the bot
   # trusts none of it: it never posted any of these.
   for {label, custom_id} <- [
-        {"a third segment", "interested:0193f1a2-7b3c-7def-8123-456789abcdef:extra"},
+        {"a third segment that is no number",
+         "interested:0193f1a2-7b3c-7def-8123-456789abcdef:extra"},
+        {"a date numbered zero", "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef:0"},
+        {"a number with a leading zero",
+         "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef:012"},
+        {"a fourth segment", "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef:12:3"},
         {"more than 100 characters", String.duplicate("a", 101)},
         {"no string at all", nil}
       ] do
@@ -154,18 +159,31 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
   # What new/2 returns for an event ID and an action of up to 100
   # characters, so past the limit, which it refuses.
   defp built_over_long_button_id do
-    map(tuple({action(max_length: 100), event_id()}), fn {action, event_id} ->
-      ButtonId.new(action, event_id)
-    end)
+    one_of([
+      map(tuple({action(max_length: 100), event_id()}), fn {action, event_id} ->
+        ButtonId.new(action, event_id)
+      end),
+      map(tuple({action(max_length: 100), event_id(), integer(1..1_000_000_000)}), fn {action,
+                                                                                       event_id,
+                                                                                       version} ->
+        ButtonId.new(action, event_id, version)
+      end)
+    ])
   end
 
-  # What new/1 or new/2 returns for a valid action and, half the time, a
-  # valid event ID: the only way the bot builds a button ID.
+  # What new/1, new/2 or new/3 returns for a valid action and, two times
+  # in three, a valid event ID, and, one time in three, the number of a
+  # date: the only way the bot builds a button ID. A number makes the
+  # longest actions too long, so new/3 is drawn with actions short enough.
   defp built_button_id do
     one_of([
       map(action(), &ButtonId.new/1),
       map(tuple({action(), event_id()}), fn {action, event_id} ->
         ButtonId.new(action, event_id)
+      end),
+      map(tuple({action(max_length: 40), event_id(), positive_integer()}), fn {action, event_id,
+                                                                               version} ->
+        ButtonId.new(action, event_id, version)
       end)
     ])
   end
