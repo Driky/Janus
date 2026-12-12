@@ -136,7 +136,11 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
   # A participant Interested or Going is Declined, a change from the status
   # they were read in.
   defp store(participations, event, current, participation, recorded, seen) do
-    result = participations.update(participation, current.status, recorded, [])
+    result =
+      participations.update(participation, current.status, recorded,
+        seen_schedule_event_version: seen
+      )
+
     stored(result, participations, event, participation, seen)
   end
 
@@ -151,7 +155,9 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
        when reason in [:participation_exists, :status_changed],
        do: decline(participations, event, participation.person_id, seen)
 
-  # The event was cancelled, or took place, since it was read.
-  defp stored({:error, :no_longer_open}, _participations, _event, _participation, _seen),
-    do: {:error, :no_longer_open}
+  # The event was cancelled, or took place, or another change set its
+  # date, since it was read.
+  defp stored({:error, reason}, _participations, _event, _participation, _seen)
+       when reason in [:no_longer_open, :date_changed],
+       do: {:error, reason}
 end
