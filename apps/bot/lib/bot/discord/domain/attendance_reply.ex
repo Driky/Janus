@@ -84,10 +84,18 @@ defmodule Bot.Discord.Domain.AttendanceReply do
   status card drawn before a reschedule): the server recorded nothing,
   and the reply gives the date the event has now, `schedule`, in its own
   zone and in theirs, and sends them to the buttons drawn for it, the
-  latest request's or the status card's. Can't make it's reply says the
-  same (see `Bot.Discord.Domain.DeclineReply.date_changed/1`).
+  latest request's or the status card's. With nil, the date the event has
+  now not known (its read failed), the reply sends them to where it is
+  shown. Can't make it's reply says the same (see
+  `Bot.Discord.Domain.DeclineReply.date_changed/1`).
   """
-  @spec date_changed(EventSchedule.t()) :: String.t()
+  @spec date_changed(EventSchedule.t() | nil) :: String.t()
+  def date_changed(nil = _schedule),
+    do:
+      "The date changed since this button was drawn. Nothing was recorded. The latest " <>
+        "request and the status card show the new date: if you can make it, click Going " <>
+        "again there; if not, click Can't make it there."
+
   def date_changed(%EventSchedule{} = schedule) do
     span = EventTime.local_span(schedule)
     for_viewer = EventTime.start_for_viewer(schedule)
