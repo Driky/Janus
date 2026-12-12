@@ -132,6 +132,21 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
     end
   end
 
+  # A reschedule commits between this decline's read of the event, at the
+  # date the button was drawn for, and its write: the write checks the
+  # date again under the event row's lock.
+  test "refuses a decline from a button drawn for the date read once a reschedule committed before the write, recording no ParticipationDeclined" do
+    event_id = publish!()
+    answer!([DeclareInterest], event_id, @person_id)
+    published_version = 2
+
+    LateParticipationRepository.compete_before_update(fn -> reschedule!(event_id) end)
+
+    result = decline_late(event_id, @person_id, published_version)
+
+    assert {result, declined()} == {{:error, :date_changed}, []}
+  end
+
   # A Can't make it button drawn for the date publishing fixed, clicked
   # once the event was rescheduled: the member answered for a date the
   # event no longer has, so nothing is recorded for the new one.
@@ -388,6 +403,14 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
     DeclineParticipation.run(EctoEventRepository, LateParticipationRepository, %{
       event_id: event_id,
       acting_person_id: person_id
+    })
+  end
+
+  defp decline_late(event_id, person_id, expected_schedule_event_version) do
+    DeclineParticipation.run(EctoEventRepository, LateParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id,
+      expected_schedule_event_version: expected_schedule_event_version
     })
   end
 
