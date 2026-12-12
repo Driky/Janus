@@ -28,6 +28,8 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
   # A trigger condition that fails the writes of a retry, at any time, and
   # lets the alert's write through: only the alert sets alerted_at.
   @retry_writes "NEW.alerted_at IS NOT DISTINCT FROM OLD.alerted_at"
+  @janus_admin "janus_admin"
+  @reason "the Event was cancelled by hand"
 
   describe "retry_due/2" do
     # The failure that is skipped is logged, naming the frozen record, its
@@ -239,6 +241,27 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       log = capture_log(fn -> FrozenEvents.retry_due(next_retry_at, throttle, []) end)
 
       assert log =~ expected_line
+    end
+
+    # The throttle stays bounded: an Event resumed, here by the Janus
+    # admin's dismissal of its only held stream message, has nothing left
+    # to fail.
+    test "drops the failure of a frozen record that is no longer frozen" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      position = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, position, gathering_id, @error)
+      :ok = fail_write!(frozen, "raise_exception", @retry_writes)
+      failed_at = frozen.next_retry_at
+      next_run_at = DateTime.add(failed_at, 5, :second)
+
+      {_requested, throttle} = FrozenEvents.retry_due(failed_at, FailureLogThrottle.new(), [])
+      :ok = stop_failing_writes!()
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
+      {_requested, throttle_after} = FrozenEvents.retry_due(next_run_at, throttle, [])
+
+      assert FailureLogThrottle.failing(throttle) == [frozen.id]
+      assert FailureLogThrottle.failing(throttle_after) == []
     end
   end
 
