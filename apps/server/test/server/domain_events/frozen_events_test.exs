@@ -1331,6 +1331,19 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {"frozen", replay_error, second_retry_delay}
     end
 
+    # The alert's clock runs from the freeze's critical failure, whatever
+    # the retries do: a failed retry never moves it.
+    test "keeps the instant the freeze became a critical failure" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+
+      :ok = fail_retries(consumer, head, frozen, 2)
+
+      assert Repo.get!(FrozenEventRow, frozen.id).critical_failure_at == frozen.frozen_at
+    end
+
     # A cause that lasts, such as Discord away for hours, is retried once
     # an hour at most, without a limit on the count.
     test "caps the delay to the next retry at an hour" do
