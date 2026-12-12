@@ -6,7 +6,6 @@ defmodule Bot.Discord.Domain.DeclineReply do
   withdrew included.
   """
 
-  alias Bot.Discord.Domain.AttendanceReply
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.EventTime
 
@@ -87,7 +86,11 @@ defmodule Bot.Discord.Domain.DeclineReply do
   make it again, the answer they gave, or Going.
   """
   @spec date_changed(EventSchedule.t() | nil) :: String.t()
-  def date_changed(nil = _schedule), do: AttendanceReply.date_changed(nil)
+  def date_changed(nil = _schedule),
+    do:
+      "The date changed since this button was drawn. Nothing was recorded. The latest " <>
+        "request and the status card show the new date: if you still can't make it, click " <>
+        "Can't make it again there; if you can, click Going there."
 
   def date_changed(%EventSchedule{} = schedule) do
     span = EventTime.local_span(schedule)
