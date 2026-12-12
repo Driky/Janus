@@ -14,6 +14,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.IdempotencyKey
+  alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.Domain.Schedule
@@ -21,6 +22,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   alias Server.EventPlanning.Domain.Title
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
 
   @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
@@ -328,6 +330,29 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {:ok, _scheduled} = EctoEventRepository.set_date(scheduled, event_scheduled)
 
     assert versions(event_id) == expected_versions
+  end
+
+  # The new date and those it turns back to Interested commit together,
+  # each participant keeping their place on the roster, and its domain
+  # events take the Event versions after the last one.
+  test "stores a reschedule, turning the Going participants Interested in their place on the roster" do
+    event_id = Uniq.UUID.uuid7()
+    scheduled = scheduled!(event_id)
+    [first, second, third] = participants = [person_id(), person_id(), person_id()]
+    interested!(scheduled, participants)
+    going!(scheduled, [first, third])
+
+    {:ok, rescheduled, recorded} =
+      Event.reschedule(scheduled, @set_schedule, @drafter, [first, third])
+
+    expected_roster = [{first, :interested}, {second, :interested}, {third, :interested}]
+    expected_versions = {14, Enum.to_list(1..14)}
+
+    {:ok, stored} =
+      EctoEventRepository.reschedule(rescheduled, scheduled.schedule, [first, third], recorded)
+
+    assert {stored, roster(event_id), versions(event_id)} ==
+             {rescheduled, expected_roster, expected_versions}
   end
 
   test "fetches a published event equal to the one it stored, with its forum post reference" do
@@ -1094,6 +1119,39 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       EctoEventRepository.cancel(cancelled, event_cancelled, only_while_draft: false)
 
     stored
+  end
+
+  # A published fixed date, stored as published: it is scheduled.
+  defp scheduled!(event_id) do
+    {published, event_published} = published!(event_id)
+    :ok = EctoEventRepository.publish(published, [event_published])
+    published
+  end
+
+  defp person_id, do: PersonId.new!(Uniq.UUID.uuid7())
+
+  # Each Person declares interest in `event`, in order, as the use case
+  # stores it.
+  defp interested!(event, person_ids) do
+    for person_id <- person_ids do
+      {:ok, participation, recorded} = Participation.declare_interest(event, person_id, nil)
+      :ok = EctoParticipationRepository.add(participation, recorded)
+    end
+  end
+
+  # Each participant Interested in `event` confirms they are Going.
+  defp going!(event, person_ids) do
+    for person_id <- person_ids do
+      {:ok, interested} = EctoParticipationRepository.fetch(event.id, person_id)
+      {:ok, going, recorded} = Participation.confirm_attendance(event, person_id, interested)
+      :ok = EctoParticipationRepository.update(going, :interested, recorded)
+    end
+  end
+
+  # The roster of the event as stored, in its order, with each status.
+  defp roster(event_id) do
+    for participation <- EctoParticipationRepository.roster(EventId.new!(event_id)),
+        do: {participation.person_id, participation.status}
   end
 
   # A call for interest with a tentative date, stored as published: it
