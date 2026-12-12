@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.ArchiveDueEvents
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
@@ -893,6 +894,63 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
     assert {stored.status, failed, recorded} == {:took_place, [], expected_recorded}
   end
+
+  # Two servers side by side, as a rolling deploy runs the old and the
+  # new one together, each running the archiving job: every run reads the
+  # event due, but the stored event becomes Done once only, under the
+  # row's lock, so one run archives it, the others skip it, none failing,
+  # and one EventArchived is recorded, raising the Event version once.
+  # Only this event is asserted on: the runs also archive any event a test
+  # killed before its cleanup left in the database.
+  test "runs of the archiving at once archive an event once and record one EventArchived" do
+    runs = 10
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+    # The draft starts at 18:00 in Paris, 16:00 UTC, for 60 minutes.
+    took_place_at = ~U[2999-06-12 17:00:01Z]
+    archiving_delay = :timer.hours(48)
+    due = ~U[2999-06-14 17:00:02Z]
+    batch_size = 100
+    expected_recorded = [{"EventArchived", %{"event_id" => event_id}}]
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    %{marked: _marked} = MarkEventsTookPlace.run(EctoEventRepository, took_place_at, batch_size)
+    version_before = stored_version(event_id)
+
+    outcomes =
+      1..runs
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          ArchiveDueEvents.run(EctoEventRepository, due, archiving_delay, batch_size)
+        end)
+      end)
+      |> Task.await_many()
+
+    failed = for outcome <- outcomes, failure <- outcome.failed, do: failure.event_id
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type == "EventArchived" and fragment("?->>'event_id'", row.payload) == ^event_id,
+          select: {row.type, row.payload}
+      )
+
+    {:ok, stored} = EctoEventRepository.fetch(EventId.new!(event_id))
+
+    assert {stored.status, failed, recorded, stored_version(event_id)} ==
+             {:done, [], expected_recorded, version_before + 1}
+  end
+
+  defp stored_version(event_id),
+    do: Repo.one!(from event in EventRecord, where: event.id == ^event_id, select: event.version)
 
   # A draft by the organizer, published: Scheduled.
   defp publish_draft! do

@@ -40,6 +40,20 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
              {1, :took_place, expected_recorded}
   end
 
+  # The archiving delay runs from the instant the run marked it, its own
+  # current instant, not from the event's end: an event whose end passed
+  # while the server was down is marked late and still gets all of it.
+  test "stores the run's instant as the instant the event took place" do
+    event = publish!()
+    marked_late = DateTime.add(@ends_at, 5, :hour)
+
+    %{marked: 1} = MarkEventsTookPlace.run(EctoEventRepository, marked_late, @batch_size)
+
+    # The store keeps microseconds, whatever precision the instant had.
+    {:ok, stored} = EctoEventRepository.fetch(event.id)
+    assert DateTime.compare(stored.took_place_at, marked_late) == :eq
+  end
+
   # A backlog, such as the events that ended while the server was down,
   # is read a batch at a time, so no one read loads it whole.
   test "marks every scheduled event that ended, batch after batch" do
