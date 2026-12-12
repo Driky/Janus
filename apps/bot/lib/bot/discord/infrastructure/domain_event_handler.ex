@@ -50,8 +50,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   later posted in the post rely on it. The `EventScheduled` handler is
   critical by both (`Bot.Discord.Infrastructure.EventScheduledHandler`):
   its confirm request is a one-time mention, and its drawing gives the
-  post the Scheduled tag no later domain event redraws. The
-  `ParticipantWithdrew` handler is critical by the second
+  post the Scheduled tag no later domain event redraws. So is the
+  `EventRescheduled` handler
+  (`Bot.Discord.Infrastructure.EventRescheduledHandler`): its request to
+  confirm again is a one-time mention, and its drawing is the only one of
+  the new date when nobody was Going, since no `RosterChanged` follows
+  then. The `ParticipantWithdrew` handler is critical by the second
   (`Bot.Discord.Infrastructure.ParticipantWithdrewHandler`): its notice to
   the organizers is a one-time message no later domain event of the Event
   repeats. A handler that converges, and

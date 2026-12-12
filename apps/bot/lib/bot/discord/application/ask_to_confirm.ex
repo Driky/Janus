@@ -1,9 +1,11 @@
 defmodule Bot.Discord.Application.AskToConfirm do
   @moduledoc """
   Asks everyone Interested in an event whose date was set to confirm,
-  once its `EventScheduled` reaches the bot: the confirm request
-  (`Bot.Discord.Domain.ConfirmRequest`), a reply in the event post that
-  says the date is set, gives it, mentions each participant Interested
+  once its `EventScheduled` reaches the bot, or to confirm again once an
+  `EventRescheduled` moved it, which turned everyone Going back to
+  Interested: the confirm request (`Bot.Discord.Domain.ConfirmRequest`),
+  a reply in the event post that says the date is set, or that it
+  changed, as the request's `why` says, gives it, mentions each participant Interested
   now who has a Discord account, and offers the status card's Going and
   Can't make it. A web-only Person is not asked here: email reaches web-only
   Persons once it exists. A participant Going has confirmed already.
@@ -134,8 +136,8 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   @typedoc """
   The domain event the request is for: why it asks
-  (`t:Bot.Discord.Domain.ConfirmRequest.why/0`, the date set by an
-  `EventScheduled`), the event, the Event version the domain event
+  (`t:Bot.Discord.Domain.ConfirmRequest.why/0`: the date set by an
+  `EventScheduled`, or moved by an `EventRescheduled`), the event, the Event version the domain event
   produced, and the schedule it set.
   """
   @type request :: %{

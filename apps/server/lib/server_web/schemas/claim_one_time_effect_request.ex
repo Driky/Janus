@@ -9,7 +9,7 @@ defmodule ServerWeb.Schemas.ClaimOneTimeEffectRequest do
     %{
       title: "ClaimOneTimeEffectRequest",
       description:
-        "A run of the consumer about to do a one-time effect of a domain event about an Event (the bot's confirm request of an EventScheduled), asking whether it may, and for how long it holds the effect.",
+        "A run of the consumer about to do a one-time effect of a domain event about an Event (the bot's confirm request of an EventScheduled or an EventRescheduled), asking whether it may, and for how long it holds the effect.",
       type: :object,
       properties: %{
         effect: %Schema{

@@ -696,7 +696,7 @@ export interface components {
     };
     /**
      * ClaimOneTimeEffectRequest
-     * @description A run of the consumer about to do a one-time effect of a domain event about an Event (the bot's confirm request of an EventScheduled), asking whether it may, and for how long it holds the effect.
+     * @description A run of the consumer about to do a one-time effect of a domain event about an Event (the bot's confirm request of an EventScheduled or an EventRescheduled), asking whether it may, and for how long it holds the effect.
      */
     ClaimOneTimeEffectRequest: {
       /** @description The run that claims: an opaque name of 1 to 64 characters it makes up once per run, unique to it, which the server only compares: a claim by the run that holds the effect answers resumed, so a run that tries once more after a failure that may pass is not held off by its own claim. */
