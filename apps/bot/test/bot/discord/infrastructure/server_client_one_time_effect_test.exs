@@ -15,6 +15,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
   # its effects are claimed under that consumer.
   @claims_path "/api/domain-events/consumers/bot/one-time-effects/claims"
   @completions_path "/api/domain-events/consumers/bot/one-time-effects/completions"
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
 
   setup do
     bypass = Bypass.open()
@@ -50,7 +55,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
         |> Plug.Conn.resp(200, JSON.encode!(%{"claim" => unquote(answer)}))
       end)
 
-      assert ServerClient.claim_one_time_effect(effect(), @claimant, @lease_ms) ==
+      assert ServerClient.claim_one_time_effect(
+               effect(),
+               @claimant,
+               @lease_ms,
+               @answer_timeout_ms
+             ) ==
                {:ok, unquote(claim)}
 
       assert_received {:claimed, ^expected_body}
@@ -74,7 +84,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
       end)
 
       {result, log} =
-        with_log(fn -> ServerClient.claim_one_time_effect(effect(), @claimant, @lease_ms) end)
+        with_log(fn ->
+          ServerClient.claim_one_time_effect(effect(), @claimant, @lease_ms, @answer_timeout_ms)
+        end)
 
       assert {result, log =~ expected_start} == {{:error, unquote(reason)}, true}
     end
@@ -95,7 +107,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
       Plug.Conn.resp(conn, 204, "")
     end)
 
-    assert ServerClient.complete_one_time_effect(effect()) == :ok
+    assert ServerClient.complete_one_time_effect(effect(), @answer_timeout_ms) == :ok
     assert_received {:completed, ^expected_body}
   end
 
@@ -113,7 +125,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
       |> Plug.Conn.resp(503, JSON.encode!(%{"errors" => %{"detail" => "Service Unavailable"}}))
     end)
 
-    {result, log} = with_log(fn -> ServerClient.complete_one_time_effect(effect()) end)
+    {result, log} =
+      with_log(fn -> ServerClient.complete_one_time_effect(effect(), @answer_timeout_ms) end)
 
     assert {result, log =~ expected_start} == {{:error, :unavailable}, true}
   end

@@ -8,13 +8,22 @@ defmodule Bot.Discord.Infrastructure.ServerClientFrozenEventsTest do
   @frozen_events_path "/api/domain-events/consumers/bot/frozen-events"
   @held_path "/api/domain-events/consumers/bot/held"
   @api_token "test-bot-api-token-0123456789abcdef"
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
 
   setup do
     bypass = Bypass.open()
 
     {:ok,
      bypass: bypass,
-     connection: [base_url: "http://localhost:#{bypass.port}", api_token: @api_token]}
+     connection: [
+       base_url: "http://localhost:#{bypass.port}",
+       api_token: @api_token,
+       timeout: @answer_timeout_ms
+     ]}
   end
 
   describe "freeze_event" do

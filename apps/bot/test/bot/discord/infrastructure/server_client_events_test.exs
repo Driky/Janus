@@ -12,6 +12,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
+
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
 
@@ -508,7 +514,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
 
       Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}", &respond(&1, 200, body))
 
-      {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+      {:ok, event} = ServerClient.get_event(@event_id, @person_id, @answer_timeout_ms)
 
       assert event.schedule.tentative == tentative?
     end

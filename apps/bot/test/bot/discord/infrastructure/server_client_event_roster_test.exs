@@ -8,6 +8,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventRosterTest do
   alias Bot.Discord.Domain.RosterParticipant
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
+
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
 
   setup do
@@ -61,7 +67,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventRosterTest do
       |> Plug.Conn.resp(200, body)
     end)
 
-    assert ServerClient.get_event_roster(@event_id) == {:ok, expected_roster}
+    assert ServerClient.get_event_roster(@event_id, @answer_timeout_ms) == {:ok, expected_roster}
   end
 
   # A draft, or an event gone: a reader acting for no Person sees none.
@@ -74,7 +80,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventRosterTest do
       |> Plug.Conn.resp(404, ~s({"errors":{"detail":"Not Found"}}))
     end)
 
-    {result, log} = with_log(fn -> ServerClient.get_event_roster(@event_id) end)
+    {result, log} =
+      with_log(fn -> ServerClient.get_event_roster(@event_id, @answer_timeout_ms) end)
 
     assert {result, log =~ "Reading the roster of event #{@event_id}"} ==
              {{:error, :not_found}, true}
