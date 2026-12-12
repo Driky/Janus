@@ -65,6 +65,10 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
       {:error, :not_on_roster} ->
         edit_reply(interaction, AttendanceReply.not_on_roster(), {:refused, :not_on_roster})
 
+      {:error, :date_changed} ->
+        schedule = current_schedule(interaction, ButtonId.event_id(button_id), person)
+        edit_reply(interaction, AttendanceReply.date_changed(schedule), {:refused, :date_changed})
+
       {:error, :rejected} ->
         edit_reply(interaction, AttendanceReply.not_recorded(), {:refused, :rejected})
 
@@ -99,6 +103,13 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
       )
 
       {:error, :crashed}
+  end
+
+  # The date the event has now, read as the Person may see it, for the
+  # reply to a Going drawn for another date.
+  defp current_schedule(_interaction, event_id, person) do
+    {:ok, event} = server().get_event(event_id, person.person_id)
+    event.schedule
   end
 
   defp edit_reply(interaction, content, answer) do
