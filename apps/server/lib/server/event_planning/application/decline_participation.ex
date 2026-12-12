@@ -33,12 +33,13 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
   the Identity and Access context before it calls this use case, so the
   acting Person's ID is trusted to be a PersonId.
 
-  The event's status is read, and checked, before the participation
-  repository's transaction opens, and checked again inside it, under a
-  lock on the event's row: a cancel, or the event taking place, committed
-  in between refuses the decline as no longer open, so a Declined
-  participation and its domain events never land on an event that no
-  longer takes it. A new participation is stored only when the Person has
+  The event's status, and the number of its date, are read, and checked,
+  before the participation repository's transaction opens, and checked
+  again inside it, under a lock on the event's row: a cancel, or the event
+  taking place, committed in between refuses the decline as no longer
+  open, and a reschedule as the date changed, so a Declined participation
+  and its domain events never land on an event that no longer takes it,
+  nor answer a date the member never saw. A new participation is stored only when the Person has
   none, and a change only from the status it was read in, Interested or
   Going: of two answers of the same Person racing, the second stores
   nothing, and its decline is decided again from the participation
@@ -129,7 +130,7 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
     do: {:ok, participation}
 
   defp store(participations, event, nil, participation, recorded, seen) do
-    result = participations.add(participation, recorded, [])
+    result = participations.add(participation, recorded, seen_schedule_event_version: seen)
     stored(result, participations, event, participation, seen)
   end
 
