@@ -152,6 +152,39 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
     end
   end
 
+  # An older server neither writes nor reads the instant: rolled back, the
+  # table loses the column, its check and its index, and takes an event
+  # marked Took place without it again.
+  test "takes the instant an event took place, its check and its index away when rolled back" do
+    expected = %{columns: [], constraints: [], indexes: [], inserted: 1}
+
+    {:ok, rolled_back, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+        _versions = Ecto.Migrator.run(repo, @migrations, :down, to: @took_place_at, log: false)
+
+        %{
+          columns:
+            repo.query!("""
+            SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'event_planning' AND column_name = 'took_place_at'
+            """).rows,
+          constraints:
+            repo.query!(
+              "SELECT conname FROM pg_constraint WHERE conname = 'took_place_at_once_took_place'"
+            ).rows,
+          indexes:
+            repo.query!(
+              "SELECT indexname FROM pg_indexes " <>
+                "WHERE indexname = 'events_took_place_by_took_place_at_index'"
+            ).rows,
+          inserted: insert_event!(repo, @took_place_id, "took_place").num_rows
+        }
+      end)
+
+    assert rolled_back == expected
+  end
+
   defp insert_event!(repo, event_id, status, took_place_at) do
     repo.query!("""
     INSERT INTO event_planning.events
