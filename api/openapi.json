@@ -5506,6 +5506,16 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The acting Person does not organize the event, which they may see since it is published: only its organizers reschedule it, whatever their role in its Discord server. Nothing is recorded"
+          },
           "404": {
             "content": {
               "application/json": {

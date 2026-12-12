@@ -899,6 +899,9 @@ defmodule ServerWeb.EventController do
     responses: [
       ok: {"The event, scheduled with its new date", "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers reschedule it, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
       not_found:
         {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
@@ -935,6 +938,12 @@ defmodule ServerWeb.EventController do
     conn
     |> put_status(:not_found)
     |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp not_rescheduled(conn, :not_an_organizer) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{errors: %{detail: "Only the event's organizers may reschedule it."}})
   end
 
   operation :record_forum_post,
