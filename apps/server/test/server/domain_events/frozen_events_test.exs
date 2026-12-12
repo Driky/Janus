@@ -1379,6 +1379,44 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "retry_due/2, alerting the Janus admin, in the log" do
+    # What a Janus admin needs to act: which Event, since when, the head
+    # they replay or dismiss, why it fails, and the commands.
+    test "logs an error naming the frozen Event, how long it has been a critical failure, its head and the last error, with the commands" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      token = Position.to_string(head)
+      alert_after = 600_000
+      replay_error = "The domain event handler Bot.Notify failed: it returned :error"
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries(consumer, head, frozen, 1)
+      1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 2, {:failed, replay_error})
+      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+      held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      expected_line =
+        "[error] Event #{gathering_id} is frozen for consumer #{consumer} since " <>
+          "#{DateTime.to_iso8601(frozen.frozen_at)}, after a critical failure since " <>
+          "#{DateTime.to_iso8601(frozen.critical_failure_at)} (10 minutes): the consumer " <>
+          "holds back the Event's stream messages behind its head, the held stream message " <>
+          "at position #{token} (RosterChanged, envelope ID #{held.envelope_id}), whose " <>
+          "replay failed; last error: #{replay_error}. 2 automatic retries failed so " <>
+          "far, and they go on, at most 10 minutes apart."
+
+      expected_commands = [
+        ~s|bin/server eval 'Server.Release.frozen_events("#{consumer}")'|,
+        ~s|bin/server eval 'Server.Release.replay_parked_stream_message("#{consumer}", "#{token}", "<Janus admin>")'|,
+        ~s|bin/server eval 'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", "<Janus admin>", "<reason>")'|
+      ]
+
+      log = capture_log(fn -> _requested = FrozenEvents.retry_due(alert_at) end)
+
+      assert {log =~ expected_line, Enum.reject(expected_commands, &(log =~ &1))} == {true, []}
+    end
+  end
+
   describe "the outcome failed of a held stream message's replay, before alert_after" do
     # The retries at 30 seconds, 1, 2 and 4 minutes, the fifth 7.5 minutes
     # in, all failed: a failure that passes within minutes alerts nobody,
