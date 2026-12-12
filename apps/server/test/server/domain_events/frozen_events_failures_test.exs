@@ -111,6 +111,42 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
 
       assert log =~ expected_line
     end
+
+    # Another error is another failure, which the reader needs in full,
+    # and its own count starts from its full log.
+    test "logs a different failure in full again and counts from it" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = fail_write!(frozen, "raise_exception", @retry_writes)
+      first_run_at = frozen.next_retry_at
+      second_run_at = DateTime.add(first_run_at, 5, :second)
+      third_run_at = DateTime.add(second_run_at, @log_interval, :millisecond)
+
+      expected_full_line =
+        "[error] the retry of the frozen record #{frozen.id} of Event #{gathering_id} for " <>
+          "consumer #{consumer} failed; the retry job goes on with the other frozen Events " <>
+          "and tries it again at its next run: ** (Postgrex.Error) ERROR 23514 " <>
+          "(check_violation) the frozen record breaks a check"
+
+      expected_short_line =
+        "as logged in full at #{DateTime.to_iso8601(second_run_at)}: 1 failure since\n"
+
+      {_requested, throttle} = FrozenEvents.retry_due(first_run_at, FailureLogThrottle.new(), [])
+
+      :ok =
+        fail_writes_with!(
+          "RAISE EXCEPTION 'the frozen record breaks a check' USING ERRCODE = 'check_violation'"
+        )
+
+      {{_requested, throttle}, full_log} =
+        with_log(fn -> FrozenEvents.retry_due(second_run_at, throttle, []) end)
+
+      short_log = capture_log(fn -> FrozenEvents.retry_due(third_run_at, throttle, []) end)
+
+      assert full_log =~ expected_full_line
+      assert short_log =~ expected_short_line
+    end
   end
 
   describe "retry_due/2, warning of a retry" do
@@ -240,14 +276,10 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
   # connection_failure), from a trigger created in the test's transaction,
   # which rolls back with it.
   defp fail_write!(%FrozenEventRow{id: id}, error_code, condition) do
-    _created =
-      Repo.query!("""
-      CREATE FUNCTION domain_events.fail_write() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN
-        RAISE EXCEPTION 'the write of the frozen record failed' USING ERRCODE = '#{error_code}';
-      END
-      $$
-      """)
+    :ok =
+      fail_writes_with!(
+        "RAISE EXCEPTION 'the write of the frozen record failed' USING ERRCODE = '#{error_code}'"
+      )
 
     _created =
       Repo.query!(
@@ -255,6 +287,21 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
           "FOR EACH ROW WHEN (OLD.id = #{id} AND #{condition}) " <>
           "EXECUTE FUNCTION domain_events.fail_write()"
       )
+
+    :ok
+  end
+
+  # Makes the trigger of fail_write!/3 fail with the PL/pgSQL `raise`
+  # statement from here on, which may read OLD and NEW.
+  defp fail_writes_with!(raise) do
+    _replaced =
+      Repo.query!("""
+      CREATE OR REPLACE FUNCTION domain_events.fail_write() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        #{raise};
+      END
+      $$
+      """)
 
     :ok
   end
