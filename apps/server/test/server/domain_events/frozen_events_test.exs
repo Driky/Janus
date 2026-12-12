@@ -995,34 +995,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {2, third_retry_delay}
     end
 
-    # Four automatic retries failed, one short of the threshold: the failed
-    # replay of a retry asked for now does not count toward it, so
-    # repeated Refresh clicks never alert the Janus admin.
-    test "does not alert at the threshold once its replay failed" do
-      alert_event = [:server, :domain_events, :frozen_event, :alert]
-      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
-      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
-      consumer = unique_consumer()
-      gathering_id = Ecto.UUID.generate()
-      head = record!(gathering_id)
-      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
-      :ok = fail_retries(consumer, head, frozen, 4)
-      now = DateTime.utc_now()
-      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
-      1 = FrozenEvents.retry_due(now)
-
-      :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, @error})
-
-      refute_received {^alert_event, ^telemetry_ref, _measurements, %{consumer: ^consumer}}
-      assert Repo.get!(FrozenEventRow, frozen.id).alerted_at == nil
-    end
-
     # The retry asked for now spent, the schedule goes on: the next
-    # automatic retry counts, and its failure reaches the threshold.
-    test "counts the automatic retry after its failed replay, alerting at the threshold" do
-      alert_event = [:server, :domain_events, :frozen_event, :alert]
-      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
-      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    # automatic retry counts.
+    test "counts the automatic retry after its failed replay" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
@@ -1040,8 +1015,6 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert {replayed.replay_requested_by, Repo.get!(FrozenEventRow, frozen.id).retries} ==
                {FrozenEvents.automatic_retry(), 5}
-
-      assert_received {^alert_event, ^telemetry_ref, %{retries: 5}, %{consumer: ^consumer}}
     end
 
     # Its replay cannot be asked for (the head's outbox row deleted by
@@ -1421,108 +1394,6 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert {alerts(telemetry_ref, consumer), Repo.get!(FrozenEventRow, frozen.id).alerted_at} ==
                {[], nil}
-    end
-  end
-
-  describe "the outcome failed of a held stream message's replay, at the alert threshold" do
-    # With the defaults, about 15 minutes frozen: a failure that passes
-    # within minutes alerts nobody, one that lasts alerts the Janus admin.
-    test "logs an error naming the frozen Event, its head and the error, with the commands that list, replay and dismiss" do
-      consumer = unique_consumer()
-      gathering_id = Ecto.UUID.generate()
-      head = record!(gathering_id)
-      token = Position.to_string(head)
-      replay_error = "The domain event handler Bot.Notify failed: it returned :error"
-      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
-      fail_retries(consumer, head, frozen, 4)
-      1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
-
-      log =
-        capture_log(fn ->
-          :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, replay_error})
-        end)
-
-      held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
-
-      expected_line =
-        "[error] Event #{gathering_id} is frozen for consumer #{consumer} since " <>
-          "#{DateTime.to_iso8601(frozen.frozen_at)}: 5 retries failed, the last on the held " <>
-          "stream message at position #{token} (RosterChanged, envelope ID " <>
-          "#{held.envelope_id}), last error: #{replay_error}."
-
-      expected_commands = [
-        ~s|bin/server eval 'Server.Release.frozen_events("#{consumer}")'|,
-        ~s|bin/server eval 'Server.Release.replay_parked_stream_message("#{consumer}", "#{token}", "<Janus admin>")'|,
-        ~s|bin/server eval 'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", "<Janus admin>", "<reason>")'|
-      ]
-
-      assert log =~ expected_line
-      assert Enum.reject(expected_commands, &(log =~ &1)) == []
-      assert Repo.get!(FrozenEventRow, frozen.id).alerted_at != nil
-    end
-
-    # The telemetry event to alert on.
-    test "emits a telemetry event naming the consumer, the Event and the head" do
-      alert_event = [:server, :domain_events, :frozen_event, :alert]
-      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
-      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
-      consumer = unique_consumer()
-      gathering_id = Ecto.UUID.generate()
-      head = record!(gathering_id)
-      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
-      fail_retries(consumer, head, frozen, 4)
-      1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
-
-      :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, @error})
-
-      expected_metadata = %{
-        consumer: consumer,
-        event_id: gathering_id,
-        position: Position.to_string(head),
-        type: "RosterChanged",
-        envelope_id: Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).envelope_id
-      }
-
-      assert_received {^alert_event, ^telemetry_ref, %{count: 1, retries: 5}, ^expected_metadata}
-    end
-
-    # A lagging overlapping bot held a stream message below the one whose
-    # retries fail, which is the head now: the alert names the one that
-    # failed, with its own error.
-    test "names the held stream message whose replay failed, not the head held below it since" do
-      alert_event = [:server, :domain_events, :frozen_event, :alert]
-      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
-      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
-      consumer = unique_consumer()
-      gathering_id = Ecto.UUID.generate()
-      below = record!(gathering_id)
-      failing = record!(gathering_id)
-      failing_token = Position.to_string(failing)
-      {:ok, frozen} = FrozenEvents.freeze(consumer, failing, gathering_id, @error)
-      fail_retries(consumer, failing, frozen, 4)
-      1 = FrozenEvents.retry_due(Repo.get!(FrozenEventRow, frozen.id).next_retry_at)
-      {:ok, :held} = FrozenEvents.hold(consumer, below, gathering_id)
-
-      :ok = ParkedStreamMessages.report_replay(consumer, failing, 5, {:failed, @error})
-
-      assert_received {^alert_event, ^telemetry_ref, %{count: 1},
-                       %{consumer: ^consumer, position: ^failing_token}}
-    end
-
-    # The retries go on past the threshold: one alert per frozen Event.
-    test "alerts once, not at each failed retry after the threshold" do
-      alert_event = [:server, :domain_events, :frozen_event, :alert]
-      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
-      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
-      consumer = unique_consumer()
-      gathering_id = Ecto.UUID.generate()
-      head = record!(gathering_id)
-      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
-
-      fail_retries(consumer, head, frozen, 6)
-
-      assert_received {^alert_event, ^telemetry_ref, %{retries: 5}, %{consumer: ^consumer}}
-      refute_received {^alert_event, ^telemetry_ref, _measurements, %{consumer: ^consumer}}
     end
   end
 

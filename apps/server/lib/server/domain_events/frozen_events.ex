@@ -1119,7 +1119,6 @@ defmodule Server.DomainEvents.FrozenEvents do
             :none
             | :next_requested
             | {:resumed, FrozenEventRow.t()}
-            | {:alert, FrozenEventRow.t(), ParkedStreamMessageRow.t(), Position.t()}
 
   @doc """
   Follows the outcome of the replay of `settled`, a held stream message of
@@ -1147,26 +1146,21 @@ defmodule Server.DomainEvents.FrozenEvents do
   def after_outcome(%FrozenEventRow{} = frozen, _settled, :handled, now),
     do: after_closed(frozen, now)
 
-  def after_outcome(%FrozenEventRow{} = frozen, settled, {:failed, error}, now) do
-    alert? = frozen.alerted_at == nil and frozen.retries >= setting(:alert_after_retries)
-
+  def after_outcome(%FrozenEventRow{} = frozen, _settled, {:failed, error}, now) do
     # The next retry is set again, so a retry asked for now and overtaken
     # by this replay (a Janus admin's) is spent: the next one is automatic.
-    failed =
-      frozen
-      |> Ecto.Changeset.change(
-        cause: @critical_failure,
-        critical_failure_at: frozen.critical_failure_at || now,
-        last_error: error,
-        next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
-        retry_asked_at: nil,
-        alerted_at: if(alert?, do: now, else: frozen.alerted_at),
-        updated_at: now
-      )
-      |> Repo.update!()
+    frozen
+    |> Ecto.Changeset.change(
+      cause: @critical_failure,
+      critical_failure_at: frozen.critical_failure_at || now,
+      last_error: error,
+      next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
+      retry_asked_at: nil,
+      updated_at: now
+    )
+    |> Repo.update!()
 
-    # The failed one is open again, so the frozen Event has a head.
-    if alert?, do: {:alert, failed, settled, Position.of(head(frozen.id))}, else: :none
+    :none
   end
 
   @doc """
@@ -1258,39 +1252,6 @@ defmodule Server.DomainEvents.FrozenEvents do
   @spec announce_followup(followup(), keyword()) :: :ok
   def announce_followup(:none, _options), do: :ok
   def announce_followup(:next_requested, options), do: wake(options)
-  # The Janus admin is alerted once per frozen Event: the retries go on,
-  # and the listing shows how many.
-  # It names the held stream message whose replay failed, and gives the
-  # commands for the head, the only one a Janus admin replays or dismisses:
-  # the same one, unless a lagging overlapping bot held one below it since.
-  def announce_followup({:alert, frozen, failed, head_position}, _options) do
-    consumer = frozen.consumer
-    token = Position.to_string(Position.of(failed))
-    head_token = Position.to_string(head_position)
-
-    Logger.error(
-      "Event #{frozen.event_id} is frozen for consumer #{consumer} since " <>
-        "#{DateTime.to_iso8601(frozen.frozen_at)}: #{frozen.retries} retries failed, the last " <>
-        "on the held stream message at position #{token} (#{failed.type}, envelope ID " <>
-        "#{failed.envelope_id}), last error: #{frozen.last_error}. The consumer holds back " <>
-        "the Event's stream messages, and the retries go on, once an hour at most. Find out " <>
-        "why and fix it, then list the frozen Events with bin/server eval " <>
-        ~s|'Server.Release.frozen_events("#{consumer}")', replay the head with bin/server | <>
-        ~s|eval 'Server.Release.replay_parked_stream_message("#{consumer}", "#{head_token}", | <>
-        ~s|"<Janus admin>")' or dismiss it with bin/server eval | <>
-        ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{head_token}", | <>
-        ~s|"<Janus admin>", "<reason>")'|
-    )
-
-    :telemetry.execute(@alert_event, %{count: 1, retries: frozen.retries}, %{
-      consumer: consumer,
-      event_id: frozen.event_id,
-      position: token,
-      type: failed.type,
-      envelope_id: failed.envelope_id
-    })
-  end
-
   # The stream sends the resume notice, so the consumer redraws the Event:
   # woken, it sends it at once.
   def announce_followup({:resumed, resumed}, options) do
