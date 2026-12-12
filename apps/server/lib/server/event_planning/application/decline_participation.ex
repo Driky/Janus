@@ -17,11 +17,15 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
   organizers; a draft its organizer sees is not published
   (`:not_published`); and an event that took place, is settling up, done
   or cancelled is no longer open (`:no_longer_open`) (see
-  `Server.EventPlanning.Domain.Event.takes_decline/1`); and a participant
+  `Server.EventPlanning.Domain.Event.takes_decline/1`); from a button drawn
+  for a date the event no longer has, its number
+  (`expected_schedule_event_version`) not the event's, the date changed
+  (`:date_changed`): the member answered for a date they no longer face;
+  and a participant
   who withdrew is refused as withdrawn (`:withdrawn`), since Declined
   would let them skip the rule that they come back on their own only while
   the event accepts new attendees (see
-  `Server.EventPlanning.Domain.Participation.decline_participation/3`). A
+  `Server.EventPlanning.Domain.Participation.decline_participation/4`). A
   Person already Declined is answered with their participation, and
   nothing is recorded, so a repeat click reads as the first one did.
 
@@ -56,11 +60,19 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
 
-  @typedoc "The event to decline, and the acting Person."
-  @type input :: %{event_id: String.t(), acting_person_id: String.t()}
+  @typedoc """
+  The event to decline, the acting Person and, from a button drawn for a
+  scheduled event, the number of the date it was drawn for
+  (`Server.EventPlanning.Domain.Event.answers_current_date/2`).
+  """
+  @type input :: %{
+          required(:event_id) => String.t(),
+          required(:acting_person_id) => String.t(),
+          optional(:expected_schedule_event_version) => pos_integer() | nil
+        }
 
   @typedoc "Why a decline was refused, nothing being recorded."
-  @type error :: :not_found | :not_published | :no_longer_open | :withdrawn
+  @type error :: :not_found | :not_published | :no_longer_open | :date_changed | :withdrawn
 
   @doc """
   Runs the use case with `events`, an implementation of
@@ -76,16 +88,20 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
-         do: decline(participations, event, acting_person_id)
+         do: decline(participations, event, acting_person_id, seen(input))
   end
 
-  defp decline(participations, event, person_id) do
+  defp decline(participations, event, person_id, seen) do
     current = current(participations, event.id, person_id)
 
     with {:ok, participation, recorded} <-
-           Participation.decline_participation(event, person_id, current),
-         do: store(participations, event, current, participation, recorded)
+           Participation.decline_participation(event, person_id, current,
+             seen_schedule_event_version: seen
+           ),
+         do: store(participations, event, current, participation, recorded, seen)
   end
+
+  defp seen(input), do: Map.get(input, :expected_schedule_event_version)
 
   # No event has an ID that is no EventId.
   defp event_id(event_id) do
@@ -109,32 +125,33 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
   end
 
   # A Person already Declined records nothing, and nothing changes.
-  defp store(_participations, _event, _current, participation, []), do: {:ok, participation}
+  defp store(_participations, _event, _current, participation, [], _seen),
+    do: {:ok, participation}
 
-  defp store(participations, event, nil, participation, recorded) do
+  defp store(participations, event, nil, participation, recorded, seen) do
     result = participations.add(participation, recorded, [])
-    stored(result, participations, event, participation)
+    stored(result, participations, event, participation, seen)
   end
 
   # A participant Interested or Going is Declined, a change from the status
   # they were read in.
-  defp store(participations, event, current, participation, recorded) do
+  defp store(participations, event, current, participation, recorded, seen) do
     result = participations.update(participation, current.status, recorded, [])
-    stored(result, participations, event, participation)
+    stored(result, participations, event, participation, seen)
   end
 
-  defp stored(:ok, _participations, _event, participation), do: {:ok, participation}
+  defp stored(:ok, _participations, _event, participation, _seen), do: {:ok, participation}
 
   # Another change of the same Person's participation stored first,
   # between the read above and this write, and recorded its own domain
   # events: another answer that stored their first participation, or
   # changed the one read. The decline is decided again from the
   # participation stored (see the moduledoc for why this ends).
-  defp stored({:error, reason}, participations, event, participation)
+  defp stored({:error, reason}, participations, event, participation, seen)
        when reason in [:participation_exists, :status_changed],
-       do: decline(participations, event, participation.person_id)
+       do: decline(participations, event, participation.person_id, seen)
 
   # The event was cancelled, or took place, since it was read.
-  defp stored({:error, :no_longer_open}, _participations, _event, _participation),
+  defp stored({:error, :no_longer_open}, _participations, _event, _participation, _seen),
     do: {:error, :no_longer_open}
 end

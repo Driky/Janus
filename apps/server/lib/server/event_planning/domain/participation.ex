@@ -8,10 +8,10 @@ defmodule Server.EventPlanning.Domain.Participation do
   So far a Person becomes Interested by declaring interest
   (`declare_interest/3`), which puts them on the roster, and a participant
   on it becomes Going, an attendee, by confirming attendance
-  (`confirm_attendance/3`) once the event is scheduled; a Going
+  (`confirm_attendance/4`) once the event is scheduled; a Going
   participant who declares interest is Interested again, since both are
   RSVP answers. Can't make it is the third answer
-  (`decline_participation/3`): anyone who may see a published event that
+  (`decline_participation/4`): anyone who may see a published event that
   still takes interest becomes Declined, a participant off the roster,
   whether or not they had a participation, and comes back the way anyone
   joins, Interested first, then Going. A participant on the roster,
@@ -219,17 +219,29 @@ defmodule Server.EventPlanning.Domain.Participation do
   A Person already Declined stays so and records nothing, so a repeat
   click is answered as the first one was. Refused, recording nothing, in
   this order: what `Server.EventPlanning.Domain.Event.takes_decline/1`
-  refuses, then a participant who withdrew (`:withdrawn`): Declined would
+  refuses, then, given `seen_schedule_event_version:`, the number of the
+  date the member's button was drawn for, a date that changed since
+  (`:date_changed`, see
+  `Server.EventPlanning.Domain.Event.answers_current_date/2`), then a
+  participant who withdrew (`:withdrawn`): Declined would
   let them skip the rule that one who withdrew comes back on their own
   only while the event accepts new attendees, since a Declined Person may
   declare interest at any time, and would lose that they withdrew, which
   keeps their expense shares.
   """
-  @spec decline_participation(Event.t(), PersonId.t(), t() | nil) ::
+  @spec decline_participation(Event.t(), PersonId.t(), t() | nil,
+          seen_schedule_event_version: pos_integer() | nil
+        ) ::
           {:ok, t(), [ParticipationDeclined.t() | RosterChanged.t()]}
-          | {:error, :not_published | :no_longer_open | :withdrawn}
-  def decline_participation(%Event{} = event, %PersonId{} = person_id, participation) do
+          | {:error, :not_published | :no_longer_open | :date_changed | :withdrawn}
+  def decline_participation(
+        %Event{} = event,
+        %PersonId{} = person_id,
+        participation,
+        options \\ []
+      ) do
     with :ok <- Event.takes_decline(event),
+         :ok <- Event.answers_current_date(event, options[:seen_schedule_event_version]),
          do: declined(event.id, person_id, participation)
   end
 
