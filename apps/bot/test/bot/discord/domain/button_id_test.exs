@@ -24,6 +24,21 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
     assert ButtonId.encode(button_id) == expected_custom_id
   end
 
+  # Going and Can't make it, drawn for a scheduled event, carry the number
+  # of the date they were drawn for, so a click on one drawn for another
+  # date is told apart.
+  test "encodes an event's button drawn for a date as its action, the event ID and the number of the date joined by colons" do
+    action = "confirm_attendance"
+    event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+    schedule_event_version = 12
+    expected_custom_id = "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef:12"
+
+    {:ok, button_id} = ButtonId.new(action, event_id, schedule_event_version)
+
+    assert {ButtonId.encode(button_id), ButtonId.schedule_event_version(button_id)} ==
+             {expected_custom_id, schedule_event_version}
+  end
+
   # The colon separates the action from the event ID, so an action never
   # holds one.
   for {label, action} <- [
