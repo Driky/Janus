@@ -67,6 +67,24 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
     end
   end
 
+  # A run that resumes looks for what was done from the first claim on,
+  # the earliest any of the effect can have been done.
+  test "reads the server's resumed with when the effect was first claimed", %{bypass: bypass} do
+    first_claimed_at = ~U[2026-12-10 08:00:00.000000Z]
+
+    Bypass.expect_once(bypass, "POST", @claims_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(
+        200,
+        JSON.encode!(%{"claim" => "resumed", "first_claimed_at" => "2026-12-10T08:00:00.000000Z"})
+      )
+    end)
+
+    assert ServerClient.claim_one_time_effect(effect(), @claimant, @lease_ms, @answer_timeout_ms) ==
+             {:ok, {:resumed, first_claimed_at}}
+  end
+
   # The run cannot tell whether it may ask: it fails, and the caller
   # retries a failure that may pass. The log says why, naming the
   # effect, never a member.
