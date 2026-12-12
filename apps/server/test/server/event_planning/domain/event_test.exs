@@ -664,6 +664,15 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # A retried submission, or the date typed again, moves nothing: those
+  # Going stay Going, since their confirmation is for that date.
+  test "answers an event rescheduled to the date it has as it is, recording nothing and clearing nobody" do
+    scheduled = event_of_kind(:fixed_date_published)
+    going = [PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")]
+
+    assert Event.reschedule(scheduled, @schedule, @drafter, going) == {:ok, scheduled, []}
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
