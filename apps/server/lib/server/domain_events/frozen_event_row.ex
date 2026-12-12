@@ -17,6 +17,14 @@ defmodule Server.DomainEvents.FrozenEventRow do
   admin was alerted, `last_error` the error of the last failed replay, and
   `resume_sent_at` when the consumer's stream sent the resume notice.
 
+  `critical_failure_at` is when the freeze became a critical failure, the
+  alert's clock: the Janus admin is alerted once it is `:alert_after`
+  old. It is the freeze's `frozen_at` for an Event frozen after a critical
+  failure, the instant the cause turned `"critical_failure"` for one
+  frozen for order first, and none while the cause is `"out_of_order"`;
+  once set it never moves (a check on the table holds it set exactly
+  when the cause is `"critical_failure"`).
+
   `cause` says why it is frozen: `"critical_failure"`, a critical handler
   of the consumer failed on its head, or `"out_of_order"`, the consumer met
   an early stream message of it (one read before a stream message of the

@@ -28,7 +28,10 @@ defmodule Server.DomainEvents.FrozenEvents do
     `[:server, :domain_events, :frozen_event, :frozen]` is emitted, with
     the cause `critical_failure` in its metadata. A new frozen Event has
     its first retry due after `:first_retry_delay`, and its cause is
-    `critical_failure`, as is that of a frozen record found.
+    `critical_failure`, as is that of a frozen record found; the freeze's
+    instant is kept as the one it became a critical failure
+    (`critical_failure_at`), the alert's clock, unless the record found
+    has one already (a record frozen for order has none, and gets it).
   - **Hold** (`hold/3`, `holdStreamMessage`): a later stream message of an
     Event frozen for the consumer is parked as a held stream message of it, behind
     its head, and the checkpoint saved at it. For an Event not frozen for
@@ -47,9 +50,10 @@ defmodule Server.DomainEvents.FrozenEvents do
     outbox row of its Event with a lower Event version lies past the
     consumer's checkpoint: the consumer has reached every lower version,
     so it held, parked or dealt with it. A head not ready yet is not
-    retried, which is no failed retry and counts toward no alert; the
-    resume leaves its next retry due at once, for the retry job to replay
-    it once it is ready.
+    retried, which is no failed retry and no gap of the retry schedule:
+    it waits for the consumer, however long it takes; the resume leaves
+    its next retry due at once, for the retry job to replay it once it is
+    ready.
 
   A freeze or a hold naming another Event than the one the outbox row at
   the position is about is refused (`t:other_event/0`), so a stream
@@ -66,7 +70,8 @@ defmodule Server.DomainEvents.FrozenEvents do
     message whose replay cannot be asked for (its outbox row deleted by
     hand) opens again with why, with a warning, and fails as its replay
     would (a counted retry, unless asked for now): its next retry is due
-    on the schedule, and it alerts as failed retries do. A frozen Event
+    on the schedule, and the Janus admin is alerted as of any frozen Event
+    (see Alert). A frozen Event
     with no next retry and no replay in flight gets its next retry
     scheduled, with a warning, so none is left with nothing driving it.
   - **Retry now** (`retry_now/3`, `retryFrozenEvent`): the consumer
@@ -79,13 +84,15 @@ defmodule Server.DomainEvents.FrozenEvents do
     replays, so the head it replays is the one of the lowest Event
     version, and only once it is ready, as any retry's. An ask on a head
     not ready yet waits, kept, until the consumer reached its lower
-    versions: replaying it sooner would hand it on before them. That replay is no automatic retry: it does not count in
-    `retries`, and should it fail, its outcome neither grows the delay
-    (the next retry is due after the delay the unchanged count gives,
-    from then) nor counts toward the alert; should it be handled, the
-    resume goes on as after any retry. So a consumer asking again and
-    again costs at most one replay each time, and never escalates the
-    backoff or the alert. A replay of the head that sets the next retry
+    versions: replaying it sooner would hand it on before them. That
+    replay is no automatic retry: it does not count in `retries`, and
+    should it fail, its outcome does not grow the delay (the next retry
+    is due after the delay the unchanged count gives, from then); should
+    it be handled, the resume goes on as after any retry. So a consumer
+    asking again and again costs at most one replay each time, never
+    escalates the backoff, and never brings the alert forward, which runs
+    from the instant the freeze became a critical failure whatever the
+    retries do. A replay of the head that sets the next retry
     before the job asked for it (a Janus admin's) spends the ask. An
     Event not frozen, or one whose replay is in flight, is left as it
     is. Logged at info.
@@ -97,13 +104,32 @@ defmodule Server.DomainEvents.FrozenEvents do
     and the consumer's stream sends it a resume notice (`event: resumed`,
     `claim_resumes/2`). Failed, the next retry is due after the last delay
     doubled, up to `:max_retry_delay`, without a limit on the count (the
-    same delay, from then, after a retry asked for now); once
-    `:alert_after_retries` automatic retries of the head failed, an error
-    alerts the Janus admin, once per frozen Event, and
-    `[:server, :domain_events, :frozen_event, :alert]`, the telemetry event
-    to alert on, is emitted. A failed replay of an Event frozen for order
-    turns its cause into `critical_failure`, so its retry schedule and
-    alert are those of a critical failure from then on.
+    same delay, from then, after a retry asked for now): 30 seconds, then
+    1, 2, 4 and 8 minutes, then every 10 minutes with the defaults. A
+    failed replay of an Event frozen for order turns its cause into
+    `critical_failure`, and keeps that instant as the one its freeze
+    became a critical failure (`critical_failure_at`, never moved once
+    set), so its retry schedule and alert are those of a critical failure
+    from then on. An outcome alerts nobody.
+  - **Alert** (`retry_due/2`, in the same run, at the same `now`): once a
+    freeze has been a critical failure for `:alert_after` (10 minutes),
+    counted from `critical_failure_at` (the freeze for a critical failure
+    itself, or the failure that turned a freeze for order), whatever the
+    retries did (none failed, one in flight and stuck, retries asked for
+    now, many failed), the retry job alerts the Janus admin, once per
+    frozen Event: in a transaction of its own, its frozen record locked
+    and found due again under the lock, `alerted_at` set, then, once
+    committed, an error log naming the Event, how long the freeze has
+    been a critical failure, its head, the held stream message whose
+    replay failed when one did, the last error and the commands, and
+    `[:server, :domain_events, :frozen_event, :alert]`, the telemetry
+    event to alert on. Two server nodes running the job at once alert
+    once. An Event frozen for order only is out of the alert, and a
+    resumed one is never alerted; frozen again, it has a new frozen
+    record with its own alert. With the job's interval of 5 seconds, the
+    alert lands within `:alert_after` and 5 seconds of the critical
+    failure, under the 15 minutes within which the Janus admin hears of
+    a lasting freeze.
   - **Frozen, for its organizers** (`frozen?/1`): only an Event frozen
     after a critical failure; one frozen for order only resumes as soon as
     the consumer reached its lower versions, and nothing failed.
@@ -132,11 +158,13 @@ defmodule Server.DomainEvents.FrozenEvents do
   lands before it, and is replayed next, or finds the Event resumed, and
   is answered `:not_frozen`.
 
-  The retry schedule is set in `config/config.exs`
+  The retry schedule and the alert are set in `config/config.exs`
   (`config :janus_server, Server.DomainEvents.FrozenEvents`):
-  `:first_retry_delay`, 30 seconds; `:max_retry_delay`, an hour;
-  `:alert_after_retries`, 5, about 15 minutes frozen; and
-  `:stuck_replay_timeout`, 10 minutes.
+  `:first_retry_delay`, 30 seconds; `:max_retry_delay`, 10 minutes, so
+  no two retries are more than 10 minutes and the job's interval apart;
+  `:alert_after`, 10 minutes; and `:stuck_replay_timeout`, 10 minutes.
+  Each, plus the job's interval, stays under 15 minutes; nothing checks
+  it at boot.
   """
 
   import Ecto.Query
@@ -173,8 +201,9 @@ defmodule Server.DomainEvents.FrozenEvents do
   @retry_asked_for "retry asked for"
   @resume "resume"
 
-  # Emitted once per frozen Event whose head failed too many automatic
-  # retries; ServerWeb.Telemetry counts it, and it is the one to alert on.
+  # Emitted once per frozen Event whose freeze has been a critical failure
+  # for :alert_after; ServerWeb.Telemetry counts it, and it is the one to
+  # alert on.
   @alert_event [:server, :domain_events, :frozen_event, :alert]
 
   # Emitted once per frozen Event that resumed, with how long it was frozen
@@ -408,10 +437,12 @@ defmodule Server.DomainEvents.FrozenEvents do
   `retry_asked_for/0` (`{:ok, :retry_due}`, logged at info once
   committed), once the head is ready, as for any retry: an ask on a head
   whose Event has a lower Event version past the consumer's checkpoint
-  waits until the consumer reached it. That replay is no automatic retry: the retry count is kept
-  when it is asked for, and should it fail, the next retry is due after
-  the delay the unchanged count gives, and the alert threshold is not
-  reached by it. An Event not frozen for the consumer
+  waits until the consumer reached it. That replay is no automatic
+  retry: the retry count is kept when it is asked for, and should it
+  fail, the next retry is due after the delay the unchanged count gives;
+  the alert stays due `:alert_after` past the instant the freeze became
+  a critical failure, whatever such retries do. An Event not frozen for
+  the consumer
   (`{:ok, :not_frozen}`) or one whose replay is in flight, whose outcome
   sets the next retry (`{:ok, :replay_in_flight}`), is left as it is.
   """
@@ -623,13 +654,16 @@ defmodule Server.DomainEvents.FrozenEvents do
   replay that cannot be asked for (its outbox row is gone) fails as its
   replay would, counted unless asked for now: the held stream message
   opens again with why, and the next retry is set, as after a failed
-  one, alerting at the threshold. A frozen Event with no next retry and
-  no replay in flight gets its next retry scheduled, as after a failed
-  one. Each frozen Event is retried in a transaction of its own, with
-  its frozen record locked, and the replay is asked for only while the
-  head is still open, so several server nodes never ask twice for one.
-  Once any was asked for, it wakes the streams. Returns how many replays
-  it asked for.
+  one. A frozen Event with no next retry and no replay in flight gets
+  its next retry scheduled, as after a failed one. Each frozen Event is
+  retried in a transaction of its own, with its frozen record locked,
+  and the replay is asked for only while the head is still open, so
+  several server nodes never ask twice for one. Once any was asked for,
+  it wakes the streams. Then it alerts the Janus admin of each frozen
+  Event whose freeze has been a critical failure for `:alert_after` at
+  `now` and that was not alerted yet, once, each in a transaction of its
+  own with its frozen record locked, logging and emitting the alert once
+  committed. Returns how many replays it asked for.
 
   Options: `:pubsub`, as `Server.DomainEvents.ParkedStreamMessages.replay/4`
   takes it.
@@ -880,8 +914,8 @@ defmodule Server.DomainEvents.FrozenEvents do
     {:scheduled, scheduled}
   end
 
-  # A head not ready yet is not due: it is no failed retry, and counts
-  # toward no alert.
+  # A head not ready yet is not due: it is no failed retry, and no gap of
+  # the schedule.
   defp retry_head(frozen, %ParkedStreamMessageRow{status: "open"} = head, now) do
     due? = frozen.next_retry_at != nil and DateTime.compare(frozen.next_retry_at, now) != :gt
 
@@ -967,8 +1001,8 @@ defmodule Server.DomainEvents.FrozenEvents do
       # fails as its replay would, a counted retry unless asked for now. It
       # opens again with why, so a stuck replay is not found stuck again at
       # the next tick, and the head and schedule rules take over; the
-      # retries go on, on the schedule, and alert the Janus admin as failed
-      # ones do, until they dismiss it.
+      # retries go on, on the schedule, and the alert comes by time, as for
+      # any frozen Event, until the Janus admin dismisses it.
       {:error, refusal} ->
         why = why_not_replayed(refusal)
         reopened = ParkedStreamMessages.reopen_unreplayable(head, why, now)
@@ -990,7 +1024,7 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   # Who asks for the replay, and how many automatic retries it counts: a
   # due retry a consumer asked for now (retry_now/3) is no automatic retry,
-  # so repeated asks never grow the delay or reach the alert threshold.
+  # so repeated asks never grow the delay.
   # A stuck replay asked for again is an automatic retry, whoever asked
   # for the one stuck. While no retry of the frozen Event counted yet, the
   # first replay of a head nothing failed on (no critical handler's error,
@@ -1264,10 +1298,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   over, or, when none is left, resumes the frozen Event; once it failed,
   keeps the error and sets the next retry, the last delay doubled, up to
   `:max_retry_delay` (the delay the unchanged count gives after a retry
-  asked for now, which counts none), and alerts the Janus admin once
-  `:alert_after_retries` automatic retries failed, once per frozen Event,
-  naming `settled`, whose replay failed; a failed replay makes the cause
-  `"critical_failure"`, that of an Event frozen for order included.
+  asked for now, which counts none); a failed replay makes the cause
+  `"critical_failure"`, that of an Event frozen for order included,
+  starting the alert's clock (`critical_failure_at`) when it had none.
+  It alerts nobody: the retry job does, by time (`retry_due/2`).
   Returns what to announce with `announce_followup/2` once the
   transaction committed. A record whose Event is not frozen (`frozen` nil)
   follows nothing.

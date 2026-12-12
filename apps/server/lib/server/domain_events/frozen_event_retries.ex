@@ -10,13 +10,19 @@ defmodule Server.DomainEvents.FrozenEventRetries do
   retry asked for, which it does not count: it is the one path that asks
   for the replays of the retries.
 
+  The same run alerts the Janus admin, once per frozen Event, of each
+  Event whose freeze has been a critical failure for `:alert_after` (10
+  minutes), whatever its retries did: with a run every 5 seconds, the
+  alert lands within 10 minutes and 5 seconds of the critical failure.
+  It is the one path that alerts.
+
   The consumers never schedule a retry: the server drives the retries and
   the resumes, one replay in flight per frozen Event at a time, which its
   streams claim once per consumer, so two overlapping bots of a deploy
   never both retry or resume one. Each frozen Event is retried in a
   transaction of its own, with its frozen record locked, and a head is
   asked for only while it is still open, so several server nodes running
-  this job never ask twice for one.
+  this job never ask twice for one, nor alert twice of one.
 
   A run that fails because the database is away
   (`Server.DomainEvents.Feed.retryable?/1`) logs a warning; any other
