@@ -290,10 +290,14 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   end
 
   # Once published, there is nothing to publish; before it took place, it
-  # can still be cancelled.
-  test "has Refresh, Set place and Cancel event once the event is published" do
+  # can still be cancelled. A scheduled event's date moves by Reschedule,
+  # where Set date is for an event whose date is not set yet, the bigger
+  # decision first. The custom IDs already posted keep their action, so
+  # this pins reschedule:<event_id>.
+  test "has Refresh, Reschedule, reschedule:<event_id>, Set place and Cancel event while the event is scheduled" do
     expected_controls = [
       {"Refresh", "refresh_setup_card:#{@event_id}"},
+      {"Reschedule", "reschedule:#{@event_id}"},
       {"Set place", "set_place:#{@event_id}"},
       {"Cancel event", "cancel_event:#{@event_id}"}
     ]
