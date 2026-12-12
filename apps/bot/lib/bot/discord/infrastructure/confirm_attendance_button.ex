@@ -1,12 +1,18 @@
 defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   @moduledoc """
   The handler of the Going button on an event's status card and on its
-  confirm request (`confirm_attendance:<event_id>`, see
-  `Bot.Discord.Domain.StatusCard` and
+  confirm request (`confirm_attendance:<event_id>:<schedule_event_version>`,
+  see `Bot.Discord.Domain.StatusCard` and
   `Bot.Discord.Domain.ConfirmRequest`), which the card offers while the
-  event is scheduled, and the request offers as the card does. A click
+  event is scheduled, and the request offers as the card does, both drawn
+  for the date the event had then, its number in the custom ID. A click
   asks the server to confirm the attendance of the Person who clicked,
-  which makes them, a participant on the event's roster, Going. Both
+  which makes them, a participant on the event's roster, Going, for that
+  number: the server records nothing once another change set the date.
+  A button with no number, `confirm_attendance:<event_id>` (the cards
+  and requests posted before the server numbered dates, and the card of
+  an event scheduled before it did), is answered as before, for the date
+  the event has. Both
   messages are public, so the click is acknowledged with a deferred
   private reply (type 5, flag 64), which is then edited to say how it went
   (see `Bot.Discord.Domain.AttendanceReply`). The click never edits the
@@ -21,7 +27,11 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   event gauging interest or picking a date, from a card drawn before the
   event moved on; that the member is not on the roster and should click
   Interested first, for a Person with no participation or one who
-  declined; that Janus could
+  declined; that the date changed since the button was drawn, with the
+  date the event has now (read as the Person may see it; when that read
+  fails, where the latest request and the status card show it), and to
+  click Going or Can't make it again there, for a button drawn for a
+  date the event no longer has; that Janus could
   not record their attendance and to ask whoever runs the bot, when the
   server refused it in a way that does not pass with time; and otherwise,
   when the server could not be reached or failed, the Person could not be
@@ -106,10 +116,24 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   end
 
   # The date the event has now, read as the Person may see it, for the
-  # reply to a Going drawn for another date.
-  defp current_schedule(_interaction, event_id, person) do
-    {:ok, event} = server().get_event(event_id, person.person_id)
-    event.schedule
+  # reply to a Going drawn for another date; nil when the read fails, the
+  # server client having logged why, or crashes, logged here without its
+  # arguments: the reply then sends the member to where the date is shown.
+  defp current_schedule(interaction, event_id, person) do
+    case server().get_event(event_id, person.person_id) do
+      {:ok, event} -> event.schedule
+      {:error, _reason} -> nil
+    end
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Reading the event's date after a Going drawn for another date, from the button " <>
+          "interaction #{interaction.id}, crashed: #{crash}"
+      )
+
+      nil
   end
 
   defp edit_reply(interaction, content, answer) do
