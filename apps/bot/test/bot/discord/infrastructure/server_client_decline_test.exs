@@ -41,6 +41,34 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
       assert_received {:sent, ^expected_body}
       assert result == :ok
     end
+
+    # A Can't make it drawn for a scheduled event's date sends its number,
+    # so the server records nothing once the date changed since.
+    test "posts the number of the date the button was drawn for", %{bypass: bypass} do
+      schedule_event_version = 5
+
+      expected_body = %{
+        "acting_person_id" => @person_id,
+        "expected_schedule_event_version" => schedule_event_version
+      }
+
+      test_process = self()
+
+      Bypass.expect_once(
+        bypass,
+        "POST",
+        "/api/events/#{@event_id}/decline-participation",
+        fn conn ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          send(test_process, {:sent, JSON.decode!(body)})
+          respond(conn, 200, participation_body())
+        end
+      )
+
+      result = ServerClient.decline_participation(@event_id, @person_id, schedule_event_version)
+
+      assert {result, received_body()} == {:ok, expected_body}
+    end
   end
 
   describe "decline_participation gives a coarse reason and logs why the server did not record it" do
@@ -163,6 +191,14 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
 
   defp participation_body do
     JSON.encode!(%{"event_id" => @event_id, "person_id" => @person_id, "status" => "declined"})
+  end
+
+  defp received_body do
+    receive do
+      {:sent, body} -> body
+    after
+      0 -> nil
+    end
   end
 
   defp respond(conn, status, body) do
