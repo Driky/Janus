@@ -657,22 +657,56 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   # The frozen Events whose freeze has been a critical failure for
-  # :alert_after at `now`, marked alerted.
+  # :alert_after at `now` and that were not alerted yet, each marked
+  # alerted in a transaction of its own, with its frozen record locked as
+  # retry/3 locks it, and found due again once it is: so several server
+  # nodes running the job at once alert once. Only the frozen record is
+  # locked, the first lock of the lock order.
   defp alert_due(now) do
     alert_before = DateTime.add(now, -setting(:alert_after), :millisecond)
 
-    {_alerted, alerted} =
-      Repo.update_all(
-        from(frozen in FrozenEventRow,
-          where:
-            frozen.status == "frozen" and frozen.cause == @critical_failure and
-              is_nil(frozen.alerted_at) and frozen.critical_failure_at <= ^alert_before,
-          select: frozen
-        ),
-        set: [alerted_at: now, updated_at: now]
-      )
+    due =
+      Repo.all(from frozen in alerts_due(alert_before), order_by: frozen.id, select: frozen.id)
+
+    due
+    |> Enum.map(&alert(&1, alert_before, now))
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp alert(frozen_id, alert_before, now) do
+    {:ok, alerted} =
+      Repo.transact(fn ->
+        query =
+          from frozen in alerts_due(alert_before),
+            where: frozen.id == ^frozen_id,
+            lock: "FOR UPDATE"
+
+        case Repo.one(query) do
+          nil ->
+            {:ok, nil}
+
+          %FrozenEventRow{} = frozen ->
+            alerted =
+              frozen
+              |> Ecto.Changeset.change(alerted_at: now, updated_at: now)
+              |> Repo.update!()
+
+            {:ok, alerted}
+        end
+      end)
 
     alerted
+  end
+
+  # The open frozen records whose freeze has been a critical failure since
+  # `alert_before` or earlier, not alerted yet. An Event frozen for order
+  # has no instant of critical failure: it is out of the alert until a
+  # replay of it fails.
+  defp alerts_due(alert_before) do
+    from frozen in FrozenEventRow,
+      where:
+        frozen.status == "frozen" and frozen.cause == @critical_failure and
+          is_nil(frozen.alerted_at) and frozen.critical_failure_at <= ^alert_before
   end
 
   defp announce_alert(frozen) do
