@@ -38,6 +38,24 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
 
       assert ForumThreads.member_of_post(@post_id, user_id) == {:ok, :member}
     end
+
+    # Discord answers Unknown Member (10007) for a user who does not follow
+    # the post: an answer, not a refusal.
+    test "says a user Discord answers Unknown Member for is not a member of the post's thread" do
+      user_id = "80351110224678913"
+
+      unknown_member = %ApiError{
+        status_code: 404,
+        response: %{code: 10_007, message: "Unknown Member"}
+      }
+
+      expect(Bot.DiscordApiMock, :get_thread_member, fn 1_578_694_137_836_750_001,
+                                                        80_351_110_224_678_913 ->
+        {:error, unknown_member}
+      end)
+
+      assert ForumThreads.member_of_post(@post_id, user_id) == {:ok, :not_member}
+    end
   end
 
   describe "list_open_posts" do
