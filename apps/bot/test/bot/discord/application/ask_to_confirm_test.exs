@@ -26,7 +26,6 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
   @cancelled_tag_id "1578694137836731006"
-  @occurred_at ~U[2026-12-01 18:30:00Z]
   # When a run first claimed the request: five hours after the domain
   # event occurred, its Event frozen meanwhile, as members chatted in the
   # post. Nothing of the request can have been posted before it.
@@ -571,7 +570,6 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     %{
       event_id: @event_id,
       event_version: @event_version,
-      occurred_at: @occurred_at,
       schedule: %{
         starts_at: @schedule.starts_at,
         time_zone: @schedule.time_zone,

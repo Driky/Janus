@@ -54,7 +54,6 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
     request = %{
       event_id: event_id,
       event_version: scheduled.event_version,
-      occurred_at: scheduled.occurred_at,
       schedule: %{
         starts_at: schedule.starts_at,
         time_zone: schedule.time_zone,

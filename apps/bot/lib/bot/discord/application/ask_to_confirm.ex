@@ -36,13 +36,15 @@ defmodule Bot.Discord.Application.AskToConfirm do
        so the run looks in the post for the bot's own messages carrying
        the marker of the domain event's Event version and asks only those
        they did not ask; everyone asked already asks nobody
-       (`:asked_already`). The lookup reads the post from a minute before
-       the domain event occurred (`ConfirmRequest.lookup_after/1`), a page
-       of 100 at a time, on past a full page, and at most 5 pages, the 500
-       messages posted first after the domain event. A run posts seconds
-       after the domain event, so in the first page, unless it was itself
-       delayed while 500 messages were posted (its Event frozen for hours
-       while members chat). Past the bound the run cannot tell whom it
+       (`:asked_already`). The server answers when a run first claimed the
+       request, at the database's time, the earliest any of it can have
+       been posted, however long its Event was frozen before: the lookup
+       reads the post from a minute before then
+       (`ConfirmRequest.lookup_after/1`), a page of 100 at a time, on past
+       a full page, and at most 5 pages, the 500 messages posted first
+       after it. A first run posts seconds after its claim, so in the first
+       page, unless 500 messages were posted between that claim and the
+       resume, in practice never. Past the bound the run cannot tell whom it
        asked, and asks everyone it did not find asked
        (`{:asked_past_cut, count}`, which the caller logs): a mention twice
        is better than a request lost for good. A request a moderator
@@ -130,12 +132,11 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   @typedoc """
   The `EventScheduled` the request is for: the event, the Event version
-  the domain event produced, when it occurred, and the schedule it set.
+  the domain event produced, and the schedule it set.
   """
   @type request :: %{
           event_id: String.t(),
           event_version: pos_integer(),
-          occurred_at: DateTime.t(),
           schedule: %{
             starts_at: DateTime.t(),
             time_zone: String.t(),
@@ -239,13 +240,22 @@ defmodule Bot.Discord.Application.AskToConfirm do
            ports.claim_lease
          ) do
       # No run claimed it before: none can have posted any of it.
-      {:ok, :first} -> post(ports, event, request, user_ids, :asked)
+      {:ok, :first} ->
+        post(ports, event, request, user_ids, :asked)
+
       # Another run may be posting it right now.
-      {:ok, :held} -> {:error, {:claim_request, :held}}
-      {:ok, :completed} -> {:ok, :asked_already}
+      {:ok, :held} ->
+        {:error, {:claim_request, :held}}
+
+      {:ok, :completed} ->
+        {:ok, :asked_already}
+
       # A run claimed it and never completed it: it may have posted part.
-      {:ok, {:resumed, _first_claimed_at}} -> ask_missing(ports, event, request, user_ids)
-      {:error, reason} -> {:error, {:claim_request, reason}}
+      {:ok, {:resumed, first_claimed_at}} ->
+        ask_missing(ports, event, user_ids, request, first_claimed_at)
+
+      {:error, reason} ->
+        {:error, {:claim_request, reason}}
     end
   end
 
@@ -253,9 +263,9 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp effect_of(request),
     do: %{effect: @effect, event_id: request.event_id, event_version: request.event_version}
 
-  defp ask_missing(ports, event, request, user_ids) do
+  defp ask_missing(ports, event, user_ids, request, first_claimed_at) do
     post_id = event.forum_post.post_id
-    after_id = ConfirmRequest.lookup_after(request.occurred_at)
+    after_id = ConfirmRequest.lookup_after(first_claimed_at)
 
     case posted_since(ports, post_id, after_id, @max_pages, []) do
       {:ok, posted} -> ask_not_asked(ports, event, request, user_ids, posted, :asked)
