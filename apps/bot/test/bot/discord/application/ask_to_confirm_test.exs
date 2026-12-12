@@ -75,7 +75,9 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     end)
 
     expected =
-      ConfirmRequest.messages(@event_id, @schedule, @event_version, [@interested_user_id])
+      ConfirmRequest.messages(:date_set, @event_id, @schedule, @event_version, [
+        @interested_user_id
+      ])
 
     assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
     assert received_in_order(1) == Enum.map(expected, &{:posted, &1})
@@ -99,7 +101,9 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     end)
 
     expected =
-      ConfirmRequest.messages(@event_id, @schedule, @event_version, [@interested_user_id])
+      ConfirmRequest.messages(:date_set, @event_id, @schedule, @event_version, [
+        @interested_user_id
+      ])
 
     assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
     assert received_in_order(1) == Enum.map(expected, &{:posted, &1})
@@ -573,7 +577,8 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     end)
 
     expected =
-      for message <- ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids),
+      for message <-
+            ConfirmRequest.messages(:date_set, @event_id, @schedule, @event_version, user_ids),
           do: {:posted, message.mentions}
 
     assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 100}}
@@ -587,7 +592,10 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   test "asks only those its request did not ask yet on a replay that finds part of it posted" do
     test_pid = self()
     user_ids = for n <- 1..100, do: Integer.to_string(80_351_110_224_600_000 + n)
-    [first | _more] = ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids)
+
+    [first | _more] =
+      ConfirmRequest.messages(:date_set, @event_id, @schedule, @event_version, user_ids)
+
     stub_draw(event(%{}))
     stub_claim({:resumed, @first_claimed_at})
     stub_roster(user_ids)
@@ -646,7 +654,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # A message of the bot's confirm request of `event_version` asking
   # `user_ids`, as Discord gives it back once posted.
   defp posted_request(user_ids, event_version, id \\ "1578694137836760001") do
-    [message] = ConfirmRequest.messages(@event_id, @schedule, event_version, user_ids)
+    [message] = ConfirmRequest.messages(:date_set, @event_id, @schedule, event_version, user_ids)
     %PostMessage{id: id, own?: true, content: message.content, footer: message.embed.footer}
   end
 

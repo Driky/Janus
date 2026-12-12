@@ -258,7 +258,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     stub_claim({:resumed, @first_claimed_at})
 
     [message] =
-      ConfirmRequest.messages(@event_id, @schedule, 7, [@interested_user_id])
+      ConfirmRequest.messages(:date_set, @event_id, @schedule, 7, [@interested_user_id])
 
     stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id ->
       {:ok,

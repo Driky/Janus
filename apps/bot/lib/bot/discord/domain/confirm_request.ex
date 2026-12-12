@@ -52,13 +52,25 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
           buttons: [StatusCard.control()]
         }
 
+  @typedoc """
+  Why the request asks: the date was set (`EventScheduled`).
+  """
+  @type why :: :date_set
+
   @doc """
   The messages that ask the Discord users `user_ids` to confirm that they
-  come to the event `event_id`, whose date was set to `schedule` by the
-  domain event of Event version `event_version`.
+  come to the event `event_id`, whose date was set to `schedule`, as `why`
+  says, by the domain event of Event version `event_version`.
   """
-  @spec messages(String.t(), EventSchedule.t(), pos_integer(), [String.t(), ...]) :: [message()]
-  def messages(event_id, %EventSchedule{} = schedule, event_version, [_ | _] = user_ids) do
+  @spec messages(why(), String.t(), EventSchedule.t(), pos_integer(), [String.t(), ...]) ::
+          [message()]
+  def messages(
+        :date_set,
+        event_id,
+        %EventSchedule{} = schedule,
+        event_version,
+        [_ | _] = user_ids
+      ) do
     embed = %{
       title: "The date is set",
       fields: EventCard.schedule_fields(schedule),

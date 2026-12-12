@@ -54,7 +54,8 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
       }
     ]
 
-    assert ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids) == expected
+    assert ConfirmRequest.messages(:date_set, @event_id, @schedule, @event_version, user_ids) ==
+             expected
   end
 
   # Discord takes at most 2000 characters in a message's text: mentions
@@ -68,7 +69,8 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
       map(integer(10_000_000_000_000_000..18_446_744_073_709_551_615), &Integer.to_string/1)
 
     check all user_ids <- uniq_list_of(user_id, min_length: 1, max_length: 400) do
-      messages = ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids)
+      messages =
+        ConfirmRequest.messages(:date_set, @event_id, @schedule, @event_version, user_ids)
 
       assert Enum.all?(messages, &(String.length(&1.content) <= 2000))
       assert Enum.flat_map(messages, & &1.mentions) == user_ids
@@ -87,12 +89,17 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
   # member's message copying it, nor the request of another domain event.
   test "reads whom the bot's request of this Event version asked, from the messages of a post" do
     [request] =
-      ConfirmRequest.messages(@event_id, @schedule, @event_version, ["111111111111111111"])
+      ConfirmRequest.messages(:date_set, @event_id, @schedule, @event_version, [
+        "111111111111111111"
+      ])
 
-    [other_version] = ConfirmRequest.messages(@event_id, @schedule, 8, ["222222222222222222"])
+    [other_version] =
+      ConfirmRequest.messages(:date_set, @event_id, @schedule, 8, ["222222222222222222"])
 
     [copied] =
-      ConfirmRequest.messages(@event_id, @schedule, @event_version, ["333333333333333333"])
+      ConfirmRequest.messages(:date_set, @event_id, @schedule, @event_version, [
+        "333333333333333333"
+      ])
 
     posted = [
       posted(request, true),
@@ -112,8 +119,8 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
 
     check all user_ids <- uniq_list_of(user_id, min_length: 1, max_length: 200) do
       posted =
-        @event_id
-        |> ConfirmRequest.messages(@schedule, @event_version, user_ids)
+        :date_set
+        |> ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids)
         |> Enum.map(&posted(&1, true))
 
       assert ConfirmRequest.asked(posted, @event_version) == MapSet.new(user_ids)

@@ -318,7 +318,13 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   defp post(ports, event, request, user_ids, asked_as) do
     messages =
-      ConfirmRequest.messages(event.event_id, event.schedule, request.event_version, user_ids)
+      ConfirmRequest.messages(
+        :date_set,
+        event.event_id,
+        event.schedule,
+        request.event_version,
+        user_ids
+      )
 
     posted =
       case post_each(ports, event.forum_post.post_id, messages) do
