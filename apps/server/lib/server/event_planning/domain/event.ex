@@ -372,22 +372,26 @@ defmodule Server.EventPlanning.Domain.Event do
   records.
   """
   @spec reschedule(t(), Schedule.t(), PersonId.t(), [PersonId.t()]) ::
-          {:ok, t(), [EventRescheduled.t() | RosterChanged.t()]}
+          {:ok, t(), [EventRescheduled.t() | RosterChanged.t()]} | {:error, :not_an_organizer}
   def reschedule(
         %__MODULE__{} = event,
         %Schedule{} = schedule,
         %PersonId{} = acting_person_id,
         going
       ) do
-    rescheduled = %EventRescheduled{
-      event_id: event.id,
-      person_id: acting_person_id,
-      schedule: schedule,
-      previous_schedule: event.schedule,
-      going_cleared_person_ids: going
-    }
+    if organizer?(event, acting_person_id) do
+      rescheduled = %EventRescheduled{
+        event_id: event.id,
+        person_id: acting_person_id,
+        schedule: schedule,
+        previous_schedule: event.schedule,
+        going_cleared_person_ids: going
+      }
 
-    {:ok, %{event | schedule: schedule}, [rescheduled | roster_changed(event.id, going)]}
+      {:ok, %{event | schedule: schedule}, [rescheduled | roster_changed(event.id, going)]}
+    else
+      {:error, :not_an_organizer}
+    end
   end
 
   # Nobody Going leaves the roster as it was.
