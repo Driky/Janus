@@ -1,11 +1,21 @@
 defmodule Server.EventPlanning.Infrastructure.SchedulerRuns do
   @moduledoc """
-  What the scheduler's jobs of Event Planning share once a run of their
-  use case returns: which failure is the database away, and how the
-  failures of a run are logged. Each job gives its own wording, so a log
-  line says which job it comes from: the marking of the events that ended
-  as took place (`TookPlaceScheduler`) and the archiving of the events
-  whose archiving delay has passed (`ArchivingScheduler`).
+  What the scheduler's jobs of Event Planning share: the process that
+  runs a job on a timer, and how a run is reported once its use case
+  returns. Each job gives its own wording and telemetry event (`t:job/0`),
+  so a log line says which job it comes from: the marking of the events
+  that ended as took place (`TookPlaceScheduler`) and the archiving of the
+  events whose archiving delay has passed (`ArchivingScheduler`).
+
+  The process (`start_link/2`) runs the job once `:first_run` after it
+  starts, then every `:interval`, at the current instant. Since a run
+  stops on every failure and reports it, the process lives on and runs
+  again at the next interval: crashing would only restart it and its
+  first run, to fail the same way.
+
+  A run (`report_run/4`) logs at info what it changed when it changed any
+  event, a run that stopped early included, then its failures, and emits
+  the job's telemetry event with the `count` it changed, 0 included.
 
   An event the run could not change for a reason of its own is logged as
   an error, naming it; it stays as it is, and the next run reads it
@@ -19,16 +29,58 @@ defmodule Server.EventPlanning.Infrastructure.SchedulerRuns do
   or grant.
   """
 
+  use GenServer
+
   require Logger
 
   alias Server.DomainEvents.Feed
 
   @typedoc """
-  How a job names its work in its log lines: `run`, the whole run (such as
-  "marking events as took place"), and `event`, the work on the event
-  with the given ID (such as "marking event <ID> as took place").
+  How a job reports a run: `run`, the whole run in its log lines (such as
+  "marking events as took place"), `event`, the work on the event with the
+  given ID (such as "marking event <ID> as took place"), `changed`, the
+  info line of a run that changed the given count of events at the given
+  instant, and `telemetry_event`, the event emitted once per run with the
+  `count` it changed.
   """
-  @type wording :: %{run: String.t(), event: (String.t() -> String.t())}
+  @type job :: %{
+          run: String.t(),
+          event: (String.t() -> String.t()),
+          changed: (pos_integer(), DateTime.t() -> String.t()),
+          telemetry_event: [atom(), ...]
+        }
+
+  @typedoc """
+  - `:interval`: the time between two runs, in ms.
+  - `:first_run`: the time from the start to the first run, in ms.
+  """
+  @type timing :: {:interval, pos_integer()} | {:first_run, non_neg_integer()}
+
+  @doc """
+  Starts the process that calls `run` with the current instant, in UTC,
+  once `:first_run` after it starts, then every `:interval`. Other options
+  are ignored, so a job passes its own options on whole.
+  """
+  @spec start_link((DateTime.t() -> term()), [timing() | {atom(), term()}]) ::
+          GenServer.on_start()
+  def start_link(run, options) when is_function(run, 1) do
+    first_run = Keyword.fetch!(options, :first_run)
+    interval = Keyword.fetch!(options, :interval)
+    GenServer.start_link(__MODULE__, {run, first_run, interval})
+  end
+
+  @impl GenServer
+  def init({run, first_run, interval}) do
+    _timer = Process.send_after(self(), :run, first_run)
+    {:ok, %{run: run, interval: interval}}
+  end
+
+  @impl GenServer
+  def handle_info(:run, state) do
+    _outcome = state.run.(DateTime.utc_now())
+    _timer = Process.send_after(self(), :run, state.interval)
+    {:noreply, state}
+  end
 
   @typedoc "The failures of a run, as its use case reports them."
   @type failures :: %{
@@ -52,35 +104,42 @@ defmodule Server.EventPlanning.Infrastructure.SchedulerRuns do
   def database_away?(:exit, {_reason, {DBConnection.Holder, :checkout, _args}}), do: true
   def database_away?(_kind, _reason), do: false
 
-  @doc "Logs the events a run could not change, then what stopped it, if anything did."
-  @spec report_failures(failures(), wording()) :: :ok
-  def report_failures(outcome, wording) do
-    Enum.each(outcome.failed, &report_failed(&1, wording))
-    if outcome.stopped_by, do: report_stopped(outcome.stopped_by, wording)
+  @doc """
+  Reports a run of `job` at `now` that changed `changed` events: logs at
+  info how many when it changed any, then the events it could not change,
+  then what stopped it, if anything did, and emits the job's telemetry
+  event with the count.
+  """
+  @spec report_run(non_neg_integer(), failures(), DateTime.t(), job()) :: :ok
+  def report_run(changed, outcome, now, job) do
+    if changed > 0, do: Logger.info(job.changed.(changed, now))
+    Enum.each(outcome.failed, &report_failed(&1, job))
+    if outcome.stopped_by, do: report_stopped(outcome.stopped_by, job)
+    :telemetry.execute(job.telemetry_event, %{count: changed}, %{})
     :ok
   end
 
   defp cause(:error, exception), do: Exception.message(exception)
   defp cause(:exit, reason), do: Exception.format_exit(reason)
 
-  defp report_stopped(%{event_id: nil, kind: kind, reason: reason} = failure, wording) do
+  defp report_stopped(%{event_id: nil, kind: kind, reason: reason} = failure, job) do
     if database_away?(kind, reason) do
       Logger.warning(
-        "#{wording.run} could not run, the database is away; the next run tries again: " <>
+        "#{job.run} could not run, the database is away; the next run tries again: " <>
           cause(kind, reason)
       )
     else
       Logger.error(
-        "#{wording.run} failed; the next run tries again: " <>
+        "#{job.run} failed; the next run tries again: " <>
           Exception.format(kind, reason, failure.stacktrace)
       )
     end
   end
 
   # Only the database away stops a run at an event.
-  defp report_stopped(%{event_id: event_id, kind: kind, reason: reason}, wording) do
+  defp report_stopped(%{event_id: event_id, kind: kind, reason: reason}, job) do
     Logger.warning(
-      "#{wording.event.(event_id)} could not run, the database is away; the run stops " <>
+      "#{job.event.(event_id)} could not run, the database is away; the run stops " <>
         "there, and the next one tries again: " <> cause(kind, reason)
     )
   end
@@ -88,16 +147,16 @@ defmodule Server.EventPlanning.Infrastructure.SchedulerRuns do
   # An event that failed otherwise stays as it is, and the next run reads
   # it again. One the domain refused raised nothing, so its reason alone
   # says why.
-  defp report_failed(%{event_id: event_id, kind: :refused, reason: reason}, wording) do
+  defp report_failed(%{event_id: event_id, kind: :refused, reason: reason}, job) do
     Logger.error(
-      "#{wording.event.(event_id)} failed; the next run tries it again: " <>
+      "#{job.event.(event_id)} failed; the next run tries it again: " <>
         "the domain refused it, #{reason}"
     )
   end
 
-  defp report_failed(%{event_id: event_id} = failure, wording) do
+  defp report_failed(%{event_id: event_id} = failure, job) do
     Logger.error(
-      "#{wording.event.(event_id)} failed; the next run tries it again: " <>
+      "#{job.event.(event_id)} failed; the next run tries it again: " <>
         Exception.format(failure.kind, failure.reason, failure.stacktrace)
     )
   end

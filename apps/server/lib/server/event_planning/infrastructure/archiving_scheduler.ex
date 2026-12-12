@@ -46,21 +46,17 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
   themselves.
   """
 
-  use GenServer
-
-  require Logger
-
   alias Server.EventPlanning.Application.ArchiveDueEvents
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.SchedulerRuns
 
-  # Emitted once per run; ServerWeb.Telemetry sums it.
-  @archived_event [:server, :event_planning, :archiving, :archived]
-
-  # How its failures are logged (see SchedulerRuns).
-  @wording %{
+  # How a run is logged, and its telemetry event, emitted once per run,
+  # which ServerWeb.Telemetry sums (see SchedulerRuns).
+  @job %{
     run: "archiving events that took place",
-    event: &__MODULE__.archiving_event/1
+    event: &__MODULE__.archiving_event/1,
+    changed: &__MODULE__.archived_events/2,
+    telemetry_event: [:server, :event_planning, :archiving, :archived]
   }
 
   @typedoc """
@@ -75,26 +71,19 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
           | {:batch_size, pos_integer()}
           | {:archive_after, non_neg_integer()}
 
+  @spec child_spec([option()]) :: Supervisor.child_spec()
+  def child_spec(options), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [options]}}
+
+  @doc "Starts the process that archives at every interval (see the moduledoc)."
   @spec start_link([option()]) :: GenServer.on_start()
-  def start_link(options), do: GenServer.start_link(__MODULE__, options)
+  def start_link(options) do
+    batch_size = Keyword.fetch!(options, :batch_size)
+    archive_after = Keyword.fetch!(options, :archive_after)
 
-  @impl GenServer
-  def init(options) do
-    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :first_run))
-    {:ok, Keyword.take(options, [:interval, :batch_size, :archive_after])}
-  end
-
-  @impl GenServer
-  def handle_info(:run, options) do
-    _outcome =
-      archive(
-        now: DateTime.utc_now(),
-        batch_size: Keyword.fetch!(options, :batch_size),
-        archive_after: Keyword.fetch!(options, :archive_after)
-      )
-
-    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :interval))
-    {:noreply, options}
+    SchedulerRuns.start_link(
+      &archive(now: &1, batch_size: batch_size, archive_after: archive_after),
+      options
+    )
   end
 
   @doc """
@@ -120,9 +109,7 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
         &SchedulerRuns.database_away?/2
       )
 
-    if outcome.archived > 0, do: report_archived(outcome.archived, now)
-    :ok = SchedulerRuns.report_failures(outcome, @wording)
-    :telemetry.execute(@archived_event, %{count: outcome.archived}, %{})
+    :ok = SchedulerRuns.report_run(outcome.archived, outcome, now, @job)
     outcome
   end
 
@@ -130,10 +117,10 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
   @spec archiving_event(String.t()) :: String.t()
   def archiving_event(event_id), do: "archiving event #{event_id}"
 
-  defp report_archived(archived, now) do
-    Logger.info(
-      "archived #{archived} events that took place, their archiving delay having passed at " <>
-        DateTime.to_iso8601(now)
-    )
+  @doc false
+  @spec archived_events(pos_integer(), DateTime.t()) :: String.t()
+  def archived_events(archived, now) do
+    "archived #{archived} events that took place, their archiving delay having passed at " <>
+      DateTime.to_iso8601(now)
   end
 end

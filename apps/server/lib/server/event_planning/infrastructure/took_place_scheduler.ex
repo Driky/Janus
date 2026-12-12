@@ -48,21 +48,17 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   (`enabled: false` in `config/test.exs`) and call `mark/1` themselves.
   """
 
-  use GenServer
-
-  require Logger
-
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.SchedulerRuns
 
-  # Emitted once per run; ServerWeb.Telemetry sums it.
-  @marked_event [:server, :event_planning, :took_place, :marked]
-
-  # How its failures are logged (see SchedulerRuns).
-  @wording %{
+  # How a run is logged, and its telemetry event, emitted once per run,
+  # which ServerWeb.Telemetry sums (see SchedulerRuns).
+  @job %{
     run: "marking events as took place",
-    event: &__MODULE__.marking_event/1
+    event: &__MODULE__.marking_event/1,
+    changed: &__MODULE__.marked_events/2,
+    telemetry_event: [:server, :event_planning, :took_place, :marked]
   }
 
   @typedoc """
@@ -75,20 +71,14 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
           | {:first_run, non_neg_integer()}
           | {:batch_size, pos_integer()}
 
+  @spec child_spec([option()]) :: Supervisor.child_spec()
+  def child_spec(options), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [options]}}
+
+  @doc "Starts the process that marks at every interval (see the moduledoc)."
   @spec start_link([option()]) :: GenServer.on_start()
-  def start_link(options), do: GenServer.start_link(__MODULE__, options)
-
-  @impl GenServer
-  def init(options) do
-    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :first_run))
-    {:ok, Keyword.take(options, [:interval, :batch_size])}
-  end
-
-  @impl GenServer
-  def handle_info(:run, options) do
-    _outcome = mark(now: DateTime.utc_now(), batch_size: Keyword.fetch!(options, :batch_size))
-    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :interval))
-    {:noreply, options}
+  def start_link(options) do
+    batch_size = Keyword.fetch!(options, :batch_size)
+    SchedulerRuns.start_link(&mark(now: &1, batch_size: batch_size), options)
   end
 
   @doc """
@@ -107,9 +97,7 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
 
   defp mark(events, %DateTime{time_zone: "Etc/UTC"} = now, batch_size) do
     outcome = MarkEventsTookPlace.run(events, now, batch_size, &SchedulerRuns.database_away?/2)
-    if outcome.marked > 0, do: report_marked(outcome.marked, now)
-    :ok = SchedulerRuns.report_failures(outcome, @wording)
-    :telemetry.execute(@marked_event, %{count: outcome.marked}, %{})
+    :ok = SchedulerRuns.report_run(outcome.marked, outcome, now, @job)
     outcome
   end
 
@@ -117,10 +105,10 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   @spec marking_event(String.t()) :: String.t()
   def marking_event(event_id), do: "marking event #{event_id} as took place"
 
-  defp report_marked(marked, now) do
-    Logger.info(
-      "marked #{marked} scheduled events as took place, their end having passed at " <>
-        DateTime.to_iso8601(now)
-    )
+  @doc false
+  @spec marked_events(pos_integer(), DateTime.t()) :: String.t()
+  def marked_events(marked, now) do
+    "marked #{marked} scheduled events as took place, their end having passed at " <>
+      DateTime.to_iso8601(now)
   end
 end
