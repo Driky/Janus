@@ -8,6 +8,7 @@ defmodule Bot.Discord.Domain.DeclineReply do
 
   alias Bot.Discord.Domain.AttendanceReply
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.EventTime
 
   @doc """
   What a member whose decline the server recorded is told, privately:
@@ -79,11 +80,22 @@ defmodule Bot.Discord.Domain.DeclineReply do
 
   @doc """
   What a member is told, privately, when the Can't make it they clicked
-  was drawn for a date the event no longer has: the reply to a Going
-  drawn for another date, word for word
-  (`Bot.Discord.Domain.AttendanceReply.date_changed/1`), since it sends
-  them back to both buttons.
+  was drawn for a date the event no longer has: nothing was recorded, the
+  date the event has now, given the event's `schedule` (`nil` when it
+  could not be read, the reply then saying where it is shown), and to
+  answer again for it on the latest request or the status card, Can't
+  make it again, the answer they gave, or Going.
   """
   @spec date_changed(EventSchedule.t() | nil) :: String.t()
-  defdelegate date_changed(schedule), to: AttendanceReply
+  def date_changed(nil = _schedule), do: AttendanceReply.date_changed(nil)
+
+  def date_changed(%EventSchedule{} = schedule) do
+    span = EventTime.local_span(schedule)
+    for_viewer = EventTime.start_for_viewer(schedule)
+
+    "The date changed since this button was drawn: the event is now on #{span}, " <>
+      "which in your time zone is #{for_viewer}. Nothing was recorded. If you still " <>
+      "can't make it, click Can't make it again on the latest request or on the status " <>
+      "card; if you can, click Going there."
+  end
 end
