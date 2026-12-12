@@ -330,6 +330,23 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # A Declined participant is off the roster whatever the date: their
+  # click on a Can't make it drawn before a reschedule is a harmless
+  # repeat, not an answer for a date they never saw.
+  test "leaves a Declined participant Declined from a Can't make it drawn for an older date, recording nothing" do
+    published_version = 2
+    rescheduled_version = 5
+    event = %{event(:scheduled) | schedule_event_version: rescheduled_version}
+    declined = participation(:declined)
+
+    result =
+      Participation.decline_participation(event, @person, declined,
+        seen_schedule_event_version: published_version
+      )
+
+    assert result == {:ok, declined, []}
+  end
+
   # A participant who declined comes back the way anyone joins: Interested,
   # which puts them back on the roster.
   test "makes a Declined participant Interested again, recording InterestDeclared, then RosterChanged" do
