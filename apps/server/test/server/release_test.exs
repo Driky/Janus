@@ -186,6 +186,35 @@ defmodule Server.ReleaseTest do
              {["web"], {:ok, position}, :none}
   end
 
+  # An older server can write a retired consumer's checkpoint back during a
+  # rolling deploy, and an old runbook or the retention warning can send the
+  # Janus admin to clear it: no server of this release reads it from the
+  # start afterwards.
+  test "reset_consumer_positions says of a retired consumer it clears that no server reads it any more" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    previous_level = Logger.level()
+    Logger.configure(level: :info)
+    on_exit(fn -> Logger.configure(level: previous_level) end)
+    retired_consumer = "server:archive_when_took_place"
+    position = %Position{transaction_id: 742, sequence: 18}
+    :ok = ConsumerPositions.save(retired_consumer, position)
+
+    expected_line =
+      "[info] cleared the stream checkpoint of server:archive_when_took_place, which is " <>
+        "retired: no server reads it any more, and outbox retention deletes its records at " <>
+        "each run anyway"
+
+    log =
+      capture_log([level: :info], fn ->
+        Release.reset_consumer_positions(retired_consumer)
+      end)
+
+    assert log =~ expected_line
+    refute log =~ "from the start"
+  end
+
   # bin/server eval prints nothing of a return value: the Janus admin reads
   # what it prints.
   test "parked_stream_messages prints each open or replaying parked stream message of the consumer" do
