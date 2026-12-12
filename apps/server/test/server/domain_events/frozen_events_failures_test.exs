@@ -10,7 +10,15 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
 
   import ExUnit.CaptureLog
 
-  alias Server.DomainEvents.{FailureLogThrottle, FrozenEventRow, FrozenEvents, Outbox, Position}
+  alias Server.DomainEvents.{
+    FailureLogThrottle,
+    FrozenEventRow,
+    FrozenEvents,
+    Outbox,
+    ParkedStreamMessages,
+    Position
+  }
+
   alias Server.DomainEventsFixture.WireEvent
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
@@ -199,6 +207,39 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
 
       assert log =~ expected_full_line
     end
+
+    # Once the retry went through, the failure is over: should one come
+    # again (the replay failed, and the next retry fails), it is news.
+    test "logs a failure in full again once a retry of the frozen record went through in between" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      position = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, position, gathering_id, @error)
+      :ok = fail_write!(frozen, "raise_exception", @retry_writes)
+      failed_at = frozen.next_retry_at
+      retried_at = DateTime.add(failed_at, 5, :second)
+      replay_failed_at = DateTime.add(retried_at, 1, :second)
+      first_replay = 1
+
+      expected_line =
+        "[error] the retry of the frozen record #{frozen.id} of Event #{gathering_id} for " <>
+          "consumer #{consumer} failed;"
+
+      {_requested, throttle} = FrozenEvents.retry_due(failed_at, FailureLogThrottle.new(), [])
+      :ok = stop_failing_writes!()
+      {1, throttle} = FrozenEvents.retry_due(retried_at, throttle, [])
+
+      :ok =
+        ParkedStreamMessages.report_replay(consumer, position, first_replay, {:failed, @error},
+          now: replay_failed_at
+        )
+
+      :ok = fail_write!(frozen, "raise_exception", @retry_writes)
+      next_retry_at = Repo.reload!(frozen).next_retry_at
+      log = capture_log(fn -> FrozenEvents.retry_due(next_retry_at, throttle, []) end)
+
+      assert log =~ expected_line
+    end
   end
 
   describe "retry_due/2, warning of a retry" do
@@ -340,6 +381,12 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
           "EXECUTE FUNCTION domain_events.fail_write()"
       )
 
+    :ok
+  end
+
+  # Drops the trigger of fail_write!/3: the writes go through again.
+  defp stop_failing_writes! do
+    _dropped = Repo.query!("DROP TRIGGER fail_write ON domain_events.frozen_events")
     :ok
   end
 
