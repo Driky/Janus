@@ -179,4 +179,54 @@ defmodule Bot.Discord.Domain.DateFormTest do
       assert DateForm.failure(unquote(Macro.escape(reason))) == unquote(expected)
     end
   end
+
+  # A Reschedule refused says so in its own words, and what the member
+  # can put right says to click Reschedule again. An event whose date is
+  # not set yet is told to use Set date.
+  for {reason, expected} <- [
+        {:not_found, "Could not reschedule: this event is no longer available to you."},
+        {:not_an_organizer,
+         "Could not reschedule: only the event's organizers can reschedule it."},
+        {:not_published,
+         "Could not reschedule: the event is a draft. Publish it with its date, or draft it " <>
+           "again with one."},
+        {:not_scheduled,
+         "Could not reschedule: the event's date is not set yet. Refresh this card and click " <>
+           "Set date to set it."},
+        {:already_took_place, "Could not reschedule: the event already took place."},
+        {:already_cancelled, "Could not reschedule: the event is cancelled."},
+        {:invalid_start,
+         "Could not reschedule: write the start as YYYY-MM-DD HH:MM on a 24-hour clock, " <>
+           "such as 2027-03-14 19:30, then click Reschedule again."},
+        {:invalid_duration,
+         "Could not reschedule: write the duration in days, hours and minutes, such as " <>
+           "2h30, 90m or 1d, from 1 minute to 30 days, then click Reschedule again."},
+        {:missing_duration,
+         "Could not reschedule: a start needs a duration, such as 2h30, 90m or 1d. " <>
+           "Click Reschedule again."},
+        {:missing_time_zone,
+         "Could not reschedule: a start needs a time zone, an IANA name such as " <>
+           "Europe/Paris. Click Reschedule again."},
+        {:missing_duration_and_time_zone,
+         "Could not reschedule: a start needs a duration, such as 2h30, and a time zone, " <>
+           "an IANA name such as Europe/Paris. Click Reschedule again."},
+        {:unknown_time_zone,
+         "Could not reschedule: the server does not know that time zone. Use an IANA " <>
+           "name, such as Europe/Paris or America/New_York, then click Reschedule again."},
+        {{:refused_start, "the start is in the past"},
+         "Could not reschedule: the start is in the past. Click Reschedule again."},
+        {:unavailable,
+         "Could not reschedule: the server could not be reached or failed. " <>
+           "Try again in a moment."},
+        {:rejected,
+         "Could not reschedule: the server refused. Ask whoever runs the bot, whose log " <>
+           "says why."},
+        {:crashed,
+         "Could not reschedule: something went wrong in the bot. Try again, and if it " <>
+           "happens again, ask whoever runs the bot."}
+      ] do
+    test "says why the event was not rescheduled, for #{inspect(reason)}" do
+      assert DateForm.reschedule_failure(unquote(Macro.escape(reason))) == unquote(expected)
+    end
+  end
 end
