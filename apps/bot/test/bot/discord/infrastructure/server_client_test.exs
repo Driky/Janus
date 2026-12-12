@@ -931,9 +931,14 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
-  # The domain event stream passes its own base URL and API token.
+  # The domain event stream passes its own base URL and API token; the
+  # local server answers, so the calls get the answer timeout.
   defp stream_connection(base_url),
-    do: [base_url: base_url, api_token: "test-bot-api-token-0123456789abcdef"]
+    do: [
+      base_url: base_url,
+      api_token: "test-bot-api-token-0123456789abcdef",
+      timeout: @answer_timeout_ms
+    ]
 
   defp answer_checkpoint(bypass, status, body) do
     Bypass.expect_once(bypass, "GET", @checkpoint_path, fn conn ->

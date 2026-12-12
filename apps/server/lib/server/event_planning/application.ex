@@ -18,11 +18,13 @@ defmodule Server.EventPlanning.Application do
       GetDraftToDraftAgain,
       GetEvent,
       GetPersonalEventView,
+      GetRoster,
       LatestTimeZone,
       ListEvents,
       MarkEventsTookPlace,
       PublishEvent,
       RecordForumPost,
+      SetDate,
       SetPlace,
       WithdrawParticipation
     ]

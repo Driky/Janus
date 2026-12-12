@@ -11,6 +11,7 @@ defmodule Bot.Discord.Application.Server do
   alias Bot.Discord.Domain.EventListPage
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.PersonalEventView
+  alias Bot.Discord.Domain.RosterParticipant
 
   @typedoc """
   A role a member holds in the Discord server they act in, as the server's
@@ -112,6 +113,15 @@ defmodule Bot.Discord.Application.Server do
               {:ok, Event.t()} | {:error, read_failure()}
 
   @doc """
+  Reads the event `event_id` as `c:get_event/2` does for a reader acting
+  for no Person, waiting briefly, as an acknowledgement does that must
+  reach Discord within its 3 seconds, such as the Set date button's form,
+  prefilled with the event's tentative date. It has no side effect.
+  """
+  @callback get_event_briefly(event_id :: String.t()) ::
+              {:ok, Event.t()} | {:error, read_failure()}
+
+  @doc """
   Reads the personal event view of the Person `person_id` for the event
   `event_id`: the event as they may see it, their participation status
   and the event's roster. Returns the view, or a coarse reason, as for
@@ -119,6 +129,62 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback get_personal_event_view(event_id :: String.t(), person_id :: String.t()) ::
               {:ok, PersonalEventView.t()} | {:error, read_failure()}
+
+  @doc """
+  Reads the roster of the event `event_id` as a reader acting for no
+  Person, as the domain event handlers do, who sees published events
+  only: the participants Interested or Going, in the order they joined
+  it, each with their Discord user ID, nil for a web-only Person.
+  Returns it, or a coarse reason, as for `c:get_event/2`, the
+  implementation having logged the whole cause.
+  """
+  @callback get_event_roster(event_id :: String.t()) ::
+              {:ok, [RosterParticipant.t()]} | {:error, read_failure()}
+
+  @typedoc """
+  A one-time effect of a domain event about an Event, such as the confirm
+  request of an `EventScheduled`: the effect's name (`"confirm_request"`)
+  and the domain event, named by its Event and the Event version it
+  produced.
+  """
+  @type one_time_effect :: %{
+          effect: String.t(),
+          event_id: String.t(),
+          event_version: pos_integer()
+        }
+
+  @typedoc """
+  What the server answers a claim of a one-time effect: `:first` when no
+  run claimed it before, so none did any of it; `:resumed` when a run
+  claimed it, never completed it and its lease is over, or the run is
+  `claimant` itself, so part of it may be done, with when a run first
+  claimed it, at the server's database time, the earliest any of it can
+  have been done; `:held` while another run holds it; `:completed` once a
+  run did it whole.
+  """
+  @type claim :: :first | {:resumed, first_claimed_at :: DateTime.t()} | :held | :completed
+
+  @doc """
+  Claims the one-time `effect` for the run `claimant`, for `lease_ms`
+  milliseconds from now, under the bot's consumer, before the run does it.
+  Returns the server's answer, or a coarse reason (`:unavailable` for a
+  failure that may pass), the implementation having logged the whole
+  cause.
+  """
+  @callback claim_one_time_effect(
+              effect :: one_time_effect(),
+              claimant :: String.t(),
+              lease_ms :: pos_integer()
+            ) :: {:ok, claim()} | {:error, :unavailable | :rejected}
+
+  @doc """
+  Records the one-time `effect` the run claimed as done whole, under the
+  bot's consumer, so that every later claim of it answers `:completed`.
+  Returns `:ok`, or a coarse reason, as for `c:claim_one_time_effect/3`,
+  the implementation having logged the whole cause.
+  """
+  @callback complete_one_time_effect(effect :: one_time_effect()) ::
+              :ok | {:error, :unavailable | :rejected}
 
   @doc """
   Finds at most 25 events of the Discord server `server_id` whose title
@@ -310,6 +376,49 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback set_place(event_id :: String.t(), set_place_request()) ::
               {:ok, Event.t()} | {:error, set_place_failure()}
+
+  @typedoc """
+  Who sets the date, and the date: the acting Person, and the schedule as
+  the Set date form reads it (`t:Bot.Discord.Domain.DraftEventForm.schedule/0`).
+  Only the event's organizers set it, whatever their role in its Discord
+  server, so the Discord server the member acts in does not go with it.
+  """
+  @type set_date_request :: %{person_id: String.t(), schedule: DraftEventForm.schedule()}
+
+  @typedoc """
+  Why the server did not set the date: no event the Person may see
+  (`:not_found`); the Person does not organize the event
+  (`:not_an_organizer`); the event is a draft (`:not_published`), its
+  date is fixed already (`:already_scheduled`), it took place, is
+  settling up or done (`:already_took_place`), or it is cancelled
+  (`:already_cancelled`); the time zone is one the server does not know
+  (`:unknown_time_zone`); the server refused the start, with its words
+  (`{:refused_start, why}`: in the past, or skipped by the zone's clocks);
+  the server could not be reached, timed out, failed, gave up waiting for
+  the request or limited the bot's rate (`:unavailable`); or it refused
+  the request otherwise (`:rejected`).
+  """
+  @type set_date_failure ::
+          :not_found
+          | :not_an_organizer
+          | :not_published
+          | :already_scheduled
+          | :already_took_place
+          | :already_cancelled
+          | :unknown_time_zone
+          | {:refused_start, String.t()}
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Sets the date of the event `event_id`, fixing it for good: the event is
+  scheduled. Returns the event as the server stored it, or a coarse
+  reason, the implementation having logged the whole cause. It is not
+  tried again: a set date that reached the server is refused as
+  scheduled already the second time.
+  """
+  @callback set_date(event_id :: String.t(), set_date_request()) ::
+              {:ok, Event.t()} | {:error, set_date_failure()}
 
   @typedoc """
   Why the server did not record the Person's interest: no event the

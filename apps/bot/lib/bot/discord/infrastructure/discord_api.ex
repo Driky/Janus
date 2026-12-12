@@ -134,26 +134,38 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
               {:ok, Message.t()} | api_error()
 
   @doc """
+  Posts a message in a channel, such as a reply in a forum post (`POST
+  /channels/{channel id}/messages`), its `content`, `embeds`, `components`
+  and `allowed_mentions` in Nostrum's forms (`{:users, ids}`, or `:none`).
+  """
+  @callback create_message(channel_id :: pos_integer(), message :: map()) ::
+              {:ok, Message.t()} | api_error()
+
+  @doc """
+  A page of at most `limit` (100 at most) of a channel's messages posted
+  after the message `after_id` (`GET /channels/{channel id}/messages?after=`),
+  those right after it. Discord answers it only with Read Message
+  History.
+  """
+  @callback list_messages_after(
+              channel_id :: pos_integer(),
+              after_id :: pos_integer(),
+              limit :: pos_integer()
+            ) :: {:ok, [Message.t()]} | api_error()
+
+  @doc """
+  The member `user_id` of a thread, such as a forum post (`GET
+  /channels/{thread id}/thread-members/{user id}`): the user follows the
+  thread. Discord answers Unknown Member (10007) for a user who does not.
+  """
+  @callback get_thread_member(thread_id :: pos_integer(), user_id :: pos_integer()) ::
+              {:ok, Nostrum.Struct.ThreadMember.t()} | api_error()
+
+  @doc """
   One message of a channel (`GET /channels/{channel id}/messages/{message
   id}`), such as a forum post's first message, which has the post's ID.
   """
   @callback fetch_message(channel_id :: pos_integer(), message_id :: pos_integer()) ::
-              {:ok, Message.t()} | api_error()
-
-  @doc """
-  One page of a channel's messages after the message `after_id` (`GET
-  /channels/{channel id}/messages?after=...&limit=100`), at most 100, in
-  the order Discord gives them: newest first.
-  """
-  @callback list_channel_messages(channel_id :: pos_integer(), after_id :: pos_integer()) ::
-              {:ok, [Message.t()]} | api_error()
-
-  @doc """
-  Posts a message in a channel, such as a forum post (`POST
-  /channels/{channel id}/messages`), with the `content`, `embeds` and
-  `allowed_mentions` in `message`, the last in Nostrum's forms.
-  """
-  @callback create_message(channel_id :: pos_integer(), message :: map()) ::
               {:ok, Message.t()} | api_error()
 
   @doc """

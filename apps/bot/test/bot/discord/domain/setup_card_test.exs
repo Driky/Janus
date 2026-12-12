@@ -145,9 +145,23 @@ defmodule Bot.Discord.Domain.SetupCardTest do
       %{name: "Where", value: "No place set yet."}
     ]
 
-    card = SetupCard.card(event(%{mode: :call_for_interest}), @drawn_at)
+    tentative = %{event().schedule | tentative: true}
+
+    card =
+      SetupCard.card(event(%{mode: :call_for_interest, schedule: tentative}), @drawn_at)
 
     assert card.fields == expected_fields
+  end
+
+  # Once one of its organizers set the date, a call for interest's date is
+  # fixed for good, and the card draws it as a fixed date's.
+  test "draws the date of a call for interest whose date was set as a fixed date's, unmarked" do
+    fixed = SetupCard.card(event(%{status: "scheduled"}), @drawn_at)
+    date_set = event(%{status: "scheduled", mode: :call_for_interest})
+
+    card = SetupCard.card(date_set, @drawn_at)
+
+    assert Enum.take(card.fields, 2) == Enum.take(fixed.fields, 2)
   end
 
   # A call for interest has no date yet, so nothing to write in either
@@ -322,9 +336,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # place but Cancelled, as the server's rule has it. The custom IDs
   # already posted keep their action, so this pins it.
   for status <- ["draft", "gauging_interest", "picking_a_date", "scheduled"] do
-    test "has Set place, set_place:<event_id>, after Refresh and before Cancel event for an event that is #{status}" do
+    test "has Set place, set_place:<event_id>, right before Cancel event for an event that is #{status}" do
       expected_controls = [
-        {"Refresh", "refresh_setup_card:#{@event_id}"},
         {"Set place", "set_place:#{@event_id}"},
         {"Cancel event", "cancel_event:#{@event_id}"}
       ]
@@ -333,7 +346,32 @@ defmodule Bot.Discord.Domain.SetupCardTest do
         for control <- SetupCard.card(event(%{status: unquote(status)}), @drawn_at).controls,
             do: {control.label, ButtonId.encode(control.button_id)}
 
-      assert Enum.take(controls, -3) == expected_controls
+      assert Enum.take(controls, -2) == expected_controls
+    end
+  end
+
+  # The date is set, fixed for good, on a published event whose date is
+  # not fixed yet, as the server's rule has it: before Set place, the date
+  # being the bigger decision, and before Cancel event, kept last. The
+  # custom IDs already posted keep their action, so this pins it.
+  for status <- ["gauging_interest", "picking_a_date"] do
+    test "has Set date, set_date:<event_id>, after Refresh and before Set place for an event that is #{status}" do
+      expected_controls = [
+        {"Refresh", "refresh_setup_card:#{@event_id}"},
+        {"Set date", "set_date:#{@event_id}"},
+        {"Set place", "set_place:#{@event_id}"},
+        {"Cancel event", "cancel_event:#{@event_id}"}
+      ]
+
+      controls =
+        for control <-
+              SetupCard.card(
+                event(%{status: unquote(status), mode: :call_for_interest}),
+                @drawn_at
+              ).controls,
+            do: {control.label, ButtonId.encode(control.button_id)}
+
+      assert controls == expected_controls
     end
   end
 

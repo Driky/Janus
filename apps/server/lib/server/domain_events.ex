@@ -42,6 +42,7 @@ defmodule Server.DomainEvents do
       FrozenEventRow,
       FrozenEvents,
       Handler,
+      OneTimeEffects,
       ParkedStreamMessageRow,
       ParkedStreamMessages,
       Position,

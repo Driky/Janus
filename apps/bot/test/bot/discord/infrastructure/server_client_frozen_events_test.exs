@@ -8,13 +8,22 @@ defmodule Bot.Discord.Infrastructure.ServerClientFrozenEventsTest do
   @frozen_events_path "/api/domain-events/consumers/bot/frozen-events"
   @held_path "/api/domain-events/consumers/bot/held"
   @api_token "test-bot-api-token-0123456789abcdef"
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
 
   setup do
     bypass = Bypass.open()
 
     {:ok,
      bypass: bypass,
-     connection: [base_url: "http://localhost:#{bypass.port}", api_token: @api_token]}
+     connection: [
+       base_url: "http://localhost:#{bypass.port}",
+       api_token: @api_token,
+       timeout: @answer_timeout_ms
+     ]}
   end
 
   describe "freeze_event" do
@@ -114,5 +123,53 @@ defmodule Bot.Discord.Infrastructure.ServerClientFrozenEventsTest do
 
       assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
     end
+
+    # The stream gives each call the timeout its connection carries, so a
+    # test whose server answers can wait long on a loaded machine and one
+    # whose server never answers short.
+    test "gives up after the timeout the connection carries", %{
+      bypass: bypass,
+      connection: connection
+    } do
+      no_answer_timeout_ms = 200
+      position = "742-21"
+      # An Event ID no other test names, as above.
+      gathering_id = "0193f1a2-7b3c-7def-8123-0000000046ff"
+
+      expected_line =
+        "[error] Freezing Event #{gathering_id} for consumer bot at position #{position} at " <>
+          "#{connection[:base_url]} failed: it did not answer within #{no_answer_timeout_ms} ms"
+
+      never_answer(bypass, "POST", @frozen_events_path)
+
+      {result, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          ServerClient.freeze_event(
+            "bot",
+            position,
+            gathering_id,
+            "boom",
+            Keyword.put(connection, :timeout, no_answer_timeout_ms)
+          )
+        end)
+
+      assert {result, log =~ expected_line} == {{:error, :timeout}, true}
+    end
+  end
+
+  # A server that holds the request until the test ends, so only the
+  # timeout ends the call.
+  defp never_answer(bypass, method, path) do
+    test_pid = self()
+
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, method, path, fn conn ->
+      test_ref = Process.monitor(test_pid)
+
+      receive do
+        {:DOWN, ^test_ref, :process, ^test_pid, _reason} -> conn
+      end
+    end)
   end
 end

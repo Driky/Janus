@@ -16,6 +16,7 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   logged as a warning.
   """
 
+  alias Bot.Discord.Domain.DateForm
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.PlaceForm
   alias Bot.Discord.Infrastructure.CustomIdRouting
@@ -23,6 +24,7 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.ModalHandler
+  alias Bot.Discord.Infrastructure.SetDateSubmission
   alias Bot.Discord.Infrastructure.SetPlaceSubmission
   alias Nostrum.Struct.Interaction
 
@@ -38,7 +40,8 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
     DraftEventForm.action(:call_for_interest) => {DraftEventSubmission, :no_event},
     DraftEventForm.draft_again_action(:fixed_date) => {DraftEventSubmission, :event},
     DraftEventForm.draft_again_action(:call_for_interest) => {DraftEventSubmission, :event},
-    PlaceForm.action() => {SetPlaceSubmission, :event}
+    PlaceForm.action() => {SetPlaceSubmission, :event},
+    DateForm.action() => {SetDateSubmission, :event}
   }
 
   # Every handler is a ModalHandler, checked once every module is

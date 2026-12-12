@@ -35,6 +35,9 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
       {:ok, %PersonalEventView{event: event(%{}), participation_status: "interested", roster: []}}
     end)
 
+    # Not a member of the post's thread yet, so the follow edits it.
+    stub(Bot.ForumPostsMock, :member_of_post, fn _post_id, _user_id -> {:ok, :not_member} end)
+
     :ok
   end
 
@@ -53,6 +56,53 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
 
     expect(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
       {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->
+      send(test_pid, {:text_edited, text})
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
+    assert received_in_order(2) == [{:text_edited, mention}, {:text_edited, cleared}]
+  end
+
+  # A Person already a member of the post's thread follows it: the two
+  # edits of the status card's text would change nothing, and a burst of
+  # Going clicks on a confirm request would spend the post's edits on
+  # them. One read of the thread's member, on another rate limit than
+  # the post's edits, spares them. Any edit fails the test, since the
+  # mock has no expectation for it.
+  test "edits nothing for a Person already a member of the post" do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :member_of_post, fn @post_id, @discord_user_id ->
+      {:ok, :member}
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :follows_already}
+  end
+
+  # The read of the thread's member is an economy, not a check the follow
+  # relies on: refused, the follow mentions the Person as if they were not
+  # a member.
+  test "mentions the Person when Discord refuses to say whether they are a member of the post" do
+    mention = %{content: "<@#{@discord_user_id}>", mentions: [@discord_user_id]}
+    cleared = %{content: "", mentions: []}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :member_of_post, fn @post_id, @discord_user_id ->
+      {:error, {:discord_unavailable, :timeout}}
     end)
 
     expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->

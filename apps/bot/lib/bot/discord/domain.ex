@@ -11,6 +11,8 @@ defmodule Bot.Discord.Domain do
     exports: [
       AttendanceReply,
       ButtonId,
+      ConfirmRequest,
+      DateForm,
       DeclineReply,
       DiscordMember,
       DraftEventForm,
@@ -36,6 +38,7 @@ defmodule Bot.Discord.Domain do
       OverviewTab,
       PermissionOverwrite,
       PersonalEventView,
+      PostMessage,
       PlaceForm,
       RosterParticipant,
       ServerPing,

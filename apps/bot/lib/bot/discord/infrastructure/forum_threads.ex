@@ -18,11 +18,19 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Infrastructure.DiscordRefusal
+  alias Nostrum.Error.ApiError
   alias Nostrum.Struct.Embed
   alias Nostrum.Struct.Message
 
   require Logger
+
+  # The most messages Discord gives in one page.
+  @page 100
+
+  # Discord's code for a user who is not a member of a thread.
+  @unknown_member 10_007
 
   @impl true
   def list_open_posts(guild_id, forum_id) do
@@ -118,9 +126,10 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   # message, so it is given oldest first.
   @impl Bot.Discord.Application.PostMessages
   def list_messages_after(post_id, after_id) do
-    case discord_api().list_channel_messages(
+    case discord_api().list_messages_after(
            String.to_integer(post_id),
-           String.to_integer(after_id)
+           String.to_integer(after_id),
+           @page
          ) do
       {:ok, messages} ->
         {:ok, messages |> Enum.sort_by(& &1.id) |> Enum.map(&posted_message/1)}
@@ -208,6 +217,65 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   # `users: ids`, and `:none` is `parse: []`, which resolves none.
   defp resolved([]), do: :none
   defp resolved(user_ids), do: {:users, user_ids}
+
+  # A reply resolves exactly the mentions it lists: those it asks are
+  # notified, and follow the post.
+  @impl true
+  def post_message(post_id, message) do
+    reply = %{
+      content: message.content,
+      embeds: [
+        %{
+          title: message.embed.title,
+          fields: Enum.map(message.embed.fields, &%{name: &1.name, value: &1.value}),
+          footer: %{text: message.embed.footer}
+        }
+      ],
+      components: [button_row(message.buttons)],
+      allowed_mentions: resolved(message.mentions)
+    }
+
+    post_id |> String.to_integer() |> discord_api().create_message(reply) |> written()
+  end
+
+  # One page of 100, the most Discord gives: the caller decides whether to
+  # read on. A message is the bot's own when its author is the bot's user.
+  @impl Bot.Discord.Application.ForumPosts
+  def read_messages_after(post_id, after_id) do
+    case discord_api().bot_user_id() do
+      # Before READY: no message can be told the bot's own.
+      nil ->
+        {:error, :bot_user_unknown}
+
+      bot_user_id ->
+        post_id
+        |> String.to_integer()
+        |> discord_api().list_messages_after(String.to_integer(after_id), @page)
+        |> case do
+          {:ok, messages} -> {:ok, Enum.map(messages, &to_post_message(&1, bot_user_id))}
+          {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+        end
+    end
+  end
+
+  defp to_post_message(%Message{} = message, bot_user_id) do
+    %PostMessage{
+      id: Integer.to_string(message.id),
+      own?: message.author != nil and message.author.id == bot_user_id,
+      content: message.content || "",
+      footer: footer(message)
+    }
+  end
+
+  @impl true
+  def member_of_post(post_id, user_id) do
+    case discord_api().get_thread_member(String.to_integer(post_id), String.to_integer(user_id)) do
+      {:ok, _member} -> {:ok, :member}
+      # Unknown Member: the user does not follow the post.
+      {:error, %ApiError{response: %{code: @unknown_member}}} -> {:ok, :not_member}
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
 
   @impl true
   def edit_post(post_id, title, tag_ids),

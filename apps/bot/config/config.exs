@@ -129,6 +129,25 @@ else
     attempt_time: :timer.seconds(5)
 end
 
+# How long the Set date button (Bot.Discord.Infrastructure.SetDateButton)
+# waits for its two reads, the event and the server's defaults, which run
+# at once and share this one wait: longer than either read's own timeout,
+# which the server client gives up at, and short enough that the form,
+# the click's first answer, goes out within Discord's 3 seconds. The
+# waiting itself is Task.yield_many/2, which a test replaces with
+# :yield_many to see both reads share one wait.
+config :bot, :set_date_form, read_wait: :timer.seconds(2)
+
+# How long the claim of a confirm request holds it, once the server
+# answered first or resumed (see Bot.Discord.Application.AskToConfirm):
+# another run, such as the one of a second bot of an overlapping deploy,
+# is answered held until then. It outlasts the run, which handler_timeout
+# ends, by 10 seconds, for its last Discord requests to land (Nostrum
+# holds a request for up to 5 seconds on a 429), and stays under the 30
+# seconds after which the server first retries a frozen Event, so the
+# retry of a run that failed finds the lease over and resumes the request.
+config :bot, :event_post, confirm_request_lease: :timer.seconds(25)
+
 # How often the bot edits a status card (Bot.Discord.Infrastructure.
 # StatusCardEdits), as the rate-limit spike found safe
 # (docs/spikes/status-card-edit-rate.md): Discord lets each forum post
@@ -170,51 +189,61 @@ config :bot, :status_card_edits,
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
-# forum post; an InterestDeclared makes the Person who declared interest
-# follow it, mentioning them in the status card's text and editing the
-# mention away; a RosterChanged or a ParticipationDeclined marks its
-# status card changed in the status card edits (see :status_card_edits
-# above), which redraw the card with the counts the server gives then,
-# collapsing the changes of a window into one edit; an EventCancelled
-# draws the event's whole post, which says it is off, then closes and
-# locks it; a PlaceSet marks the status card changed as a RosterChanged
-# does, so it shows the place; an EventArchived draws the event's whole
-# post, which says it took place, with the Done tag, then closes and
-# locks it; and a ParticipantWithdrew posts a notice in the post that
-# mentions the organizers. ParticipationDeclined has one because a decline by a
+# forum post; an InterestDeclared or an AttendanceConfirmed makes the
+# Person who declared interest or confirmed Going follow it, mentioning
+# them in the status card's text and editing the mention away; a
+# RosterChanged or a ParticipationDeclined marks its status card changed
+# in the status card edits (see :status_card_edits above), which redraw
+# the card with the counts the server gives then, collapsing the changes
+# of a window into one edit; an EventCancelled draws the event's whole
+# post, which says it is off, then closes and locks it; a PlaceSet marks
+# the status card changed as a RosterChanged does, so it shows the place;
+# an EventArchived draws the event's whole post, which says it took place,
+# with the Done tag, then closes and locks it; an EventScheduled draws the
+# event's whole post, now Scheduled, then asks everyone Interested to
+# confirm, in a reply in it, once it claimed that confirm request on the
+# server (see :confirm_request_lease under :event_post above); and a
+# ParticipantWithdrew posts a notice in the post that mentions the
+# organizers. ParticipationDeclined has one because a decline by a
 # Person who had no participation records no RosterChanged, yet changes
-# the Declined count. AttendanceConfirmed has none: the RosterChanged
-# recorded after it has the card redrawn, so such a click costs at most
-# one redraw, and a Person Going was Interested first, so they follow the
-# post already. Every draw of an event's post draws it again
+# the Declined count. The AttendanceConfirmed handler only follows: the
+# RosterChanged recorded after it has the card redrawn, so such a click
+# costs at most one redraw; a Person Going was Interested first, but may
+# have left the post since, and the design wants Going to follow too.
+# Every draw of an event's post draws it again
 # (Bot.Discord.Application.DrawEventPost), and every redraw of its card
 # edits it again (Bot.Discord.Application.UpdateStatusCard), so they
 # converge. A handler with a one-time effect that later handlers depend
 # on, such as a direct message, a mention or a confirm request, or one
-# whose effect no later domain event of the Event would repair, says it
-# is critical with critical?/0 (see Bot.Discord.Infrastructure.
-# DomainEventHandler), and its failure then freezes the Event. The
-# EventPublished, EventCancelled and EventArchived handlers are
-# critical: skipping any loses the post's drawing for good in practice,
-# since a RosterChanged needs a click on the post, a cancelled Event gets
-# almost no later domain event, and the archiving is an Event's last. The
-# InterestDeclared handler is critical too: following is a one-time
-# effect no redraw repeats, and the post's later messages reach the
-# Person only if they follow it. The ParticipantWithdrew handler is
-# critical as well: its notice to the organizers is a one-time message no
-# later domain event repeats. The RosterChanged, ParticipationDeclined
-# and PlaceSet handlers are not: the next change, a Refresh or a cancel
-# redraws the counts and the place, so their failure is logged and moved
-# past.
+# whose effect no later domain event of the Event would repair, says it is
+# critical with critical?/0 (see
+# Bot.Discord.Infrastructure.DomainEventHandler), and its failure then
+# freezes the Event. The EventPublished, EventCancelled and EventArchived
+# handlers are critical: skipping any loses the post's drawing for good in
+# practice, since a RosterChanged needs a click on the post, a cancelled
+# Event gets almost no later domain event, and the archiving is an Event's
+# last. The InterestDeclared and AttendanceConfirmed handlers are critical
+# too: following is a one-time effect no redraw repeats, and the post's
+# later messages reach the Person only if they follow it. So is the
+# EventScheduled handler: its confirm request is a mention of everyone
+# Interested, a one-time effect, and its drawing gives the post the
+# Scheduled tag, which no later domain event redraws. The
+# ParticipantWithdrew handler is critical as well: its notice to the
+# organizers is a one-time message no later domain event repeats. The
+# RosterChanged, ParticipationDeclined and PlaceSet handlers are not: the
+# next change, a Refresh or a cancel redraws the counts and the place, so
+# their failure is logged and moved past.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
     Bot.Discord.Infrastructure.InterestDeclaredHandler,
+    Bot.Discord.Infrastructure.AttendanceConfirmedHandler,
     Bot.Discord.Infrastructure.RosterChangedHandler,
     Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
     Bot.Discord.Infrastructure.EventCancelledHandler,
     Bot.Discord.Infrastructure.PlaceSetHandler,
     Bot.Discord.Infrastructure.EventArchivedHandler,
+    Bot.Discord.Infrastructure.EventScheduledHandler,
     Bot.Discord.Infrastructure.ParticipantWithdrewHandler
   ]
 

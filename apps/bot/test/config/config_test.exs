@@ -3,23 +3,27 @@ defmodule Bot.ConfigTest do
 
   # The domain event stream hands every domain event to these handlers; an event
   # published is drawn as its forum post, a Person who declares interest
-  # follows it, a change to its roster redraws it, a decline redraws it
-  # too, since one by a Person who had no participation changes the
-  # Declined count and records no RosterChanged, an event cancelled has
-  # its post redrawn, closed and locked, a place set redraws its status
-  # card, and an event archived as done has its post redrawn, closed and
-  # locked, and a participant who withdrew is told to the organizers in
-  # the post. AttendanceConfirmed has no handler: the RosterChanged that
-  # follows it in its transaction redraws the post, once per click.
-  test "hands the domain events the server streams to the EventPublished, InterestDeclared, RosterChanged, ParticipationDeclined, EventCancelled, PlaceSet, EventArchived and ParticipantWithdrew handlers" do
+  # or confirms Going follows it, a change to its roster redraws it, a
+  # decline redraws it too, since one by a Person who had no participation
+  # changes the Declined count and records no RosterChanged, an event
+  # cancelled has its post redrawn, closed and locked, a place set redraws
+  # its status card, an event archived as done has its post redrawn,
+  # closed and locked, an event whose date is set has its post drawn and
+  # everyone Interested asked to confirm, and a participant who withdrew
+  # is told to the organizers in the post. The RosterChanged that follows
+  # AttendanceConfirmed in its transaction redraws the post, once per
+  # click.
+  test "hands the domain events the server streams to the EventPublished, InterestDeclared, AttendanceConfirmed, RosterChanged, ParticipationDeclined, EventCancelled, PlaceSet, EventArchived, EventScheduled and ParticipantWithdrew handlers" do
     expected_handlers = [
       Bot.Discord.Infrastructure.EventPublishedHandler,
       Bot.Discord.Infrastructure.InterestDeclaredHandler,
+      Bot.Discord.Infrastructure.AttendanceConfirmedHandler,
       Bot.Discord.Infrastructure.RosterChangedHandler,
       Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
       Bot.Discord.Infrastructure.EventCancelledHandler,
       Bot.Discord.Infrastructure.PlaceSetHandler,
       Bot.Discord.Infrastructure.EventArchivedHandler,
+      Bot.Discord.Infrastructure.EventScheduledHandler,
       Bot.Discord.Infrastructure.ParticipantWithdrewHandler
     ]
 
@@ -42,6 +46,19 @@ defmodule Bot.ConfigTest do
 
     assert Application.fetch_env!(:bot, :domain_event_stream)[:handler_timeout] ==
              expected_timeout
+  end
+
+  # A claim of a confirm request outlasts the run, which the handler
+  # timeout ends, by 10 seconds for its last Discord requests to land
+  # (Nostrum holds a request up to 5 seconds on a 429), and ends before
+  # the server's first retry of a frozen Event, 30 seconds after a
+  # failure, so that retry resumes it rather than being held off.
+  test "holds a confirm request's claim 10 seconds past the handler timeout" do
+    margin = 10_000
+    handler_timeout = Application.fetch_env!(:bot, :domain_event_stream)[:handler_timeout]
+
+    assert Application.fetch_env!(:bot, :event_post)[:confirm_request_lease] ==
+             handler_timeout + margin
   end
 
   # The rate-limit spike's finding: a forum post takes 1 edit per second

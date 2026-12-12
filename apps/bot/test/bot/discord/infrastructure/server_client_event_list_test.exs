@@ -37,7 +37,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventListTest do
               "starts_at" => "2026-12-12T18:00:00Z",
               "ends_at" => "2026-12-12T21:00:00Z",
               "time_zone" => "Europe/Paris",
-              "duration_minutes" => 180
+              "duration_minutes" => 180,
+              "tentative" => false
             },
             "participation_status" => "interested"
           }

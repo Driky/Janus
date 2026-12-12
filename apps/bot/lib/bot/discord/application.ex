@@ -9,7 +9,9 @@ defmodule Bot.Discord.Application do
     type: :strict,
     deps: [Bot.Discord.Domain],
     exports: [
+      AskToConfirm,
       ClosedForGoodPost,
+      ConfirmServer,
       DraftEvent,
       DrawEventPost,
       EventPostServer,

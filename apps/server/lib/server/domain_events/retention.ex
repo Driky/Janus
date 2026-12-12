@@ -28,6 +28,14 @@ defmodule Server.DomainEvents.Retention do
   statement holds the outbox for long. Batches go on until one deletes
   fewer rows than the batch size.
 
+  A run then deletes the records of one-time effects
+  (`Server.DomainEvents.OneTimeEffects`) whose domain event's row is
+  gone, a batch at a time: a consumer claims an effect only of a domain
+  event it is handed, and once its row is gone no consumer can be handed
+  it again (a replay, a held stream message's retry and a read from the
+  start all need the row), so a record lives exactly as long as it can be
+  claimed again. It logs at info how many it deleted.
+
   A run that deletes rows logs at info how many, and emits
   `[:server, :domain_events, :retention, :deleted]` with that `count`.
   When rows past the window stay because a checkpoint, not the window,
@@ -147,6 +155,26 @@ defmodule Server.DomainEvents.Retention do
   ORDER BY parked.consumer, parked.transaction_id, parked.sequence
   """
 
+  # The records of one-time effects whose domain event's row is gone, a
+  # batch at a time: no consumer can be handed that domain event again, so
+  # none claims its effect again. The outbox's unique index on the Event
+  # and its version answers each probe.
+  @prune_one_time_effects """
+  DELETE FROM domain_events.one_time_effects AS effect
+  USING (
+    SELECT kept.consumer, kept.effect, kept.event_id, kept.event_version
+    FROM domain_events.one_time_effects AS kept
+    WHERE NOT EXISTS (
+      SELECT FROM domain_events.outbox
+      WHERE outbox.payload_event_id = kept.event_id::text
+        AND outbox.event_version = kept.event_version
+    )
+    LIMIT $1
+  ) AS doomed
+  WHERE (effect.consumer, effect.effect, effect.event_id, effect.event_version) =
+    (doomed.consumer, doomed.effect, doomed.event_id, doomed.event_version)
+  """
+
   @typedoc """
   - `:window`: how long a row is kept at least, in ms.
   - `:interval`: the time between two runs, in ms.
@@ -218,6 +246,8 @@ defmodule Server.DomainEvents.Retention do
 
     deleted = delete_batches(cutoff, batch_size, 0)
     if deleted > 0, do: report_deleted(deleted, cutoff)
+    effects_deleted = delete_batches(@prune_one_time_effects, [], batch_size, 0)
+    if effects_deleted > 0, do: report_effects_deleted(effects_deleted)
     report_held_back(cutoff)
     report_parked_held_back(cutoff)
     deleted
@@ -286,14 +316,25 @@ defmodule Server.DomainEvents.Retention do
     :telemetry.execute(@deleted_event, %{count: deleted}, %{})
   end
 
-  # Each batch is a statement of its own, which computes its bound afresh.
-  # A batch size below 1 would never end the loop: it is refused.
-  defp delete_batches(cutoff, batch_size, deleted_before)
+  defp report_effects_deleted(deleted) do
+    Logger.info(
+      "outbox retention deleted #{deleted} records of one-time effects whose domain event's " <>
+        "row is gone, which no consumer can be handed again"
+    )
+  end
+
+  defp delete_batches(cutoff, batch_size, deleted_before),
+    do: delete_batches(@prune, [cutoff], batch_size, deleted_before)
+
+  # Each batch is a statement of its own, which computes what it deletes
+  # afresh, its batch size its last parameter. A batch size below 1 would
+  # never end the loop: it is refused.
+  defp delete_batches(statement, parameters, batch_size, deleted_before)
        when is_integer(batch_size) and batch_size > 0 do
-    %{num_rows: deleted} = Repo.query!(@prune, [cutoff, batch_size])
+    %{num_rows: deleted} = Repo.query!(statement, parameters ++ [batch_size])
 
     if deleted < batch_size,
       do: deleted_before + deleted,
-      else: delete_batches(cutoff, batch_size, deleted_before + deleted)
+      else: delete_batches(statement, parameters, batch_size, deleted_before + deleted)
   end
 end

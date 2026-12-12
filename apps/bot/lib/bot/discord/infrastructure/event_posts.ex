@@ -38,6 +38,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   sweep deletes it, or a moderator does.
   """
 
+  alias Bot.Discord.Application.AskToConfirm
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Application.FollowEventPost
   alias Bot.Discord.Application.NotifyWithdrawal
@@ -98,6 +99,41 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
     ports = Map.put(ports(), :drawn, &log_outcome(event_id, &1))
     FollowEventPost.run(ports, event_id, person_id)
   end
+
+  @doc """
+  Asks everyone Interested in the event of `request` to confirm, its date
+  set (see `Bot.Discord.Application.AskToConfirm`), with the ports a
+  drawing of the post runs with, since it draws the post first, and logs
+  how each such drawing ended, as `draw/1` does.
+  """
+  @spec ask_to_confirm(AskToConfirm.request()) ::
+          {:ok, AskToConfirm.outcome()} | {:error, AskToConfirm.failure()}
+  def ask_to_confirm(request) do
+    lease = Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :confirm_request_lease)
+
+    ports =
+      Map.merge(ports(), %{
+        drawn: &log_outcome(request.event_id, &1),
+        not_read_again: &log_not_read_again(request.event_id, &1),
+        claimant: claimant(),
+        claim_lease: lease
+      })
+
+    AskToConfirm.run(ports, request)
+  end
+
+  defp log_not_read_again(event_id, failure) do
+    Logger.warning(
+      "Posted the confirm request of event #{event_id}, but could not read the event again " <>
+        "afterwards (#{describe(failure)}), so the bot did not check whether it was cancelled " <>
+        "or done meanwhile: if it was, and posting the request reopened its post, the post " <>
+        "may stay open until a later drawing of it closes it."
+    )
+  end
+
+  # The name a run gives itself in its claims: random, so two runs, of one
+  # bot or of two, never share one.
+  defp claimant, do: 16 |> :crypto.strong_rand_bytes() |> Base.encode16(case: :lower)
 
   @doc """
   Tells the organizers of the event `event_id` that the Person
@@ -214,6 +250,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   @spec describe(
           DrawEventPost.failure()
           | FollowEventPost.failure()
+          | AskToConfirm.failure()
           | NotifyWithdrawal.failure()
         ) :: String.t()
   def describe({:tag_missing, name}),
@@ -244,13 +281,23 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
       "the server named no post for the event once its post was drawn and recorded; the " <>
         "retry of the frozen event follows again"
 
+  def describe({:claim_request, :held}),
+    do:
+      "another run holds the claim of its confirm request and may be posting it now (a " <>
+        "second bot of an overlapping deploy, or a run that failed less than its lease ago); " <>
+        "the retry of the frozen event asks nobody once that run completed the request, or " <>
+        "posts what is missing once its claim lapsed"
+
   def describe({step, reason})
       when step in [
              :read_event,
              :read_discord_account,
              :read_person,
              :read_participation,
-             :record_post
+             :read_roster,
+             :record_post,
+             :claim_request,
+             :complete_request
            ],
       do: "the server failed at #{step}: #{inspect(reason)}"
 

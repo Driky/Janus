@@ -8,7 +8,9 @@ defmodule Bot.Discord.Domain.SetupCard do
   controls to set it up, Publish while it is a draft (Draft again in its
   place once its start has passed, a call for interest's tentative one
   included, which a call for interest with no date never has), then
-  Refresh, then Set place, which opens the Set place form
+  Refresh, then Set date while the event gauges interest or picks a date,
+  which opens the Set date form (`Bot.Discord.Domain.DateForm`), then Set
+  place, which opens the Set place form
   (`Bot.Discord.Domain.PlaceForm`), then Cancel event, a danger button,
   both while the event is a draft, gauging interest, picking a date or
   scheduled; Cancel event asks the
@@ -71,6 +73,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   @draft_again "draft_again"
   @cancel "cancel_event"
   @set_place "set_place"
+  @set_date "set_date"
   @confirm_cancel "confirm_cancel_event"
   @confirm_cancel_draft "confirm_cancel_draft"
   @keep "keep_event"
@@ -80,6 +83,10 @@ defmodule Bot.Discord.Domain.SetupCard do
   # The statuses an event can be cancelled from: every one before Took
   # place, as the server's rule has it.
   @cancellable ["draft", "gauging_interest", "picking_a_date", "scheduled"]
+
+  # The statuses an event takes a date in, as the server's rule has it:
+  # published, its date not fixed yet.
+  @takes_a_date ["gauging_interest", "picking_a_date"]
 
   @doc "The action of the Refresh button, tied to the event. Never renamed."
   @spec refresh_action() :: String.t()
@@ -95,6 +102,13 @@ defmodule Bot.Discord.Domain.SetupCard do
   """
   @spec set_place_action() :: String.t()
   def set_place_action, do: @set_place
+
+  @doc """
+  The action of the Set date button, tied to the event, which opens the
+  form that sets its date. Never renamed.
+  """
+  @spec set_date_action() :: String.t()
+  def set_date_action, do: @set_date
 
   @doc """
   The action of the Cancel event button, tied to the event, which asks
@@ -147,7 +161,7 @@ defmodule Bot.Discord.Domain.SetupCard do
       title: EventCard.title(event.title),
       description: description(event),
       fields:
-        schedule_fields(event.mode, event.schedule) ++
+        schedule_fields(event.schedule) ++
           [EventCard.field("Where", EventCard.place(event.place))] ++
           forum_post_fields(event.forum_post, event.status),
       footer: footer(event.status),
@@ -505,11 +519,11 @@ defmodule Bot.Discord.Domain.SetupCard do
   # is instead. The
   # date poll, which will have no start either until its date is chosen,
   # must revisit this.
-  defp schedule_fields(_mode, nil),
+  defp schedule_fields(nil),
     do: [EventCard.field("When", "No date yet: a call for interest, to see who would come.")]
 
-  defp schedule_fields(mode, %EventSchedule{} = schedule),
-    do: EventCard.schedule_fields(mode, schedule)
+  defp schedule_fields(%EventSchedule{} = schedule),
+    do: EventCard.schedule_fields(schedule)
 
   defp footer("draft"), do: "Draft: only its organizers see it until it is published."
 
@@ -533,6 +547,17 @@ defmodule Bot.Discord.Domain.SetupCard do
       cancel_control(event_id)
     ]
   end
+
+  # A published event whose date is not fixed yet takes a date, set for
+  # good: Set date comes before Set place, the bigger decision first.
+  defp controls(%Event{status: status, event_id: event_id}, _now)
+       when status in @takes_a_date,
+       do: [
+         control("Refresh", @refresh, event_id),
+         control("Set date", @set_date, event_id),
+         control("Set place", @set_place, event_id),
+         cancel_control(event_id)
+       ]
 
   # Cancelled is reachable from any status before Took place, and the
   # place can be set on each of them.

@@ -42,6 +42,7 @@ expectTypeOf<EventSchedule>().toEqualTypeOf<{
   ends_at: string;
   time_zone: string;
   duration_minutes: number;
+  tentative: boolean;
 }>();
 
 // The bot reads a new event's defaults for a member, in the Discord server

@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.EventScheduled
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
@@ -32,6 +33,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
     duration: EventDuration.new!(180)
   }
   @now ~U[2026-12-06 12:00:00Z]
+  @forum_channel_id ChannelId.new!("1578694137836732401")
   @seconds_in_a_day 86_400
   @seconds_in_two_minutes 120
   # What the property's model knows of a fresh draft.
@@ -480,6 +482,99 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # Setting a date fixes it for good: the event leaves the call for
+  # interest (or the date poll, once it exists) and is scheduled with the
+  # date set, whatever tentative date it had.
+  for status <- [:gauging_interest, :picking_a_date] do
+    test "sets the date of an event that is #{status}, for one of its organizers, making it scheduled and recording EventScheduled" do
+      set_schedule = %Schedule{
+        starts_at: ~U[2027-07-03 17:30:00Z],
+        time_zone: TimeZone.new!("Europe/Paris"),
+        duration: EventDuration.new!(240)
+      }
+
+      {event, _event_drafted} = draft(:call_for_interest)
+      before_its_date = %{event | status: unquote(status)}
+
+      expected_recorded = [
+        %EventScheduled{event_id: @event_id, person_id: @drafter, schedule: set_schedule}
+      ]
+
+      {:ok, scheduled, recorded} = Event.set_date(before_its_date, set_schedule, @drafter)
+
+      assert {scheduled.status, scheduled.schedule, recorded} ==
+               {:scheduled, set_schedule, expected_recorded}
+    end
+  end
+
+  # Being Discord server admin of its Discord server makes nobody an
+  # organizer: only the event's organizers set its date.
+  test "refuses to set the date of an event for a Person who does not organize it" do
+    other_person = PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+    {event, _event_drafted} = draft(:call_for_interest)
+    gauging_interest = %{event | status: :gauging_interest}
+
+    assert Event.set_date(gauging_interest, @schedule, other_person) ==
+             {:error, :not_an_organizer}
+  end
+
+  # Only a published event whose date is not fixed yet takes one: a draft
+  # gets its date by being drafted with it, a scheduled event has one
+  # (moving it is a reschedule), and one past Took place or off needs none.
+  for {status, reason} <- [
+        draft: :not_published,
+        scheduled: :already_scheduled,
+        took_place: :already_took_place,
+        settling_up: :already_took_place,
+        done: :already_took_place,
+        cancelled: :already_cancelled
+      ] do
+    test "refuses to set the date of an event that is #{status} as #{reason}, recording nothing" do
+      {event, _event_drafted} = draft(:call_for_interest)
+      not_taking_a_date = %{event | status: unquote(status)}
+
+      assert Event.set_date(not_taking_a_date, @schedule, @drafter) ==
+               {:error, unquote(reason)}
+    end
+  end
+
+  # A call for interest's date is the organizers' guess so far, until one
+  # of them sets the date, which fixes it for good; a fixed date is fixed
+  # from the start, and an event with no date has nothing to mark.
+  for {label, kind, tentative?} <- [
+        {"a call for interest drafted with a date", :call_for_interest_with_a_date, true},
+        {"a call for interest whose date was set", :call_for_interest_dated, false},
+        {"a call for interest with no date", :call_for_interest_with_no_date, false},
+        {"a fixed date", :fixed_date, false}
+      ] do
+    test "says whether the date of #{label} is tentative" do
+      assert Event.tentative_date?(event_of_kind(unquote(kind))) == unquote(tentative?)
+    end
+  end
+
+  # A call for interest, published, then its date set, cancelled or set
+  # again, in any order: its date is fixed once, recording one
+  # EventScheduled at most, and only while it gauges interest; it stays
+  # tentative until then, and fixed from then on, whatever comes after.
+  property "fixes a call for interest's date at most once, tentative until then, whatever is asked" do
+    command = member_of([{:publish_call}, {:set_date}, {:cancel}])
+
+    check all commands <- list_of(command, max_length: 8) do
+      {event, _event_drafted} = draft(:call_for_interest)
+
+      {final, {_status, date_set?}} =
+        Enum.reduce(commands, {event, {:draft, false}}, fn command, {event, model} ->
+          {expected_outcome, model} = date_model(model, command)
+          result = apply_date_command(event, command)
+
+          assert outcome(result) == expected_outcome
+          {changed(event, result), model}
+        end)
+
+      assert {final.date_set, Event.tentative_date?(final)} == {date_set?, not date_set?}
+    end
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
@@ -657,6 +752,41 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
   defp apply_command(event, {:archive}), do: Event.archive(event)
 
+  defp apply_date_command(event, {:publish_call}) do
+    with {:ok, published, event_published} <- Event.publish(event, @forum_channel_id, @now),
+         do: {:ok, published, [event_published]}
+  end
+
+  defp apply_date_command(event, {:set_date}), do: Event.set_date(event, @schedule, @drafter)
+  defp apply_date_command(event, {:cancel}), do: Event.cancel(event, @drafter)
+
+  defp changed(_event, {:ok, changed, _recorded}), do: changed
+  defp changed(event, {:error, _reason}), do: event
+
+  # The model of a call for interest's date: its status, and whether its
+  # date was set.
+  defp date_model({:draft, date_set?}, {:publish_call}),
+    do: {{:ok, [EventPublished]}, {:gauging_interest, date_set?}}
+
+  defp date_model(model, {:publish_call}), do: {{:error, :not_a_draft}, model}
+
+  defp date_model({:gauging_interest, _date_set?}, {:set_date}),
+    do: {{:ok, [EventScheduled]}, {:scheduled, true}}
+
+  defp date_model({:draft, _date_set?} = model, {:set_date}),
+    do: {{:error, :not_published}, model}
+
+  defp date_model({:scheduled, _date_set?} = model, {:set_date}),
+    do: {{:error, :already_scheduled}, model}
+
+  defp date_model({:cancelled, _date_set?} = model, {:set_date}),
+    do: {{:error, :already_cancelled}, model}
+
+  defp date_model({:cancelled, _date_set?} = model, {:cancel}), do: {{:ok, []}, model}
+
+  defp date_model({_status, date_set?}, {:cancel}),
+    do: {{:ok, [EventCancelled]}, {:cancelled, date_set?}}
+
   defp outcome({:ok, _changed, recorded}), do: {:ok, Enum.map(recorded, & &1.__struct__)}
   defp outcome({:error, reason}), do: {:error, reason}
 
@@ -713,6 +843,39 @@ defmodule Server.EventPlanning.Domain.EventTest do
   defp model_command(%{first_post: post_id} = model, {:record, post_id}), do: {{:ok, []}, model}
 
   defp model_command(model, {:record, _post_id}), do: {{:error, :another_post_recorded}, model}
+
+  defp event_of_kind(:call_for_interest_with_a_date) do
+    {event, _event_drafted} = draft(:call_for_interest)
+    %{event | status: :gauging_interest}
+  end
+
+  defp event_of_kind(:call_for_interest_dated) do
+    {:ok, scheduled, _recorded} =
+      Event.set_date(event_of_kind(:call_for_interest_with_a_date), @schedule, @drafter)
+
+    scheduled
+  end
+
+  defp event_of_kind(:call_for_interest_with_no_date) do
+    {event, _event_drafted} =
+      Event.draft(
+        @event_id,
+        @discord_server_id,
+        @drafter,
+        @title,
+        @description,
+        :call_for_interest,
+        nil,
+        nil
+      )
+
+    event
+  end
+
+  defp event_of_kind(:fixed_date) do
+    {event, _event_drafted} = draft(:fixed_date)
+    event
+  end
 
   defp draft(mode \\ :fixed_date),
     do:

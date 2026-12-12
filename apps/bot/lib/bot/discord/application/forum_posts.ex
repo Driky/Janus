@@ -7,9 +7,11 @@ defmodule Bot.Discord.Application.ForumPosts do
   `Bot.Discord.Domain.ForumSetup.refusal/0`).
   """
 
+  alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.Following
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumSetup
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Domain.StatusCard
 
@@ -103,4 +105,28 @@ defmodule Bot.Discord.Application.ForumPosts do
   @doc "Replaces the post's channel flags, which say whether it is pinned."
   @callback set_post_flags(post_id :: String.t(), flags :: non_neg_integer()) ::
               :ok | {:error, ForumSetup.refusal()}
+
+  @doc """
+  Whether the Discord user `user_id` is a member of the post's thread, so
+  follows it: `:member`, or `:not_member`.
+  """
+  @callback member_of_post(post_id :: String.t(), user_id :: String.t()) ::
+              {:ok, :member | :not_member} | {:error, ForumSetup.refusal()}
+
+  @doc """
+  Posts a message of a confirm request as a reply in the post, resolving
+  the mentions it lists alone (see `Bot.Discord.Domain.ConfirmRequest`).
+  """
+  @callback post_message(post_id :: String.t(), ConfirmRequest.message()) ::
+              :ok | {:error, ForumSetup.refusal()}
+
+  @doc """
+  A page of the post's messages posted after the message `after_id`: the
+  at most 100 posted right after it, in no particular order, each telling
+  whether the bot itself posted it. Answers `:bot_user_unknown` while the
+  bot does not know its own user yet (before Discord's READY), which a
+  moment later may not meet.
+  """
+  @callback read_messages_after(post_id :: String.t(), after_id :: String.t()) ::
+              {:ok, [PostMessage.t()]} | {:error, ForumSetup.refusal() | :bot_user_unknown}
 end

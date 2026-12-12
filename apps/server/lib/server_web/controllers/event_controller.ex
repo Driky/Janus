@@ -23,6 +23,8 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
   alias ServerWeb.Schemas.RecordEventForumPostRequest
+  alias ServerWeb.Schemas.SetDateConflict
+  alias ServerWeb.Schemas.SetDateRequest
   alias ServerWeb.Schemas.SetPlaceConflict
   alias ServerWeb.Schemas.SetPlaceRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
@@ -44,7 +46,8 @@ defmodule ServerWeb.EventController do
               :decline_participation,
               :withdraw_participation,
               :cancel,
-              :set_place
+              :set_place,
+              :set_date
             ]
 
   # Before the cast too: only the bot creates forum posts, so any other
@@ -793,6 +796,94 @@ defmodule ServerWeb.EventController do
       }
     })
   end
+
+  operation :set_date,
+    operation_id: "setDate",
+    summary:
+      "Set the date of an event gauging interest or picking a date, fixing it for good: the event is scheduled",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its date: being Discord server admin of its Discord server makes nobody an organizer. The date is stated as a draft's is, on the wall clock of an IANA time zone, and replaces any tentative date the event had, for good: the event becomes scheduled, and its schedule is no longer tentative. It records EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm. A second set date of the same event is refused as already scheduled.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person setting the date, and the date", "application/json", SetDateRequest,
+       required: true},
+    responses: [
+      ok: {"The event, scheduled with the date set", "application/json", Event},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers set its date, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The date cannot be set, and nothing is recorded: the event is a draft (reason not_published), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
+         "application/json", SetDateConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the schedule breaks a rule: a day the calendar does not have, a time the zone's clocks skip or a start before the current instant (/schedule/starts_at_local), a time zone the server does not know (/schedule/time_zone). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning sets the date for that Person.
+  def set_date(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      schedule: request.schedule
+    }
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, event} <- Server.EventPlanning.set_date(input) do
+      json(conn, EventBody.event(event))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        date_not_set(conn, reason)
+    end
+  end
+
+  defp date_not_set(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp date_not_set(conn, :not_an_organizer) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{errors: %{detail: "Only the event's organizers may set its date."}})
+  end
+
+  defp date_not_set(conn, reason)
+       when reason in [
+              :not_published,
+              :already_scheduled,
+              :already_took_place,
+              :already_cancelled
+            ] do
+    conn
+    |> put_status(:conflict)
+    |> json(%{errors: %{detail: date_conflict_detail(reason), reason: Atom.to_string(reason)}})
+  end
+
+  defp date_conflict_detail(:not_published),
+    do:
+      "The event is a draft: it gets its date by being drafted with it, and is published with it."
+
+  defp date_conflict_detail(:already_scheduled),
+    do: "The event is scheduled already: its date is fixed."
+
+  defp date_conflict_detail(:already_took_place),
+    do: "The event already took place: its date can no longer be set."
+
+  defp date_conflict_detail(:already_cancelled),
+    do: "The event is cancelled: its date can no longer be set."
 
   operation :record_forum_post,
     operation_id: "recordEventForumPost",

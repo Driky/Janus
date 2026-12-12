@@ -99,6 +99,9 @@ defmodule Server.EventPlanning.FailingEventRepository do
   def set_place(event, events), do: EctoEventRepository.set_place(event, events)
 
   @impl true
+  def set_date(event, events), do: EctoEventRepository.set_date(event, events)
+
+  @impl true
   def record_forum_post(event_id, post_id),
     do: EctoEventRepository.record_forum_post(event_id, post_id)
 

@@ -100,7 +100,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
     %{
       title: EventCard.title(event.title),
       fields:
-        schedule_fields(event.mode, event.schedule) ++
+        schedule_fields(event.schedule) ++
           [EventCard.field("Place", EventCard.place(event.place))] ++
           roster_fields(view.roster) ++
           [EventCard.field("Your status", your_status(view.participation_status))],
@@ -167,10 +167,10 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # An event with no start yet, such as a call for interest, has nothing
   # to show in either zone, nor a duration. The date poll, which will have
   # no start either until its date is chosen, must revisit this.
-  defp schedule_fields(_mode, nil), do: [EventCard.field("When", "No date yet.")]
+  defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
 
-  defp schedule_fields(mode, %EventSchedule{} = schedule),
-    do: EventCard.schedule_fields(mode, schedule)
+  defp schedule_fields(%EventSchedule{} = schedule),
+    do: EventCard.schedule_fields(schedule)
 
   # One group per status on the roster, Going then Interested, each shown
   # even while nobody is in it. The generated client refuses a status the

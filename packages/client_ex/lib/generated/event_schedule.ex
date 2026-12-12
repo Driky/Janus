@@ -7,10 +7,11 @@ defmodule Janus.Client.EventSchedule do
           duration_minutes: integer,
           ends_at: DateTime.t(),
           starts_at: DateTime.t(),
+          tentative: boolean,
           time_zone: String.t()
         }
 
-  defstruct [:duration_minutes, :ends_at, :starts_at, :time_zone]
+  defstruct [:duration_minutes, :ends_at, :starts_at, :tentative, :time_zone]
 
   @doc false
   @spec __fields__(atom) :: keyword
@@ -21,6 +22,7 @@ defmodule Janus.Client.EventSchedule do
       duration_minutes: :integer,
       ends_at: {:string, "date-time"},
       starts_at: {:string, "date-time"},
+      tentative: :boolean,
       time_zone: :string
     ]
   end
@@ -30,6 +32,6 @@ defmodule Janus.Client.EventSchedule do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:duration_minutes, :ends_at, :starts_at, :time_zone]
+    [:duration_minutes, :ends_at, :starts_at, :tentative, :time_zone]
   end
 end

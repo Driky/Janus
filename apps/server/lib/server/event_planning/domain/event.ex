@@ -13,6 +13,11 @@ defmodule Server.EventPlanning.Domain.Event do
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`).
 
+  A call for interest's date is tentative (`tentative_date?/1`) until one
+  of its organizers sets its date (`set_date/3`), once it is published and
+  before its date is fixed (gauging interest or picking a date): that
+  fixes it for good and makes it scheduled, `date_set` true from then on.
+
   Once published, it takes declarations of interest (`takes_interest/1`),
   declines, Can't make it (`takes_decline/1`), and withdrawals
   (`takes_withdrawal/1`), until it took place or is cancelled, and once
@@ -41,6 +46,7 @@ defmodule Server.EventPlanning.Domain.Event do
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.EventScheduled
   alias Server.EventPlanning.Domain.EventStatus
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
@@ -60,7 +66,7 @@ defmodule Server.EventPlanning.Domain.Event do
     :schedule,
     :organizer_ids
   ]
-  defstruct @enforce_keys ++ [place: nil, forum_post: nil]
+  defstruct @enforce_keys ++ [place: nil, forum_post: nil, date_set: false]
 
   @typedoc """
   How an event starts, chosen when it is drafted: a fixed date, or a call
@@ -78,7 +84,8 @@ defmodule Server.EventPlanning.Domain.Event do
           schedule: Schedule.t() | nil,
           place: Place.t() | nil,
           organizer_ids: [PersonId.t(), ...],
-          forum_post: ForumPostReference.t() | nil
+          forum_post: ForumPostReference.t() | nil,
+          date_set: boolean()
         }
 
   @doc """
@@ -310,6 +317,65 @@ defmodule Server.EventPlanning.Domain.Event do
          [%PlaceSet{event_id: event.id, person_id: acting_person_id, place: place}]}
     end
   end
+
+  @doc """
+  Sets the date of `event` to `schedule` for `acting_person_id`, fixing it
+  for good, and the `EventScheduled` it records: the event is scheduled
+  with that schedule, whatever tentative date it had. Only a published
+  event whose date is not fixed yet takes one: one gauging interest or
+  picking a date. Refused, recording nothing, in this order: to a Person
+  who is not one of its organizers (`:not_an_organizer`), whatever their
+  role in its Discord server; then a draft (`:not_published`), which gets
+  its date by being drafted with it; then a scheduled event
+  (`:already_scheduled`), whose date moves by a reschedule; then once the
+  event took place, is settling up or done (`:already_took_place`); then
+  once it is cancelled (`:already_cancelled`). The schedule's start is
+  checked by whoever builds it (`Server.EventPlanning.Domain.Schedule.from_local/4`
+  refuses a start before the current instant).
+  """
+  @spec set_date(t(), Schedule.t(), PersonId.t()) ::
+          {:ok, t(), [EventScheduled.t()]}
+          | {:error,
+             :not_an_organizer
+             | :not_published
+             | :already_scheduled
+             | :already_took_place
+             | :already_cancelled}
+  def set_date(%__MODULE__{} = event, %Schedule{} = schedule, %PersonId{} = acting_person_id) do
+    cond do
+      not organizer?(event, acting_person_id) ->
+        {:error, :not_an_organizer}
+
+      event.status == :draft ->
+        {:error, :not_published}
+
+      event.status == :scheduled ->
+        {:error, :already_scheduled}
+
+      event.status in [:took_place, :settling_up, :done] ->
+        {:error, :already_took_place}
+
+      event.status == :cancelled ->
+        {:error, :already_cancelled}
+
+      true ->
+        {:ok, %{event | status: :scheduled, schedule: schedule, date_set: true},
+         [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
+    end
+  end
+
+  @doc """
+  Whether the date of `event` is tentative: a call for interest's date,
+  the organizers' guess so far, until one of them sets the date
+  (`set_date/3`), which fixes it for good. A fixed date is fixed from the
+  start, and an event with no date has none to mark. The cards mark a
+  tentative date as such.
+  """
+  @spec tentative_date?(t()) :: boolean()
+  def tentative_date?(%__MODULE__{mode: :call_for_interest, schedule: %Schedule{}} = event),
+    do: not event.date_set
+
+  def tentative_date?(%__MODULE__{}), do: false
 
   @doc """
   Marks `event` as took place at `now`, the current instant, and the

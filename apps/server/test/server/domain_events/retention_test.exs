@@ -12,6 +12,7 @@ defmodule Server.DomainEvents.RetentionTest do
     ConsumerPositions,
     Feed,
     FrozenEvents,
+    OneTimeEffects,
     ParkedStreamMessages,
     Position,
     Retention
@@ -97,6 +98,27 @@ defmodule Server.DomainEvents.RetentionTest do
 
       assert {deleted, remaining_sequences()} ==
                {1, [held.sequence, third.sequence, last.sequence]}
+    end
+
+    # A consumer claims a one-time effect of a domain event only while it
+    # can be handed that domain event, so only while its row is in the
+    # outbox: its record goes with the row, never before it.
+    test "deletes the record of a one-time effect with its domain event's row, keeping one whose row stays" do
+      consumer = unique_consumer()
+      [gone_event_id, kept_event_id] = [Ecto.UUID.generate(), Ecto.UUID.generate()]
+
+      [first, _second, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map"])
+
+      :ok = about_event!(first, gone_event_id)
+      :ok = about_event!(last, kept_event_id)
+      :ok = completed_effect!(consumer, gone_event_id)
+      :ok = completed_effect!(consumer, kept_event_id)
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      _deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert remaining_effect_event_ids(consumer) == [kept_event_id]
     end
 
     # Dismissing deletes nothing: the row goes by normal retention.
@@ -569,6 +591,24 @@ defmodule Server.DomainEvents.RetentionTest do
       ])
 
     :ok
+  end
+
+  # The confirm request of the Event `event_id`'s domain event at Event
+  # version 1, done whole by `consumer`.
+  defp completed_effect!(consumer, event_id) do
+    key = %{effect: "confirm_request", event_id: event_id, event_version: 1}
+    {:ok, :first} = OneTimeEffects.claim(consumer, key, Ecto.UUID.generate(), 25_000)
+    OneTimeEffects.complete(consumer, key)
+  end
+
+  defp remaining_effect_event_ids(consumer) do
+    %{rows: rows} =
+      Repo.query!(
+        "SELECT event_id::text FROM domain_events.one_time_effects WHERE consumer = $1",
+        [consumer]
+      )
+
+    Enum.map(rows, fn [event_id] -> event_id end)
   end
 
   defp remaining_sequences do

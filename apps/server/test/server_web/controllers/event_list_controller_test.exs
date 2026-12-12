@@ -32,7 +32,8 @@ defmodule ServerWeb.EventListControllerTest do
             "starts_at" => "2027-06-12T16:00:00Z",
             "ends_at" => "2027-06-12T19:00:00Z",
             "time_zone" => "Europe/Paris",
-            "duration_minutes" => 180
+            "duration_minutes" => 180,
+            "tentative" => false
           },
           "participation_status" => "interested"
         }

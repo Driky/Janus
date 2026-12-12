@@ -44,6 +44,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.CancelEventConflict
   alias Janus.Client.CancelEventRequest
+  alias Janus.Client.ClaimOneTimeEffectRequest
+  alias Janus.Client.ClaimOneTimeEffectResponse
+  alias Janus.Client.CompleteOneTimeEffectRequest
   alias Janus.Client.ConfirmAttendanceConflict
   alias Janus.Client.ConfirmAttendanceRequest
   alias Janus.Client.ConsumerPositionResponse
@@ -81,6 +84,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.ResolveDiscordPersonRequest
   alias Janus.Client.RosterParticipant
   alias Janus.Client.SaveConsumerPositionRequest
+  alias Janus.Client.SetDateConflict
+  alias Janus.Client.SetDateRequest
   alias Janus.Client.SetForumChannelRequest
   alias Janus.Client.SetPlaceConflict
   alias Janus.Client.SetPlaceRequest
@@ -331,6 +336,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   @impl true
+  def get_event_briefly(event_id), do: get_event(event_id, nil, @defaults_timeout_ms)
+
+  @impl true
   def get_personal_event_view(event_id, person_id),
     do: get_personal_event_view(event_id, person_id, @timeout_ms)
 
@@ -362,6 +370,128 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         {:error, read_failure(reason)}
     end
   end
+
+  @impl true
+  def get_event_roster(event_id), do: get_event_roster(event_id, @timeout_ms)
+
+  @doc """
+  Reads an event's roster like `get_event_roster/1`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec get_event_roster(String.t(), pos_integer(), keyword()) ::
+          {:ok, [Bot.Discord.Domain.RosterParticipant.t()]} | {:error, Server.read_failure()}
+  def get_event_roster(event_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    case Operations.get_event_roster(event_id, options) do
+      {:ok, roster} ->
+        {:ok, Enum.map(roster.roster, &to_roster_participant/1)}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{action: "Reading the roster of event #{event_id}", response: "EventRoster"}
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, read_failure(reason)}
+    end
+  end
+
+  @impl true
+  def claim_one_time_effect(effect, claimant, lease_ms),
+    do: claim_one_time_effect(effect, claimant, lease_ms, @timeout_ms)
+
+  @doc """
+  Claims a one-time effect like `claim_one_time_effect/3`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. It is
+  claimed under the consumer the domain event stream reads under, the
+  bot's API client name, and its lease is sent in whole seconds, rounded
+  up.
+  """
+  @spec claim_one_time_effect(
+          Server.one_time_effect(),
+          String.t(),
+          pos_integer(),
+          pos_integer(),
+          keyword()
+        ) :: {:ok, Server.claim()} | {:error, :unavailable | :rejected}
+  def claim_one_time_effect(effect, claimant, lease_ms, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    request = %ClaimOneTimeEffectRequest{
+      effect: effect.effect,
+      event_id: effect.event_id,
+      event_version: effect.event_version,
+      claimant: claimant,
+      lease_seconds: div(lease_ms + 999, 1000)
+    }
+
+    case Operations.claim_one_time_effect(stream_consumer(), request, options) do
+      {:ok, %ClaimOneTimeEffectResponse{claim: "first"}} ->
+        {:ok, :first}
+
+      # The server sends when the effect was first claimed with every
+      # resumed answer.
+      {:ok, %ClaimOneTimeEffectResponse{claim: "resumed", first_claimed_at: %DateTime{} = at}} ->
+        {:ok, {:resumed, at}}
+
+      {:ok, %ClaimOneTimeEffectResponse{claim: "held"}} ->
+        {:ok, :held}
+
+      {:ok, %ClaimOneTimeEffectResponse{claim: "completed"}} ->
+        {:ok, :completed}
+
+      {:error, %Error{} = error} ->
+        call = %{
+          action: effect_action("Claiming", effect),
+          response: "ClaimOneTimeEffectResponse"
+        }
+
+        failed_effect_call(call, error, options, timeout_ms)
+    end
+  end
+
+  @impl true
+  def complete_one_time_effect(effect), do: complete_one_time_effect(effect, @timeout_ms)
+
+  @doc """
+  Completes a one-time effect like `complete_one_time_effect/1`, giving
+  up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`, under the consumer it was claimed under.
+  """
+  @spec complete_one_time_effect(Server.one_time_effect(), pos_integer(), keyword()) ::
+          :ok | {:error, :unavailable | :rejected}
+  def complete_one_time_effect(effect, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    request = %CompleteOneTimeEffectRequest{
+      effect: effect.effect,
+      event_id: effect.event_id,
+      event_version: effect.event_version
+    }
+
+    # The generated spec types a 204 as :ok, while the transport returns
+    # {:ok, nil} for its empty body: anything but an error is the 204.
+    case Operations.complete_one_time_effect(stream_consumer(), request, options) do
+      {:error, %Error{} = error} ->
+        call = %{action: effect_action("Completing", effect), response: "empty answer"}
+        failed_effect_call(call, error, options, timeout_ms)
+
+      _no_content ->
+        :ok
+    end
+  end
+
+  # A claim or a completion the server did not answer: the line names the
+  # effect and its domain event, and the run gets whether a retry may
+  # meet it (an older server without the operation, answering 404, is
+  # refused for good, as any other refusal).
+  defp failed_effect_call(call, error, options, timeout_ms) do
+    Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+    if may_pass?(error.reason), do: {:error, :unavailable}, else: {:error, :rejected}
+  end
+
+  defp effect_action(doing, effect),
+    do:
+      "#{doing} the one-time effect #{effect.effect} of Event #{effect.event_id} at " <>
+        "Event version #{effect.event_version}"
 
   @impl true
   def find_events_by_name(user_id, server_id, name),
@@ -704,6 +834,67 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp set_place_failure(reason, _details), do: read_failure(reason)
 
   @impl true
+  def set_date(event_id, request), do: set_date(event_id, request, @timeout_ms)
+
+  @doc """
+  Sets the date of an event like `set_date/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec set_date(String.t(), Server.set_date_request(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.set_date_failure()}
+  def set_date(event_id, request, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    body = %SetDateRequest{
+      acting_person_id: request.person_id,
+      schedule: draft_schedule(request.schedule)
+    }
+
+    case Operations.set_date(event_id, body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Setting the date of event #{event_id} for Person #{request.person_id}",
+          response: "Event"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, set_date_failure(reason, details)}
+    end
+  end
+
+  # The 403 is the one the spec describes: the Person does not organize the
+  # event. The 409 says which conflict it is, machine readably, and the
+  # 422 which field it refused: the time zone or the start, which the
+  # member can put right, quoting the server's words on a refused start,
+  # or another, which they cannot. A 409 without a reason the spec
+  # describes is refused otherwise.
+  @date_conflicts %{
+    "not_published" => :not_published,
+    "already_scheduled" => :already_scheduled,
+    "already_took_place" => :already_took_place,
+    "already_cancelled" => :already_cancelled
+  }
+
+  defp set_date_failure({:error_response, 403}, _details), do: :not_an_organizer
+
+  defp set_date_failure({:error_response, 409}, %SetDateConflict{errors: %{reason: reason}})
+       when is_map_key(@date_conflicts, reason),
+       do: Map.fetch!(@date_conflicts, reason)
+
+  defp set_date_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}) do
+    case errors.fields do
+      [%{pointer: "/schedule/time_zone"} | _more] -> :unknown_time_zone
+      [%{pointer: "/schedule/starts_at_local", message: why} | _more] -> {:refused_start, why}
+      _other_fields -> :rejected
+    end
+  end
+
+  defp set_date_failure(reason, _details), do: read_failure(reason)
+
+  @impl true
   def declare_interest(event_id, person_id),
     do: declare_interest(event_id, person_id, @timeout_ms)
 
@@ -1027,7 +1218,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "serves no stream checkpoints"
         }
 
-        Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.warning(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
     end
   end
@@ -1105,7 +1296,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       starts_at: schedule.starts_at,
       ends_at: schedule.ends_at,
       time_zone: schedule.time_zone,
-      duration_minutes: schedule.duration_minutes
+      duration_minutes: schedule.duration_minutes,
+      tentative: schedule.tentative
     }
   end
 
@@ -1127,7 +1319,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "serves no stream checkpoints"
         }
 
-        log_save_failure(reason, failure_line(call, options[:base_url], error, @timeout_ms))
+        log_save_failure(reason, failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
     end
   end
@@ -1146,7 +1338,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "serves no stream checkpoints"
         }
 
-        Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.warning(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
 
       _no_content ->
@@ -1156,8 +1348,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @doc """
   How long each call of the domain event stream (loading, saving or
-  clearing its checkpoint, reporting a crash or a replay) may take, in ms,
-  before it gives up.
+  clearing its checkpoint, reporting a crash or a replay, freezing an
+  Event or holding back a stream message) may take, in ms, before it gives
+  up, unless its connection carries a `:timeout` of its own.
   """
   # Its value is a module attribute, which the spec does not pin.
   @dialyzer {:no_underspecs, stream_call_timeout: 0}
@@ -1182,7 +1375,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "parks no stream messages"
         }
 
-        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.error(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
     end
   end
@@ -1218,7 +1411,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           response: "empty answer"
         }
 
-        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.error(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
 
       _no_content ->
@@ -1247,7 +1440,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "freezes no Events"
         }
 
-        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.error(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
     end
   end
@@ -1273,7 +1466,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "holds back no stream messages"
         }
 
-        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.error(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
     end
   end
@@ -1311,12 +1504,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   # The options of a call the domain event stream makes: its own base URL
-  # and API token, which it got when it started, and the timeout.
+  # and API token, which it got when it started, and the timeout its
+  # connection carries, `stream_call_timeout/0` when it carries none, as
+  # the stream's own does (a test whose server answers gives a long one).
   defp stream_options(connection) do
     [
       base_url: Keyword.fetch!(connection, :base_url),
       api_token: Keyword.fetch!(connection, :api_token),
-      timeout: @timeout_ms
+      timeout: Keyword.get(connection, :timeout, @timeout_ms)
     ]
   end
 

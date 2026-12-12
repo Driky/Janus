@@ -47,6 +47,82 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Claim a one-time effect of a domain event before doing it
+
+  A one-time effect, such as the bot's confirm request, must be done once per domain event even when two runs handle that domain event at once (two bots of an overlapping deploy, both live on the stream). A run claims it first, with one statement, so two claims at once never both take it.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The effect, the domain event it is of, the run and its lease
+  """
+  @spec claim_one_time_effect(
+          consumer :: String.t(),
+          body :: Janus.Client.ClaimOneTimeEffectRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.ClaimOneTimeEffectResponse.t()} | {:error, Janus.Client.Error.t()}
+  def claim_one_time_effect(consumer, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, body: body],
+      call: {Janus.Client.Operations, :claim_one_time_effect},
+      url: "/api/domain-events/consumers/#{consumer}/one-time-effects/claims",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.ClaimOneTimeEffectRequest, :t}}],
+      response: [
+        {200, {Janus.Client.ClaimOneTimeEffectResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Record a claimed one-time effect of a domain event as done whole
+
+  The run that claimed the effect did all of it: every later claim of it answers completed, so no run does any of it again, however late. A run completes an effect only after it claimed it; when the effect has no claim, or is completed already, nothing changes.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The effect and the domain event it is of
+  """
+  @spec complete_one_time_effect(
+          consumer :: String.t(),
+          body :: Janus.Client.CompleteOneTimeEffectRequest.t(),
+          opts :: keyword
+        ) :: :ok | {:error, Janus.Client.Error.t()}
+  def complete_one_time_effect(consumer, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, body: body],
+      call: {Janus.Client.Operations, :complete_one_time_effect},
+      url: "/api/domain-events/consumers/#{consumer}/one-time-effects/completions",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.CompleteOneTimeEffectRequest, :t}}],
+      response: [
+        {204, :null},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Confirm attendance at a scheduled event, a participant on its roster becoming Going
 
   Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first, a participant who declined included. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.
@@ -357,6 +433,32 @@ defmodule Janus.Client.Operations do
       query: query,
       response: [
         {200, {Janus.Client.Event, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Read the roster of a published event, as a reader acting for no Person
+
+  For a reader acting for no Person, such as the bot's domain event handlers, which render current state with no actor: the bot reads who is Interested now to ask them to confirm once an event's date is set. It names no Person, so it sees published events only, as getEvent does for such a reader; a Person reads the roster with their own status through getPersonalEventView.
+  """
+  @spec get_event_roster(event_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.EventRoster.t()} | {:error, Janus.Client.Error.t()}
+  def get_event_roster(event_id, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id],
+      call: {Janus.Client.Operations, :get_event_roster},
+      url: "/api/events/#{event_id}/roster",
+      method: :get,
+      response: [
+        {200, {Janus.Client.EventRoster, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
         {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
@@ -838,6 +940,44 @@ defmodule Janus.Client.Operations do
         {413, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}},
         {503, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Set the date of an event gauging interest or picking a date, fixing it for good: the event is scheduled
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its date: being Discord server admin of its Discord server makes nobody an organizer. The date is stated as a draft's is, on the wall clock of an IANA time zone, and replaces any tentative date the event had, for good: the event becomes scheduled, and its schedule is no longer tentative. It records EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm. A second set date of the same event is refused as already scheduled.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person setting the date, and the date
+  """
+  @spec set_date(event_id :: String.t(), body :: Janus.Client.SetDateRequest.t(), opts :: keyword) ::
+          {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def set_date(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :set_date},
+      url: "/api/events/#{event_id}/date",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.SetDateRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Event, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.SetDateConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
     })

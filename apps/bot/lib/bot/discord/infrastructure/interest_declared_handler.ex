@@ -57,81 +57,18 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
 
   alias Bot.Discord.Infrastructure.EventPosts
+  alias Bot.Discord.Infrastructure.FollowLog
   alias Janus.Client.InterestDeclared
-
-  require Logger
 
   @impl true
   def critical?, do: true
 
   @impl true
   def handle_event(%InterestDeclared{data: %{event_id: event_id, person_id: person_id}}) do
-    case EventPosts.follow(event_id, person_id) do
-      {:ok, outcome} ->
-        log_outcome(event_id, person_id, outcome)
-
-      {:error, failure} = failed ->
-        Logger.error(
-          "Making Person #{person_id} follow the forum post of event #{event_id} failed: " <>
-            "#{EventPosts.describe_follow(failure)}. The event is frozen until it succeeds."
-        )
-
-        failed
-    end
+    event_id
+    |> EventPosts.follow(person_id)
+    |> FollowLog.logged(event_id, person_id, "declared interest in")
   end
 
   def handle_event(_domain_event), do: :ok
-
-  # The Person follows already: the redraw of the card on the
-  # RosterChanged recorded after InterestDeclared clears the text. The
-  # line names the event and the post, never the member.
-  defp log_outcome(event_id, _person_id, {:mention_left, post_id, reason}) do
-    Logger.warning(
-      "The mention that made a Person follow the forum post #{post_id} of event #{event_id} " <>
-        "is left on its status card: Discord refused to edit it away (#{inspect(reason)}). " <>
-        "The next redraw of the card, on the change to the roster that follows, clears it."
-    )
-  end
-
-  defp log_outcome(_event_id, _person_id, :followed), do: :ok
-
-  # Nobody can follow a post a moderator deleted, now or on a retry, so
-  # the event is not frozen over it.
-  defp log_outcome(event_id, person_id, {:post_gone, post_id}) do
-    Logger.warning(
-      "Person #{person_id}, who declared interest in event #{event_id}, cannot follow its " <>
-        "forum post #{post_id}: the post is gone from Discord (a moderator deleted it or its " <>
-        "status card), and no other post can be recorded for the event."
-    )
-  end
-
-  # Nothing to follow is no failure: the Event is not frozen over it.
-  # Closing a cancelled or done event's post is the EventCancelled or
-  # EventArchived handler's job: the follow, which did not reopen it, logs
-  # and moves on.
-  defp log_outcome(event_id, _person_id, {:cancelled_post_not_closed, post_id, failure}) do
-    Logger.warning(
-      "Event #{event_id} is cancelled or done, and its forum post #{post_id} may be left " <>
-        "open: " <>
-        "#{EventPosts.describe(failure)}. The organizer's Refresh on the setup card draws it " <>
-        "again, which closes and locks it."
-    )
-  end
-
-  defp log_outcome(event_id, person_id, nothing_to_follow) do
-    Logger.info(
-      "Person #{person_id}, who declared interest in event #{event_id}, follows nothing: " <>
-        "#{why_nothing(nothing_to_follow)}."
-    )
-  end
-
-  defp why_nothing(:no_discord_account), do: "the Person has no Discord account"
-  defp why_nothing(:no_person), do: "no Person has the PersonId any more"
-  defp why_nothing(:not_published), do: "the event is not published, or gone"
-  defp why_nothing(:cancelled), do: "the event is cancelled, its post closed"
-
-  defp why_nothing(:not_on_roster), do: "the Person is no longer on the event's roster"
-
-  defp why_nothing(:no_longer_open),
-    do: "the event takes no more interest, as it took place, is settling up or done"
 end

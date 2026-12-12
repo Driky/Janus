@@ -41,10 +41,12 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
   alias Server.EventPlanning.Application.GetPersonalEventView
+  alias Server.EventPlanning.Application.GetRoster
   alias Server.EventPlanning.Application.LatestTimeZone
   alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
+  alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.Domain.Event
@@ -207,6 +209,22 @@ defmodule Server.EventPlanning do
   """
   @spec set_place(SetPlace.input()) :: {:ok, Event.t()} | {:error, SetPlace.error()}
   def set_place(input), do: SetPlace.run(EctoEventRepository, input)
+
+  @doc """
+  The roster of a published event, for a reader acting for no Person; see
+  `Server.EventPlanning.Application.GetRoster`.
+  """
+  @spec get_roster(String.t()) :: {:ok, [Participation.t()]} | {:error, :not_found}
+  def get_roster(event_id),
+    do: GetRoster.run(EctoEventRepository, EctoParticipationRepository, event_id)
+
+  @doc """
+  Sets the date of an event gauging interest or picking a date, for one
+  of its organizers, fixing it for good: it becomes scheduled and records
+  `EventScheduled`; see `Server.EventPlanning.Application.SetDate`.
+  """
+  @spec set_date(SetDate.input()) :: {:ok, Event.t()} | {:error, SetDate.error()}
+  def set_date(input), do: SetDate.run(EctoEventRepository, input, DateTime.utc_now())
 
   @doc """
   How many participants the event `event_id`, read already, has in each

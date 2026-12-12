@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ForumThreads
   alias Nostrum.Error.ApiError
@@ -19,6 +20,43 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
   @start_here_tag_id "1578694137836731007"
   @post_id "1578694137836750001"
   @other_post_id "1578694137836750002"
+
+  describe "member_of_post" do
+    # GET /channels/{post id}/thread-members/{user id} answers the
+    # thread's member when the user follows the post.
+    test "says a user Discord answers as a member of the post's thread is one" do
+      user_id = "80351110224678913"
+
+      expect(Bot.DiscordApiMock, :get_thread_member, fn 1_578_694_137_836_750_001,
+                                                        80_351_110_224_678_913 ->
+        {:ok,
+         %Nostrum.Struct.ThreadMember{
+           id: 1_578_694_137_836_750_001,
+           user_id: 80_351_110_224_678_913
+         }}
+      end)
+
+      assert ForumThreads.member_of_post(@post_id, user_id) == {:ok, :member}
+    end
+
+    # Discord answers Unknown Member (10007) for a user who does not follow
+    # the post: an answer, not a refusal.
+    test "says a user Discord answers Unknown Member for is not a member of the post's thread" do
+      user_id = "80351110224678913"
+
+      unknown_member = %ApiError{
+        status_code: 404,
+        response: %{code: 10_007, message: "Unknown Member"}
+      }
+
+      expect(Bot.DiscordApiMock, :get_thread_member, fn 1_578_694_137_836_750_001,
+                                                        80_351_110_224_678_913 ->
+        {:error, unknown_member}
+      end)
+
+      assert ForumThreads.member_of_post(@post_id, user_id) == {:ok, :not_member}
+    end
+  end
 
   describe "list_open_posts" do
     # GET /guilds/{id}/threads/active lists the active threads of the
@@ -419,8 +457,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
       %{id: "1578694137836750102", author_id: @bot_user_id, footer: footer_text}
     ]
 
-    expect(Bot.DiscordApiMock, :list_channel_messages, fn
-      1_578_694_137_836_750_001, 1_578_694_137_836_750_100 -> {:ok, [newer, older]}
+    expect(Bot.DiscordApiMock, :list_messages_after, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_100, 100 -> {:ok, [newer, older]}
     end)
 
     assert ForumThreads.list_messages_after(@post_id, after_id) == {:ok, expected}
@@ -697,5 +735,110 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
         "archive_timestamp" => archive_timestamp
       }
     }
+  end
+
+  # A confirm request is a reply in the post: its text mentions those it
+  # asks, resolving their mentions alone, so they are notified and follow
+  # the post, its embed gives the date with the request's marker as its
+  # footer, and its buttons are the status card's Going and Can't make it.
+  test "post_message posts a reply in the post, resolving the mentions it lists alone" do
+    {:ok, going} = ButtonId.new("confirm_attendance", "0193f1a2-7b3c-7def-8123-456789abcdef")
+    user_ids = ["80351110224678913", "80351110224678914"]
+
+    message = %{
+      content: "The date is set.\n<@80351110224678913> <@80351110224678914>",
+      mentions: user_ids,
+      embed: %{
+        title: "The date is set",
+        fields: [%{name: "When", value: "Sat 12 Dec 2026"}],
+        footer: "Confirm request, Event version 7"
+      },
+      buttons: [%{label: "Going", button_id: going}]
+    }
+
+    expected = %{
+      content: "The date is set.\n<@80351110224678913> <@80351110224678914>",
+      embeds: [
+        %{
+          title: "The date is set",
+          fields: [%{name: "When", value: "Sat 12 Dec 2026"}],
+          footer: %{text: "Confirm request, Event version 7"}
+        }
+      ],
+      components: [
+        %{
+          type: 1,
+          components: [
+            %{
+              type: 2,
+              style: 1,
+              label: "Going",
+              custom_id: "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef"
+            }
+          ]
+        }
+      ],
+      allowed_mentions: {:users, user_ids}
+    }
+
+    expect(Bot.DiscordApiMock, :create_message, fn 1_578_694_137_836_750_001, ^expected ->
+      {:ok, %Nostrum.Struct.Message{}}
+    end)
+
+    assert ForumThreads.post_message(@post_id, message) == :ok
+  end
+
+  # A confirm request is looked for in the messages posted after a given
+  # one, a page of at most 100 at a time: the bot's own, told apart by
+  # their author, with their text and the footer of their embed.
+  test "read_messages_after reads a page of the post's messages after the one given, telling the bot's own apart" do
+    after_id = "1578694137836760000"
+    request_footer = "Confirm request, Event version 7"
+
+    expect(Bot.DiscordApiMock, :bot_user_id, fn -> 1_578_564_390_074_974_320 end)
+
+    expect(Bot.DiscordApiMock, :list_messages_after, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_760_000, 100 ->
+        {:ok,
+         [
+           %Nostrum.Struct.Message{
+             id: 1_578_694_137_836_760_002,
+             author: %Nostrum.Struct.User{id: 80_351_110_224_678_913},
+             content: "See you there",
+             embeds: []
+           },
+           %Nostrum.Struct.Message{
+             id: 1_578_694_137_836_760_001,
+             author: %Nostrum.Struct.User{id: 1_578_564_390_074_974_320},
+             content: "<@80351110224678913>",
+             embeds: [
+               %Nostrum.Struct.Embed{footer: %Nostrum.Struct.Embed.Footer{text: request_footer}}
+             ]
+           }
+         ]}
+    end)
+
+    expected = [
+      %PostMessage{id: "1578694137836760002", own?: false, content: "See you there", footer: nil},
+      %PostMessage{
+        id: "1578694137836760001",
+        own?: true,
+        content: "<@80351110224678913>",
+        footer: request_footer
+      }
+    ]
+
+    assert ForumThreads.read_messages_after(@post_id, after_id) == {:ok, expected}
+  end
+
+  # Before Discord's READY the bot does not know its own user, and so
+  # cannot tell its own messages apart: read none, rather than take every
+  # message for a member's and ask again people already asked. A moment
+  # later READY has come.
+  test "read_messages_after reads nothing while the bot does not know its own user yet" do
+    expect(Bot.DiscordApiMock, :bot_user_id, fn -> nil end)
+
+    assert ForumThreads.read_messages_after(@post_id, "1578694137836760000") ==
+             {:error, :bot_user_unknown}
   end
 end

@@ -1,15 +1,17 @@
 defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   @moduledoc """
-  The handler of the Going button on an event's status card
-  (`confirm_attendance:<event_id>`, see `Bot.Discord.Domain.StatusCard`),
-  which the card offers while the event is scheduled. A click asks the
-  server to confirm the attendance of the Person who clicked, which makes
-  them, a participant on the event's roster, Going. The status card is
-  public, so the click is acknowledged with a deferred private reply
-  (type 5, flag 64), which is then edited to say how it went (see
-  `Bot.Discord.Domain.AttendanceReply`). The click never edits the status
-  card: the server records `AttendanceConfirmed`, then `RosterChanged`,
-  from which the bot redraws it.
+  The handler of the Going button on an event's status card and on its
+  confirm request (`confirm_attendance:<event_id>`, see
+  `Bot.Discord.Domain.StatusCard` and
+  `Bot.Discord.Domain.ConfirmRequest`), which the card offers while the
+  event is scheduled, and the request offers as the card does. A click
+  asks the server to confirm the attendance of the Person who clicked,
+  which makes them, a participant on the event's roster, Going. Both
+  messages are public, so the click is acknowledged with a deferred
+  private reply (type 5, flag 64), which is then edited to say how it went
+  (see `Bot.Discord.Domain.AttendanceReply`). The click never edits the
+  status card: the server records `AttendanceConfirmed`, then
+  `RosterChanged`, from which the bot redraws it.
 
   The reply says the member is Going, whether this click made them so or
   they were already; that the event is no longer available, when there is

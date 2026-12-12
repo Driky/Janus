@@ -81,6 +81,7 @@ defmodule ServerWeb.Router do
     post "/events", EventController, :draft
     get "/events/:event_id", EventController, :show
     get "/events/:event_id/personal-view", PersonalEventViewController, :show
+    get "/events/:event_id/roster", EventRosterController, :show
     post "/events/:event_id/publish", EventController, :publish
     post "/events/:event_id/declare-interest", EventController, :declare_interest
     post "/events/:event_id/confirm-attendance", EventController, :confirm_attendance
@@ -88,6 +89,7 @@ defmodule ServerWeb.Router do
     post "/events/:event_id/withdraw", EventController, :withdraw_participation
     post "/events/:event_id/cancel", EventController, :cancel
     put "/events/:event_id/place", EventController, :set_place
+    put "/events/:event_id/date", EventController, :set_date
     put "/events/:event_id/forum-post", EventController, :record_forum_post
   end
 
@@ -114,6 +116,14 @@ defmodule ServerWeb.Router do
     post "/domain-events/consumers/:consumer/frozen-events/:event_id/retry",
          FrozenEventController,
          :retry
+
+    post "/domain-events/consumers/:consumer/one-time-effects/claims",
+         OneTimeEffectController,
+         :claim
+
+    post "/domain-events/consumers/:consumer/one-time-effects/completions",
+         OneTimeEffectController,
+         :complete
 
     put "/domain-events/consumers/:consumer/parked/:position/replay",
         ParkedStreamMessageController,

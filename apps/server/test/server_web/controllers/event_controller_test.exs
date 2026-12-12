@@ -50,7 +50,8 @@ defmodule ServerWeb.EventControllerTest do
         "starts_at" => "2099-06-12T16:00:00Z",
         "ends_at" => "2099-06-12T19:00:00Z",
         "time_zone" => "Europe/Paris",
-        "duration_minutes" => 180
+        "duration_minutes" => 180,
+        "tentative" => false
       },
       "place" => nil,
       "forum_post" => nil,
@@ -2008,6 +2009,15 @@ defmodule ServerWeb.EventControllerTest do
            {403, "ErrorResponse"},
            {404, "ErrorResponse"},
            {409, "SetPlaceConflict"},
+           {422, "ValidationErrorResponse"}
+         ]},
+        {"setDate", :put, "/api/events/{event_id}/date",
+         [
+           {200, "Event"},
+           {400, "ErrorResponse"},
+           {403, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "SetDateConflict"},
            {422, "ValidationErrorResponse"}
          ]},
         {"recordEventForumPost", :put, "/api/events/{event_id}/forum-post",

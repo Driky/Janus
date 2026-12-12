@@ -19,6 +19,7 @@ defmodule ServerWeb.Schemas.DomainEvent do
     EventCancelled,
     EventDrafted,
     EventPublished,
+    EventScheduled,
     EventTookPlace,
     InterestDeclared,
     ParticipantWithdrew,
@@ -40,6 +41,7 @@ defmodule ServerWeb.Schemas.DomainEvent do
     ParticipationDeclined,
     PlaceSet,
     EventArchived,
+    EventScheduled,
     ParticipantWithdrew
   ]
 

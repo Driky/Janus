@@ -34,9 +34,14 @@ defmodule ServerWeb.Schemas.EventSchedule do
           minimum: 1,
           maximum: 43_200,
           description: "How long the event lasts, in minutes."
+        },
+        tentative: %Schema{
+          type: :boolean,
+          description:
+            "Whether the date is tentative, the organizers' guess so far, which a client marks as such: a call for interest's date, until one of its organizers sets the date (setDate), which fixes it for good. A fixed date's is never tentative."
         }
       },
-      required: [:starts_at, :ends_at, :time_zone, :duration_minutes],
+      required: [:starts_at, :ends_at, :time_zone, :duration_minutes, :tentative],
       additionalProperties: false
     },
     struct?: false,

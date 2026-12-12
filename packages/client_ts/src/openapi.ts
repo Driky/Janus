@@ -141,6 +141,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/domain-events/consumers/{consumer}/one-time-effects/claims": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Claim a one-time effect of a domain event before doing it
+     * @description A one-time effect, such as the bot's confirm request, must be done once per domain event even when two runs handle that domain event at once (two bots of an overlapping deploy, both live on the stream). A run claims it first, with one statement, so two claims at once never both take it.
+     */
+    post: operations["claimOneTimeEffect"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/domain-events/consumers/{consumer}/one-time-effects/completions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record a claimed one-time effect of a domain event as done whole
+     * @description The run that claimed the effect did all of it: every later claim of it answers completed, so no run does any of it again, however late. A run completes an effect only after it claimed it; when the effect has no claim, or is completed already, nothing changes.
+     */
+    post: operations["completeOneTimeEffect"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/domain-events/consumers/{consumer}/parked/{position}/replay": {
     parameters: {
       query?: never;
@@ -263,6 +303,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/date": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set the date of an event gauging interest or picking a date, fixing it for good: the event is scheduled
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may set its date: being Discord server admin of its Discord server makes nobody an organizer. The date is stated as a draft's is, on the wall clock of an IANA time zone, and replaces any tentative date the event had, for good: the event becomes scheduled, and its schedule is no longer tentative. It records EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm. A second set date of the same event is refused as already scheduled.
+     */
+    put: operations["setDate"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/declare-interest": {
     parameters: {
       query?: never;
@@ -377,6 +437,26 @@ export interface paths {
      * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may publish it: being Discord server admin of its Discord server makes nobody an organizer. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. A draft whose start has passed is refused, as drafting refuses such a start; a draft with no start is not.
      */
     post: operations["publishEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/events/{event_id}/roster": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the roster of a published event, as a reader acting for no Person
+     * @description For a reader acting for no Person, such as the bot's domain event handlers, which render current state with no actor: the bot reads who is Interested now to ask them to confirm once an event's date is set. It names no Person, so it sees published events only, as getEvent does for such a reader; a Person reads the roster with their own status through getPersonalEventView.
+     */
+    get: operations["getEventRoster"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -595,6 +675,56 @@ export interface components {
       only_while_draft?: boolean;
     };
     /**
+     * ClaimOneTimeEffectRequest
+     * @description A run of the consumer about to do a one-time effect of a domain event about an Event (the bot's confirm request of an EventScheduled), asking whether it may, and for how long it holds the effect.
+     */
+    ClaimOneTimeEffectRequest: {
+      /** @description The run that claims: an opaque name of 1 to 64 characters it makes up once per run, unique to it, which the server only compares: a claim by the run that holds the effect answers resumed, so a run that tries once more after a failure that may pass is not held off by its own claim. */
+      claimant: string;
+      /** @description The effect's name, as the consumer names it (the bot's confirm request is confirm_request), so that two effects of one domain event are claimed apart. */
+      effect: string;
+      /**
+       * Format: uuid
+       * @description The Event the domain event is about (its EventId), as its envelope's event_id names it.
+       */
+      event_id: string;
+      /** @description The Event version the domain event produced, as its envelope's event_version names it: with event_id, it names exactly that domain event. */
+      event_version: number;
+      /** @description How long the claim holds the effect from now, in seconds, past which another run may resume it. It is the consumer's to choose: it outlasts the longest the run may take, with a margin for its last requests to land. */
+      lease_seconds: number;
+    };
+    /**
+     * ClaimOneTimeEffectResponse
+     * @description What the server answered a run that claimed a one-time effect.
+     */
+    ClaimOneTimeEffectResponse: {
+      /**
+       * @description first: no run claimed the effect before, so none can have done any of it; the run holds it now and does it whole, without looking for what was done. resumed: a run claimed it and never completed it, and its lease is over (or the run is the one that claimed it); the run holds it now, and may find part of the effect done, so it does only what is missing. held: another run holds it and its lease is not over; it may be doing it right now, so this run does nothing of it and fails, to be retried. completed: a run did it whole; this run does nothing of it.
+       * @enum {string}
+       */
+      claim: "first" | "resumed" | "held" | "completed";
+      /**
+       * Format: date-time
+       * @description With resumed only: when a run first claimed the effect, at the server's database time, the earliest any of it can have been done, so the run looks for what was done from then on.
+       */
+      first_claimed_at?: string;
+    };
+    /**
+     * CompleteOneTimeEffectRequest
+     * @description A one-time effect of a domain event about an Event that a run of the consumer claimed and has done whole.
+     */
+    CompleteOneTimeEffectRequest: {
+      /** @description The effect's name, as the consumer named it in its claim. */
+      effect: string;
+      /**
+       * Format: uuid
+       * @description The Event the domain event is about (its EventId).
+       */
+      event_id: string;
+      /** @description The Event version the domain event produced. */
+      event_version: number;
+    };
+    /**
      * ConfirmAttendanceConflict
      * @description Why the Person cannot be Going, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
      */
@@ -722,6 +852,7 @@ export interface components {
       | components["schemas"]["ParticipationDeclined"]
       | components["schemas"]["PlaceSet"]
       | components["schemas"]["EventArchived"]
+      | components["schemas"]["EventScheduled"]
       | components["schemas"]["ParticipantWithdrew"];
     /**
      * DraftAgainDefaults
@@ -804,7 +935,7 @@ export interface components {
     };
     /**
      * DraftEventSchedule
-     * @description When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.
+     * @description When an event takes place, as its organizer states it, to draft it (draftEvent) or to set its date (setDate): the start on the wall clock of an IANA time zone, and how long it lasts. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event or sets its date, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.
      */
     DraftEventSchedule: {
       /** @description How long the event lasts, in minutes: at least 1, at most 30 days. */
@@ -842,7 +973,7 @@ export interface components {
       /** @description Whether the event is frozen after a critical failure: a client (the bot) holds back the event's domain events because one of its critical handlers failed on one of them, until a retry or the Janus admin settles it. Its effects are delayed, never lost, so a client says that the event's updates are paused while a problem is fixed and that nothing anyone does is lost. An event held back only to restore the order of its domain events (frozen for order), which resumes as soon as the client reached the lower versions, is not frozen here. */
       frozen: boolean;
       /**
-       * @description How the event starts, chosen when it is drafted. fixed_date: its schedule is its date, and publishing makes it scheduled. call_for_interest: to see who would come before the date is fixed; its schedule, when it has one, is a tentative date, and publishing makes it gauge interest whether it has one or not.
+       * @description How the event starts, chosen when it is drafted. fixed_date: its schedule is its date, and publishing makes it scheduled. call_for_interest: to see who would come before the date is fixed; its schedule, when it has one, is a tentative date until one of its organizers sets the date (setDate), which fixes it for good and schedules the event (schedule.tentative says which), and publishing makes it gauge interest whether it has one or not.
        * @enum {string}
        */
       mode: "fixed_date" | "call_for_interest";
@@ -863,7 +994,7 @@ export interface components {
       place: string | null;
       schedule: components["schemas"]["EventSchedule"];
       /**
-       * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with a tentative date or none. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed date becomes scheduled when it is published. took_place: its end, its start plus its duration, has passed and the server's scheduler marked it (EventTookPlace); remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.
+       * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with a tentative date or none. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed date becomes scheduled when it is published, a call for interest when one of its organizers sets its date (setDate). took_place: its end, its start plus its duration, has passed and the server's scheduler marked it (EventTookPlace); remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.
        * @enum {string}
        */
       status:
@@ -1123,6 +1254,14 @@ export interface components {
       event_id: string;
     };
     /**
+     * EventRoster
+     * @description The roster of an event, as a reader acting for no Person reads it: the participants who are Interested or Going.
+     */
+    EventRoster: {
+      /** @description The participants on the event's roster, those Interested and those Going, in the order they joined the roster, a participant who declined and came back counting from their return, as the personal event view lists them. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than the event's participation_counts gives, which counts every participant and is read apart from it. */
+      roster: components["schemas"]["RosterParticipant"][];
+    };
+    /**
      * EventSchedule
      * @description When an event takes place, or null while it has no start yet (a call for interest with no date, or a date poll still open): its start and end as UTC instants, the IANA time zone its organizer stated the start in, and its duration. A client shows the time in the event's zone (as emails do) or in the viewer's own (as the web app and Discord timestamps do) from the instants and the zone. The server keeps the start as the instant its zone's rules gave when the event was drafted: should those rules change before the event, the instant keeps its UTC moment, and the local time it shows moves.
      */
@@ -1139,9 +1278,68 @@ export interface components {
        * @description The instant the event starts, in UTC (RFC 3339, with Z).
        */
       starts_at: string;
+      /** @description Whether the date is tentative, the organizers' guess so far, which a client marks as such: a call for interest's date, until one of its organizers sets the date (setDate), which fixes it for good. A fixed date's is never tentative. */
+      tentative: boolean;
       /** @description The IANA time zone its organizer stated the start in, such as Europe/Paris. */
       time_zone: string;
     } | null;
+    /**
+     * EventScheduled
+     * @description An organizer set the date of an event that was gauging interest or picking a date, fixing it for good: the event is scheduled.
+     */
+    EventScheduled: {
+      data: components["schemas"]["EventScheduledData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always EventScheduled for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "EventScheduled";
+    };
+    /**
+     * EventScheduledData
+     * @description The payload of an EventScheduled domain event.
+     */
+    EventScheduledData: {
+      /**
+       * Format: uuid
+       * @description The event whose date was set.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the organizer who set the date.
+       */
+      person_id: string;
+      /** @description The schedule set, fixed for good: a consumer compares it with the event's current schedule to tell whether a later change moved the date since. */
+      schedule: {
+        /** @description How long the event lasts, in minutes. */
+        duration_minutes: number;
+        /**
+         * Format: date-time
+         * @description The instant the event starts, in UTC (RFC 3339, with Z).
+         */
+        starts_at: string;
+        /** @description The IANA time zone its organizer stated the start in, such as Europe/Paris. */
+        time_zone: string;
+      };
+    };
     /**
      * EventTookPlace
      * @description A scheduled event took place: its end, its start plus its duration, has passed, and the server's scheduler marked it, so the follow-ups it unlocks, such as remaining expenses, can start. No Person acts.
@@ -1682,6 +1880,33 @@ export interface components {
     SaveConsumerPositionRequest: {
       /** @description The opaque position token, the id of the last message the consumer dealt with, as the stream sent it, read as the stream reads Last-Event-ID: <transaction>-<sequence> in decimal digits (the transaction at most 18446744073709551615, the sequence at most 9223372036854775807), or a bare sequence an earlier server sent. */
       position: string;
+    };
+    /**
+     * SetDateConflict
+     * @description Why the date of the event could not be set, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    SetDateConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft, which gets its date by being drafted with it. already_scheduled: its date is fixed already (a fixed date, or one set since). already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A date is set only on a published event whose date is not fixed yet: one gauging interest or picking a date.
+         * @enum {string}
+         */
+        reason: "not_published" | "already_scheduled" | "already_took_place" | "already_cancelled";
+      };
+    };
+    /**
+     * SetDateRequest
+     * @description The Person setting the date of an event, and the date they state. It states no Discord server: only the event's organizers set its date, whatever their role in its Discord server.
+     */
+    SetDateRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person setting the date (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      schedule: components["schemas"]["DraftEventSchedule"];
     };
     /**
      * SetForumChannelRequest
@@ -2321,6 +2546,154 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  claimOneTimeEffect: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The consumer, named after the API client that reads the stream, such as bot. */
+        consumer: string;
+      };
+      cookie?: never;
+    };
+    /** @description The effect, the domain event it is of, the run and its lease */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ClaimOneTimeEffectRequest"];
+      };
+    };
+    responses: {
+      /** @description What the run may do */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ClaimOneTimeEffectResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is claimed: the consumer is not the requesting client, which may claim its own effects only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is claimed: the body is not what is described here */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  completeOneTimeEffect: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The consumer, named after the API client that reads the stream, such as bot. */
+        consumer: string;
+      };
+      cookie?: never;
+    };
+    /** @description The effect and the domain event it is of */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CompleteOneTimeEffectRequest"];
+      };
+    };
+    responses: {
+      /** @description The effect is done whole, or has no claim to complete */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is completed: the consumer is not the requesting client, which may complete its own effects only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is completed: the body is not what is described here */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
     };
@@ -2973,6 +3346,108 @@ export interface operations {
       };
     };
   };
+  setDate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person setting the date, and the date */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetDateRequest"];
+      };
+    };
+    responses: {
+      /** @description The event, scheduled with the date set */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The acting Person does not organize the event, which they may see since it is published: only its organizers set its date, whatever their role in its Discord server. Nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The date cannot be set, and nothing is recorded: the event is a draft (reason not_published), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SetDateConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the schedule breaks a rule: a day the calendar does not have, a time the zone's clocks skip or a start before the current instant (/schedule/starts_at_local), a time zone the server does not know (/schedule/time_zone). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
   declareInterest: {
     parameters: {
       query?: never;
@@ -3510,6 +3985,67 @@ export interface operations {
         };
       };
       /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  getEventRoster: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The event's roster */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EventRoster"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not: a draft is private to its organizers until it is published, so a reader acting for no Person sees none */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID is not a UUID */
       422: {
         headers: {
           [name: string]: unknown;

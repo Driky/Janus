@@ -8,11 +8,10 @@ defmodule Bot.Discord.Domain.EventCard do
   tentative for a call for interest; and how a field lists people, so
   that it stays within Discord's limits.
 
-  The tentative marking depends on the mode alone, which holds while
-  nothing sets a date on a call for interest. The story that does, making
-  the event Scheduled with its date fixed for good, must change the mode
-  or base the marking on the status too, or the cards would keep calling
-  a fixed date tentative.
+  A date is marked tentative as the server says it is
+  (`EventSchedule`'s `tentative`): a call for interest's, until one of its
+  organizers sets the date, which fixes it for good, whatever the event's
+  status since, a cancelled one included.
   """
 
   alias Bot.Discord.Domain.DiscordText
@@ -163,30 +162,33 @@ defmodule Bot.Discord.Domain.EventCard do
   def field(name, value), do: %{name: name, value: DiscordText.cut(value, @max_field_value)}
 
   @doc """
-  The `When` and `Duration` fields of an event in the mode `mode` with a
-  start: the start and end in the event's zone, the start in each
-  viewer's, and the duration. A call for interest's date is tentative, so
-  its fields are named `When (tentative)` and `Duration (tentative)`. An
-  event with no start has neither, and each card says so its own way.
+  The `When` and `Duration` fields of an event's `schedule`: the start and
+  end in the event's zone, the start in each viewer's, and the duration. A
+  tentative date (a call for interest's, until its date is set) has its
+  fields named `When (tentative)` and `Duration (tentative)`. An event
+  with no start has neither, and each card says so its own way.
   """
-  @spec schedule_fields(Event.mode(), EventSchedule.t()) :: [field()]
-  def schedule_fields(mode, %EventSchedule{} = schedule) do
+  @spec schedule_fields(EventSchedule.t()) :: [field()]
+  def schedule_fields(%EventSchedule{} = schedule) do
     [
       field(
-        "When" <> marking(mode),
+        "When" <> marking(schedule),
         EventTime.local_span(schedule) <>
           "\nIn your time zone: " <> EventTime.start_for_viewer(schedule)
       ),
-      field("Duration" <> marking(mode), EventTime.duration(schedule.duration_minutes))
+      field(
+        "Duration" <> marking(schedule),
+        EventTime.duration(schedule.duration_minutes)
+      )
     ]
   end
 
   @doc """
-  What follows a date of an event in the mode `mode`: nothing for a
-  fixed date, ` (tentative)` for a call for interest, whose date may
-  still move.
+  What follows the date of `schedule` wherever it is shown: ` (tentative)`
+  for a tentative date, as the server says it is (a call for interest's,
+  until its date is set), nothing for a fixed one.
   """
-  @spec marking(Event.mode()) :: String.t()
-  def marking(:fixed_date), do: ""
-  def marking(:call_for_interest), do: " (tentative)"
+  @spec marking(EventSchedule.t()) :: String.t()
+  def marking(%EventSchedule{tentative: true}), do: " (tentative)"
+  def marking(%EventSchedule{tentative: false}), do: ""
 end
