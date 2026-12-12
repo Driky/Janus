@@ -190,14 +190,15 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   end
 
   # Another run holds the request's claim, a second bot of an overlapping
-  # deploy maybe posting it right now: the run fails, so the Event
-  # freezes, and the log says why and what the retry does.
-  test "returns and logs that another run holds the request when its claim is held" do
+  # deploy maybe posting it right now, which every such deploy meets: the
+  # run fails, so the Event freezes, and the log warns, not errs, that it
+  # is frozen on purpose until that run is done or its lease ends.
+  test "returns the held claim and warns that the Event is frozen on purpose" do
     stub_draw()
     stub_claim(:held)
 
     expected_line =
-      "[error] Asking those Interested in event #{@event_id} to confirm its date failed: " <>
+      "[warning] Asking those Interested in event #{@event_id} to confirm its date waits: " <>
         "another run holds the claim of its confirm request"
 
     {result, log} = with_log(fn -> EventScheduledHandler.handle_event(event_scheduled()) end)
