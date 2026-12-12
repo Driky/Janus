@@ -79,6 +79,44 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
     assert took_place_at == expected
   end
 
+  # The archiving delay runs from the instant an event took place, so one
+  # that took place, or any status past it, keeps it, and one before it
+  # has none, whatever writes the row.
+  for {label, status, took_place_at} <- [
+        {"an event that took place with no instant it did", "took_place", "NULL"},
+        {"a done event with no instant it took place", "done", "NULL"},
+        {"a scheduled event with an instant it took place", "scheduled", "'2027-06-12 19:00:01Z'"}
+      ] do
+    test "the table refuses #{label}" do
+      expected_constraint = "took_place_at_once_took_place"
+
+      {:ok, error, _started} =
+        Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+          _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+          assert_raise Postgrex.Error, fn ->
+            insert_event!(repo, @took_place_id, unquote(status), unquote(took_place_at))
+          end
+        end)
+
+      assert error.postgres.constraint == expected_constraint
+    end
+  end
+
+  defp insert_event!(repo, event_id, status, took_place_at) do
+    repo.query!("""
+    INSERT INTO event_planning.events
+      (id, discord_server_id, status, title, description, mode, starts_at, time_zone,
+       duration_minutes, organizer_ids, forum_channel_id, version, took_place_at, inserted_at,
+       updated_at)
+    VALUES
+      ('#{event_id}', '1100000000000000001', '#{status}', 'Picnic by the lake', '',
+       'fixed_date', #{@starts_at}, 'Europe/Paris', 180,
+       ARRAY['0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b']::uuid[], '1578694137836732426', 1,
+       #{took_place_at}, now(), now())
+    """)
+  end
+
   defp insert_event!(repo, event_id, status) do
     repo.query!("""
     INSERT INTO event_planning.events
