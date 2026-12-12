@@ -20,7 +20,9 @@ defmodule Server.DomainEvents.OneTimeEffects do
   - `:resumed`: a run claimed it and never completed it, and its lease is
     over (it was killed, or its bot stopped), or the run is the claimant
     itself trying once more: it holds it now, and may find part of the
-    effect done, so it does only what is missing.
+    effect done, so it does only what is missing. It is answered when
+    the effect was first claimed, the earliest any of it can have been
+    done, from which on it looks for what was.
   - `:held`: another run holds it and its lease is not over: it may be
     doing it right now, so this run does nothing of it. The bot's handler
     then fails, which as a critical handler freezes the Event, and the
@@ -57,8 +59,12 @@ defmodule Server.DomainEvents.OneTimeEffects do
   """
   @type key :: %{effect: String.t(), event_id: Ecto.UUID.t(), event_version: pos_integer()}
 
-  @typedoc "What a claim answers."
-  @type claim :: :first | :resumed | :held | :completed
+  @typedoc """
+  What a claim answers; a resumed claim with when the effect was first
+  claimed, at the database's time, the earliest any of it can have been
+  done.
+  """
+  @type claim :: :first | {:resumed, first_claimed_at :: DateTime.t()} | :held | :completed
 
   # Whether a claim takes the record it conflicts with: its lease is
   # over, or the claim is its own claimant's.
@@ -80,7 +86,7 @@ defmodule Server.DomainEvents.OneTimeEffects do
       THEN EXCLUDED.claimed_at ELSE effect.claimed_at END,
     lease_expires_at = CASE WHEN #{@taken}
       THEN EXCLUDED.lease_expires_at ELSE effect.lease_expires_at END
-  RETURNING state, claimant, claims
+  RETURNING state, claimant, claims, first_claimed_at
   """
 
   @doc """
@@ -90,7 +96,7 @@ defmodule Server.DomainEvents.OneTimeEffects do
   """
   @spec claim(String.t(), key(), String.t(), pos_integer()) :: {:ok, claim()}
   def claim(consumer, key, claimant, lease_ms) do
-    %{rows: [[state, holder, claims]]} =
+    %{rows: [[state, holder, claims, first_claimed_at]]} =
       Repo.query!(@claim, [
         consumer,
         key.effect,
@@ -104,7 +110,7 @@ defmodule Server.DomainEvents.OneTimeEffects do
       state == "completed" -> {:ok, :completed}
       holder != claimant -> {:ok, :held}
       claims == 1 -> {:ok, :first}
-      true -> {:ok, :resumed}
+      true -> {:ok, {:resumed, first_claimed_at}}
     end
   end
 

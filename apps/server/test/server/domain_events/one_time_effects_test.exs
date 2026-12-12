@@ -43,7 +43,7 @@ defmodule Server.DomainEvents.OneTimeEffectsTest do
 
       claim = OneTimeEffects.claim(consumer, key, Ecto.UUID.generate(), @lease_ms)
 
-      assert claim == {:ok, :resumed}
+      assert {:ok, {:resumed, %DateTime{}}} = claim
     end
 
     # A run that resumes looks for what was done from the first claim on,
@@ -73,7 +73,7 @@ defmodule Server.DomainEvents.OneTimeEffectsTest do
 
       claim = OneTimeEffects.claim(consumer, key, claimant, @lease_ms)
 
-      assert claim == {:ok, :resumed}
+      assert {:ok, {:resumed, %DateTime{}}} = claim
     end
   end
 

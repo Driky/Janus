@@ -52,7 +52,8 @@ defmodule Server.DomainEvents.OneTimeEffectsConcurrencyTest do
     :ok = wait_until_a_lock_is_waited_for()
     send(first_pid, :go)
 
-    assert {Task.await(first), Task.await(second)} == {{:ok, :resumed}, {:ok, :held}}
+    assert {{:ok, {:resumed, %DateTime{}}}, {:ok, :held}} =
+             {Task.await(first), Task.await(second)}
   end
 
   # A claim in a transaction of its own that, once it claimed, tells the
