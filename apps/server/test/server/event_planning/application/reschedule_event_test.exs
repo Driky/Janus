@@ -250,6 +250,26 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
              {@starts_at, @starts_at, ["2027-06-12T16:00:00Z", "2027-07-10T18:30:00Z"]}
   end
 
+  # Decided again after another reschedule, it numbers the schedule with
+  # its own EventRescheduled, the Event version after the other one's, so
+  # only its confirm request asks.
+  test "numbers the schedule with its own EventRescheduled once decided again after another reschedule" do
+    event = scheduled!()
+    event_id = event.id.value
+    other_schedule = %{@stated_schedule | starts_at_local: "2027-07-10T19:30"}
+    published_version = 2
+    expected_schedule_event_version = published_version + 2
+
+    LateEventRepository.compete_before_reschedule(fn ->
+      reschedule(event_id, @organizer_id, other_schedule)
+    end)
+
+    {:ok, rescheduled} = late_reschedule(event_id, @stated_schedule)
+
+    assert {rescheduled.schedule_event_version, EctoEventRepository.fetch(event.id)} ==
+             {expected_schedule_event_version, {:ok, rescheduled}}
+  end
+
   defp reschedule(event_id, acting_person_id, schedule),
     do:
       RescheduleEvent.run(

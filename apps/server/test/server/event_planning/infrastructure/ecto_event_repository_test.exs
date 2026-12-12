@@ -387,7 +387,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       EctoEventRepository.reschedule(rescheduled, scheduled.schedule, [first, third], recorded)
 
     assert {stored, roster(event_id), versions(event_id)} ==
-             {rescheduled, expected_roster, expected_versions}
+             {%{rescheduled | schedule_event_version: 13}, expected_roster, expected_versions}
   end
 
   # The EventRescheduled sets the schedule, and the RosterChanged after it

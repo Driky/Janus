@@ -277,7 +277,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # differ: the transaction then rolls back, recording nothing and
   # turning nobody back, and the caller decides again from what is
   # stored. The statement returns the row it changed, so the event
-  # answered is the one stored.
+  # answered is the one stored, its schedule numbered with the Event
+  # version of its EventRescheduled, the first domain event it records.
   @impl true
   @spec reschedule(Event.t(), Schedule.t(), [PersonId.t()], [struct()]) ::
           {:ok, Event.t()} | {:error, :changed_since_read}
@@ -285,13 +286,15 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     result =
       DomainEvents.transact(fn ->
         query =
-          from record in EventRecord,
+          from(record in EventRecord,
             where:
               record.id == ^event.id.value and record.status == ^:scheduled and
                 record.starts_at == ^from.starts_at and
                 record.time_zone == ^from.time_zone.name and
                 record.duration_minutes == ^from.duration.minutes,
             select: record
+          )
+          |> number_schedule(true)
 
         case Repo.update_all(query,
                set: [updated_at: DateTime.utc_now()] ++ schedule_columns(event.schedule),
