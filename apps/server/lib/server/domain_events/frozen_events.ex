@@ -691,7 +691,7 @@ defmodule Server.DomainEvents.FrozenEvents do
               |> Ecto.Changeset.change(alerted_at: now, updated_at: now)
               |> Repo.update!()
 
-            {:ok, {alerted, head(frozen_id)}}
+            {:ok, {alerted, head(frozen_id), failed_held(frozen_id)}}
         end
       end)
 
@@ -712,7 +712,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   # After the commit, never inside the transaction: a rollback would leave
   # an alert about an Event the next run alerts again. It names the head,
   # the only held stream message a Janus admin replays or dismisses.
-  defp announce_alert({frozen, head}) do
+  defp announce_alert({frozen, head, failed}) do
     consumer = frozen.consumer
 
     critical_failure_for =
@@ -723,7 +723,7 @@ defmodule Server.DomainEvents.FrozenEvents do
         "#{DateTime.to_iso8601(frozen.frozen_at)}, after a critical failure since " <>
         "#{DateTime.to_iso8601(frozen.critical_failure_at)} " <>
         "(#{duration_text(critical_failure_for)}): the consumer holds back the Event's stream " <>
-        "messages behind its head, #{alert_head_text(head)}; last error: " <>
+        "messages behind its head, #{alert_head_text(head, failed)}; last error: " <>
         "#{frozen.last_error || head_error(head)}. #{frozen.retries} automatic retries so far, " <>
         "and they go on, at most #{duration_text(setting(:max_retry_delay))} apart. " <>
         "Find out why and fix it, then " <> alert_commands(consumer, head)
@@ -735,15 +735,40 @@ defmodule Server.DomainEvents.FrozenEvents do
     })
   end
 
-  defp alert_head_text(nil), do: "none open"
+  defp alert_head_text(nil, _failed), do: "none open"
 
-  defp alert_head_text(%ParkedStreamMessageRow{} = head) do
-    "the held stream message at position #{Position.to_string(Position.of(head))} " <>
-      "(#{head.type}, envelope ID #{head.envelope_id})" <> alert_failed_text(head)
+  defp alert_head_text(%ParkedStreamMessageRow{} = head, failed),
+    do: "the #{held_text(head)}" <> alert_failed_text(head, failed)
+
+  # Which held stream message's replay failed, when one did: the head's,
+  # or that of one a lagging overlapping bot held the head below since.
+  defp alert_failed_text(_head, nil), do: ""
+  defp alert_failed_text(%ParkedStreamMessageRow{id: id}, %{id: id}), do: ", whose replay failed"
+
+  defp alert_failed_text(_head, failed),
+    do: "; the replay that failed was of the #{held_text(failed)}"
+
+  defp held_text(held) do
+    "held stream message at position #{Position.to_string(Position.of(held))} " <>
+      "(#{held.type}, envelope ID #{held.envelope_id})"
   end
 
-  defp alert_failed_text(%ParkedStreamMessageRow{last_replay_error: nil}), do: ""
-  defp alert_failed_text(%ParkedStreamMessageRow{}), do: ", whose replay failed"
+  # The frozen Event's open or replaying held stream message whose replay
+  # failed last, or nil when no replay of them failed: a failed replay
+  # keeps its error on its record, and of those the one whose record
+  # changed last is taken. Only the head is ever replayed, so that is the
+  # one that failed last; once a lagging overlapping bot held one below
+  # it, the new head has no failed replay yet.
+  defp failed_held(frozen_id) do
+    Repo.one(
+      from parked in ParkedStreamMessageRow,
+        where:
+          parked.frozen_event_id == ^frozen_id and parked.status in ["open", "replaying"] and
+            not is_nil(parked.last_replay_error),
+        order_by: [desc: parked.updated_at, desc: parked.id],
+        limit: 1
+    )
+  end
 
   # The critical handler's error of a freeze no replay failed after.
   defp head_error(nil), do: nil
