@@ -74,6 +74,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   @cancel "cancel_event"
   @set_place "set_place"
   @set_date "set_date"
+  @reschedule "reschedule"
   @confirm_cancel "confirm_cancel_event"
   @confirm_cancel_draft "confirm_cancel_draft"
   @keep "keep_event"
@@ -109,6 +110,13 @@ defmodule Bot.Discord.Domain.SetupCard do
   """
   @spec set_date_action() :: String.t()
   def set_date_action, do: @set_date
+
+  @doc """
+  The action of the Reschedule button, tied to the event, which opens the
+  form that moves the date of a scheduled event. Never renamed.
+  """
+  @spec reschedule_action() :: String.t()
+  def reschedule_action, do: @reschedule
 
   @doc """
   The action of the Cancel event button, tied to the event, which asks
@@ -558,6 +566,16 @@ defmodule Bot.Discord.Domain.SetupCard do
          control("Set place", @set_place, event_id),
          cancel_control(event_id)
        ]
+
+  # A scheduled event's date moves by a reschedule: Reschedule takes Set
+  # date's place, the bigger decision first.
+  defp controls(%Event{status: "scheduled", event_id: event_id}, _now),
+    do: [
+      control("Refresh", @refresh, event_id),
+      control("Reschedule", @reschedule, event_id),
+      control("Set place", @set_place, event_id),
+      cancel_control(event_id)
+    ]
 
   # Cancelled is reachable from any status before Took place, and the
   # place can be set on each of them.
