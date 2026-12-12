@@ -214,6 +214,34 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
     assert ended == {:answer_unknown, :done}
   end
 
+  # A Going drawn for a scheduled event's date, on the status card or a
+  # confirm request, sends the number of that date, so the server records
+  # nothing once the date changed since.
+  test "sends the number of the date the Going was drawn for" do
+    schedule_event_version = 5
+    interaction = button_interaction("#{@custom_id}:#{schedule_event_version}")
+    test_pid = self()
+
+    expect(Bot.ServerMock, :confirm_attendance, fn @event_id, @person_id, drawn_for ->
+      send(test_pid, {:drawn_for, drawn_for})
+      :ok
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert {ended, received_drawn_for()} == {:done, schedule_event_version}
+  end
+
+  defp received_drawn_for do
+    receive do
+      {:drawn_for, drawn_for} -> drawn_for
+    after
+      0 -> :not_sent
+    end
+  end
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id, _drawn_for ->
