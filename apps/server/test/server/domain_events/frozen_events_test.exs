@@ -1465,22 +1465,31 @@ defmodule Server.DomainEvents.FrozenEventsTest do
              ]
     end
 
-    # Failed retries neither bring the alert forward nor repeat it: it
-    # comes at alert_after, once, and the retries go on.
+    # Failed retries neither bring the alert forward nor repeat it: the
+    # frozen record counts 9 retries already and the one due 30 seconds
+    # into the freeze fails, yet the alert comes at alert_after, once, and
+    # the retries after it fail without another.
     test "alerts once at alert_after however many retries failed, and no later run alerts again" do
       telemetry_ref = attach_alerts()
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
+      retries_before = 9
       {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
-      :ok = fail_retries(consumer, head, frozen, 4)
+
+      {1, _rows} =
+        Repo.update_all(from(row in FrozenEventRow, where: row.id == ^frozen.id),
+          set: [retries: retries_before]
+        )
+
+      :ok = fail_retries(consumer, head, frozen, 1)
       alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
       just_before = DateTime.add(alert_at, -1, :microsecond)
 
       _requested = FrozenEvents.retry_due(just_before)
       alerted_before = Repo.get!(FrozenEventRow, frozen.id).alerted_at
       _requested = FrozenEvents.retry_due(alert_at)
-      :ok = fail_retries(consumer, head, frozen, 4, 5)
+      :ok = fail_retries(consumer, head, frozen, 2, 2)
 
       assert {alerted_before, Repo.get!(FrozenEventRow, frozen.id).alerted_at,
               length(alerts(telemetry_ref, consumer))} == {nil, alert_at, 1}
