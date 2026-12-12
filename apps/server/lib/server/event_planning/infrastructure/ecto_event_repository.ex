@@ -254,36 +254,64 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # The schedule changes only while the stored event is scheduled with
+  # the date the caller read, in one conditional statement that advances
+  # the Event version and takes the row's exclusive lock until the
+  # transaction ends. A change of a participation of the same event takes
+  # that lock first too (`EctoParticipationRepository`), so once it is
+  # held the participations Going can no longer change: the second
+  # statement turns every one of them back to Interested, keeping when
+  # they joined the roster, and the reschedule stores only when they are
+  # exactly those the caller read. A cancel, the marking as took place,
+  # another reschedule or a change of a participant's Going committed
+  # since the caller read the event leaves the row out, or the Going ones
+  # differ: the transaction then rolls back, recording nothing and
+  # turning nobody back, and the caller decides again from what is
+  # stored. The statement returns the row it changed, so the event
+  # answered is the one stored.
   @impl true
   @spec reschedule(Event.t(), Schedule.t(), [PersonId.t()], [struct()]) ::
           {:ok, Event.t()} | {:error, :changed_since_read}
-  def reschedule(%Event{} = event, %Schedule{} = _from, going, events) do
+  def reschedule(%Event{} = event, %Schedule{} = from, going, events) do
     result =
       DomainEvents.transact(fn ->
-        query = from record in EventRecord, where: record.id == ^event.id.value, select: record
-
-        {1, [stored]} =
-          Repo.update_all(query,
-            set: [updated_at: DateTime.utc_now()] ++ schedule_columns(event.schedule),
-            inc: [version: EventVersions.advance_by(events)]
-          )
-
-        going_ids = Enum.map(going, & &1.value)
-
-        Repo.update_all(
-          from(participation in ParticipationRecord,
+        query =
+          from record in EventRecord,
             where:
-              participation.event_id == ^event.id.value and participation.person_id in ^going_ids
-          ),
-          set: [status: :interested, updated_at: DateTime.utc_now()]
-        )
+              record.id == ^event.id.value and record.status == ^:scheduled and
+                record.starts_at == ^from.starts_at and
+                record.time_zone == ^from.time_zone.name and
+                record.duration_minutes == ^from.duration.minutes,
+            select: record
 
-        {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
+        case Repo.update_all(query,
+               set: [updated_at: DateTime.utc_now()] ++ schedule_columns(event.schedule),
+               inc: [version: EventVersions.advance_by(events)]
+             ) do
+          {1, [stored]} -> back_to_interested(stored, going, events)
+          {0, []} -> {:error, :changed_since_read}
+        end
       end)
 
     case result do
       {:ok, stored, _published} -> {:ok, stored}
+      {:error, :changed_since_read} -> {:error, :changed_since_read}
     end
+  end
+
+  defp back_to_interested(stored, going, events) do
+    {_count, turned_back} =
+      Repo.update_all(
+        from(participation in ParticipationRecord,
+          where: participation.event_id == ^stored.id and participation.status == ^:going,
+          select: participation.person_id
+        ),
+        set: [status: :interested, updated_at: DateTime.utc_now()]
+      )
+
+    if Enum.sort(turned_back) == Enum.sort(Enum.map(going, & &1.value)),
+      do: {:ok, to_domain(stored), EventVersions.pair(events, stored.version)},
+      else: {:error, :changed_since_read}
   end
 
   # The partial index events_scheduled_by_end_index serves it: the

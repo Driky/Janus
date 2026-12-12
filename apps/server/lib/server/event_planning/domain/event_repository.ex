@@ -85,7 +85,13 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   Stores the reschedule of an event, its new schedule, its participants
   `going`, the PersonIds of those Going, turned back to Interested in
   their place on the roster, and the domain events the reschedule
-  recorded, all or nothing, and answers the event as stored.
+  recorded, all or nothing, provided the stored event is still scheduled
+  with the schedule `from` the caller read, and its participants Going are
+  exactly `going`, and answers the event as stored. Refused when it is
+  not, which happens when a cancel, the marking as took place, another
+  reschedule or a change of a participant's Going committed since the
+  caller read them (`:changed_since_read`): nothing is stored then, and
+  the caller decides again from what is stored.
   """
   @callback reschedule(Event.t(), from :: Schedule.t(), going :: [PersonId.t()], [
               EventRescheduled.t() | RosterChanged.t()
