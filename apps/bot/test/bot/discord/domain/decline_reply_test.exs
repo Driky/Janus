@@ -1,7 +1,6 @@
 defmodule Bot.Discord.Domain.DeclineReplyTest do
   use ExUnit.Case, async: true
 
-  alias Bot.Discord.Domain.AttendanceReply
   alias Bot.Discord.Domain.DeclineReply
   alias Bot.Discord.Domain.EventSchedule
 
@@ -48,18 +47,26 @@ defmodule Bot.Discord.Domain.DeclineReplyTest do
     assert DeclineReply.not_recorded() == expected
   end
 
-  # Both answers a request or a status card offers are refused alike once
-  # the date changed since it was drawn, and the reply sends the member
-  # back to both buttons: one wording for either click.
-  test "says the date changed as a Going drawn for another date is told" do
+  # A Can't make it drawn for a date the event no longer has records
+  # nothing: the member is given the date the event has now, in its zone
+  # and in theirs, and asked to answer again for it, Can't make it first,
+  # the answer they gave. 19:00 in Paris is 18:00 UTC in December.
+  test "says the date changed since the button was drawn, gives the date the event has now, and asks to click Can't make it again or Going" do
     schedule = %EventSchedule{
-      starts_at: ~U[2026-12-19 18:00:00Z],
-      ends_at: ~U[2026-12-19 21:00:00Z],
+      starts_at: ~U[2026-12-12 18:00:00Z],
+      ends_at: ~U[2026-12-12 21:00:00Z],
       time_zone: "Europe/Paris",
       duration_minutes: 180,
       tentative: false
     }
 
-    assert DeclineReply.date_changed(schedule) == AttendanceReply.date_changed(schedule)
+    expected =
+      "The date changed since this button was drawn: the event is now on " <>
+        "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris, which in your time zone is " <>
+        "<t:1797098400:F> (<t:1797098400:R>). Nothing was recorded. If you still can't " <>
+        "make it, click Can't make it again on the latest request or on the status card; " <>
+        "if you can, click Going there."
+
+    assert DeclineReply.date_changed(schedule) == expected
   end
 end
