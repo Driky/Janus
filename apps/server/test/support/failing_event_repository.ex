@@ -6,6 +6,9 @@ defmodule Server.EventPlanning.FailingEventRepository do
     `fail_marking/2`, raises, as a statement that fails for that event
     alone would (a deadlock, a statement timeout, a bug in its domain
     events' mapping), or fails as the test says.
+  - storing the archiving of one event, the one the test gave
+    `fail_archiving/1`, raises, as a statement that fails for that event
+    alone would.
   - the reads of the ended scheduled events after the first ones the test
     gave `fail_reading/2` fail as it says, as when Postgres goes away
     between two batches.
@@ -93,8 +96,19 @@ defmodule Server.EventPlanning.FailingEventRepository do
   @impl true
   def publish(event, events), do: EctoEventRepository.publish(event, events)
 
+  @doc "Makes this process's archiving of the event with the ID raise."
+  @spec fail_archiving(String.t()) :: :ok
+  def fail_archiving(event_id) do
+    Process.put(:failing_archive_event_id, event_id)
+    :ok
+  end
+
   @impl true
-  def archive(event, events), do: EctoEventRepository.archive(event, events)
+  def archive(event, events) do
+    if event.id.value == Process.get(:failing_archive_event_id),
+      do: raise("archiving #{event.id.value} failed"),
+      else: EctoEventRepository.archive(event, events)
+  end
 
   @impl true
   def cancel(event, events, options), do: EctoEventRepository.cancel(event, events, options)
