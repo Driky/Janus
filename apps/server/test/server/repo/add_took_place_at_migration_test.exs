@@ -1,0 +1,94 @@
+defmodule Server.Repo.AddTookPlaceAtMigrationTest do
+  # Migrates a throwaway database of its own through Server.ReleaseTestRepo,
+  # whose configuration, like the release tests', lives in the application
+  # environment the whole VM shares: not async.
+  use ExUnit.Case, async: false
+
+  alias Ecto.Adapters.Postgres
+  alias Server.ReleaseTestRepo
+
+  @app :janus_server
+  @migrations Application.app_dir(@app, "priv/repo/migrations")
+  # The last migration before events kept the instant they took place.
+  @before_took_place_at 20_261_212_015_635
+  # The migration that adds it.
+  @took_place_at 20_261_212_054_330
+
+  @took_place_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+  @done_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+  @scheduled_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
+  # 18:00 in Paris, 16:00 UTC, for 180 minutes: each event ends at 19:00 UTC.
+  @starts_at "'2027-06-12 16:00:00Z'"
+
+  setup do
+    repo_config =
+      Server.Repo.config()
+      |> Keyword.take([:username, :password, :hostname, :port])
+      |> Keyword.put(:database, "#{Server.Repo.config()[:database]}_took_place_at_migration")
+
+    _ = Postgres.storage_down(repo_config)
+    :ok = Postgres.storage_up(repo_config)
+    Application.put_env(@app, ReleaseTestRepo, repo_config)
+
+    # The migrator compiles the migration files again, which mix test has
+    # already compiled to migrate the test database.
+    previous_ignore_module_conflict = Code.get_compiler_option(:ignore_module_conflict)
+    Code.put_compiler_option(:ignore_module_conflict, true)
+
+    on_exit(fn ->
+      Code.put_compiler_option(:ignore_module_conflict, previous_ignore_module_conflict)
+      Application.delete_env(@app, ReleaseTestRepo)
+      :ok = Postgres.storage_down(repo_config)
+    end)
+  end
+
+  # The archiving delay runs from the instant an event was marked as took
+  # place: its EventTookPlace says when, while the outbox keeps it, and its
+  # end, the earliest it could have been marked, stands in for it once
+  # retention deleted it. A Done event keeps the instant too; an event
+  # that did not take place gets none.
+  test "gives each event that took place, or is done, the instant its EventTookPlace was recorded, or else its end" do
+    marked_at = "2027-06-12 19:00:42.123456+00"
+
+    expected = [
+      [@took_place_id, ~U[2027-06-12 19:00:42.123456Z]],
+      [@done_id, ~U[2027-06-12 19:00:00.000000Z]],
+      [@scheduled_id, nil]
+    ]
+
+    {:ok, took_place_at, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions =
+          Ecto.Migrator.run(repo, @migrations, :up, to: @before_took_place_at, log: false)
+
+        insert_event!(repo, @took_place_id, "took_place")
+        insert_event!(repo, @done_id, "done")
+        insert_event!(repo, @scheduled_id, "scheduled")
+
+        repo.query!(
+          "INSERT INTO domain_events.outbox (type, payload, event_version, occurred_at) " <>
+            "VALUES ('EventTookPlace', $1, 1, '#{marked_at}')",
+          [%{"event_id" => @took_place_id}]
+        )
+
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+        repo.query!("SELECT id::text, took_place_at FROM event_planning.events ORDER BY id").rows
+      end)
+
+    assert took_place_at == expected
+  end
+
+  defp insert_event!(repo, event_id, status) do
+    repo.query!("""
+    INSERT INTO event_planning.events
+      (id, discord_server_id, status, title, description, mode, starts_at, time_zone,
+       duration_minutes, organizer_ids, forum_channel_id, version, inserted_at, updated_at)
+    VALUES
+      ('#{event_id}', '1100000000000000001', '#{status}', 'Picnic by the lake', '',
+       'fixed_date', #{@starts_at}, 'Europe/Paris', 180,
+       ARRAY['0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b']::uuid[], '1578694137836732426', 1,
+       now(), now())
+    """)
+  end
+end
