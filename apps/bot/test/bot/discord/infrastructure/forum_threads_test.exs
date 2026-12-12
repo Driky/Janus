@@ -21,6 +21,25 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
   @post_id "1578694137836750001"
   @other_post_id "1578694137836750002"
 
+  describe "member_of_post" do
+    # GET /channels/{post id}/thread-members/{user id} answers the
+    # thread's member when the user follows the post.
+    test "says a user Discord answers as a member of the post's thread is one" do
+      user_id = "80351110224678913"
+
+      expect(Bot.DiscordApiMock, :get_thread_member, fn 1_578_694_137_836_750_001,
+                                                        80_351_110_224_678_913 ->
+        {:ok,
+         %Nostrum.Struct.ThreadMember{
+           id: 1_578_694_137_836_750_001,
+           user_id: 80_351_110_224_678_913
+         }}
+      end)
+
+      assert ForumThreads.member_of_post(@post_id, user_id) == {:ok, :member}
+    end
+  end
+
   describe "list_open_posts" do
     # GET /guilds/{id}/threads/active lists the active threads of the
     # whole guild, as Discord answers it, decoded with string keys.
