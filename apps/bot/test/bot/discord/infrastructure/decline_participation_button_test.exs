@@ -288,6 +288,44 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
     assert ended == {:refused, :date_changed}
   end
 
+  # The event cannot be read once the server said the date changed: the
+  # reply still says why nothing was recorded and where to answer again.
+  for {label, read} <- [
+        {"cannot be read", :unavailable},
+        {"crashes when read", :crash}
+      ] do
+    test "says privately the date changed, with no date, when the event #{label} after it, and ends refused as date_changed" do
+      interaction = button_interaction("#{@custom_id}:5")
+      expected_edit = %{content: DeclineReply.date_changed(nil)}
+      test_pid = self()
+
+      stub(Bot.ServerMock, :decline_participation, fn @event_id, @person_id, 5 ->
+        {:error, :date_changed}
+      end)
+
+      arrange_read(unquote(read))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, :date_changed}
+    end
+  end
+
+  defp arrange_read(:unavailable),
+    do: stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:error, :unavailable} end)
+
+  defp arrange_read(:crash),
+    do:
+      stub(Bot.ServerMock, :get_event, fn @event_id, @person_id ->
+        raise ArgumentError, "bad read"
+      end)
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id, _drawn_for ->
