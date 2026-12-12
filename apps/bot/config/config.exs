@@ -206,19 +206,19 @@ config :bot, :status_card_edits,
 # ParticipantWithdrew posts a notice in the post that mentions the
 # organizers; and an EventRescheduled draws the event's whole post, with
 # its new date, then asks everyone Interested to confirm again, as an
-# EventScheduled does, those whose Going the reschedule cleared included. ParticipationDeclined has one because a decline by a
-# Person who had no participation records no RosterChanged, yet changes
-# the Declined count. The AttendanceConfirmed handler only follows: the
-# RosterChanged recorded after it has the card redrawn, so such a click
-# costs at most one redraw; a Person Going was Interested first, but may
-# have left the post since, and the design wants Going to follow too.
-# Every draw of an event's post draws it again
-# (Bot.Discord.Application.DrawEventPost), and every redraw of its card
-# edits it again (Bot.Discord.Application.UpdateStatusCard), so they
-# converge. A handler with a one-time effect that later handlers depend
-# on, such as a direct message, a mention or a confirm request, or one
-# whose effect no later domain event of the Event would repair, says it is
-# critical with critical?/0 (see
+# EventScheduled does, those whose Going the reschedule cleared included.
+# ParticipationDeclined has one because a decline by a Person who had no
+# participation records no RosterChanged, yet changes the Declined count.
+# The AttendanceConfirmed handler only follows: the RosterChanged recorded
+# after it has the card redrawn, so such a click costs at most one redraw;
+# a Person Going was Interested first, but may have left the post since,
+# and the design wants Going to follow too. Every draw of an event's post
+# draws it again (Bot.Discord.Application.DrawEventPost), and every redraw
+# of its card edits it again (Bot.Discord.Application.UpdateStatusCard),
+# so they converge. A handler with a one-time effect that later handlers
+# depend on, such as a direct message, a mention or a confirm request, or
+# one whose effect no later domain event of the Event would repair, says
+# it is critical with critical?/0 (see
 # Bot.Discord.Infrastructure.DomainEventHandler), and its failure then
 # freezes the Event. The EventPublished, EventCancelled and EventArchived
 # handlers are critical: skipping any loses the post's drawing for good in
@@ -230,14 +230,14 @@ config :bot, :status_card_edits,
 # EventScheduled handler: its confirm request is a mention of everyone
 # Interested, a one-time effect, and its drawing gives the post the
 # Scheduled tag, which no later domain event redraws. So is the
-# EventRescheduled handler: its request to confirm again is a mention,
-# and when nobody was Going no RosterChanged follows it, so no later
-# domain event would draw the new date. The
-# ParticipantWithdrew handler is critical as well: its notice to the
-# organizers is a one-time message no later domain event repeats. The
-# RosterChanged, ParticipationDeclined and PlaceSet handlers are not: the
-# next change, a Refresh or a cancel redraws the counts and the place, so
-# their failure is logged and moved past.
+# EventRescheduled handler: its request to confirm again is a mention, and
+# when nobody was Going no RosterChanged follows it, so no later domain
+# event would draw the new date. The ParticipantWithdrew handler is
+# critical as well: its notice to the organizers is a one-time message no
+# later domain event repeats. The RosterChanged, ParticipationDeclined and
+# PlaceSet handlers are not: the next change, a Refresh or a cancel
+# redraws the counts and the place, so their failure is logged and moved
+# past.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
