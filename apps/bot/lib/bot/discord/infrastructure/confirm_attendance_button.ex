@@ -11,8 +11,10 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   number: the server records nothing once another change set the date.
   A button with no number, `confirm_attendance:<event_id>` (the cards
   and requests posted before the server numbered dates, and the card of
-  an event scheduled before it did), is answered as before, for the date
-  the event has. Both
+  an event scheduled before it did), is answered for the date the event
+  has while publishing set it, and refused as the date changed once a
+  date set or a reschedule changed it, the post being drawn again with
+  numbered buttons then. Both
   messages are public, so the click is acknowledged with a deferred
   private reply (type 5, flag 64), which is then edited to say how it went
   (see `Bot.Discord.Domain.AttendanceReply`). The click never edits the

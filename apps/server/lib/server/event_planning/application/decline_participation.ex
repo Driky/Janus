@@ -19,8 +19,10 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
   or cancelled is no longer open (`:no_longer_open`) (see
   `Server.EventPlanning.Domain.Event.takes_decline/1`); from a button drawn
   for a date the event no longer has, its number
-  (`expected_schedule_event_version`) not the event's, the date changed
-  (`:date_changed`): the member answered for a date they no longer face;
+  (`expected_schedule_event_version`) not the event's, or from a button
+  with no number once a date set or a reschedule changed the date
+  publishing set, the date changed (`:date_changed`): the member answered
+  for a date they no longer face;
   and a participant
   who withdrew is refused as withdrawn (`:withdrawn`), since Declined
   would let them skip the rule that they come back on their own only while

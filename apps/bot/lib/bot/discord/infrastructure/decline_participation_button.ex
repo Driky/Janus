@@ -9,7 +9,9 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
   (`decline_participation:<event_id>:<schedule_event_version>`), and the
   server records nothing once another change set the date, while one with
   no number (posted before the server numbered dates, or drawn for an
-  event not scheduled) is answered whatever the date. A click asks
+  event not scheduled) is answered while the event's date is the one
+  publishing set, or none is fixed, and refused as the date changed once
+  a date set or a reschedule changed it. A click asks
   the server to decline the participation of the Person who clicked, which
   makes them Declined, off the event's roster, whether or not they had a
   participation. Both messages are public, so the click is acknowledged

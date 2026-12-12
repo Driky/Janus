@@ -22,7 +22,7 @@ defmodule ServerWeb.Schemas.DeclineParticipationRequest do
           type: :integer,
           minimum: 1,
           description:
-            "The event's schedule_event_version when the Can't make it the Person clicked was drawn, the number of the date they saw: a click on a button drawn for another date is refused as date_changed, nothing being recorded, checked in the same write that records the decline. Left out, a button drawn with no number (before the server kept it, or for an event not scheduled), the decline is taken whatever the date."
+            "The event's schedule_event_version when the Can't make it the Person clicked was drawn, the number of the date they saw: a click on a button drawn for another date is refused as date_changed, nothing being recorded, checked in the same write that records the decline. Left out, a button drawn with no number (by a bot older than the number, or for an event not scheduled), the decline is taken only while the event's date is the one publishing set, or none is fixed: once a date set or a reschedule changed it, the post was drawn again with numbered buttons, so the click is refused as date_changed."
         }
       },
       required: [:acting_person_id],

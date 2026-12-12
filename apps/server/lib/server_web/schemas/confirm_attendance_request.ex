@@ -22,7 +22,7 @@ defmodule ServerWeb.Schemas.ConfirmAttendanceRequest do
           type: :integer,
           minimum: 1,
           description:
-            "The event's schedule_event_version when the Going the Person clicked was drawn, the number of the date they saw: a click on a button drawn for another date is refused as date_changed, nothing being recorded, checked in the same write that records Going. Left out, a button drawn with no number (before the server kept it, or for an event whose date is not numbered), the date is taken as the event has it."
+            "The event's schedule_event_version when the Going the Person clicked was drawn, the number of the date they saw: a click on a button drawn for another date is refused as date_changed, nothing being recorded, checked in the same write that records Going. Left out, a button drawn with no number (by a bot older than the number, or for an event whose date is not numbered), the date is taken as the event has it only while publishing set it: once a date set or a reschedule changed it, the post was drawn again with numbered buttons, so the click is refused as date_changed."
         }
       },
       required: [:acting_person_id],

@@ -521,7 +521,8 @@ defmodule Bot.Discord.Application.Server do
   when the Going clicked was drawn, or nil for a button drawn with no
   number (posted before the server numbered dates, or for an event
   scheduled before it did), which the server takes for the date the
-  event has. A participant already Going is answered the same, the server
+  event has only while publishing set it, and refuses as the date
+  changed once a date set or a reschedule changed it. A participant already Going is answered the same, the server
   recording nothing. Returns `:ok`, or a coarse reason, the
   implementation having logged the whole cause. Going is the
   participant's own, whatever their role in the event's Discord server,
@@ -561,7 +562,9 @@ defmodule Bot.Discord.Application.Server do
   `drawn_for`, the event's `schedule_event_version` when the Can't make
   it clicked was drawn, or nil for a button drawn with no number (posted
   before the server numbered dates, or for an event not scheduled), which
-  the server takes whatever the date. A Person already Declined is
+  the server takes only while the event's date is the one publishing set,
+  or none is fixed, and refuses as the date changed once a date set or a
+  reschedule changed it. A Person already Declined is
   answered the same, the server recording nothing. Returns `:ok`, or a
   coarse reason, the implementation having logged the whole cause.
   Declining is the Person's own, whatever their role in the event's

@@ -17,9 +17,10 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
   or picking a date is not scheduled yet (`:not_scheduled`); from a
   button drawn for a date the event no longer has, its number
   (`expected_schedule_event_version`) not the event's
-  (`Server.EventPlanning.Domain.Event.answers_current_date/2`), the date
-  changed (`:date_changed`): the member never saw the date they would
-  confirm; and a Person
+  (`Server.EventPlanning.Domain.Event.answers_current_date/2`), or from
+  a button with no number once a date set or a reschedule changed the
+  date publishing set, the date changed (`:date_changed`): the member
+  never saw the date they would confirm; and a Person
   with no participation, or one who declined, is not on the roster
   (`:not_on_roster`): anyone joins as Interested first. A participant already Going is answered with
   their participation, and nothing is recorded, so a repeat click reads as
