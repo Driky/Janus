@@ -86,15 +86,15 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
   # that do not fit one message go on in the next, each a whole request
   # with the date and the buttons, so whoever opens any of them can
   # answer. Every Discord user asked is mentioned once, in the order
-  # given, by the message whose mentions resolve for them. A snowflake has
-  # 17 to 20 digits.
+  # given, by the message whose mentions resolve for them, whichever
+  # wording the request has. A snowflake has 17 to 20 digits.
   property "splits the mentions over messages of at most 2000 characters, each a whole request" do
     user_id =
       map(integer(10_000_000_000_000_000..18_446_744_073_709_551_615), &Integer.to_string/1)
 
-    check all user_ids <- uniq_list_of(user_id, min_length: 1, max_length: 400) do
-      messages =
-        ConfirmRequest.messages(:date_set, @event_id, @schedule, @event_version, user_ids)
+    check all why <- member_of([:date_set, :rescheduled]),
+              user_ids <- uniq_list_of(user_id, min_length: 1, max_length: 400) do
+      messages = ConfirmRequest.messages(why, @event_id, @schedule, @event_version, user_ids)
 
       assert Enum.all?(messages, &(String.length(&1.content) <= 2000))
       assert Enum.flat_map(messages, & &1.mentions) == user_ids
