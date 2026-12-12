@@ -46,6 +46,22 @@ defmodule Server.DomainEvents.OneTimeEffectsTest do
       assert claim == {:ok, :resumed}
     end
 
+    # A run that resumes looks for what was done from the first claim on,
+    # the earliest any of the effect can have been done: however long the
+    # Event was frozen before, and whichever run claimed last.
+    test "answers resumed with the instant the effect was first claimed" do
+      consumer = unique_consumer()
+      key = key()
+      first_claimed_at = ~U[2026-12-10 08:00:00.000000Z]
+      {:ok, :first} = OneTimeEffects.claim(consumer, key, Ecto.UUID.generate(), @lease_ms)
+      set_first_claimed_at!(consumer, key, first_claimed_at)
+      end_lease!(consumer, key)
+
+      claim = OneTimeEffects.claim(consumer, key, Ecto.UUID.generate(), @lease_ms)
+
+      assert claim == {:ok, {:resumed, first_claimed_at}}
+    end
+
     # The claimant's own run claims again while its lease holds: the bot
     # tries a confirm request once more, whole, after a failure that may
     # pass, and its first attempt may have posted part of it.
@@ -87,6 +103,15 @@ defmodule Server.DomainEvents.OneTimeEffectsTest do
       "UPDATE domain_events.one_time_effects SET lease_expires_at = now() - interval '1 second' " <>
         "WHERE consumer = $1 AND effect = $2 AND event_id = $3::uuid AND event_version = $4",
       [consumer, key.effect, Ecto.UUID.dump!(key.event_id), key.event_version]
+    )
+  end
+
+  # The claim of `key` was first taken at `first_claimed_at`.
+  defp set_first_claimed_at!(consumer, key, first_claimed_at) do
+    Repo.query!(
+      "UPDATE domain_events.one_time_effects SET first_claimed_at = $5 " <>
+        "WHERE consumer = $1 AND effect = $2 AND event_id = $3::uuid AND event_version = $4",
+      [consumer, key.effect, Ecto.UUID.dump!(key.event_id), key.event_version, first_claimed_at]
     )
   end
 
