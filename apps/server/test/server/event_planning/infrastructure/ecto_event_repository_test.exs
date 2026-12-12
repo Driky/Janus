@@ -432,6 +432,19 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {expected_schedule_event_version, {8, Enum.to_list(1..8)}}
   end
 
+  # The post is drawn again for the new date, with numbered buttons: one
+  # with no number was drawn for the date publishing set.
+  test "stores that a reschedule moving the moment changed the date since publishing" do
+    scheduled = scheduled!(Uniq.UUID.uuid7())
+    {:ok, rescheduled, recorded} = Event.reschedule(scheduled, @set_schedule, @drafter, [])
+
+    {:ok, stored} =
+      EctoEventRepository.reschedule(rescheduled, scheduled.schedule, [], [], recorded)
+
+    assert {stored.date_changed_since_publishing, EctoEventRepository.fetch(scheduled.id)} ==
+             {true, {:ok, stored}}
+  end
+
   # A change of time zone alone keeps the moment people confirmed for, so
   # the buttons drawn for it still confirm it, and no confirm request asks
   # again.
