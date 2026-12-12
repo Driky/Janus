@@ -85,6 +85,28 @@ defmodule ServerWeb.EventControllerRescheduleTest do
     assert_operation_response(conn, @reschedule_operation_id)
   end
 
+  # Every reader sees a published event, but only its organizers move its
+  # date, whatever their role in its Discord server.
+  test "POST /api/events/:event_id/reschedule answers the 403 the API spec describes to a Person who does not organize the published event, rescheduling nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    {event_id, _organizer_id} = scheduled!(conn, discord_server_id)
+    other_person_id = register_person!()
+
+    expected_body = %{
+      "errors" => %{"detail" => "Only the event's organizers may reschedule it."}
+    }
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{event_id}/reschedule",
+        reschedule_request(other_person_id, @new_schedule)
+      )
+
+    assert {json_response(conn, 403), rescheduled_count()} == {expected_body, 0}
+    assert_operation_response(conn, @reschedule_operation_id)
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
