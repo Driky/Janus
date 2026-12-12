@@ -92,7 +92,7 @@ Run them from the repository root with the Node.js that Vite+ selects (`node --v
 node tools/deploy/src/main.ts plan --base "$(git merge-base HEAD origin/main)"
 ```
 
-Prints which services a release of HEAD would deploy, and in which stages, diffing every service against the given commit. It deploys and records nothing, and needs no token. CI's `deploy` job runs it on every branch as the release's dry run, computing the merge base on its own line first, since a failing `git merge-base` inside the argument would pass an empty base; the tool refuses an empty one too. Without `--base` it diffs against the records instead, which needs `GITHUB_TOKEN` (any token that can read the repository's deployments) and `GITHUB_REPOSITORY` (`Driky/Janus`).
+Prints which services a release of HEAD would deploy, and in which stages, diffing every service against the given commit. It deploys and records nothing, and needs no token. CI's `deploy` job runs it on every pull request as the release's dry run, computing the merge base on its own line first, since a failing `git merge-base` inside the argument would pass an empty base; the tool refuses an empty one too. Without `--base` it diffs against the records instead, which needs `GITHUB_TOKEN` (any token that can read the repository's deployments) and `GITHUB_REPOSITORY` (`Driky/Janus`).
 
 ```bash
 node tools/deploy/src/main.ts release
