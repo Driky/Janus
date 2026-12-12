@@ -50,11 +50,13 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   """
   @type verdict :: :full | {:repeated, DateTime.t(), pos_integer()} | :quiet
 
-  # The failure last logged in full for a key: its identity, when it was
+  # What tells one failure from another (see the moduledoc).
+  @typep identity :: {module(), String.t()}
+
+  # A failure logged in full for a key, by its identity: when it was
   # logged in full, when its last line (full or short) was, and how many
   # times it failed after its full log.
   @typep entry :: %{
-           identity: {module(), String.t()},
            logged_in_full_at: DateTime.t(),
            last_logged_at: DateTime.t(),
            failures_since: non_neg_integer()
@@ -62,7 +64,10 @@ defmodule Server.DomainEvents.FailureLogThrottle do
 
   # earlier: the failures of the run before, read during a run; entries:
   # those of the current run, the only ones kept once it ends.
-  @opaque t :: %__MODULE__{earlier: %{key() => entry()}, entries: %{key() => entry()}}
+  @opaque t :: %__MODULE__{
+            earlier: %{key() => %{identity() => entry()}},
+            entries: %{key() => %{identity() => entry()}}
+          }
 
   @doc "A throttle that remembers no failure: the next one is logged in full."
   @spec new() :: t()
@@ -106,18 +111,18 @@ defmodule Server.DomainEvents.FailureLogThrottle do
         interval
       ) do
     identity = identity(error)
+    logged = Map.get(earlier, key, %{})
 
     {verdict, entry} =
-      case earlier do
-        %{^key => %{identity: ^identity} = entry} ->
+      case logged do
+        %{^identity => entry} ->
           repeated(entry, now, interval)
 
         _new_failure ->
-          {:full,
-           %{identity: identity, logged_in_full_at: now, last_logged_at: now, failures_since: 0}}
+          {:full, %{logged_in_full_at: now, last_logged_at: now, failures_since: 0}}
       end
 
-    {verdict, %{throttle | entries: Map.put(entries, key, entry)}}
+    {verdict, %{throttle | entries: Map.put(entries, key, Map.put(logged, identity, entry))}}
   end
 
   # The bound is inclusive: a failure right at the interval past the last
