@@ -35,18 +35,11 @@ defmodule Server.EventPlanning.Application.ArchiveDueEvents do
   alias Server.EventPlanning.Domain.Event
 
   @typedoc """
-  What failed in a run (see `EventsInBatches.failure/0`); the domain
+  What failed in a run (see `t:EventsInBatches.failure/1`); the domain
   refuses to archive an event whose archiving delay has not passed, or
   that did not take place.
   """
-  @type failure ::
-          %{
-            event_id: String.t() | nil,
-            kind: :error | :exit | :throw,
-            reason: term(),
-            stacktrace: Exception.stacktrace()
-          }
-          | %{event_id: String.t(), kind: :refused, reason: :not_due | :not_took_place}
+  @type failure :: EventsInBatches.failure(:not_due | :not_took_place)
 
   @typedoc """
   What a run did: how many events it archived, the ones it could not, and

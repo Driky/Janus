@@ -28,17 +28,10 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   alias Server.EventPlanning.Domain.Event
 
   @typedoc """
-  What failed in a run (see `EventsInBatches.failure/0`); the domain
+  What failed in a run (see `t:EventsInBatches.failure/1`); the domain
   refuses to mark an event that is not scheduled or has not ended.
   """
-  @type failure ::
-          %{
-            event_id: String.t() | nil,
-            kind: :error | :exit | :throw,
-            reason: term(),
-            stacktrace: Exception.stacktrace()
-          }
-          | %{event_id: String.t(), kind: :refused, reason: :not_scheduled | :not_ended}
+  @type failure :: EventsInBatches.failure(:not_scheduled | :not_ended)
 
   @typedoc """
   What a run did: how many events it marked, the ones it could not, and

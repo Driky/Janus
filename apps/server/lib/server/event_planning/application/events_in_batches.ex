@@ -31,16 +31,21 @@ defmodule Server.EventPlanning.Application.EventsInBatches do
   with the stacktrace, for the caller to log (none for an event the
   repository could not read, which only names it with what its mapping
   raised); or the ID of an event the domain refused to change (`kind`
-  `:refused`), with the refusal's reason, which no stacktrace goes with.
+  `:refused`), with the refusal's reason, one of `refusal`, which no
+  stacktrace goes with. A use case names the reasons its domain refuses
+  with.
   """
-  @type failure ::
+  @type failure(refusal) ::
           %{
             event_id: String.t() | nil,
             kind: :error | :exit | :throw,
             reason: term(),
             stacktrace: Exception.stacktrace()
           }
-          | %{event_id: String.t(), kind: :refused, reason: atom()}
+          | %{event_id: String.t(), kind: :refused, reason: refusal}
+
+  @typedoc "What failed in a run, whatever the domain refused with (see `t:failure/1`)."
+  @type failure :: failure(atom())
 
   @typedoc """
   What a run did: how many events it changed, the ones it could not, and
