@@ -81,6 +81,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.RecordEventForumPostRequest
   alias Janus.Client.ReportParkedStreamMessageReplayRequest
   alias Janus.Client.ReportStreamCrashRequest
+  alias Janus.Client.RescheduleEventRequest
   alias Janus.Client.ResolveDiscordPersonRequest
   alias Janus.Client.RosterParticipant
   alias Janus.Client.SaveConsumerPositionRequest
@@ -893,6 +894,38 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   defp set_date_failure(reason, _details), do: read_failure(reason)
+
+  @impl true
+  def reschedule_event(event_id, request), do: reschedule_event(event_id, request, @timeout_ms)
+
+  @doc """
+  Reschedules an event like `reschedule_event/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec reschedule_event(String.t(), Server.reschedule_request(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.reschedule_failure()}
+  def reschedule_event(event_id, request, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    body = %RescheduleEventRequest{
+      acting_person_id: request.person_id,
+      schedule: draft_schedule(request.schedule)
+    }
+
+    case Operations.reschedule_event(event_id, body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Rescheduling event #{event_id} for Person #{request.person_id}",
+          response: "Event"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, read_failure(reason)}
+    end
+  end
 
   @impl true
   def declare_interest(event_id, person_id),

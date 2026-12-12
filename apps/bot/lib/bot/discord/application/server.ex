@@ -421,6 +421,29 @@ defmodule Bot.Discord.Application.Server do
               {:ok, Event.t()} | {:error, set_date_failure()}
 
   @typedoc """
+  Who reschedules the event, and the new date: the acting Person, and the
+  schedule as the Reschedule form reads it, the Set date form's fields
+  (`t:Bot.Discord.Domain.DraftEventForm.schedule/0`). Only the event's
+  organizers reschedule it, whatever their role in its Discord server, so
+  the Discord server the member acts in does not go with it.
+  """
+  @type reschedule_request :: %{person_id: String.t(), schedule: DraftEventForm.schedule()}
+
+  @typedoc """
+  Why the server did not reschedule the event.
+  """
+  @type reschedule_failure :: :unavailable | :rejected
+
+  @doc """
+  Reschedules the event `event_id`, moving its date: the event stays
+  scheduled with the new date, and every participant Going is Interested
+  again. Returns the event as the server stored it, or a coarse reason,
+  the implementation having logged the whole cause.
+  """
+  @callback reschedule_event(event_id :: String.t(), reschedule_request()) ::
+              {:ok, Event.t()} | {:error, reschedule_failure()}
+
+  @typedoc """
   Why the server did not record the Person's interest: no event the
   Person may see (`:not_found`); the event is a draft its organizer sees
   (`:not_published`); it took place, is settling up, done or cancelled
