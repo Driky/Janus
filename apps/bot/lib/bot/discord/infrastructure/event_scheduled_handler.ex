@@ -65,6 +65,19 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
       {:ok, outcome} ->
         log_outcome(request, outcome)
 
+      # Expected of the second bot in every overlapping deploy: the
+      # failure freezes the Event, which must stay frozen until the run
+      # holding the claim is done or its lease ends, lest this bot move
+      # its checkpoint past a request a bot being stopped never finishes.
+      {:error, {:claim_request, :held} = failure} = failed ->
+        Logger.warning(
+          "Asking those Interested in event #{event_id} to confirm its date waits: " <>
+            "#{EventPosts.describe(failure)}. The event is frozen on purpose until that " <>
+            "run completes the request or its lease ends."
+        )
+
+        failed
+
       {:error, failure} = failed ->
         Logger.error(
           "Asking those Interested in event #{event_id} to confirm its date failed: " <>
