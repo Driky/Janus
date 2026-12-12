@@ -29,7 +29,9 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
 
   @typedoc """
   The change a form makes: `what` it changes, in words for the log and the
-  answers (`"place"`, `"date"`); `make`, which reads what the member typed
+  answers (`"place"`, `"date"`); `doing`, the change in words for the log
+  (`"setting the place"`, `"setting the date"`, `"rescheduling"`), so an
+  operator tells the forms apart; `make`, which reads what the member typed
   in the form and asks the server for it for the Person, and answers the
   event as stored or why not; `failure`, what
   the member is told when it was not made; and `card_not_redrawn`, what
@@ -37,6 +39,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   """
   @type change :: %{
           what: String.t(),
+          doing: String.t(),
           make: (String.t() -> {:ok, Bot.Discord.Domain.Event.t()} | {:error, term()}),
           failure: (term() -> String.t()),
           card_not_redrawn: String.t()
@@ -67,7 +70,12 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   """
   @spec not_made(
           Interaction.t(),
-          %{:what => String.t(), :failure => (term() -> String.t()), optional(atom()) => term()},
+          %{
+            :what => String.t(),
+            :doing => String.t(),
+            :failure => (term() -> String.t()),
+            optional(atom()) => term()
+          },
           term()
         ) ::
           InteractionOutcome.t()
@@ -81,12 +89,14 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
 
       Logger.error(
-        "Setting the #{change.what} of the event of the form submission #{interaction.id} " <>
+        "#{capitalized(change.doing)} of the event of the form submission #{interaction.id} " <>
           "crashed: " <> crash
       )
 
       {:error, :crashed}
   end
+
+  defp capitalized(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
 
   defp card(interaction, event, change) do
     {:ok, event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()}
@@ -145,7 +155,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
       {:error, why} ->
         Logger.error(
           "Could not redraw the setup card of the form submission #{interaction.id} " <>
-            "after setting the #{change.what}: #{inspect(why)}"
+            "after #{change.doing}: #{inspect(why)}"
         )
 
         {:answer_failed, answer}
@@ -153,7 +163,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
       {:crashed, crash} ->
         Logger.error(
           "The call to Discord that redraws the setup card of the form submission " <>
-            "#{interaction.id} after setting the #{change.what} crashed, so whether Discord " <>
+            "#{interaction.id} after #{change.doing} crashed, so whether Discord " <>
             "got it is unknown: " <> crash
         )
 

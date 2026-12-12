@@ -67,6 +67,7 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
   defp change,
     do: %{
       what: "place",
+      doing: "setting the place",
       failure: &PlaceForm.failure/1,
       card_not_redrawn: PlaceForm.card_not_redrawn()
     }
