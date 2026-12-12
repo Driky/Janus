@@ -11,7 +11,10 @@ defmodule Server.EventPlanning.Infrastructure.SchedulerRuns do
   starts, then every `:interval`, at the current instant. Since a run
   stops on every failure and reports it, the process lives on and runs
   again at the next interval: crashing would only restart it and its
-  first run, to fail the same way.
+  first run, to fail the same way. It is no child of a supervisor on its
+  own: each job is, with a `child_spec/1` that starts it through
+  `start_link/2`, so `child_spec/1` here raises rather than name a
+  `start_link/1` there is none of.
 
   A run (`report_run/4`) logs at info what it changed when it changed any
   event, a run that stopped early included, then its failures, and emits
@@ -67,6 +70,20 @@ defmodule Server.EventPlanning.Infrastructure.SchedulerRuns do
     first_run = Keyword.fetch!(options, :first_run)
     interval = Keyword.fetch!(options, :interval)
     GenServer.start_link(__MODULE__, {run, first_run, interval})
+  end
+
+  @doc """
+  Raises: a job, such as `TookPlaceScheduler`, is the child of a
+  supervisor, and starts this process through `start_link/2`.
+  """
+  @spec child_spec(term()) :: no_return()
+  def child_spec(_options) do
+    module = inspect(__MODULE__)
+
+    raise ArgumentError,
+          "#{module} is no child of a supervisor on its own: start a job, such " <>
+            "as Server.EventPlanning.Infrastructure.TookPlaceScheduler, which starts it " <>
+            "through start_link/2"
   end
 
   @impl GenServer
