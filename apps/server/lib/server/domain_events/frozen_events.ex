@@ -749,7 +749,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   """
   @spec retry_due(DateTime.t(), FailureLogThrottle.t(), keyword()) ::
           {non_neg_integer(), FailureLogThrottle.t()}
-  def retry_due(%DateTime{} = now, %FailureLogThrottle{} = throttle, options) do
+  def retry_due(%DateTime{} = now, throttle, options) do
     throttle = FailureLogThrottle.start_run(throttle)
     stuck_before = DateTime.add(now, -setting(:stuck_replay_timeout), :millisecond)
 
