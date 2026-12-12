@@ -412,7 +412,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   @impl true
   @spec due_for_archiving(DateTime.t(), non_neg_integer(), cursor() | nil, pos_integer()) ::
           {[EventRepository.read()], cursor() | nil}
-  def due_for_archiving(%DateTime{time_zone: "Etc/UTC"} = now, archiving_delay, _cursor, limit) do
+  def due_for_archiving(%DateTime{time_zone: "Etc/UTC"} = now, archiving_delay, cursor, limit) do
     due_before = DateTime.add(now, -archiving_delay, :millisecond)
 
     rows =
@@ -424,6 +424,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
         limit: ^limit,
         select: {record, record.took_place_at}
       )
+      |> after_took_place_cursor(cursor)
       |> Repo.all()
 
     {Enum.map(rows, fn {record, _took_place_at} -> read(record) end), last_cursor(rows)}
@@ -452,6 +453,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
         ends_at(record),
         record.id,
         type(^last_end, :naive_datetime_usec),
+        type(^event_id, :binary_id)
+      )
+    )
+  end
+
+  defp after_took_place_cursor(query, nil), do: query
+
+  defp after_took_place_cursor(query, {last_took_place_at, event_id}) do
+    where(
+      query,
+      [record],
+      fragment(
+        "(?, ?) > (?, ?)",
+        record.took_place_at,
+        record.id,
+        type(^last_took_place_at, :utc_datetime_usec),
         type(^event_id, :binary_id)
       )
     )
