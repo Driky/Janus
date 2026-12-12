@@ -59,6 +59,35 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
     assert_received {:asked, "The date changed", [@interested_user_id, @was_going_user_id]}
   end
 
+  # A change of time zone alone keeps the moment those Going confirmed
+  # for: the post is drawn with the zone now stated, and nobody is asked
+  # again, which only the log says. A request would fail the test: no
+  # message may be posted.
+  test "draws the post and asks nobody again when the reschedule changed the time zone alone, at the same moment for as long" do
+    test_pid = self()
+    stub_draw()
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      send(test_pid, :drawn)
+      :ok
+    end)
+
+    zone_alone =
+      event_rescheduled(%{
+        previous_starts_at: @schedule.starts_at,
+        previous_time_zone: "Europe/Berlin"
+      })
+
+    expected_line =
+      "[info] Asked nobody in event #{@event_id} to confirm its date: its time zone alone " <>
+        "changed, at the same moment for as long, so every confirmation still holds."
+
+    {result, log} = with_log(fn -> EventRescheduledHandler.handle_event(zone_alone) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+    assert_received :drawn
+  end
+
   # The stream hands every domain event to every handler: an
   # EventScheduled asks for itself, through its own handler. Any server or
   # Discord call fails the test, since the mocks have no expectation.
@@ -211,7 +240,10 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
 
   # The reschedule to @schedule, of Event version 7, which cleared the
   # Going of the participant @was_going_user_id is the Discord account of.
-  defp event_rescheduled do
+  defp event_rescheduled(previous \\ %{}) do
+    previous_starts_at = Map.get(previous, :previous_starts_at, ~U[2026-12-05 18:00:00Z])
+    previous_time_zone = Map.get(previous, :previous_time_zone, @schedule.time_zone)
+
     %EventRescheduled{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
       event_id: @event_id,
@@ -227,8 +259,8 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
           duration_minutes: @schedule.duration_minutes
         },
         previous_schedule: %EventRescheduledDataPreviousSchedule{
-          starts_at: ~U[2026-12-05 18:00:00Z],
-          time_zone: @schedule.time_zone,
+          starts_at: previous_starts_at,
+          time_zone: previous_time_zone,
           duration_minutes: @schedule.duration_minutes
         },
         going_cleared_person_ids: ["01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e11"]
