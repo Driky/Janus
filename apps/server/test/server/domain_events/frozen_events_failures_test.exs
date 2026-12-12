@@ -341,6 +341,26 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       assert FailureLogThrottle.failing(throttle) == [{frozen.id, :alert}]
       assert log =~ expected_line
     end
+
+    test "logs the short line after the interval the config sets" do
+      log_interval = :timer.minutes(1)
+      :ok = put_setting(:repeated_failure_log_interval, log_interval)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = fail_write!(frozen, "raise_exception", @retry_writes)
+      first_run_at = frozen.next_retry_at
+      second_run_at = DateTime.add(first_run_at, log_interval, :millisecond)
+
+      expected_line =
+        "[error] the retry of the frozen record #{frozen.id} of Event #{gathering_id} for " <>
+          "consumer #{consumer} still fails"
+
+      {_requested, throttle} = FrozenEvents.retry_due(first_run_at, FailureLogThrottle.new(), [])
+      log = capture_log(fn -> FrozenEvents.retry_due(second_run_at, throttle, []) end)
+
+      assert log =~ expected_line
+    end
   end
 
   describe "retry_due/2, warning of a retry" do
