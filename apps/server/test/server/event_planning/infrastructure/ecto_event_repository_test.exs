@@ -812,6 +812,44 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # The archiving job reads the events due for archiving the same way, a
+  # batch at a time, along the partial index of the events that took
+  # place by the instant they did. Planned as above.
+  for {label, cursor} <- [
+        {"the first batch", nil},
+        {"a later batch, past a cursor",
+         {~U[2027-06-12 19:00:00.000000Z], "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"}}
+      ] do
+    test "reads #{label} of the events due for archiving along the partial index of the events that took place by when they did, under a generic plan" do
+      index = "events_took_place_by_took_place_at_index"
+      archiving_delay = :timer.hours(48)
+      limit = 100
+      handler_id = {__MODULE__, make_ref()}
+
+      :ok =
+        :telemetry.attach(
+          handler_id,
+          [:server, :repo, :query],
+          &__MODULE__.forward_own_query/4,
+          self()
+        )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      _events =
+        EctoEventRepository.due_for_archiving(
+          @now,
+          archiving_delay,
+          unquote(Macro.escape(cursor)),
+          limit
+        )
+
+      assert_received {:query, sql, params}
+      plan = generic_plan(sql, params, [:seqscan])
+      assert plan =~ "Index Scan using #{index}"
+    end
+  end
+
   # A Discord server's events, newest drafted first, are read along the
   # index of the events by their Discord server and ID, backward, so a
   # read stops at its limit rather than sort the Discord server's events
@@ -1224,11 +1262,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       Repo.query!(
         """
         INSERT INTO #{copy} (id, discord_server_id, status, title, description, organizer_ids,
-          mode, starts_at, time_zone, duration_minutes, inserted_at, updated_at)
+          mode, starts_at, time_zone, duration_minutes, took_place_at, inserted_at, updated_at)
         SELECT gen_random_uuid(), (1100000000000000000 + g % $1)::text,
           (ARRAY['draft', 'gauging_interest', 'scheduled', 'took_place', 'cancelled'])[1 + g % 5],
           'Event ' || g, '', ARRAY[gen_random_uuid()], 'fixed_date',
           timestamptz '2027-01-01 00:00:00Z' + g * interval '1 hour', 'Europe/Paris', 120,
+          CASE WHEN g % 5 = 3
+            THEN timestamptz '2027-01-01 02:00:00Z' + g * interval '1 hour' END,
           now(), now()
         FROM generate_series(1, $2) AS g
         """,
