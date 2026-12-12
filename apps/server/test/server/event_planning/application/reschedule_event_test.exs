@@ -203,6 +203,20 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
              {"Europe/Berlin", [{@going_id, :going}], 1}
   end
 
+  # Only the moment kept exempts a start that has passed: a longer event
+  # starting when it started moves the moment people confirmed for.
+  test "refuses a reschedule that changes the duration alone once the start has passed, naming the start" do
+    event = scheduled!()
+    # The event starts at 16:00 UTC for 180 minutes.
+    during_the_event = ~U[2027-06-12 17:00:00Z]
+    longer = %{@drafted_stated_schedule | duration_minutes: 240}
+
+    {:error, {:invalid, field_path, _message}} =
+      reschedule(event.id.value, @organizer_id, longer, during_the_event)
+
+    assert {field_path, recorded("EventRescheduled")} == {[:schedule, :starts_at_local], []}
+  end
+
   # The same moment stated in another zone (18:00 in Berlin is 18:00 in
   # Paris on June 12, 2027): the zone is stored and the change recorded
   # with the schedule it replaced, but those Going confirmed for that
