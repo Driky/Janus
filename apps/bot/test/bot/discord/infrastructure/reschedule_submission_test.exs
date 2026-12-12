@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.RescheduleSubmissionTest do
   import Bot.Test.Interactions
   import Mox
 
+  alias Bot.Discord.Domain.DateForm
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ModalRouter
@@ -61,6 +62,89 @@ defmodule Bot.Discord.Infrastructure.RescheduleSubmissionTest do
     assert_received {:edited, %{embeds: [%{fields: [when_field | _more]}]}}
     assert {when_field.value =~ "Sat 3 Jul 2027, 19:30", ended} == {true, :done}
   end
+
+  # What the bot cannot read never reaches the server, and every refusal
+  # leaves the card as it was, still true as of its last draw: a private
+  # message beside it says why in the Reschedule form's words, and the
+  # interaction log names the refusal.
+  test "says privately what to write when the start cannot be read, asking the server nothing, and ends refused" do
+    interaction = modal_submit_interaction(@custom_id, %{@typed | "start" => "3 July"})
+    expected_message = %{content: DateForm.reschedule_failure(:invalid_start), flags: 64}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert ended == {:refused, :invalid_start}
+  end
+
+  for reason <- [
+        :not_found,
+        :not_an_organizer,
+        :not_published,
+        :not_scheduled,
+        :already_took_place,
+        :already_cancelled,
+        :unknown_time_zone,
+        {:refused_start, "the start is in the past"},
+        :unavailable,
+        :rejected
+      ] do
+    test "says privately why the event was not rescheduled when the server answers #{inspect(reason)}, leaving the card, and ends refused" do
+      reason = unquote(Macro.escape(reason))
+      interaction = modal_submit_interaction(@custom_id, @typed)
+      expected_message = %{content: DateForm.reschedule_failure(reason), flags: 64}
+      test_pid = self()
+
+      expect(Bot.ServerMock, :reschedule_event, fn @event_id, _request -> {:error, reason} end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+      assert ended == {:refused, reason}
+    end
+  end
+
+  # Without the Person, the event cannot be rescheduled for them: an
+  # unresolved Person is the server's failure, and a resolution that
+  # crashed the bot's. The server is not asked.
+  for {label, resolution, reason} <- [
+        {"the server could not resolve", {:error, :timeout}, :unavailable},
+        {"the resolution crashed in the bot", :crash, :crashed}
+      ] do
+    test "says privately the event was not rescheduled when #{label} the Person, and ends refused" do
+      reason = unquote(reason)
+      resolution = unquote(Macro.escape(resolution))
+      interaction = modal_submit_interaction(@custom_id, @typed)
+      expected_message = %{content: DateForm.reschedule_failure(reason), flags: 64}
+      test_pid = self()
+
+      stub(Bot.ServerMock, :resolve_person, fn _member -> resolve(resolution) end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+      assert ended == {:refused, reason}
+    end
+  end
+
+  defp resolve(:crash), do: raise("resolving crashed")
+  defp resolve(failure), do: failure
 
   # Reachable through a bug in drawing the card, for an event the server
   # answered (here one with no title, which no server sends). The event
