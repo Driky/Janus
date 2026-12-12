@@ -32,6 +32,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.EventRepository
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.IdempotencyKey
+  alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.Domain.Schedule
@@ -268,21 +269,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # the Event version and takes the row's exclusive lock until the
   # transaction ends. A change of a participation of the same event takes
   # that lock first too (`EctoParticipationRepository`), so once it is
-  # held the participations Going can no longer change: the second
-  # statement turns every one of them back to Interested, keeping when
+  # held the participations Going can no longer change: the participations
+  # the reschedule turned back are stored as it left them, keeping when
   # they joined the roster, and the reschedule stores only when they are
-  # exactly those the caller read. A cancel, the marking as took place,
-  # another reschedule or a change of a participant's Going committed
-  # since the caller read the event leaves the row out, or the Going ones
-  # differ: the transaction then rolls back, recording nothing and
-  # turning nobody back, and the caller decides again from what is
-  # stored. The statement returns the row it changed, so the event
-  # answered is the one stored, its schedule numbered with the Event
-  # version of its EventRescheduled, the first domain event it records.
+  # exactly those Going. A cancel, the marking as took place, another
+  # reschedule or a change of a participant's Going committed since the
+  # caller read the event leaves the row out, or the Going ones differ:
+  # the transaction then rolls back, recording nothing and turning nobody
+  # back, and the caller decides again from what is stored. The statement
+  # returns the row it changed, so the event answered is the one stored,
+  # its schedule numbered with the Event version of its EventRescheduled,
+  # the first domain event it records.
   @impl true
-  @spec reschedule(Event.t(), Schedule.t(), [PersonId.t()], [struct()]) ::
+  @spec reschedule(Event.t(), Schedule.t(), [Participation.t()], [struct()]) ::
           {:ok, Event.t()} | {:error, :changed_since_read}
-  def reschedule(%Event{} = event, %Schedule{} = from, going, events) do
+  def reschedule(%Event{} = event, %Schedule{} = from, turned_back, events) do
     result =
       DomainEvents.transact(fn ->
         query =
@@ -300,7 +301,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
                set: [updated_at: DateTime.utc_now()] ++ schedule_columns(event.schedule),
                inc: [version: EventVersions.advance_by(events)]
              ) do
-          {1, [stored]} -> back_to_interested(stored, going, events)
+          {1, [stored]} -> store_turned_back(stored, turned_back, events)
           {0, []} -> {:error, :changed_since_read}
         end
       end)
@@ -311,17 +312,36 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
-  defp back_to_interested(stored, going, events) do
-    {_count, turned_back} =
-      Repo.update_all(
-        from(participation in ParticipationRecord,
-          where: participation.event_id == ^stored.id and participation.status == ^:going,
-          select: participation.person_id
-        ),
-        set: [status: :interested, updated_at: DateTime.utc_now()]
+  # Each participation turned back takes the status the reschedule left it
+  # in, only from Going; then none is left Going: so those Going were
+  # exactly those turned back.
+  defp store_turned_back(stored, turned_back, events) do
+    now = DateTime.utc_now()
+
+    changed =
+      for {status, participations} <- Enum.group_by(turned_back, & &1.status) do
+        person_ids = Enum.map(participations, & &1.person_id.value)
+
+        {count, nil} =
+          Repo.update_all(
+            from(participation in ParticipationRecord,
+              where:
+                participation.event_id == ^stored.id and
+                  participation.person_id in ^person_ids and participation.status == ^:going
+            ),
+            set: [status: status, updated_at: now]
+          )
+
+        count
+      end
+
+    still_going? =
+      Repo.exists?(
+        from participation in ParticipationRecord,
+          where: participation.event_id == ^stored.id and participation.status == ^:going
       )
 
-    if Enum.sort(turned_back) == Enum.sort(Enum.map(going, & &1.value)),
+    if Enum.sum(changed) == length(turned_back) and not still_going?,
       do: {:ok, to_domain(stored), EventVersions.pair(events, stored.version)},
       else: {:error, :changed_since_read}
   end

@@ -384,7 +384,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     expected_versions = {14, Enum.to_list(1..14)}
 
     {:ok, stored} =
-      EctoEventRepository.reschedule(rescheduled, scheduled.schedule, [first, third], recorded)
+      EctoEventRepository.reschedule(
+        rescheduled,
+        scheduled.schedule,
+        turned_back(scheduled, [first, third]),
+        recorded
+      )
 
     assert {stored, roster(event_id), versions(event_id)} ==
              {%{rescheduled | schedule_event_version: 13}, expected_roster, expected_versions}
@@ -402,7 +407,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     expected_schedule_event_version = 7
 
     {:ok, stored} =
-      EctoEventRepository.reschedule(rescheduled, scheduled.schedule, [going], recorded)
+      EctoEventRepository.reschedule(
+        rescheduled,
+        scheduled.schedule,
+        turned_back(scheduled, [going]),
+        recorded
+      )
 
     assert {stored.schedule_event_version, versions(event_id)} ==
              {expected_schedule_event_version, {8, Enum.to_list(1..8)}}
@@ -430,7 +440,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       {:ok, rescheduled, recorded} =
         Event.reschedule(scheduled, @set_schedule, @drafter, [going])
 
-      result = EctoEventRepository.reschedule(rescheduled, scheduled.schedule, [going], recorded)
+      result =
+        EctoEventRepository.reschedule(
+          rescheduled,
+          scheduled.schedule,
+          turned_back(scheduled, [going]),
+          recorded
+        )
 
       assert {result, Repo.aggregate(OutboxRow, :count), EctoEventRepository.fetch(scheduled.id),
               roster(event_id)} ==
@@ -1225,7 +1241,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {:ok, rescheduled, recorded} = Event.reschedule(event, other_schedule, @drafter, [going])
 
     {:ok, stored} =
-      EctoEventRepository.reschedule(rescheduled, event.schedule, [going], recorded)
+      EctoEventRepository.reschedule(
+        rescheduled,
+        event.schedule,
+        turned_back(event, [going]),
+        recorded
+      )
 
     %{event: stored, roster: [{going, :interested}, {interested, :interested}]}
   end
@@ -1247,6 +1268,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {published, event_published} = published!(event_id)
     {:ok, stored} = EctoEventRepository.publish(published, [event_published])
     stored
+  end
+
+  # The participations Going of `person_ids` in `event`, as a reschedule
+  # turns them back.
+  defp turned_back(event, person_ids) do
+    for person_id <- person_ids do
+      {:ok, interested} =
+        Participation.back_to_interested(%Participation{
+          event_id: event.id,
+          person_id: person_id,
+          status: :going
+        })
+
+      interested
+    end
   end
 
   defp person_id, do: PersonId.new!(Uniq.UUID.uuid7())

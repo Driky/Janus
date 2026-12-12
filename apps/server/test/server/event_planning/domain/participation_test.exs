@@ -456,6 +456,30 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:error, :withdrawn}
   end
 
+  # A reschedule clears a confirmation for the old date: it turns the
+  # participant Going back to Interested.
+  test "turns a Going participant back to Interested, as a reschedule does" do
+    going = %Participation{event_id: @event_id, person_id: @person, status: :going}
+
+    assert Participation.back_to_interested(going) == {:ok, %{going | status: :interested}}
+  end
+
+  # The Event names only those Going, read under the event row's lock, so
+  # a reschedule never hands it anyone else: refused rather than turned
+  # Interested, a Declined or Withdrawn participant never comes back
+  # on the roster through it.
+  for status <- [:interested, :declined, :withdrawn] do
+    test "refuses to turn back a participant who is #{status}, having no Going to clear" do
+      participation = %Participation{
+        event_id: @event_id,
+        person_id: @person,
+        status: unquote(status)
+      }
+
+      assert Participation.back_to_interested(participation) == {:error, :not_going}
+    end
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 

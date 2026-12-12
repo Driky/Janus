@@ -57,6 +57,8 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   alias Server.EventPlanning.Application.StatedSchedule
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.EventRescheduled
+  alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
 
   @typedoc "The event, the acting Person and the schedule they state."
@@ -98,7 +100,7 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
     going = going(participations, event)
 
     with {:ok, rescheduled, recorded} <-
-           Event.reschedule(event, schedule, acting_person_id, going) do
+           Event.reschedule(event, schedule, acting_person_id, Enum.map(going, & &1.person_id)) do
       store(events, participations, event, rescheduled, going, recorded, acting_person_id)
     end
   end
@@ -112,13 +114,18 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   defp store(events, _participations, _read, as_it_is, going, [], acting_person_id) do
     with {:ok, event} <- events.fetch(as_it_is.id),
          {:ok, _rescheduled, _recorded} <-
-           Event.reschedule(event, as_it_is.schedule, acting_person_id, going) do
+           Event.reschedule(
+             event,
+             as_it_is.schedule,
+             acting_person_id,
+             Enum.map(going, & &1.person_id)
+           ) do
       {:ok, event}
     end
   end
 
   defp store(events, participations, read, rescheduled, going, recorded, acting_person_id) do
-    case events.reschedule(rescheduled, read.schedule, going, recorded) do
+    case events.reschedule(rescheduled, read.schedule, turned_back(going, recorded), recorded) do
       {:ok, stored} ->
         {:ok, stored}
 
@@ -151,8 +158,16 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
     end
   end
 
-  # The PersonIds of the participants Going, in the order they joined the
-  # roster.
+  # The participations Going, in the order they joined the roster.
   defp going(participations, event),
-    do: for(%{status: :going} = going <- participations.roster(event.id), do: going.person_id)
+    do: for(%{status: :going} = going <- participations.roster(event.id), do: going)
+
+  # The participations whose Going the reschedule clears, as its
+  # EventRescheduled names them, each turned back to Interested.
+  defp turned_back(going, [%EventRescheduled{going_cleared_person_ids: cleared} | _recorded]) do
+    for participation <- going, participation.person_id in cleared do
+      {:ok, interested} = Participation.back_to_interested(participation)
+      interested
+    end
+  end
 end

@@ -18,6 +18,7 @@ defmodule Server.EventPlanning.Domain do
       EventDrafted,
       EventDuration,
       EventPublished,
+      EventRescheduled,
       EventId,
       EventRepository,
       EventStatus,

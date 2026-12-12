@@ -18,6 +18,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.EventScheduled
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.IdempotencyKey
+  alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.PlaceSet
   alias Server.EventPlanning.Domain.RosterChanged
@@ -85,20 +86,24 @@ defmodule Server.EventPlanning.Domain.EventRepository do
               {:ok, Event.t()} | {:error, :date_not_settable}
 
   @doc """
-  Stores the reschedule of an event, its new schedule, its participants
-  `going`, the PersonIds of those Going, turned back to Interested in
-  their place on the roster, and the domain events the reschedule
-  recorded, all or nothing, provided the stored event is still scheduled
-  with the schedule `from` the caller read, and its participants Going are
-  exactly `going`, and answers the event as stored. Refused when it is
-  not, which happens when a cancel, the marking as took place, another
+  Stores the reschedule of an event, its new schedule, the participations
+  `turned_back`, each as the reschedule left it
+  (`Server.EventPlanning.Domain.Participation.back_to_interested/1`), in
+  its place on the roster, and the domain events the reschedule recorded,
+  all or nothing, provided the stored event is still scheduled with the
+  schedule `from` the caller read, and its participants Going are exactly
+  those of `turned_back`, and answers the event as stored. Refused when it
+  is not, which happens when a cancel, the marking as took place, another
   reschedule or a change of a participant's Going committed since the
   caller read them (`:changed_since_read`): nothing is stored then, and
   the caller decides again from what is stored.
   """
-  @callback reschedule(Event.t(), from :: Schedule.t(), going :: [PersonId.t()], [
-              EventRescheduled.t() | RosterChanged.t()
-            ]) :: {:ok, Event.t()} | {:error, :changed_since_read}
+  @callback reschedule(
+              Event.t(),
+              from :: Schedule.t(),
+              turned_back :: [Participation.t()],
+              [EventRescheduled.t() | RosterChanged.t()]
+            ) :: {:ok, Event.t()} | {:error, :changed_since_read}
 
   @typedoc """
   Where a read of the ended scheduled events stopped: the end and the ID

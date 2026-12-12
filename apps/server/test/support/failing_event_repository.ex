@@ -102,8 +102,8 @@ defmodule Server.EventPlanning.FailingEventRepository do
   def set_date(event, events), do: EctoEventRepository.set_date(event, events)
 
   @impl true
-  def reschedule(event, from, going, events),
-    do: EctoEventRepository.reschedule(event, from, going, events)
+  def reschedule(event, from, turned_back, events),
+    do: EctoEventRepository.reschedule(event, from, turned_back, events)
 
   @impl true
   def record_forum_post(event_id, post_id),

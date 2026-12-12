@@ -23,6 +23,14 @@ defmodule Server.EventPlanning.Domain.Participation do
   them skip that rule and lose that they withdrew. Removed, and the
   plus-ones, join it with the stories that add them.
 
+  A reschedule changes a participation outside these commands: the Event
+  decides it (`Server.EventPlanning.Domain.Event.reschedule/4`, whose
+  `EventRescheduled` names those whose Going it clears, since their
+  confirmation was for the old date), and `back_to_interested/1` is the
+  change it makes to each of them, Going back to Interested, stored with
+  the event's in one transaction. A later rule on Going (plus-ones, a
+  maximum headcount, a waitlist) holds on that path too.
+
   Every change to the roster (a Person joining it or leaving it, or a
   participant's status changing between Interested and Going) records
   `Server.EventPlanning.Domain.RosterChanged`, after the domain event of
@@ -179,6 +187,20 @@ defmodule Server.EventPlanning.Domain.Participation do
          %__MODULE__{event_id: event_id, person_id: person_id, status: :going} = participation
        ),
        do: {:ok, participation, []}
+
+  @doc """
+  Turns the Going `participation` back to Interested, in its place on the
+  roster, as a reschedule does to every participant whose Going it clears
+  (see the moduledoc): the participation it leaves them with. It records
+  no domain event of its own: the reschedule's `EventRescheduled` names
+  them, and its `RosterChanged` follows. Only a participant Going has a
+  confirmation to clear: any other status is refused (`:not_going`).
+  """
+  @spec back_to_interested(t()) :: {:ok, t()} | {:error, :not_going}
+  def back_to_interested(%__MODULE__{status: :going} = participation),
+    do: {:ok, %{participation | status: :interested}}
+
+  def back_to_interested(%__MODULE__{}), do: {:error, :not_going}
 
   @doc """
   Declines the participation of `person_id` in `event`, given their
