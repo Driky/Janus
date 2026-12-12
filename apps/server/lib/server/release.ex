@@ -33,7 +33,8 @@ defmodule Server.Release do
     FrozenEvents,
     ParkedStreamMessageRow,
     ParkedStreamMessages,
-    Position
+    Position,
+    Retention
   }
 
   require Logger
@@ -150,22 +151,27 @@ defmodule Server.Release do
   replay may repeat an effect the stream message had before it crashed.
   Asked for again while the replay sent before has no outcome yet, it
   prints when that one was sent: the consumer may still be handling it,
-  and so handle the stream message twice. Returns what `Server.DomainEvents.ParkedStreamMessages.replay/4` returns,
-  or `{:error, :unreadable_position}`.
+  and so handle the stream message twice. A retired consumer
+  (`Server.DomainEvents.Retention.retired?/1`) is refused, since nothing
+  consumes its stream messages any more. Returns what
+  `Server.DomainEvents.ParkedStreamMessages.replay/4` returns,
+  `{:error, :retired_consumer}` or `{:error, :unreadable_position}`.
   """
   @spec replay_parked_stream_message(String.t(), String.t(), String.t()) ::
           {:ok, ParkedStreamMessageRow.t()} | {:error, term()}
   def replay_parked_stream_message(consumer, position, janus_admin) do
-    with_position(position, fn position ->
-      fn -> ParkedStreamMessages.replay(consumer, position, janus_admin, wake: false) end
-      |> with_repo()
-      |> print_outcome(fn replaying ->
-        "Asked for replay #{replaying.replays} of the parked stream message at position " <>
-          "#{Position.to_string(position)} of consumer #{consumer}. " <>
-          "The consumer's stream sends it at its next poll, within seconds, and the " <>
-          "consumer reports how it went:" <>
-          " list the parked stream messages to see it replayed, or open again." <>
-          unanswered(replaying)
+    with_live_consumer(consumer, fn ->
+      with_position(position, fn position ->
+        fn -> ParkedStreamMessages.replay(consumer, position, janus_admin, wake: false) end
+        |> with_repo()
+        |> print_outcome(fn replaying ->
+          "Asked for replay #{replaying.replays} of the parked stream message at position " <>
+            "#{Position.to_string(position)} of consumer #{consumer}. " <>
+            "The consumer's stream sends it at its next poll, within seconds, and the " <>
+            "consumer reports how it went:" <>
+            " list the parked stream messages to see it replayed, or open again." <>
+            unanswered(replaying)
+        end)
       end)
     end)
   end
@@ -281,6 +287,21 @@ defmodule Server.Release do
   end
 
   defp print_outcome({:error, refusal}, _text), do: print_refusal(refusal)
+
+  # A retired consumer runs nowhere: nothing would act on what is asked
+  # for it, and retention deletes its records at its next run.
+  defp with_live_consumer(consumer, fun) do
+    if Retention.retired?(consumer) do
+      IO.puts(
+        "Refused: consumer #{consumer} is retired, nothing consumes its stream messages any " <>
+          "more; outbox retention deletes its records at its next run."
+      )
+
+      {:error, :retired_consumer}
+    else
+      fun.()
+    end
+  end
 
   defp with_position(text, fun) do
     case Position.parse(text) do

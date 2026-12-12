@@ -23,8 +23,8 @@ defmodule Server.DomainEvents.Retention do
     retained, as any new consumer does.
 
   Before that, a run deletes the checkpoint, crash record and parked
-  stream messages of each retired consumer, one no server runs any more,
-  in one transaction. A server older than the
+  stream messages of each retired consumer (`retired?/1`), one no server
+  runs any more, in one transaction. A server older than the
   change that retired one still runs it until its container stops, and
   may write them back after the migration that deleted them; deleted at
   every run, such a checkpoint holds back nothing from the first run after
@@ -263,6 +263,13 @@ defmodule Server.DomainEvents.Retention do
       )
     end
   end
+
+  @doc """
+  Whether `consumer` is retired: no server runs it any more, and a run
+  deletes its records (see the moduledoc).
+  """
+  @spec retired?(String.t()) :: boolean()
+  def retired?(consumer) when is_binary(consumer), do: consumer in @retired_consumers
 
   @doc """
   Runs retention once (see the moduledoc), and returns how many rows it

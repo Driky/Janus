@@ -43,6 +43,7 @@ defmodule Server.DomainEvents do
       ParkedStreamMessages,
       Position,
       Published,
+      Retention,
       StoredEvent,
       StreamCrashes,
       VersionedDomainEvent
