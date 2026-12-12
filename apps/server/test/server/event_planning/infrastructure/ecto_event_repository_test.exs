@@ -355,6 +355,37 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {rescheduled, expected_roster, expected_versions}
   end
 
+  # A reschedule that read the event and those Going, while another write
+  # committed since: its domain events may not stay behind, the other
+  # write is not overwritten, and nobody is turned back to Interested on
+  # a roster it did not read.
+  for {label, competing} <- [
+        {"cancelled it", :cancel},
+        {"rescheduled it", :reschedule},
+        {"confirmed another participant Going", :going},
+        {"turned a participant Going back to Interested", :interested}
+      ] do
+    test "refuses to store a reschedule once another write #{label}, storing nothing of it" do
+      event_id = Uniq.UUID.uuid7()
+      scheduled = scheduled!(event_id)
+      [going, interested] = participants = [person_id(), person_id()]
+      interested!(scheduled, participants)
+      going!(scheduled, [going])
+      competed = compete_reschedule!(unquote(competing), scheduled, going, interested)
+      outbox_count = Repo.aggregate(OutboxRow, :count)
+
+      {:ok, rescheduled, recorded} =
+        Event.reschedule(scheduled, @set_schedule, @drafter, [going])
+
+      result = EctoEventRepository.reschedule(rescheduled, scheduled.schedule, [going], recorded)
+
+      assert {result, Repo.aggregate(OutboxRow, :count), EctoEventRepository.fetch(scheduled.id),
+              roster(event_id)} ==
+               {{:error, :changed_since_read}, outbox_count, {:ok, competed.event},
+                competed.roster}
+    end
+  end
+
   test "fetches a published event equal to the one it stored, with its forum post reference" do
     {published, event_published} = published!(Uniq.UUID.uuid7())
 
@@ -1119,6 +1150,38 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       EctoEventRepository.cancel(cancelled, event_cancelled, only_while_draft: false)
 
     stored
+  end
+
+  # The write that commits between a reschedule's read of `event`, with
+  # `going` Going and `interested` Interested, and its store, and the
+  # event and its roster as they then stand.
+  defp compete_reschedule!(:cancel, event, going, interested) do
+    %{
+      event: compete!(:cancel, event),
+      roster: [{going, :going}, {interested, :interested}]
+    }
+  end
+
+  defp compete_reschedule!(:reschedule, event, going, interested) do
+    other_schedule = %{@set_schedule | duration: EventDuration.new!(60)}
+    {:ok, rescheduled, recorded} = Event.reschedule(event, other_schedule, @drafter, [going])
+
+    {:ok, stored} =
+      EctoEventRepository.reschedule(rescheduled, event.schedule, [going], recorded)
+
+    %{event: stored, roster: [{going, :interested}, {interested, :interested}]}
+  end
+
+  defp compete_reschedule!(:going, event, going, interested) do
+    going!(event, [interested])
+    %{event: event, roster: [{going, :going}, {interested, :going}]}
+  end
+
+  defp compete_reschedule!(:interested, event, going, interested) do
+    {:ok, participation} = EctoParticipationRepository.fetch(event.id, going)
+    {:ok, back, recorded} = Participation.declare_interest(event, going, participation)
+    :ok = EctoParticipationRepository.update(back, :going, recorded)
+    %{event: event, roster: [{going, :interested}, {interested, :interested}]}
   end
 
   # A published fixed date, stored as published: it is scheduled.
