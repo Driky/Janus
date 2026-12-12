@@ -12,7 +12,10 @@ defmodule Janus.Client.DeclineParticipationConflictErrors do
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [detail: :string, reason: {:enum, ["not_published", "no_longer_open", "withdrawn"]}]
+    [
+      detail: :string,
+      reason: {:enum, ["not_published", "no_longer_open", "date_changed", "withdrawn"]}
+    ]
   end
 
   @doc false

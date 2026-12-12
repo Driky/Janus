@@ -515,7 +515,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
-        {"The Person cannot decline, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Person withdrew from it (reason withdrawn). The reasons are checked in that order",
+        {"The Person cannot decline, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Can't make it was drawn for a date the event no longer has, its expected_schedule_event_version not the event's schedule_event_version (reason date_changed), or the Person withdrew from it (reason withdrawn). The reasons are checked in that order",
          "application/json", DeclineParticipationConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
@@ -526,7 +526,12 @@ defmodule ServerWeb.EventController do
   # Event Planning declines the participation of that Person.
   def decline_participation(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
-    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      expected_schedule_event_version: Map.get(request, :expected_schedule_event_version)
+    }
 
     with :ok <- acting_person_exists(request.acting_person_id),
          {:ok, participation} <- Server.EventPlanning.decline_participation(input) do
@@ -562,6 +567,8 @@ defmodule ServerWeb.EventController do
 
   defp not_declined_detail(:no_longer_open),
     do: "The event no longer takes a decline: it took place, is settling up, done or cancelled."
+
+  defp not_declined_detail(:date_changed), do: date_changed_detail()
 
   defp not_declined_detail(:withdrawn),
     do:

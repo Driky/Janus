@@ -822,10 +822,10 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description not_published: the event is a draft, which only its organizers see, and takes no decline until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more RSVP answers. withdrawn: the Person withdrew from the event, and comes back by declaring interest, on their own, while the event accepts new attendees, rather than by declining, which would let them skip that rule and lose that they withdrew.
+         * @description not_published: the event is a draft, which only its organizers see, and takes no decline until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more RSVP answers. date_changed: the Can't make it clicked was drawn for a date the event no longer has (expected_schedule_event_version is not its schedule_event_version): the Person answered for a date they no longer face, and answers again on the event as it is now. withdrawn: the Person withdrew from the event, and comes back by declaring interest, on their own, while the event accepts new attendees, rather than by declining, which would let them skip that rule and lose that they withdrew.
          * @enum {string}
          */
-        reason: "not_published" | "no_longer_open" | "withdrawn";
+        reason: "not_published" | "no_longer_open" | "date_changed" | "withdrawn";
       };
     };
     /**
@@ -838,6 +838,8 @@ export interface components {
        * @description The internal ID of the Person declining (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
        */
       acting_person_id: string;
+      /** @description The event's schedule_event_version when the Can't make it the Person clicked was drawn, the number of the date they saw: a click on a button drawn for another date is refused as date_changed, nothing being recorded, checked in the same write that records the decline. Left out, a button drawn with no number (before the server kept it, or for an event not scheduled), the decline is taken whatever the date. */
+      expected_schedule_event_version?: number;
     };
     /**
      * DiscordPersonResponse
@@ -3733,7 +3735,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The Person cannot decline, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Person withdrew from it (reason withdrawn). The reasons are checked in that order */
+      /** @description The Person cannot decline, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Can't make it was drawn for a date the event no longer has, its expected_schedule_event_version not the event's schedule_event_version (reason date_changed), or the Person withdrew from it (reason withdrawn). The reasons are checked in that order */
       409: {
         headers: {
           [name: string]: unknown;
