@@ -164,6 +164,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
           | {:read_event
              | :read_roster
              | :claim_request
+             | :complete_request
              | :read_messages
              | :post_request
              | :reopen_post, reason :: term()}
