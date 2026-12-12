@@ -1121,6 +1121,7 @@ defmodule Server.DomainEvents.FrozenEvents do
       frozen
       |> Ecto.Changeset.change(
         cause: @critical_failure,
+        critical_failure_at: now,
         last_error: error,
         next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
         retry_asked_at: nil,
