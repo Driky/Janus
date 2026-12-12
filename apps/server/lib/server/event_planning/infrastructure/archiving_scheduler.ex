@@ -9,9 +9,16 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
 
   alias Server.EventPlanning.Application.ArchiveDueEvents
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.SchedulerRuns
 
   # Emitted once per run; ServerWeb.Telemetry sums it.
   @archived_event [:server, :event_planning, :archiving, :archived]
+
+  # How its failures are logged (see SchedulerRuns).
+  @wording %{
+    run: "archiving events that took place",
+    event: &__MODULE__.archiving_event/1
+  }
 
   @doc """
   Archives the events that took place whose archiving delay has passed,
@@ -36,9 +43,14 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
       )
 
     if outcome.archived > 0, do: report_archived(outcome.archived, now)
+    :ok = SchedulerRuns.report_failures(outcome, @wording)
     :telemetry.execute(@archived_event, %{count: outcome.archived}, %{})
     outcome
   end
+
+  @doc false
+  @spec archiving_event(String.t()) :: String.t()
+  def archiving_event(event_id), do: "archiving event #{event_id}"
 
   defp report_archived(archived, now) do
     Logger.info(
