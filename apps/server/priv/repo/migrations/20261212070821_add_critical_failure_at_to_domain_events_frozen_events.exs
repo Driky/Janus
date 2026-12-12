@@ -21,8 +21,10 @@ defmodule Server.Repo.Migrations.AddCriticalFailureAtToDomainEventsFrozenEvents 
   # through the deploy of the Event version: it writes no instant, so the
   # trigger fills one in where a row's cause is critical_failure and it
   # has none, its frozen_at for a freeze, the transaction's instant for a
-  # record whose cause turned. FrozenEvents always writes the instant
-  # itself, so the trigger changes none of its rows.
+  # record whose cause turned. An instant set once is kept: a write that
+  # sets it to none keeps the one the row had, so the clock never moves.
+  # FrozenEvents always writes the instant itself, so the trigger changes
+  # none of its rows.
   def up do
     execute "ALTER TABLE domain_events.frozen_events ADD COLUMN critical_failure_at timestamptz"
 
@@ -44,7 +46,8 @@ defmodule Server.Repo.Migrations.AddCriticalFailureAtToDomainEventsFrozenEvents 
     BEGIN
       IF NEW.cause = 'critical_failure' AND NEW.critical_failure_at IS NULL THEN
         NEW.critical_failure_at :=
-          CASE WHEN TG_OP = 'INSERT' THEN NEW.frozen_at ELSE now() END;
+          CASE WHEN TG_OP = 'INSERT' THEN NEW.frozen_at
+          ELSE COALESCE(OLD.critical_failure_at, now()) END;
       END IF;
       RETURN NEW;
     END
