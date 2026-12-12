@@ -31,11 +31,13 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
   the Identity and Access context before it calls this use case, so the
   acting Person's ID is trusted to be a PersonId.
 
-  The event's status is read, and checked, before the participation
-  repository's transaction opens, and checked again inside it, under a
-  lock on the event's row: a cancel, or the event taking place, committed
-  in between refuses the confirmation as no longer open, so Going and its
-  domain events never land on an event that no longer takes it. The
+  The event's status, and the number of its date, are read, and checked,
+  before the participation repository's transaction opens, and checked
+  again inside it, under a lock on the event's row: a cancel, or the event
+  taking place, committed in between refuses the confirmation as no
+  longer open, and a reschedule as the date changed, so Going and its
+  domain events never land on an event that no longer takes it, nor on a
+  date the member never saw. The
   change is stored only from the status it was read in, Interested: of two
   changes of the same participation racing, the second stores nothing,
   and its confirmation is decided again from the participation stored,
@@ -109,7 +111,9 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
     do: {:ok, participation}
 
   defp store(participations, event, current, participation, recorded, seen) do
-    case participations.update(participation, current.status, recorded, []) do
+    case participations.update(participation, current.status, recorded,
+           seen_schedule_event_version: seen
+         ) do
       :ok ->
         {:ok, participation}
 
@@ -123,6 +127,11 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
       # The event was cancelled, or took place, since it was read.
       {:error, :no_longer_open} ->
         {:error, :no_longer_open}
+
+      # Another change set the event's date since it was read: the member
+      # never saw the date this would confirm.
+      {:error, :date_changed} ->
+        {:error, :date_changed}
     end
   end
 
