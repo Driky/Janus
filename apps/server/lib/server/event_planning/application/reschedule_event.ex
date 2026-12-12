@@ -44,11 +44,16 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
          {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id) do
-      going = going(participations, event)
+      reschedule(events, participations, event, schedule, acting_person_id)
+    end
+  end
 
-      with {:ok, rescheduled, recorded} <-
-             Event.reschedule(event, schedule, acting_person_id, going),
-           do: store(events, event, rescheduled, going, recorded, acting_person_id)
+  defp reschedule(events, participations, event, schedule, acting_person_id) do
+    going = going(participations, event)
+
+    with {:ok, rescheduled, recorded} <-
+           Event.reschedule(event, schedule, acting_person_id, going) do
+      store(events, participations, event, rescheduled, going, recorded, acting_person_id)
     end
   end
 
@@ -58,7 +63,7 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   # than the store, and ask the domain again, so a reschedule that a
   # cancel or the marking as took place overtook is refused as one made
   # after it would be. Events are never deleted, so it is found.
-  defp store(events, _read, as_it_is, going, [], acting_person_id) do
+  defp store(events, _participations, _read, as_it_is, going, [], acting_person_id) do
     with {:ok, event} <- events.fetch(as_it_is.id),
          {:ok, _rescheduled, _recorded} <-
            Event.reschedule(event, as_it_is.schedule, acting_person_id, going) do
@@ -66,8 +71,25 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
     end
   end
 
-  defp store(events, read, rescheduled, going, recorded, _acting_person_id),
-    do: events.reschedule(rescheduled, read.schedule, going, recorded)
+  defp store(events, participations, read, rescheduled, going, recorded, acting_person_id) do
+    case events.reschedule(rescheduled, read.schedule, going, recorded) do
+      {:ok, stored} ->
+        {:ok, stored}
+
+      # Another write committed between the reads above and the write:
+      # decided again from what is stored (see the moduledoc for why this
+      # ends). Events are never deleted, so it is found; a repository that
+      # answered it missing would find no event to reschedule either.
+      {:error, :changed_since_read} ->
+        case events.fetch(read.id) do
+          {:ok, event} ->
+            reschedule(events, participations, event, rescheduled.schedule, acting_person_id)
+
+          {:error, :not_found} ->
+            {:error, :not_found}
+        end
+    end
+  end
 
   # A draft the Person does not organize answers as a missing event would:
   # telling them apart would reveal it.
