@@ -401,6 +401,9 @@ defmodule Server.EventPlanning.Domain.Event do
       event.status == :cancelled ->
         {:error, :already_cancelled}
 
+      same_schedule?(event.schedule, schedule) ->
+        {:ok, event, []}
+
       true ->
         rescheduled = %EventRescheduled{
           event_id: event.id,
@@ -413,6 +416,12 @@ defmodule Server.EventPlanning.Domain.Event do
         {:ok, %{event | schedule: schedule}, [rescheduled | roster_changed(event.id, going)]}
     end
   end
+
+  # The same start, compared as instants, in the same zone, for as long.
+  defp same_schedule?(%Schedule{} = current, %Schedule{} = other),
+    do:
+      DateTime.compare(current.starts_at, other.starts_at) == :eq and
+        current.time_zone == other.time_zone and current.duration == other.duration
 
   # Nobody Going leaves the roster as it was.
   defp roster_changed(_event_id, []), do: []
