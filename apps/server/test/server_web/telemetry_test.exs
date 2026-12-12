@@ -36,7 +36,7 @@ defmodule ServerWeb.TelemetryTest do
         {[:server, :domain_events, :frozen_event, :resumed, :count], [:consumer],
          "Frozen Events that resumed, every stream message held back for them handled or dismissed"},
         {[:server, :domain_events, :frozen_event, :alert, :count], [:consumer],
-         "Frozen Events whose head failed too many automatic retries, once per frozen Event: the one to alert on"}
+         "Frozen Events whose freeze has been a critical failure for alert_after (10 minutes), once per frozen Event: the one to alert on"}
       ] do
     test "counts #{Enum.join(metric_name, ".")} by #{Enum.join(expected_tags, " and ")}" do
       metric_name = unquote(metric_name)
