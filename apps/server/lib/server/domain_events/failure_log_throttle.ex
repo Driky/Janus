@@ -119,6 +119,15 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   `:quiet` for an error it holds, again within the interval. It forgets
   the other errors of `key` whose last failure is `interval` old or
   more.
+
+  A key fails at most once per run: each due query of the run selects a
+  frozen record once, and its retry and its alert are keys of their own.
+  A second call for the same key in one run would read only the run
+  before, as the first did, and replace what the first stored for the
+  key. The first failure would count for nothing: an error new to the
+  key would be logged in full again by the second call when it is the
+  same error, or lose its entry when the second is another, so that its
+  next failure is logged in full again.
   """
   @spec failed(t(), key(), Exception.t(), DateTime.t(), pos_integer()) :: {verdict(), t()}
   def failed(
