@@ -38,6 +38,23 @@ defmodule Server.DomainEvents.FailureLogThrottleTest do
     assert [first, second, third] == [:full, :full, :quiet]
   end
 
+  # A retry or alert keeps only the errors logged within one interval, so
+  # one failing with a new error at every run does not grow the throttle
+  # without end: an error whose last line is an interval old is forgotten
+  # at the next failure, and logged in full again if it comes back.
+  test "logs in full again an error forgotten once another failed an interval after its last line" do
+    first_at = @start
+    second_at = DateTime.add(@start, @interval, :millisecond)
+    third_at = DateTime.add(second_at, 5, :second)
+    other_error = %RuntimeError{message: "the lock on the frozen record timed out"}
+
+    {_first, throttle} = one_run(FailureLogThrottle.new(), @error, first_at)
+    {_second, throttle} = one_run(throttle, other_error, second_at)
+    {third, _throttle} = one_run(throttle, @error, third_at)
+
+    assert third == :full
+  end
+
   # One failure repeating at one run after another, the runs any time
   # apart, from none to several intervals (runs held up by the database
   # away for a while), and often right at the interval's bound, which is
