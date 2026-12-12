@@ -1416,6 +1416,33 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert {log =~ expected_line, Enum.reject(expected_commands, &(log =~ &1))} == {true, []}
     end
+
+    # A lagging overlapping bot held a stream message below the one whose
+    # replays failed, which is the head now: the alert names the one that
+    # failed too, which the last error is about.
+    test "names the held stream message whose replay failed when it is not the head" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      below = record!(gathering_id)
+      failing = record!(gathering_id)
+      alert_after = 600_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, failing, gathering_id, @error)
+      :ok = fail_retries(consumer, failing, frozen, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, below, gathering_id)
+      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+
+      failed =
+        Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: failing.sequence)
+
+      expected_text =
+        "; the replay that failed was of the held stream message at position " <>
+          "#{Position.to_string(failing)} (RosterChanged, envelope ID #{failed.envelope_id})" <>
+          "; last error: #{@error}."
+
+      log = capture_log(fn -> _requested = FrozenEvents.retry_due(alert_at) end)
+
+      assert log =~ expected_text
+    end
   end
 
   describe "the outcome failed of a held stream message's replay, before alert_after" do
