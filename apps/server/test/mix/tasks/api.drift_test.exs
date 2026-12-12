@@ -116,11 +116,15 @@ defmodule Mix.Tasks.Api.DriftTest do
   # git can succeed and still write a warning, for example when core.autocrlf
   # is set and a generated file has CRLF line endings that git would turn into
   # the committed LF ones. The content matches the last commit, so the warning
-  # is not drift, and `mix api.gen` could not make it go away.
+  # is not drift, and `mix api.gen` could not make it go away: it is shown as
+  # git wrote it, through the Mix shell, as the task's other output is.
   @tag :tmp_dir
-  test "passes when git warns about a file it still finds unchanged", %{tmp_dir: tmp_dir} do
+  test "passes when git warns about a file it still finds unchanged, showing the warning", %{
+    tmp_dir: tmp_dir
+  } do
     spec_with_crlf = ~s({"openapi": "3.0.0"}\r\n)
     expected_message = "The spec and the generated clients match the last commit."
+    expected_warning = "in the working copy of '#{@spec_path}', CRLF will be replaced by LF"
     server_directory = commit_repository(tmp_dir)
     git!(tmp_dir, ["config", "core.autocrlf", "input"])
     write_file(tmp_dir, @spec_path, spec_with_crlf)
@@ -128,6 +132,8 @@ defmodule Mix.Tasks.Api.DriftTest do
     Drift.run([server_directory])
 
     assert_received {:mix_shell, :info, [^expected_message]}
+    assert_received {:mix_shell, :error, [warning]}
+    assert warning =~ expected_warning
   end
 
   # A repository whose first commit is not made yet has no HEAD to compare
