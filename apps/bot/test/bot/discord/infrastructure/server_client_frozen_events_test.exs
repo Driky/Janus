@@ -114,5 +114,53 @@ defmodule Bot.Discord.Infrastructure.ServerClientFrozenEventsTest do
 
       assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
     end
+
+    # The stream gives each call the timeout its connection carries, so a
+    # test whose server answers can wait long on a loaded machine and one
+    # whose server never answers short.
+    test "gives up after the timeout the connection carries", %{
+      bypass: bypass,
+      connection: connection
+    } do
+      no_answer_timeout_ms = 200
+      position = "742-21"
+      # An Event ID no other test names, as above.
+      gathering_id = "0193f1a2-7b3c-7def-8123-0000000046ff"
+
+      expected_line =
+        "[error] Freezing Event #{gathering_id} for consumer bot at position #{position} at " <>
+          "#{connection[:base_url]} failed: it did not answer within #{no_answer_timeout_ms} ms"
+
+      never_answer(bypass, "POST", @frozen_events_path)
+
+      {result, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          ServerClient.freeze_event(
+            "bot",
+            position,
+            gathering_id,
+            "boom",
+            Keyword.put(connection, :timeout, no_answer_timeout_ms)
+          )
+        end)
+
+      assert {result, log =~ expected_line} == {{:error, :timeout}, true}
+    end
+  end
+
+  # A server that holds the request until the test ends, so only the
+  # timeout ends the call.
+  defp never_answer(bypass, method, path) do
+    test_pid = self()
+
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, method, path, fn conn ->
+      test_ref = Process.monitor(test_pid)
+
+      receive do
+        {:DOWN, ^test_ref, :process, ^test_pid, _reason} -> conn
+      end
+    end)
   end
 end
