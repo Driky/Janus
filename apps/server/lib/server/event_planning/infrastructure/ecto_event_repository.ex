@@ -39,8 +39,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.Title
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EventRecord
-  alias Server.EventPlanning.Infrastructure.ParticipationRecord
   alias Server.EventPlanning.Infrastructure.EventVersions
+  alias Server.EventPlanning.Infrastructure.ParticipationRecord
   alias Server.Repo
 
   # An event's end in UTC, with no time zone: the expression of the index
