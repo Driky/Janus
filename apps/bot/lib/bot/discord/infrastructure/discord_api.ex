@@ -154,6 +154,14 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
             ) :: {:ok, [Message.t()]} | api_error()
 
   @doc """
+  The member `user_id` of a thread, such as a forum post (`GET
+  /channels/{thread id}/thread-members/{user id}`): the user follows the
+  thread. Discord answers Unknown Member (10007) for a user who does not.
+  """
+  @callback get_thread_member(thread_id :: pos_integer(), user_id :: pos_integer()) ::
+              {:ok, Nostrum.Struct.ThreadMember.t()} | api_error()
+
+  @doc """
   One message of a channel (`GET /channels/{channel id}/messages/{message
   id}`), such as a forum post's first message, which has the post's ID.
   """

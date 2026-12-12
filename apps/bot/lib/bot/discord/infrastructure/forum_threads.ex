@@ -264,6 +264,14 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   end
 
   @impl true
+  def member_of_post(post_id, user_id) do
+    case discord_api().get_thread_member(String.to_integer(post_id), String.to_integer(user_id)) do
+      {:ok, _member} -> {:ok, :member}
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  @impl true
   def edit_post(post_id, title, tag_ids),
     do: modify(post_id, %{name: title, applied_tags: tag_ids})
 

@@ -11,6 +11,7 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   alias Nostrum.Api.Guild
   alias Nostrum.Api.Interaction
   alias Nostrum.Api.Message
+  alias Nostrum.Api.Thread
   alias Nostrum.Cache.GuildCache
   alias Nostrum.Cache.Me
   alias Nostrum.Struct.User
@@ -81,6 +82,9 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   @impl true
   def edit_message(channel_id, message_id, changes),
     do: Message.edit(channel_id, message_id, changes)
+
+  @impl true
+  def get_thread_member(thread_id, user_id), do: Thread.member(thread_id, user_id)
 
   @impl true
   def fetch_message(channel_id, message_id), do: Message.get(channel_id, message_id)
