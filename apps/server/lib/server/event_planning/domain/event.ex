@@ -372,25 +372,45 @@ defmodule Server.EventPlanning.Domain.Event do
   records.
   """
   @spec reschedule(t(), Schedule.t(), PersonId.t(), [PersonId.t()]) ::
-          {:ok, t(), [EventRescheduled.t() | RosterChanged.t()]} | {:error, :not_an_organizer}
+          {:ok, t(), [EventRescheduled.t() | RosterChanged.t()]}
+          | {:error,
+             :not_an_organizer
+             | :not_published
+             | :not_scheduled
+             | :already_took_place
+             | :already_cancelled}
   def reschedule(
         %__MODULE__{} = event,
         %Schedule{} = schedule,
         %PersonId{} = acting_person_id,
         going
       ) do
-    if organizer?(event, acting_person_id) do
-      rescheduled = %EventRescheduled{
-        event_id: event.id,
-        person_id: acting_person_id,
-        schedule: schedule,
-        previous_schedule: event.schedule,
-        going_cleared_person_ids: going
-      }
+    cond do
+      not organizer?(event, acting_person_id) ->
+        {:error, :not_an_organizer}
 
-      {:ok, %{event | schedule: schedule}, [rescheduled | roster_changed(event.id, going)]}
-    else
-      {:error, :not_an_organizer}
+      event.status == :draft ->
+        {:error, :not_published}
+
+      event.status in [:gauging_interest, :picking_a_date] ->
+        {:error, :not_scheduled}
+
+      event.status in [:took_place, :settling_up, :done] ->
+        {:error, :already_took_place}
+
+      event.status == :cancelled ->
+        {:error, :already_cancelled}
+
+      true ->
+        rescheduled = %EventRescheduled{
+          event_id: event.id,
+          person_id: acting_person_id,
+          schedule: schedule,
+          previous_schedule: event.schedule,
+          going_cleared_person_ids: going
+        }
+
+        {:ok, %{event | schedule: schedule}, [rescheduled | roster_changed(event.id, going)]}
     end
   end
 
