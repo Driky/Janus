@@ -107,6 +107,35 @@ defmodule ServerWeb.EventControllerRescheduleTest do
     assert_operation_response(conn, @reschedule_operation_id)
   end
 
+  # Only a scheduled event has a date to move: the conflict names why
+  # not.
+  for {label, reason, detail} <- [
+        {"a draft", "not_published",
+         "The event is a draft: it gets its date by being drafted with it, and is published with it."},
+        {"a call for interest gauging interest", "not_scheduled",
+         "The event is not scheduled yet: its date is set with Set date, not moved."},
+        {"an event that took place", "already_took_place",
+         "The event already took place: its date can no longer be moved."},
+        {"a cancelled event", "already_cancelled",
+         "The event is cancelled: its date can no longer be moved."}
+      ] do
+    test "POST /api/events/:event_id/reschedule answers the 409 the API spec describes to #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      {event_id, organizer_id} = arrange!(unquote(reason), conn, discord_server_id)
+      expected_body = %{"errors" => %{"detail" => unquote(detail), "reason" => unquote(reason)}}
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{event_id}/reschedule",
+          reschedule_request(organizer_id, @new_schedule)
+        )
+
+      assert {json_response(conn, 409), rescheduled_count()} == {expected_body, 0}
+      assert_operation_response(conn, @reschedule_operation_id)
+    end
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
@@ -118,6 +147,52 @@ defmodule ServerWeb.EventControllerRescheduleTest do
   # as they state it.
   defp reschedule_request(acting_person_id, schedule),
     do: %{"acting_person_id" => acting_person_id, "schedule" => schedule}
+
+  # An event the conflict `reason` refuses to reschedule, and its
+  # organizer.
+  defp arrange!("not_published", conn, discord_server_id) do
+    drafted = draft!(conn, discord_server_id, "fixed_date")
+    {drafted["event_id"], hd(drafted["organizer_ids"])}
+  end
+
+  defp arrange!("not_scheduled", conn, discord_server_id) do
+    drafted = draft!(conn, discord_server_id, "call_for_interest")
+    [organizer_id] = drafted["organizer_ids"]
+
+    conn
+    |> post_json(~p"/api/events/#{drafted["event_id"]}/publish", %{
+      "acting_person_id" => organizer_id
+    })
+    |> json_response(200)
+
+    {drafted["event_id"], organizer_id}
+  end
+
+  # The scheduler marks a scheduled event once its end passed; the test
+  # stores the status directly, as setting the date's tests do.
+  defp arrange!("already_took_place", conn, discord_server_id) do
+    {event_id, organizer_id} = scheduled!(conn, discord_server_id)
+
+    {1, nil} =
+      Server.Repo.update_all(
+        from(event in Server.EventPlanning.Infrastructure.EventRecord,
+          where: event.id == ^event_id
+        ),
+        set: [status: :took_place]
+      )
+
+    {event_id, organizer_id}
+  end
+
+  defp arrange!("already_cancelled", conn, discord_server_id) do
+    {event_id, organizer_id} = scheduled!(conn, discord_server_id)
+
+    conn
+    |> post_json(~p"/api/events/#{event_id}/cancel", %{"acting_person_id" => organizer_id})
+    |> json_response(200)
+
+    {event_id, organizer_id}
+  end
 
   # A fixed date by a newly registered Person in the Discord server,
   # published: it is scheduled. Its ID and its organizer.
