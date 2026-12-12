@@ -1,7 +1,9 @@
 defmodule Bot.Discord.Domain.DeclineReplyTest do
   use ExUnit.Case, async: true
 
+  alias Bot.Discord.Domain.AttendanceReply
   alias Bot.Discord.Domain.DeclineReply
+  alias Bot.Discord.Domain.EventSchedule
 
   # A participant who declined comes back the way anyone joins, with
   # Interested, which the card offers beside Can't make it.
@@ -44,5 +46,20 @@ defmodule Bot.Discord.Domain.DeclineReplyTest do
       "Janus could not record that you can't make it. Ask whoever runs the bot to check its log."
 
     assert DeclineReply.not_recorded() == expected
+  end
+
+  # Both answers a request or a status card offers are refused alike once
+  # the date changed since it was drawn, and the reply sends the member
+  # back to both buttons: one wording for either click.
+  test "says the date changed as a Going drawn for another date is told" do
+    schedule = %EventSchedule{
+      starts_at: ~U[2026-12-19 18:00:00Z],
+      ends_at: ~U[2026-12-19 21:00:00Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 180,
+      tentative: false
+    }
+
+    assert DeclineReply.date_changed(schedule) == AttendanceReply.date_changed(schedule)
   end
 end
