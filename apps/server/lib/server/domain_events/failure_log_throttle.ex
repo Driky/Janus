@@ -134,20 +134,23 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   # Another error than the one failing now is forgotten once its last
   # line is an interval old or more, so a key holds at most the errors
   # logged within one interval.
-  defp forgotten?(entry, now, interval), do: not before_due?(entry, now, interval)
+  defp forgotten?(entry, now, interval), do: interval_past?(entry, now, interval)
 
-  defp before_due?(entry, now, interval),
-    do: DateTime.compare(now, DateTime.add(entry.last_logged_at, interval, :millisecond)) == :lt
+  # At or after the interval past the last line, the bound inclusive.
+  defp interval_past?(entry, now, interval),
+    do: DateTime.compare(now, DateTime.add(entry.last_logged_at, interval, :millisecond)) != :lt
 
-  # The bound is inclusive: a failure right at the interval past the last
-  # line is logged.
+  # A short line is due at the interval past the last line, the bound
+  # inclusive, or at a now before the last line: the wall clock stepped
+  # back, and waiting for the interval would hold the line back for the
+  # step on top of it.
   defp repeated(entry, now, interval) do
     entry = %{entry | failures_since: entry.failures_since + 1}
 
-    if before_due?(entry, now, interval) do
-      {:quiet, entry}
-    else
+    if DateTime.before?(now, entry.last_logged_at) or interval_past?(entry, now, interval) do
       {{:repeated, entry.logged_in_full_at, entry.failures_since}, %{entry | last_logged_at: now}}
+    else
+      {:quiet, entry}
     end
   end
 
