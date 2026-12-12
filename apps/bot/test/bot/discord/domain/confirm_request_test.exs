@@ -58,6 +58,26 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
              expected
   end
 
+  # The request asks only while its domain event set the event's date, so
+  # that domain event's Event version is the number of the date: a click
+  # on Going or Can't make it of a request posted before the date moved
+  # again records nothing for a date the member never saw.
+  test "draws its Going and Can't make it for the date its domain event set, numbered by that domain event's Event version" do
+    user_ids = ["80351110224678913"]
+    {:ok, going} = ButtonId.new("confirm_attendance", @event_id, @event_version)
+    {:ok, cant_make_it} = ButtonId.new("decline_participation", @event_id, @event_version)
+
+    expected_buttons = [
+      %{label: "Going", button_id: going},
+      %{label: "Can't make it", button_id: cant_make_it}
+    ]
+
+    [message] =
+      ConfirmRequest.messages(:rescheduled, @event_id, @schedule, @event_version, user_ids)
+
+    assert message.buttons == expected_buttons
+  end
+
   # After a reschedule, everyone Interested, those whose Going it
   # cleared included, is asked again: the request says the date changed
   # and gives the new one, with the same buttons and the marker of the
