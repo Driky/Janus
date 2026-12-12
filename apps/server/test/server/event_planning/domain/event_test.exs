@@ -38,6 +38,9 @@ defmodule Server.EventPlanning.Domain.EventTest do
   @forum_channel_id ChannelId.new!("1578694137836732401")
   @seconds_in_a_day 86_400
   @seconds_in_two_minutes 120
+  # How long an event stays Took place before it is archived.
+  @archiving_delay :timer.hours(48)
+  @took_place_at ~U[2027-06-12 19:00:01Z]
   # What the property's model knows of a fresh draft.
   @drafted_model %{
     published?: false,
@@ -833,6 +836,22 @@ defmodule Server.EventPlanning.Domain.EventTest do
     took_place = %{event | status: :took_place}
 
     {:ok, archived, recorded} = Event.archive(took_place)
+
+    assert {archived.status, recorded} == expected
+  end
+
+  # The archiving delay, counted from the instant the event was marked,
+  # leaves room for remaining expenses: once it has passed, the event is
+  # archived, Done.
+  test "archives an event that took place once its archiving delay has passed, recording EventArchived" do
+    expected = {:done, [%EventArchived{event_id: @event_id}]}
+    {event, _event_drafted} = draft()
+    took_place = %{event | status: :took_place, took_place_at: @took_place_at}
+
+    now =
+      @took_place_at |> DateTime.add(@archiving_delay, :millisecond) |> DateTime.add(1, :second)
+
+    {:ok, archived, recorded} = Event.archive(took_place, now, @archiving_delay)
 
     assert {archived.status, recorded} == expected
   end
