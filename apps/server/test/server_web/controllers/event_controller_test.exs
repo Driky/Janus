@@ -711,6 +711,21 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # The date people confirm Going for is the one a fixed date's publishing
+  # fixed, its EventPublished the event's second domain event: the bot
+  # asks to confirm only for the domain event that set it, and its
+  # buttons carry it.
+  test "GET /api/events/:event_id gives the Event version of the domain event that set the date people confirm for, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    expected_schedule_event_version = 2
+    published = publish!(conn, discord_server_id)
+
+    conn = get(conn, ~p"/api/events/#{published["event_id"]}")
+
+    assert json_response(conn, 200)["schedule_event_version"] == expected_schedule_event_version
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   test "GET /api/events/:event_id gives the mode the event was drafted in, as the API spec describes",
        %{conn: conn, discord_server_id: discord_server_id} do
     expected_mode = "fixed_date"
