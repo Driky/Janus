@@ -39,7 +39,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   server is asked to retry the Event now (the server port's
   `retry_frozen_event/1`), so the stream messages it holds back for the
   Event, such as the roster changes that move the post's counts, need
-  not wait for the next scheduled retry, up to 10 minutes. The server does
+  not wait for the next scheduled retry, up to 10 minutes by default (the
+  server's `max_retry_delay`). The server does
   nothing when the Event is not frozen any more or a retry of it is in
   flight. A failed call is logged by the server client and changes
   nothing for the organizer: the server retries on its schedule all the

@@ -119,7 +119,7 @@ defmodule ServerWeb.Telemetry do
       counter("server.domain_events.frozen_event.alert.count",
         tags: [:consumer],
         description:
-          "Frozen Events whose freeze has been a critical failure for alert_after (10 minutes), once per frozen Event: the one to alert on"
+          "Frozen Events whose freeze has been a critical failure for alert_after (10 minutes by default), once per frozen Event: the one to alert on"
       ),
       sum("server.domain_events.retention.deleted.count",
         description: "Outbox rows the retention deleted, past the window and every checkpoint"
