@@ -22,6 +22,22 @@ defmodule Server.DomainEvents.FailureLogThrottleTest do
     assert verdict == :full
   end
 
+  # A failure that alternates between two errors (a lock wait timing out
+  # between runs where a constraint refuses the write) logs each of them
+  # in full once, not at every run.
+  test "logs each of two errors alternating within the interval in full once, then nothing" do
+    first_at = @start
+    second_at = DateTime.add(@start, 5, :second)
+    third_at = DateTime.add(@start, 10, :second)
+    other_error = %RuntimeError{message: "the lock on the frozen record timed out"}
+
+    {first, throttle} = one_run(FailureLogThrottle.new(), @error, first_at)
+    {second, throttle} = one_run(throttle, other_error, second_at)
+    {third, _throttle} = one_run(throttle, @error, third_at)
+
+    assert [first, second, third] == [:full, :full, :quiet]
+  end
+
   # One failure repeating at one run after another, the runs any time
   # apart, from none to several intervals (runs held up by the database
   # away for a while), and often right at the interval's bound, which is
