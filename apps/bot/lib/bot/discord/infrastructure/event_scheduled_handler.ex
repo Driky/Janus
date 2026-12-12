@@ -52,6 +52,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
   @impl true
   def handle_event(%EventScheduled{data: %{event_id: event_id, schedule: schedule}} = scheduled) do
     request = %{
+      why: :date_set,
       event_id: event_id,
       event_version: scheduled.event_version,
       schedule: %{

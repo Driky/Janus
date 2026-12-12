@@ -133,10 +133,13 @@ defmodule Bot.Discord.Application.AskToConfirm do
         }
 
   @typedoc """
-  The `EventScheduled` the request is for: the event, the Event version
-  the domain event produced, and the schedule it set.
+  The domain event the request is for: why it asks
+  (`t:Bot.Discord.Domain.ConfirmRequest.why/0`, the date set by an
+  `EventScheduled`), the event, the Event version the domain event
+  produced, and the schedule it set.
   """
   @type request :: %{
+          why: ConfirmRequest.why(),
           event_id: String.t(),
           event_version: pos_integer(),
           schedule: %{
@@ -319,7 +322,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp post(ports, event, request, user_ids, asked_as) do
     messages =
       ConfirmRequest.messages(
-        :date_set,
+        request.why,
         event.event_id,
         event.schedule,
         request.event_version,

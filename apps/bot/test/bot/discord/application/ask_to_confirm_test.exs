@@ -620,6 +620,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
+      why: :date_set,
       event_id: @event_id,
       event_version: @event_version,
       schedule: %{
