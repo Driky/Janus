@@ -777,12 +777,14 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   `{:error, :stale_replay}`, and changes nothing, so it never settles the
   newer one; any other is `{:error, :not_replaying}`, as is a position
   with no parked stream message. Options: `:pubsub`, as `replay/4` takes
-  it, to wake the streams for what follows.
+  it, to wake the streams for what follows, and `:now`, the instant of the
+  outcome, from which the next retry and the alert's clock count (the
+  current instant by default).
   """
   @spec report_replay(String.t(), Position.t(), pos_integer(), replay_outcome(), keyword()) ::
           :ok | {:error, :stale_replay | :not_replaying}
   def report_replay(consumer, %Position{} = position, replay, outcome, options \\ []) do
-    now = DateTime.utc_now()
+    now = Keyword.get_lazy(options, :now, &DateTime.utc_now/0)
 
     case transact_unchanged(fn -> settle_replay(consumer, position, replay, outcome, now) end) do
       {:ok, followup} ->
