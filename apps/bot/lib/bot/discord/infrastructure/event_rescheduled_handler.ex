@@ -32,4 +32,6 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandler do
       }
     })
   end
+
+  def handle_event(_domain_event), do: :ok
 end
