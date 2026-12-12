@@ -157,6 +157,34 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
              {{:ok, %{crashes: park_after_crashes, parked: true}}, :frozen}
   end
 
+  # Two server nodes run the retry job at once: the one that found the
+  # Event due before the other alerted it locks its frozen record, finds
+  # it alerted, and alerts nothing more.
+  test "two retry jobs at once alert the Janus admin once" do
+    alert_event = [:server, :domain_events, :frozen_event, :alert]
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    consumer = "consumer_#{System.unique_integer([:positive])}"
+    gathering_id = Ecto.UUID.generate()
+    on_exit(fn -> delete_stored(consumer, gathering_id) end)
+    alert_after = 600_000
+    {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+    alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+
+    first =
+      Task.async(fn ->
+        pause_once_after(~r/"frozen_events".*"critical_failure_at"(?!.*FOR UPDATE)/s)
+        FrozenEvents.retry_due(alert_at)
+      end)
+
+    assert_receive {:locked, first_pid}, 5_000
+    _requested = FrozenEvents.retry_due(alert_at)
+    send(first_pid, :go)
+    _requested = Task.await(first)
+
+    assert alerts(telemetry_ref, consumer) == 1
+  end
+
   # A frozen Event whose head's retry is replaying, the replay number 1:
   # its outcome handled is the last, with nothing else held back.
   defp frozen! do
@@ -167,6 +195,17 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
     {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
     1 = FrozenEvents.retry_due(frozen.next_retry_at)
     %{consumer: consumer, gathering_id: gathering_id, head: head, frozen: frozen}
+  end
+
+  # How many alerts the test received for `consumer`.
+  defp alerts(telemetry_ref, consumer, count \\ 0) do
+    receive do
+      {[:server, :domain_events, :frozen_event, :alert], ^telemetry_ref, _measurements,
+       %{consumer: ^consumer}} ->
+        alerts(telemetry_ref, consumer, count + 1)
+    after
+      0 -> count
+    end
   end
 
   # Once the calling process locked a frozen record, it tells the test and
