@@ -15,6 +15,8 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
   @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
+  # How often a failure that repeats is logged again, by default.
+  @log_interval :timer.minutes(10)
 
   describe "retry_due/2" do
     # The failure that is skipped is logged, naming the frozen record, its
@@ -55,6 +57,32 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       log = capture_log(fn -> FrozenEvents.retry_due(second_run_at, throttle, []) end)
 
       refute log =~ named
+    end
+
+    # One short line per interval says the failure persists, for an
+    # operator filtering on errors, without burying the alert; the module
+    # leads to the full log, which has the message and the stack trace.
+    test "logs one short line without a stack trace once the same failure repeats for the interval" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = fail_write!(frozen, "raise_exception", "NEW.alerted_at IS NULL")
+      first_run_at = frozen.next_retry_at
+      second_run_at = DateTime.add(first_run_at, 5, :second)
+      third_run_at = DateTime.add(first_run_at, @log_interval, :millisecond)
+
+      expected_line =
+        "[error] the retry of the frozen record #{frozen.id} of Event #{gathering_id} for " <>
+          "consumer #{consumer} still fails, with the same Postgrex.Error as logged in full at " <>
+          "#{DateTime.to_iso8601(first_run_at)}: 2 failures since\n"
+
+      {_requested, throttle} = FrozenEvents.retry_due(first_run_at, FailureLogThrottle.new(), [])
+      {_requested, throttle} = FrozenEvents.retry_due(second_run_at, throttle, [])
+      log = capture_log(fn -> FrozenEvents.retry_due(third_run_at, throttle, []) end)
+
+      assert log =~ expected_line
+      refute log =~ "the write of the frozen record failed"
+      refute log =~ "(ecto_sql"
     end
   end
 
