@@ -17,6 +17,9 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
   @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
   # How often a failure that repeats is logged again, by default.
   @log_interval :timer.minutes(10)
+  # A trigger condition that fails the writes of a retry, at any time, and
+  # lets the alert's write through: only the alert sets alerted_at.
+  @retry_writes "NEW.alerted_at IS NOT DISTINCT FROM OLD.alerted_at"
 
   describe "retry_due/2" do
     # The failure that is skipped is logged, naming the frozen record, its
@@ -66,7 +69,7 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
-      :ok = fail_write!(frozen, "raise_exception", "NEW.alerted_at IS NULL")
+      :ok = fail_write!(frozen, "raise_exception", @retry_writes)
       first_run_at = frozen.next_retry_at
       second_run_at = DateTime.add(first_run_at, 5, :second)
       third_run_at = DateTime.add(first_run_at, @log_interval, :millisecond)
@@ -83,6 +86,30 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       assert log =~ expected_line
       refute log =~ "the write of the frozen record failed"
       refute log =~ "(ecto_sql"
+    end
+
+    # The count runs from the full log, which has the message: a short
+    # line in between does not restart it.
+    test "counts the failures since the full log across the short lines" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = fail_write!(frozen, "raise_exception", @retry_writes)
+      first_run_at = frozen.next_retry_at
+      first_short_at = DateTime.add(first_run_at, @log_interval, :millisecond)
+      quiet_run_at = DateTime.add(first_short_at, 5, :second)
+      second_short_at = DateTime.add(first_short_at, @log_interval, :millisecond)
+
+      expected_line =
+        "still fails, with the same Postgrex.Error as logged in full at " <>
+          "#{DateTime.to_iso8601(first_run_at)}: 3 failures since\n"
+
+      {_requested, throttle} = FrozenEvents.retry_due(first_run_at, FailureLogThrottle.new(), [])
+      {_requested, throttle} = FrozenEvents.retry_due(first_short_at, throttle, [])
+      {_requested, throttle} = FrozenEvents.retry_due(quiet_run_at, throttle, [])
+      log = capture_log(fn -> FrozenEvents.retry_due(second_short_at, throttle, []) end)
+
+      assert log =~ expected_line
     end
   end
 
