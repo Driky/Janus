@@ -6,6 +6,9 @@ defmodule Bot.Discord.Domain.DeclineReply do
   withdrew included.
   """
 
+  alias Bot.Discord.Domain.AttendanceReply
+  alias Bot.Discord.Domain.EventSchedule
+
   @doc """
   What a member whose decline the server recorded is told, privately:
   they are Declined, and come back the way anyone joins, with Interested.
@@ -73,4 +76,14 @@ defmodule Bot.Discord.Domain.DeclineReply do
   def not_recorded,
     do:
       "Janus could not record that you can't make it. Ask whoever runs the bot to check its log."
+
+  @doc """
+  What a member is told, privately, when the Can't make it they clicked
+  was drawn for a date the event no longer has: the reply to a Going
+  drawn for another date, word for word
+  (`Bot.Discord.Domain.AttendanceReply.date_changed/1`), since it sends
+  them back to both buttons.
+  """
+  @spec date_changed(EventSchedule.t() | nil) :: String.t()
+  defdelegate date_changed(schedule), to: AttendanceReply
 end
