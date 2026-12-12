@@ -914,8 +914,9 @@ defmodule Server.DomainEvents.FrozenEvents do
     )
   end
 
-  # The critical handler's error of a freeze no replay failed after.
-  defp head_error(nil), do: nil
+  # The critical handler's error of a freeze no replay failed after, or
+  # none, for a frozen record left with no open held stream message.
+  defp head_error(nil), do: "none recorded"
   defp head_error(%ParkedStreamMessageRow{error: error}), do: error
 
   defp alert_commands(consumer, nil) do
