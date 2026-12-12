@@ -1348,14 +1348,16 @@ defmodule Server.DomainEvents.FrozenEvents do
   defp request_next_replay(next, now) do
     case ParkedStreamMessages.request_held_replay(next, @resume, now) do
       {:ok, _replaying} -> {nil, :next_requested}
-      {:error, _refusal} -> {DateTime.add(now, setting(:first_retry_delay), :millisecond), :none}
+      {:error, _refusal} -> {DateTime.add(now, retry_delay(0), :millisecond), :none}
     end
   end
 
   # The first delay, doubled for each automatic retry of the head so far,
-  # at most the cap: 30 s, 1 min, 2 min, 4 min... up to an hour, for as
-  # long as the Event stays frozen. The doublings stop once past the cap,
-  # so a long freeze does not compute ever larger powers of two.
+  # at most the cap: 30 s, 1, 2, 4 and 8 minutes, then 10 minutes, for as
+  # long as the Event stays frozen. Every delay to a next retry is one of
+  # these, the first included, so none is ever longer than the cap. The
+  # doublings stop once past the cap, so a long freeze does not compute
+  # ever larger powers of two.
   defp retry_delay(retries) do
     first = setting(:first_retry_delay)
     cap = setting(:max_retry_delay)
@@ -1481,7 +1483,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   defp found(@out_of_order, now), do: [set: [updated_at: now]]
 
   defp first_retry_at(@critical_failure, now),
-    do: DateTime.add(now, setting(:first_retry_delay), :millisecond)
+    do: DateTime.add(now, retry_delay(0), :millisecond)
 
   defp first_retry_at(@out_of_order, now), do: now
 
