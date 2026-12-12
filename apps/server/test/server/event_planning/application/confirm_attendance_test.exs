@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
   alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
@@ -130,6 +131,20 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
     end
   end
 
+  # A Going button drawn for the date publishing fixed, clicked once the
+  # event was rescheduled: the member never saw the new date, so nothing
+  # is recorded for it.
+  test "refuses Going from a button drawn for a date the event no longer has as date changed, recording no AttendanceConfirmed" do
+    event_id = publish!()
+    declare!(event_id, @person_id)
+    published_version = 2
+    reschedule!(event_id)
+
+    result = confirm(event_id, @person_id, published_version)
+
+    assert {result, confirmed()} == {{:error, :date_changed}, []}
+  end
+
   # The event is read, open, before the participation repository's
   # transaction opens; a cancel committed in between is caught by the
   # write, which checks the status again under a lock on the event's row.
@@ -204,6 +219,33 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
       event_id: event_id,
       acting_person_id: person_id
     })
+  end
+
+  defp confirm(event_id, person_id, expected_schedule_event_version) do
+    ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id,
+      expected_schedule_event_version: expected_schedule_event_version
+    })
+  end
+
+  # The organizer moves the event a week later.
+  defp reschedule!(event_id) do
+    {:ok, _rescheduled} =
+      RescheduleEvent.run(
+        EctoEventRepository,
+        EctoParticipationRepository,
+        %{
+          event_id: event_id,
+          acting_person_id: @organizer_id,
+          schedule: %{
+            starts_at_local: "2027-06-19T18:00",
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          }
+        },
+        @now
+      )
   end
 
   # A confirmation whose write is preceded by the competing write given to
