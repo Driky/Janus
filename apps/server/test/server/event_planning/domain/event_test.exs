@@ -856,6 +856,26 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert {archived.status, recorded} == expected
   end
 
+  # Until its archiving delay has passed, remaining expenses may still be
+  # recorded on an event that took place. A delay ending at the current
+  # instant has not passed, as an end at it has not.
+  for {label, seconds_from_due} <- [
+        {"before its archiving delay has passed", -1},
+        {"as its archiving delay ends", 0}
+      ] do
+    test "refuses to archive an event that took place #{label}, recording nothing" do
+      {event, _event_drafted} = draft()
+      took_place = %{event | status: :took_place, took_place_at: @took_place_at}
+
+      now =
+        @took_place_at
+        |> DateTime.add(@archiving_delay, :millisecond)
+        |> DateTime.add(unquote(seconds_from_due), :second)
+
+      assert Event.archive(took_place, now, @archiving_delay) == {:error, :not_due}
+    end
+  end
+
   # Archiving runs again after a crash, a replay or a second server, so
   # an event archived already is answered as it is.
   test "answers the archiving of an event done already with the event as it is, recording nothing" do
