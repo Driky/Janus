@@ -1477,8 +1477,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       _requested = FrozenEvents.retry_due(just_before)
       alerted_before = Repo.get!(FrozenEventRow, frozen.id).alerted_at
       _requested = FrozenEvents.retry_due(alert_at)
-      :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, @error})
-      :ok = fail_retries(consumer, head, frozen, 3, 6)
+      :ok = fail_retries(consumer, head, frozen, 4, 5)
 
       assert {alerted_before, Repo.get!(FrozenEventRow, frozen.id).alerted_at,
               length(alerts(telemetry_ref, consumer))} == {nil, alert_at, 1}
@@ -1493,7 +1492,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       head = record!(gathering_id)
       alert_after = 600_000
       {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
-      :ok = fail_retries_asked_for(consumer, gathering_id, head, 3)
+      :ok = fail_retries_asked_for(consumer, gathering_id, head, 3, frozen.frozen_at)
       alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
       just_before = DateTime.add(alert_at, -1, :microsecond)
 
@@ -1665,8 +1664,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   end
 
   describe "the outcome failed of a held stream message's replay, before alert_after" do
-    # The retries at 30 seconds, 1, 2 and 4 minutes, the fifth 7.5 minutes
-    # in, all failed: a failure that passes within minutes alerts nobody,
+    # The retries 30 seconds, 1.5, 3.5 and 7.5 minutes after the freeze
+    # all failed: a failure that passes within minutes alerts nobody,
     # however many retries it took.
     test "alerts nobody, however many retries failed" do
       telemetry_ref = attach_alerts()
@@ -1675,7 +1674,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       head = record!(gathering_id)
       {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
 
-      :ok = fail_retries(consumer, head, frozen, 5)
+      :ok = fail_retries(consumer, head, frozen, 4)
 
       assert {alerts(telemetry_ref, consumer), Repo.get!(FrozenEventRow, frozen.id).alerted_at} ==
                {[], nil}
@@ -1951,25 +1950,31 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   end
 
   # Asks for `count` retries of the head at `head` of `frozen`, each due
-  # when asked, and reports each failed.
+  # when asked, and reports each failed at the instant it was asked for,
+  # so the retries follow the schedule from the freeze.
   defp fail_retries(consumer, head, frozen, count, first_replay \\ 1) do
     for replay <- first_replay..(first_replay + count - 1) do
       due_at = Repo.get!(FrozenEventRow, frozen.id).next_retry_at
       1 = FrozenEvents.retry_due(due_at)
-      :ok = ParkedStreamMessages.report_replay(consumer, head, replay, {:failed, @error})
+
+      :ok =
+        ParkedStreamMessages.report_replay(consumer, head, replay, {:failed, @error}, now: due_at)
     end
 
     :ok
   end
 
   # Asks for `count` retries of the head at `head` now, as an organizer's
-  # Refresh does, each replayed at once and reported failed.
-  defp fail_retries_asked_for(consumer, gathering_id, head, count) do
+  # Refresh does, a minute apart from `first_asked_at` on, each replayed
+  # at once and reported failed at the instant it was asked for.
+  defp fail_retries_asked_for(consumer, gathering_id, head, count, first_asked_at) do
     for replay <- 1..count do
-      now = DateTime.utc_now()
+      now = DateTime.add(first_asked_at, replay - 1, :minute)
       {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
       1 = FrozenEvents.retry_due(now)
-      :ok = ParkedStreamMessages.report_replay(consumer, head, replay, {:failed, @error})
+
+      :ok =
+        ParkedStreamMessages.report_replay(consumer, head, replay, {:failed, @error}, now: now)
     end
 
     :ok
