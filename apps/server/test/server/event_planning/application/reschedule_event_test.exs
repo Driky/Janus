@@ -165,6 +165,39 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
              {{:ok, stored}, [{@going_id, :going}], []}
   end
 
+  # The same moment stated in another zone (18:00 in Berlin is 18:00 in
+  # Paris on June 12, 2027): the zone is stored and the change recorded
+  # with the schedule it replaced, but those Going confirmed for that
+  # moment, so they stay Going and the roster does not change.
+  test "stores a reschedule to another time zone alone, at the same instant for as long, keeping those Going" do
+    event = scheduled!()
+    event_id = event.id.value
+    interested!(event_id, [@going_id])
+    going!(event_id, [@going_id])
+
+    same_moment_in_berlin = %{
+      starts_at_local: "2027-06-12T18:00",
+      time_zone: "Europe/Berlin",
+      duration_minutes: 180
+    }
+
+    expected_recorded = [
+      {"EventRescheduled",
+       %{
+         "event_id" => event_id,
+         "person_id" => @organizer_id,
+         "schedule" => %{@drafted_schedule | "time_zone" => "Europe/Berlin"},
+         "previous_schedule" => @drafted_schedule,
+         "going_cleared_person_ids" => []
+       }}
+    ]
+
+    {:ok, rescheduled} = reschedule(event_id, @organizer_id, same_moment_in_berlin)
+
+    assert {rescheduled.schedule.time_zone.name, roster(event), last_recorded(event_id, 1)} ==
+             {"Europe/Berlin", [{@going_id, :going}], expected_recorded}
+  end
+
   # A cancel commits between this reschedule's read of the event, still
   # scheduled, and its write, which the repository then refuses: the
   # event read again is refused as a reschedule made after it would be,
