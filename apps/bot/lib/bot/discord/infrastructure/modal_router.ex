@@ -24,6 +24,7 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.ModalHandler
+  alias Bot.Discord.Infrastructure.RescheduleSubmission
   alias Bot.Discord.Infrastructure.SetDateSubmission
   alias Bot.Discord.Infrastructure.SetPlaceSubmission
   alias Nostrum.Struct.Interaction
@@ -41,7 +42,8 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
     DraftEventForm.draft_again_action(:fixed_date) => {DraftEventSubmission, :event},
     DraftEventForm.draft_again_action(:call_for_interest) => {DraftEventSubmission, :event},
     PlaceForm.action() => {SetPlaceSubmission, :event},
-    DateForm.action() => {SetDateSubmission, :event}
+    DateForm.action() => {SetDateSubmission, :event},
+    DateForm.reschedule_action() => {RescheduleSubmission, :event}
   }
 
   # Every handler is a ModalHandler, checked once every module is

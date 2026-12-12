@@ -59,7 +59,7 @@ defmodule Bot.Discord.Infrastructure.RescheduleSubmissionTest do
 
     assert_received {:acknowledged, %{type: 6}}
     assert_received {:edited, %{embeds: [%{fields: [when_field | _more]}]}}
-    assert {when_field.value =~ "2027-07-03 19:30", ended} == {true, :done}
+    assert {when_field.value =~ "Sat 3 Jul 2027, 19:30", ended} == {true, :done}
   end
 
   # A scheduled event at its new date.
