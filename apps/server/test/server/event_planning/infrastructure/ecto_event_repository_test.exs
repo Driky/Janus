@@ -676,6 +676,27 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert Enum.map(read, fn {:ok, event} -> {:ok, event.id} end) == expected_read
   end
 
+  # A run reads a batch at a time, each from where the one before
+  # stopped, so an event it left took place, its archiving failed, is not
+  # read again in the same run.
+  test "reads on past the cursor of the events due for archiving read before" do
+    archiving_delay = :timer.hours(48)
+    limit = 1
+    now = ~U[2027-06-20 12:00:00Z]
+    due_now = DateTime.add(now, -archiving_delay, :millisecond)
+    _first = took_place!(Uniq.UUID.uuid7(), DateTime.add(due_now, -2, :second))
+    second = took_place!(Uniq.UUID.uuid7(), DateTime.add(due_now, -1, :second))
+
+    {_first_read, cursor} =
+      EctoEventRepository.due_for_archiving(now, archiving_delay, nil, limit)
+
+    expected_read = [{:ok, second.id}]
+
+    {read, _cursor} = EctoEventRepository.due_for_archiving(now, archiving_delay, cursor, limit)
+
+    assert Enum.map(read, fn {:ok, event} -> {:ok, event.id} end) == expected_read
+  end
+
   # The ends are computed in UTC with no time zone: the wall time of an
   # instant in another zone would move the cutoff by its offset.
   test "refuses to read the ended scheduled events at an instant outside UTC" do
