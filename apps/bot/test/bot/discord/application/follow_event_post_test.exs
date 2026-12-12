@@ -35,6 +35,9 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
       {:ok, %PersonalEventView{event: event(%{}), participation_status: "interested", roster: []}}
     end)
 
+    # Not a member of the post's thread yet, so the follow edits it.
+    stub(Bot.ForumPostsMock, :member_of_post, fn _post_id, _user_id -> {:ok, :not_member} end)
+
     :ok
   end
 

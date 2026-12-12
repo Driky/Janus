@@ -51,6 +51,7 @@ defmodule Bot.Discord.Infrastructure.FollowLog do
   end
 
   defp log_outcome(_event_id, _person_id, _answer, :followed), do: :ok
+  defp log_outcome(_event_id, _person_id, _answer, :follows_already), do: :ok
 
   # Nobody can follow a post a moderator deleted, now or on a retry, so
   # the event is not frozen over it.

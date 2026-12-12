@@ -41,7 +41,15 @@ defmodule Bot.Discord.Application.FollowEventPost do
      `Bot.Discord.Application.DrawEventPost` first, as every handler for
      an event makes sure its post exists, then the follow runs again; an
      event that still names no post then fails it (`:post_not_recorded`).
-  5. The mention: a post Discord closed for quiet is not read first to
+  5. A Person already a member of the post's thread follows it: the
+     edits would change nothing, so none is made (`:follows_already`),
+     which spares the post's edits a burst of Going clicks on a confirm
+     request would spend. It takes one read of the thread's member
+     (`c:Bot.Discord.Application.ForumPosts.member_of_post/2`), on another
+     of Discord's rate limits than the post's edits; a read that fails, or
+     says they are not a member, goes on to the edits, the read being an
+     economy, not a check the follow relies on.
+  6. The mention: a post Discord closed for quiet is not read first to
      find it closed: Discord refuses the edit of a message in a closed
      post (`:post_closed`), and on that refusal the post is reopened, its
      lock left as a moderator set it, and the mention edited once more; a
@@ -49,11 +57,11 @@ defmodule Bot.Discord.Application.FollowEventPost do
      A post or status card a moderator deleted is reported, not failed:
      the reference is first writer wins, so no other post can be
      recorded, and nobody can follow this one, now or on a retry.
-  6. The mention edited away. The Person follows already, so a refusal
+  7. The mention edited away. The Person follows already, so a refusal
      here does not fail the follow: the redraw of the card that the
      `RosterChanged` recorded after `InterestDeclared` asks for sends an
      empty text, which clears the mention. The caller logs what was left.
-  7. The follow may have read the event before it was cancelled: the post
+  8. The follow may have read the event before it was cancelled: the post
      it reopened may be the one the cancel's run closed and locked, and
      its edits of the open post may land after the cancel's run drew it
      and before that run closes it. So once the edits are done, whatever
@@ -118,7 +126,9 @@ defmodule Bot.Discord.Application.FollowEventPost do
   a server that also reads the Person's Discord account and their
   participation status (`Bot.Discord.Application.FollowServer`), and
   posts that also edit a first message's text alone
-  (`c:Bot.Discord.Application.ForumPosts.edit_first_message_text/2`); and
+  (`c:Bot.Discord.Application.ForumPosts.edit_first_message_text/2`) and
+  tell whether a user is a member of a post's thread
+  (`c:Bot.Discord.Application.ForumPosts.member_of_post/2`); and
   `drawn`, which gets how each drawing of the post the follow runs ended,
   for the caller to log what only the log can say (duplicates left, a
   sweep stopped, a post gone), as it logs any drawing's.
@@ -134,7 +144,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
         }
 
   @typedoc """
-  How a follow ended: the Person follows the post; or follows it, but
+  How a follow ended: the Person follows the post; or followed it
+  already, a member of its thread, so nothing was edited; or follows it, but
   the mention was left on the status card of the post named, since
   Discord refused to edit it away, with why; the post recorded is gone
   from Discord (a moderator deleted it, or its status card), so nobody
@@ -146,6 +157,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   """
   @type outcome ::
           :followed
+          | :follows_already
           | {:mention_left, post_id :: String.t(), reason :: term()}
           | {:post_gone, post_id :: String.t()}
           | :not_published
@@ -307,6 +319,15 @@ defmodule Bot.Discord.Application.FollowEventPost do
          %Event{forum_post: %EventForumPost{post_id: post_id}} = event,
          discord_user_id
        ) do
+    case posts.member_of_post(post_id, discord_user_id) do
+      # Nothing is edited, so no post is reopened: no cancel since can
+      # need its post closed again.
+      {:ok, :member} -> {:ok, :follows_already}
+      _not_member_or_unknown -> mention_and_clear(ports, event, post_id, discord_user_id)
+    end
+  end
+
+  defp mention_and_clear(%{posts: posts} = ports, event, post_id, discord_user_id) do
     case mentioned(posts, post_id, Following.mention(discord_user_id)) do
       {:ok, _reopened?} ->
         followed =

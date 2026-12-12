@@ -107,6 +107,13 @@ defmodule Bot.Discord.Application.ForumPosts do
               :ok | {:error, ForumSetup.refusal()}
 
   @doc """
+  Whether the Discord user `user_id` is a member of the post's thread, so
+  follows it: `:member`, or `:not_member`.
+  """
+  @callback member_of_post(post_id :: String.t(), user_id :: String.t()) ::
+              {:ok, :member | :not_member} | {:error, ForumSetup.refusal()}
+
+  @doc """
   Posts a message of a confirm request as a reply in the post, resolving
   the mentions it lists alone (see `Bot.Discord.Domain.ConfirmRequest`).
   """
