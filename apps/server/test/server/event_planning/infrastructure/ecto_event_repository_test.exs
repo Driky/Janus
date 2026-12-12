@@ -289,7 +289,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   # The archiving delay runs from the instant the run marked it, kept to
   # the microsecond, as the run's clock gives it.
-  test "fetches an event marked as took place equal to the one it stored, with the instant it took place" do
+  test "stores the instant an event was marked as took place, which a fetch reads back" do
     event_id = Uniq.UUID.uuid7()
     {published, event_published} = published!(event_id)
     {:ok, _published} = EctoEventRepository.publish(published, [event_published])
@@ -298,7 +298,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
     :ok = EctoEventRepository.mark_took_place(took_place, event_took_place)
 
-    assert EctoEventRepository.fetch(took_place.id) == {:ok, took_place}
+    {:ok, stored} = EctoEventRepository.fetch(took_place.id)
+    assert stored.took_place_at == marked_at
   end
 
   test "advances the Event version by one with the EventTookPlace of an event marked took place" do

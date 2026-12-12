@@ -35,6 +35,7 @@ defmodule Server.EventPlanning.Infrastructure.EventRecord do
     field :version, :integer, default: 0
     field :schedule_event_version, :integer
     field :date_changed_since_publishing, :boolean, default: false
+    field :took_place_at, :utc_datetime_usec
 
     timestamps()
   end

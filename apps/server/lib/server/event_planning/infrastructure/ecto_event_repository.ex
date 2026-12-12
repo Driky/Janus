@@ -465,7 +465,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
             select: record.version
 
         case Repo.update_all(query,
-               set: [status: event.status, updated_at: DateTime.utc_now()],
+               set: [
+                 status: event.status,
+                 took_place_at: event.took_place_at,
+                 updated_at: DateTime.utc_now()
+               ],
                inc: [version: EventVersions.advance_by(events)]
              ) do
           {1, [event_version]} -> {:ok, :marked, EventVersions.pair(events, event_version)}
@@ -724,7 +728,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       forum_post: forum_post(record),
       date_set: record.date_set,
       schedule_event_version: record.schedule_event_version,
-      date_changed_since_publishing: record.date_changed_since_publishing
+      date_changed_since_publishing: record.date_changed_since_publishing,
+      took_place_at: record.took_place_at
     }
   end
 
