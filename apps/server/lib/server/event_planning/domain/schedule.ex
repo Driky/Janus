@@ -45,6 +45,18 @@ defmodule Server.EventPlanning.Domain.Schedule do
     end
   end
 
+  @doc """
+  Whether `schedule` and `other` take place at the same moment: the same
+  start instant, for as long, whatever zone each states it in. A change of
+  zone alone keeps the moment, so a confirmation of Going for it still
+  holds.
+  """
+  @spec same_moment?(t(), t()) :: boolean()
+  def same_moment?(%__MODULE__{} = schedule, %__MODULE__{} = other),
+    do:
+      DateTime.compare(schedule.starts_at, other.starts_at) == :eq and
+        schedule.duration == other.duration
+
   @doc "The instant the event ends: its start plus its duration."
   @spec ends_at(t()) :: DateTime.t()
   def ends_at(%__MODULE__{starts_at: starts_at, duration: duration}),

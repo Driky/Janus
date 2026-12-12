@@ -386,11 +386,15 @@ defmodule Server.EventPlanning.Domain.Event do
   date, given `going`, the PersonIds of its participants Going, in the
   order they joined the roster, and the domain events it records:
   `EventRescheduled`, with the schedule set, the one it replaced and
-  `going`, then `RosterChanged` when `going` is not empty. A
-  confirmation was for the old date, so the reschedule turns each
-  participant Going back to Interested, and the domain event keeps who
-  had confirmed; the participation repository stores that change with the
-  event's. Only a scheduled event has a date to move. Refused, recording
+  those whose Going it clears, then `RosterChanged` when it clears
+  anyone. A confirmation was for the old moment, so a reschedule that
+  moves the start instant or the duration clears `going`, each turned
+  back to Interested (`Server.EventPlanning.Domain.Participation.back_to_interested/1`),
+  and the domain event keeps who had confirmed; the repository stores
+  that change with the event's. A change of time zone alone, at the same
+  instant for as long (`Server.EventPlanning.Domain.Schedule.same_moment?/2`),
+  keeps the moment people confirmed for: the zone is stored and
+  `EventRescheduled` recorded, clearing nobody. Only a scheduled event has a date to move. Refused, recording
   nothing, in this order: to a Person who is not one of its organizers
   (`:not_an_organizer`), whatever their role in its Discord server; then
   a draft (`:not_published`), which gets its date by being drafted with
@@ -438,16 +442,24 @@ defmodule Server.EventPlanning.Domain.Event do
         {:ok, event, []}
 
       true ->
+        cleared = going_cleared(event.schedule, schedule, going)
+
         rescheduled = %EventRescheduled{
           event_id: event.id,
           person_id: acting_person_id,
           schedule: schedule,
           previous_schedule: event.schedule,
-          going_cleared_person_ids: going
+          going_cleared_person_ids: cleared
         }
 
-        {:ok, %{event | schedule: schedule}, [rescheduled | roster_changed(event.id, going)]}
+        {:ok, %{event | schedule: schedule}, [rescheduled | roster_changed(event.id, cleared)]}
     end
+  end
+
+  # A confirmation was for the moment the event took place at: a change of
+  # zone alone keeps it, and clears nobody.
+  defp going_cleared(previous, schedule, going) do
+    if Schedule.same_moment?(previous, schedule), do: [], else: going
   end
 
   # The same start, compared as instants, in the same zone, for as long.
