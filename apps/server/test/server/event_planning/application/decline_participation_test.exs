@@ -147,6 +147,22 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
     assert {result, declined()} == {{:error, :date_changed}, []}
   end
 
+  # The same for a Person with no participation: their Declined
+  # participation is inserted only while the event, locked, still has the
+  # date their button was drawn for.
+  test "refuses a first decline from a button drawn for the date read once a reschedule committed before the insert, storing and recording nothing" do
+    event_id = publish!()
+    published_version = 2
+
+    LateParticipationRepository.compete_before_add(fn -> reschedule!(event_id) end)
+
+    result = decline_late(event_id, @person_id, published_version)
+
+    assert {result,
+            EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
+            declined()} == {{:error, :date_changed}, {:error, :not_found}, []}
+  end
+
   # A Can't make it button drawn for the date publishing fixed, clicked
   # once the event was rescheduled: the member answered for a date the
   # event no longer has, so nothing is recorded for the new one.
