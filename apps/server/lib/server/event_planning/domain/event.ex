@@ -437,9 +437,10 @@ defmodule Server.EventPlanning.Domain.Event do
   once it is cancelled (`:already_cancelled`). The date it already has
   (the same start, zone and duration) is answered as it is, nothing
   recorded and nobody cleared, so a retried submission is harmless. The
-  schedule's start is checked by whoever builds it
-  (`Server.EventPlanning.Domain.Schedule.from_local/4` refuses a start
-  before the current instant).
+  schedule's start is checked by the caller, against the current instant
+  (`Server.EventPlanning.Domain.Schedule.not_past/2`), for a reschedule
+  that moves the moment alone: the date it has, or the same moment in
+  another zone, is taken while it is scheduled, its start passed or not.
   """
   @spec reschedule(t(), Schedule.t(), PersonId.t(), [PersonId.t()]) ::
           {:ok, t(), [EventRescheduled.t() | RosterChanged.t()]}

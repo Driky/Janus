@@ -13,8 +13,8 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
 
   A schedule that breaks a rule is refused first, naming the field
   (`{:invalid, [:schedule, field], message}`), whatever the event, as for
-  setting the date: a start before `now`, the instant of the command,
-  included. Then the reschedule is refused, recording nothing, in this
+  setting the date, but for a start before `now`, the instant of the
+  command. Then the reschedule is refused, recording nothing, in this
   order: an event the acting Person may not see, or an ID that is no
   EventId, is not found (`:not_found`), a draft being private to its
   organizers; a Person who does not organize the event is refused
@@ -22,7 +22,14 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   a draft (`:not_published`); an event gauging interest or picking a
   date (`:not_scheduled`), whose date is set by Set date; an event that
   took place, is settling up or done (`:already_took_place`); and a
-  cancelled event (`:already_cancelled`). The date the event already has
+  cancelled event (`:already_cancelled`); last, a start before `now`
+  (`{:invalid, [:schedule, :starts_at_local], message}`), only for a
+  reschedule that moves the moment, its start instant or its duration:
+  the date the event has, or the same moment in another time zone, is
+  taken while the event is scheduled, its start passed or not, so the
+  prefilled form submitted unchanged once the event started is answered
+  as below, and a correction of the time zone alone is stored. The date
+  the event already has
   (the same start, zone and duration) stores nothing and records
   nothing, those Going staying Going, so a retried submission is
   harmless, and is answered with the event as stored, read again and

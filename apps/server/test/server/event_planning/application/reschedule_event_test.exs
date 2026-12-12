@@ -129,7 +129,8 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
   end
 
   # The schedule follows the rules of a draft's, field by field, named as
-  # the request names them, whatever the event: checked first.
+  # the request names them: checked first, whatever the event, but for a
+  # start in the past, checked once the date moves.
   for {label, schedule, field_path} <- [
         {"a start before the current instant",
          %{starts_at_local: "2026-12-06T11:00", time_zone: "Etc/UTC", duration_minutes: 60},
