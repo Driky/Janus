@@ -729,10 +729,25 @@ defmodule Server.DomainEvents.FrozenEvents do
         "Find out why and fix it, then " <> alert_commands(consumer, head)
     )
 
-    :telemetry.execute(@alert_event, %{count: 1, retries: frozen.retries}, %{
-      consumer: consumer,
-      event_id: frozen.event_id
-    })
+    measurements = %{
+      count: 1,
+      retries: frozen.retries,
+      critical_failure_duration: critical_failure_for
+    }
+
+    :telemetry.execute(@alert_event, measurements, alert_metadata(frozen, head))
+  end
+
+  defp alert_metadata(frozen, nil), do: %{consumer: frozen.consumer, event_id: frozen.event_id}
+
+  defp alert_metadata(frozen, head) do
+    %{
+      consumer: frozen.consumer,
+      event_id: frozen.event_id,
+      position: Position.to_string(Position.of(head)),
+      type: head.type,
+      envelope_id: head.envelope_id
+    }
   end
 
   defp alert_head_text(nil, _failed), do: "none open"
