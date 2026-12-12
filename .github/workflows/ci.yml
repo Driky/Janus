@@ -111,7 +111,10 @@ jobs:
     # sets nothing, runs the app rather than skipping it.
     if: ${{ !cancelled() && needs.changes.outputs.server != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # A few minutes above the longest passing run, with every cache cold
+    # (8.5 minutes for the bot and the server, 6.5 for the web app), so a
+    # hung test stops early instead of holding the runner for 20 minutes.
+    timeout-minutes: 12
     env:
       LANG: C.UTF-8
       MIX_ENV: test
@@ -205,7 +208,10 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.bot != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # A few minutes above the longest passing run, with every cache cold
+    # (8.5 minutes for the bot and the server, 6.5 for the web app), so a
+    # hung test stops early instead of holding the runner for 20 minutes.
+    timeout-minutes: 12
     env:
       LANG: C.UTF-8
       MIX_ENV: test
@@ -325,7 +331,10 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # A few minutes above the longest passing run, with every cache cold
+    # (8.5 minutes for the bot and the server, 6.5 for the web app), so a
+    # hung test stops early instead of holding the runner for 20 minutes.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
