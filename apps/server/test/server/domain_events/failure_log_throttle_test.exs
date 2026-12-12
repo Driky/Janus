@@ -55,6 +55,26 @@ defmodule Server.DomainEvents.FailureLogThrottleTest do
     assert third == :full
   end
 
+  # Two errors alternating at every run: the other error can fail right
+  # at the interval past the first one's last line, before the first one
+  # fails again for its short line. It failed within the interval, so it
+  # is still held, and its next failure is no full log.
+  test "logs a short line for an error that failed within the interval though its last line is an interval old" do
+    first_at = @start
+    quiet_at = DateTime.add(@start, @interval - :timer.seconds(10), :millisecond)
+    other_at = DateTime.add(@start, @interval, :millisecond)
+    again_at = DateTime.add(other_at, 5, :second)
+    failures_since = 2
+    other_error = %RuntimeError{message: "the lock on the frozen record timed out"}
+
+    {_first, throttle} = one_run(FailureLogThrottle.new(), @error, first_at)
+    {_quiet, throttle} = one_run(throttle, @error, quiet_at)
+    {_other, throttle} = one_run(throttle, other_error, other_at)
+    {verdict, _throttle} = one_run(throttle, @error, again_at)
+
+    assert verdict == {:repeated, first_at, failures_since}
+  end
+
   # The job's now is the wall clock, which NTP can step back: a failure
   # before the last line would otherwise stay quiet for the step on top
   # of the interval.
