@@ -189,6 +189,51 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
     assert alerts(telemetry_ref, consumer) == 1
   end
 
+  # A transaction left open on one frozen record (a console session, say)
+  # makes the retry job wait for its lock: that wait gives up after a few
+  # seconds, as one frozen Event's failure, logged, so the run goes on to
+  # retry and alert the frozen Events after it, rather than end as with
+  # the database away.
+  test "retries and alerts the other frozen Events while another transaction holds one frozen record locked" do
+    alert_event = [:server, :domain_events, :frozen_event, :alert]
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    consumer = "consumer_#{System.unique_integer([:positive])}"
+    held_id = Ecto.UUID.generate()
+    other_id = Ecto.UUID.generate()
+    on_exit(fn -> delete_stored(consumer, held_id) end)
+    on_exit(fn -> delete_stored(consumer, other_id) end)
+    {:ok, held} = FrozenEvents.freeze(consumer, record!(held_id), held_id, @error)
+    {:ok, other} = FrozenEvents.freeze(consumer, record!(other_id), other_id, @error)
+    alert_at = DateTime.add(other.critical_failure_at, @alert_after, :millisecond)
+    test_process = self()
+
+    holder =
+      Task.async(fn ->
+        Repo.transact(fn ->
+          _locked =
+            Repo.one!(
+              from frozen in FrozenEventRow, where: frozen.id == ^held.id, lock: "FOR UPDATE"
+            )
+
+          send(test_process, :locked)
+
+          receive do
+            :go -> {:ok, :released}
+          end
+        end)
+      end)
+
+    assert_receive :locked, 5_000
+    requested = FrozenEvents.retry_due(alert_at)
+    send(holder.pid, :go)
+    {:ok, :released} = Task.await(holder)
+
+    assert {requested, Repo.get!(FrozenEventRow, held.id).alerted_at,
+            Repo.get!(FrozenEventRow, other.id).alerted_at, alerts(telemetry_ref, consumer)} ==
+             {1, nil, alert_at, 1}
+  end
+
   # A frozen Event whose head's retry is replaying, the replay number 1:
   # its outcome handled is the last, with nothing else held back.
   defp frozen! do
