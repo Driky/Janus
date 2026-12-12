@@ -143,15 +143,18 @@ defmodule Server.DomainEvents.FrozenEvents do
     record's retry or alert that fails (a write a constraint refuses on a
     record edited by hand, say), other than with the database away, is
     logged as an error and the run goes on with the others; it rolled
-    back, so it is due again at the next run, 5 seconds later. The first
-    failure, and one with another error than the last logged in full, is
-    logged in full with its stack trace; the same error repeating is
-    logged as one short line at most once per
-    `:repeated_failure_log_interval`, counting the failures since the
-    full log, so it never buries the alert. The retry job keeps what it
-    logged in memory (`Server.DomainEvents.FailureLogThrottle`), the
-    retries and alerts apart, and drops a record's once its retry or
-    alert went through or it is no longer due or frozen.
+    back, so it is due again at the next run, 5 seconds later. The
+    throttle keeps an entry per error of each retry or alert: a failure
+    with an error it holds no entry of is logged in full with its stack
+    trace; one with an error it holds is logged as one short line at most
+    once per `:repeated_failure_log_interval`, counting the failures since
+    that error's full log, so it never buries the alert, even when the
+    failure alternates between errors. At each failure it forgets the
+    other errors whose last line is an interval old or more. The retry
+    job keeps what it logged in memory
+    (`Server.DomainEvents.FailureLogThrottle`), the retries and alerts
+    apart, and drops a record's once its retry or alert went through or
+    it is no longer due or frozen.
   - **Frozen, for its organizers** (`frozen?/1`): only an Event frozen
     after a critical failure; one frozen for order only resumes as soon as
     the consumer reached its lower versions, and nothing failed.
@@ -733,11 +736,14 @@ defmodule Server.DomainEvents.FrozenEvents do
   how many replays it asked for, with the throttle for its next run.
 
   A frozen record's retry or alert that fails is logged in full, with
-  its stack trace, the first time, and whenever its error differs from
-  the last one logged in full for it. While the same error repeats, it
-  is logged as one short line at most once per
-  `:repeated_failure_log_interval` (10 minutes), at its first failure at
-  or after that interval past its last line: it names the retry or the
+  its stack trace, when its error has no entry in the throttle for that
+  retry or alert. The throttle keeps an entry per error, and forgets an
+  error at the next failure once its last line is
+  `:repeated_failure_log_interval` (10 minutes) old or more. While an
+  error with an entry repeats, it is logged as one short line at most
+  once per interval, at its first failure at or after that interval past
+  that error's last line, or at once when `now` is before that last line
+  (the wall clock stepped back): it names the retry or the
   alert, the frozen record, its Event and consumer, the exception's
   module, when it was logged in full and how many times it failed since,
   and has no stack trace. Retries and alerts are throttled apart. The
