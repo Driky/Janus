@@ -11,6 +11,7 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumTag
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.RosterParticipant
   alias Bot.Discord.Infrastructure.EventRescheduledHandler
   alias Janus.Client.EventRescheduled
@@ -175,6 +176,31 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
     end
   end
 
+  # A run stopped part way, resumed, whose lookup read 5 full pages of the
+  # post without finding where its request ends: it asks everyone it did
+  # not find asked, and the warning says so in a reschedule's words.
+  test "warns, in a reschedule's words, that some may be mentioned twice when the lookup of a resumed request was cut" do
+    stub_draw()
+    stub_claim({:resumed, ~U[2026-12-01 18:30:04Z]})
+
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, after_id ->
+      {:ok, chat_page_after(after_id)}
+    end)
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
+
+    expected_line =
+      "[warning] Asked 2 Interested in event #{@event_id} to confirm its date (Event version 7) " <>
+        "without telling whom a stopped run of its request asked already: the first 500 " <>
+        "messages posted in its post since its request was first claimed, after the date " <>
+        "changed, hold no end of them, so some may be mentioned twice, rather than the " <>
+        "request be lost."
+
+    {result, log} = with_log(fn -> EventRescheduledHandler.handle_event(event_rescheduled()) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   # Two bots of an overlapping deploy both handle the same EventRescheduled
   # live, at once: the server's claim, which the agent stands for here,
   # lets one post the request, and the other fails, freezing the Event.
@@ -231,6 +257,21 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
   defp arrange(:nobody) do
     stub_draw()
     stub(Bot.ServerMock, :get_event_roster, fn @event_id -> {:ok, []} end)
+  end
+
+  # A full page of members' chat after the message `after_id`, none of it
+  # the bot's request.
+  defp chat_page_after(after_id) do
+    first = String.to_integer(after_id)
+
+    for number <- 100..1//-1 do
+      %PostMessage{
+        id: Integer.to_string(first + number),
+        own?: false,
+        content: "See you there",
+        footer: nil
+      }
+    end
   end
 
   # The server answers `claim` to the run's claim of the request, which
