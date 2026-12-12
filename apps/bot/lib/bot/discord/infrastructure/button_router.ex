@@ -78,6 +78,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.draft_again_action() => {DraftAgainButton, :event},
     SetupCard.set_place_action() => {SetPlaceButton, :event},
     SetupCard.set_date_action() => {SetDateButton, :event},
+    SetupCard.reschedule_action() => {SetDateButton, :event},
     SetupCard.cancel_action() => {CancelEventButton, :event},
     SetupCard.confirm_cancel_action() => {ConfirmCancelEventButton, :event},
     SetupCard.confirm_cancel_draft_action() => {ConfirmCancelEventButton, :event},

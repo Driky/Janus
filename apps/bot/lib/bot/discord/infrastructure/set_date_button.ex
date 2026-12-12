@@ -28,6 +28,7 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DateForm
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DraftEventModal
@@ -47,11 +48,20 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
     [event_schedule, zone] = awaited([event, defaults])
 
     form =
-      event_id
-      |> DateForm.form(DateForm.prefill(event_schedule, zone))
+      button_id
+      |> ButtonId.action()
+      |> form(event_id, DateForm.prefill(event_schedule, zone))
       |> DraftEventModal.response()
 
     {:answered, form, :done}
+  end
+
+  # The form the button opens: Set date's, or Reschedule's, which shares
+  # its fields under its own action.
+  defp form(action, event_id, prefill) do
+    if action == SetupCard.reschedule_action(),
+      do: DateForm.reschedule_form(event_id, prefill),
+      else: DateForm.form(event_id, prefill)
   end
 
   # The event's schedule, nil for one with no date or one the server could
