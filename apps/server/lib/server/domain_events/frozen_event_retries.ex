@@ -1,7 +1,7 @@
 defmodule Server.DomainEvents.FrozenEventRetries do
   @moduledoc """
   The retry job of the frozen Events: a process of the server's
-  supervision tree that runs `Server.DomainEvents.FrozenEvents.retry_due/2`
+  supervision tree that runs `Server.DomainEvents.FrozenEvents.retry_due/3`
   every `:interval` (5 seconds in `config/config.exs`), asking for the
   replay of the head of each frozen Event whose next retry is due, or
   whose replay was sent and got no outcome for too long. A retry a
@@ -25,16 +25,35 @@ defmodule Server.DomainEvents.FrozenEventRetries do
   this job never ask twice for one, nor alert twice of one.
 
   One frozen Event whose retry or alert fails is logged as an error by
-  `retry_due/2`, which goes on with the others, so it never holds back
+  `retry_due/3`, which goes on with the others, so it never holds back
   their retries or alerts; so is one whose frozen record another
   transaction holds locked for more than 3 seconds, rather than waiting
-  for the Repo's query timeout, which would read as the database away. A run that fails because the database is away
+  for the Repo's query timeout, which would read as the database away.
+  Such a failure rolled back, so it is due again at the next run, and
+  one that repeats would log a stack trace every 5 seconds, burying the
+  Janus admin's alert. So the process keeps, in its state, what it
+  logged (`Server.DomainEvents.FailureLogThrottle`), hands it to each
+  run and keeps the one the run returns: the same failure repeating is
+  logged in full once, then as one short line at most once per
+  `:repeated_failure_log_interval` of `Server.DomainEvents.FrozenEvents`
+  (10 minutes). Nothing of it is written to the database, since the
+  failure is often a write to that very frozen record. A restart of the
+  process, by its supervisor or with the server, starts it empty, so the
+  next failure is logged in full once more. Several server nodes each
+  keep their own: each logs the first failure in full, and at most one
+  short line per interval per frozen record, for its retry and for its
+  alert.
+
+  A run that fails because the database is away
   (`Server.DomainEvents.Feed.retryable?/1`) logs a warning; any other
   failure of the whole run, such as a missing table or grant, logs an
-  error with the exception. Either way the process lives on and runs again at the next
-  interval, as `Server.DomainEvents.Retention` does. The tests turn the
-  process off (`enabled: false` in `config/test.exs`) and call
-  `retry_due/2` themselves, or start it.
+  error with the exception. Either way the process keeps the throttle it
+  had before that run (the run's own updates of it are lost, which at
+  worst logs a failure in full once more), lives on and runs again at
+  the next interval, as `Server.DomainEvents.Retention` does. The tests
+  turn the process off (`enabled: false` in `config/test.exs`) and call
+  `retry_due/2` or `retry_due/3` themselves, or start it and send it
+  `:run`.
   """
 
   use GenServer
@@ -65,7 +84,7 @@ defmodule Server.DomainEvents.FrozenEventRetries do
 
   # A run that fails as a whole keeps the throttle of the run before: what
   # its own retries and alerts logged is lost, which at worst logs one of
-  # them in full once more.
+  # them in full once more. The run's now is the throttle's clock.
   defp run(%{interval: interval, throttle: throttle}) do
     {_requested, throttle} = FrozenEvents.retry_due(DateTime.utc_now(), throttle, [])
     throttle
