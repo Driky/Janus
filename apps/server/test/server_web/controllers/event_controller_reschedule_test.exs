@@ -1,0 +1,132 @@
+defmodule ServerWeb.EventControllerRescheduleTest do
+  use ServerWeb.ConnCase, async: true
+
+  import Ecto.Query
+  import OpenApiSpex.TestAssertions
+  import Server.SnowflakeFixture
+
+  alias Server.DomainEvents.OutboxRow
+
+  setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
+
+  # Drafting asks for a forum channel in the Discord server: a Discord
+  # server admin set one with /setup there. Its ID is fresh, so no other
+  # test writes its server settings.
+  setup do
+    discord_server_id = unique_snowflake()
+
+    {:ok, _settings} =
+      Server.DiscordIntegration.set_forum_channel(%{
+        discord_server_id: discord_server_id,
+        forum_channel_id: "1578694137836732426"
+      })
+
+    {:ok, discord_server_id: discord_server_id}
+  end
+
+  @reschedule_operation_id "rescheduleEvent"
+  # 19:30 in Lisbon on July 3, 2099, is 18:30 UTC (summer time).
+  @new_schedule %{
+    "starts_at_local" => "2099-07-03T19:30",
+    "time_zone" => "Europe/Lisbon",
+    "duration_minutes" => 240
+  }
+
+  # Both clients may reschedule, neither stating a Discord server: the web
+  # app for the Person of its session, the bot for the Person its
+  # interaction resolved.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+    test "POST /api/events/:event_id/reschedule moves the date of an organizer's scheduled event for #{label}, answering it with its new date, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      {event_id, organizer_id} = scheduled!(conn, discord_server_id)
+
+      expected = %{
+        "status" => "scheduled",
+        "schedule" => %{
+          "starts_at" => "2099-07-03T18:30:00Z",
+          "ends_at" => "2099-07-03T22:30:00Z",
+          "time_zone" => "Europe/Lisbon",
+          "duration_minutes" => 240,
+          "tentative" => false
+        }
+      }
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(
+          ~p"/api/events/#{event_id}/reschedule",
+          reschedule_request(organizer_id, @new_schedule)
+        )
+
+      assert {Map.take(json_response(conn, 200), ["status", "schedule"]), rescheduled_count()} ==
+               {expected, 1}
+
+      assert_operation_response(conn, @reschedule_operation_id)
+    end
+  end
+
+  # As the clients send it: a JSON body, said to be one.
+  defp post_json(conn, path, request) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> post(path, Jason.encode!(request))
+  end
+
+  # What a client sends to reschedule: the acting Person and the schedule
+  # as they state it.
+  defp reschedule_request(acting_person_id, schedule),
+    do: %{"acting_person_id" => acting_person_id, "schedule" => schedule}
+
+  # A fixed date by a newly registered Person in the Discord server,
+  # published: it is scheduled. Its ID and its organizer.
+  defp scheduled!(conn, discord_server_id) do
+    drafted = draft!(conn, discord_server_id, "fixed_date")
+    [organizer_id] = drafted["organizer_ids"]
+
+    conn
+    |> post_json(~p"/api/events/#{drafted["event_id"]}/publish", %{
+      "acting_person_id" => organizer_id
+    })
+    |> json_response(200)
+
+    {drafted["event_id"], organizer_id}
+  end
+
+  # A draft in `mode` by a newly registered Person in the Discord server,
+  # as the API answered it.
+  defp draft!(conn, discord_server_id, mode) do
+    request = %{
+      "acting_person_id" => register_person!(),
+      "server" => %{"discord_server_id" => discord_server_id, "administrator" => false},
+      "title" => "Picnic by the lake",
+      "description" => "Bring something to share.",
+      "mode" => mode,
+      "schedule" => %{
+        "starts_at_local" => "2099-06-12T18:00",
+        "time_zone" => "Europe/Paris",
+        "duration_minutes" => 180
+      },
+      "idempotency_key" => "discord-interaction:" <> unique_snowflake()
+    }
+
+    conn
+    |> post_json(~p"/api/events", request)
+    |> json_response(201)
+  end
+
+  # How many EventRescheduled the outbox holds.
+  defp rescheduled_count,
+    do:
+      Server.Repo.aggregate(from(row in OutboxRow, where: row.type == "EventRescheduled"), :count)
+
+  defp register_person!(discord_user_id \\ unique_snowflake()) do
+    {:ok, %{person: person}} =
+      Server.Identity.resolve_discord_person(%{
+        discord_user_id: discord_user_id,
+        display_name: "Ada"
+      })
+
+    person.id.value
+  end
+end
