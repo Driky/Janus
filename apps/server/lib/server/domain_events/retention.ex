@@ -299,8 +299,9 @@ defmodule Server.DomainEvents.Retention do
   defp forget_retired_consumers do
     {:ok, :ok} =
       Repo.transact(fn ->
-        for statement <- @forget_retired_consumers,
-            do: Repo.query!(statement, [@retired_consumers])
+        Enum.each(@forget_retired_consumers, fn statement ->
+          %{num_rows: _deleted} = Repo.query!(statement, [@retired_consumers])
+        end)
 
         {:ok, :ok}
       end)
