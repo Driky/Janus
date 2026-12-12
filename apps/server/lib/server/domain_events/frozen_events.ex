@@ -850,8 +850,8 @@ defmodule Server.DomainEvents.FrozenEvents do
         "#{DateTime.to_iso8601(frozen.critical_failure_at)} " <>
         "(#{duration_text(critical_failure_for)}): the consumer holds back the Event's stream " <>
         "messages behind its head, #{alert_head_text(head, failed)}; last error: " <>
-        "#{frozen.last_error || head_error(head)}. #{frozen.retries} automatic retries so far, " <>
-        "and they go on, at most #{duration_text(setting(:max_retry_delay))} apart. " <>
+        "#{frozen.last_error || head_error(head)}. #{retries_text(frozen.retries)}, at most " <>
+        "#{duration_text(setting(:max_retry_delay))} apart. " <>
         "Find out why and fix it, then " <> alert_commands(consumer, head)
     )
 
@@ -863,6 +863,9 @@ defmodule Server.DomainEvents.FrozenEvents do
 
     :telemetry.execute(@alert_event, measurements, alert_metadata(frozen, head))
   end
+
+  defp retries_text(1), do: "1 automatic retry so far, and the retries go on"
+  defp retries_text(retries), do: "#{retries} automatic retries so far, and they go on"
 
   defp alert_metadata(frozen, nil), do: %{consumer: frozen.consumer, event_id: frozen.event_id}
 
