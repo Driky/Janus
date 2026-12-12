@@ -69,4 +69,15 @@ defmodule Bot.Discord.Domain.DeclineReplyTest do
 
     assert DeclineReply.date_changed(schedule) == expected
   end
+
+  # The event could not be read once the server said the date changed:
+  # the reply still says why nothing was recorded and where to answer.
+  test "says the date changed since the button was drawn, and asks to click Can't make it again or Going where the new date is shown, when the date the event has now is not known" do
+    expected =
+      "The date changed since this button was drawn. Nothing was recorded. The latest " <>
+        "request and the status card show the new date: if you still can't make it, click " <>
+        "Can't make it again there; if you can, click Going there."
+
+    assert DeclineReply.date_changed(nil) == expected
+  end
 end
