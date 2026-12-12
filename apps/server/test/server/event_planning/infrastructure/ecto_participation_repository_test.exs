@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Domain.InterestDeclared
   alias Server.EventPlanning.Domain.Participation
@@ -239,6 +240,56 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
 
     assert {result, EctoParticipationRepository.fetch(event.id, @person_id), outbox_types()} ==
              {{:error, :status_changed}, {:ok, going}, expected_outbox_types}
+  end
+
+  # A Going decided from a read of the event before a reschedule committed:
+  # the write checks the number of the date under the event row's lock, so
+  # Going never lands on a date the member never saw.
+  test "refuses to update a participation to Going once the date it was decided for changed, storing and recording nothing" do
+    event = publish!()
+    published_version = 2
+    interested = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+
+    :ok =
+      EctoParticipationRepository.add(interested, [
+        %InterestDeclared{event_id: event.id, person_id: @person_id},
+        %RosterChanged{event_id: event.id}
+      ])
+
+    reschedule!(event)
+
+    recorded = [
+      %AttendanceConfirmed{event_id: event.id, person_id: @person_id},
+      %RosterChanged{event_id: event.id}
+    ]
+
+    result =
+      EctoParticipationRepository.update(%{interested | status: :going}, :interested, recorded,
+        seen_schedule_event_version: published_version
+      )
+
+    assert {result, EctoParticipationRepository.fetch(event.id, @person_id),
+            "AttendanceConfirmed" in outbox_types()} ==
+             {{:error, :date_changed}, {:ok, interested}, false}
+  end
+
+  # The organizer moves the event a week later.
+  defp reschedule!(event) do
+    {:ok, _rescheduled} =
+      RescheduleEvent.run(
+        EctoEventRepository,
+        EctoParticipationRepository,
+        %{
+          event_id: event.id.value,
+          acting_person_id: @organizer_id,
+          schedule: %{
+            starts_at_local: "2027-06-19T18:00",
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          }
+        },
+        @now
+      )
   end
 
   defp outbox_types,
