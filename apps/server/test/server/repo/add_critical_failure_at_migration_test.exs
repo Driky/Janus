@@ -78,6 +78,31 @@ defmodule Server.Repo.AddCriticalFailureAtMigrationTest do
     assert critical_failure_at == expected
   end
 
+  # A record frozen for order is out of the alert until a replay of it
+  # fails, so it has no instant of critical failure, whatever writes the
+  # row. (A record frozen for a critical failure always has one: what does
+  # not give it gets it filled in, see the test below.)
+  test "the table refuses a record frozen for order with an instant it became a critical failure" do
+    expected_constraint = "critical_failure_at_once_critical_failure"
+    frozen_at = ~U[2026-12-12 06:00:00.000000Z]
+
+    {:ok, error, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+        assert_raise Postgrex.Error, fn ->
+          repo.query!(
+            "INSERT INTO domain_events.frozen_events " <>
+              "(consumer, event_id, status, cause, frozen_at, critical_failure_at, updated_at) " <>
+              "VALUES ('bot', $1, 'frozen', 'out_of_order', $2, $2, $2)",
+            [Ecto.UUID.dump!(@for_order_id), frozen_at]
+          )
+        end
+      end)
+
+    assert error.postgres.constraint == expected_constraint
+  end
+
   # A resumed record has the instant it resumed, as the table requires.
   defp insert_frozen!(repo, event_id, status, cause, frozen_at) do
     resumed_at = if status == "resumed", do: frozen_at
