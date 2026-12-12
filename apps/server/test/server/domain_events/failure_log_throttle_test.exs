@@ -11,7 +11,7 @@ defmodule Server.DomainEvents.FailureLogThrottleTest do
 
   # Any exception but a Postgres one is told apart by its message too, so
   # another failure of the same module is not hidden behind the first.
-  test "logs in full an exception of the same module as the last one logged but with another message" do
+  test "logs in full an exception of the same module as the last one logged but with another exception message" do
     first_at = @start
     second_at = DateTime.add(@start, 5, :second)
     other_error = %RuntimeError{message: "the alert of the frozen record failed"}

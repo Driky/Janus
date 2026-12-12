@@ -178,7 +178,7 @@ defmodule Server.DomainEvents.FailureLogThrottle do
 
   # A Postgres error's message ends with the server's detail, which for a
   # check or not-null violation is the failing row, its updated_at the
-  # run's now: everything else in the message tells one failure from
+  # run's now: everything else in its message tells one failure from
   # another.
   defp identity(%Postgrex.Error{postgres: %{} = postgres} = error),
     do: {Postgrex.Error, Exception.message(%{error | postgres: Map.delete(postgres, :detail)})}
