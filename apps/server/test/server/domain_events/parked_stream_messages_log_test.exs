@@ -12,10 +12,10 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     FrozenEvents,
     Outbox,
     ParkedStreamMessages,
-    Position,
-    VersionedDomainEvent
+    Position
   }
 
+  alias Server.DomainEventsFixture
   alias Server.DomainEventsFixture.WireEvent
 
   @error "** (RuntimeError) the stream could not get past it"
@@ -185,8 +185,8 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     test "logs the refused replay, with who asked and the Event version awaited" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
 
       expected_line =
@@ -302,20 +302,6 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     position = Position.of(published)
     _parked = ParkedStreamMessages.park(consumer, position, @error, @crashes)
     position
-  end
-
-  # Records one RosterChanged about the Event `gathering_id` with the Event
-  # version `event_version`, whatever versions its outbox holds, and returns
-  # its position: the outbox's order then differs from the versions'.
-  defp record_version!(gathering_id, event_version) do
-    event =
-      VersionedDomainEvent.new(
-        WireEvent.new("RosterChanged", %{"event_id" => gathering_id}),
-        event_version
-      )
-
-    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
-    Position.of(published)
   end
 
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"

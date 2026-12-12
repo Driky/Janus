@@ -14,10 +14,10 @@ defmodule Server.ReleaseTest do
     FrozenEvents,
     Outbox,
     ParkedStreamMessages,
-    Position,
-    VersionedDomainEvent
+    Position
   }
 
+  alias Server.DomainEventsFixture
   alias Server.DomainEventsFixture.WireEvent
   alias Server.Release
   alias Server.ReleaseTestRepo
@@ -515,9 +515,9 @@ defmodule Server.ReleaseTest do
     Application.put_env(@app, :ecto_repos, [Server.Repo])
     consumer = "bot"
     gathering_id = Ecto.UUID.generate()
-    early = record_version!(gathering_id, 2)
-    _awaited = record_version!(gathering_id, 1)
-    {:ok, :held} = FrozenEvents.hold(consumer, Position.of(early), gathering_id)
+    early = DomainEventsFixture.record_version!(gathering_id, 2)
+    _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
+    {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
     expected_text = "; no critical failure, so no alert; "
 
     output = capture_io(fn -> Release.frozen_events(consumer) end)
@@ -558,19 +558,6 @@ defmodule Server.ReleaseTest do
         {:ok, Outbox.append(Server.DomainEventsFixture.versioned([event]))}
       end)
 
-    published
-  end
-
-  # Records one RosterChanged about the Event `gathering_id` with the Event
-  # version `event_version`, whatever versions the outbox holds.
-  defp record_version!(gathering_id, event_version) do
-    event =
-      VersionedDomainEvent.new(
-        WireEvent.new("RosterChanged", %{"event_id" => gathering_id}),
-        event_version
-      )
-
-    {:ok, [published]} = Server.Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     published
   end
 

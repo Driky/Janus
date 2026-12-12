@@ -15,10 +15,10 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     ParkedStreamMessageRow,
     ParkedStreamMessages,
     Position,
-    StreamCrashes,
-    VersionedDomainEvent
+    StreamCrashes
   }
 
+  alias Server.DomainEventsFixture
   alias Server.DomainEventsFixture.WireEvent
 
   @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
@@ -278,8 +278,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "holds back an early stream message of an Event not frozen, freezing the Event for order" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
 
       answer = FrozenEvents.hold(consumer, early, gathering_id)
 
@@ -296,8 +296,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       on_exit(fn -> :telemetry.detach(telemetry_ref) end)
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
 
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
 
@@ -355,9 +355,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "sets the next retry the first delay after the critical failure" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
-      failed = record_version!(gathering_id, 3)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
+      failed = DomainEventsFixture.record_version!(gathering_id, 3)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       first_retry_delay = 30_000
 
@@ -372,9 +372,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "starts the alert's clock at the critical failure" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
-      failed = record_version!(gathering_id, 3)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
+      failed = DomainEventsFixture.record_version!(gathering_id, 3)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
 
       {:ok, frozen} = FrozenEvents.freeze(consumer, failed, gathering_id, @error)
@@ -389,8 +389,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "is its held stream message with the lowest Event version, whatever their positions" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
 
@@ -407,8 +407,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "asks for no replay of a head while an outbox row of its Event with a lower version lies past the checkpoint" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
       due_at = DateTime.add(frozen.next_retry_at, 1, :second)
@@ -430,8 +430,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "refuses the replay while an outbox row of its Event with a lower version lies past the checkpoint" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       awaited_version = 1
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
 
@@ -450,8 +450,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "dismisses the head while an outbox row of its Event with a lower version lies past the checkpoint" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
 
       {:ok, dismissed} = ParkedStreamMessages.dismiss(consumer, early, @janus_admin, @reason)
@@ -466,8 +466,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "asks at once for the replay of its head once the consumer has reached the lower versions" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
       [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
@@ -487,8 +487,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "asks for it as a resume, counting no retry" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
       [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
@@ -512,9 +512,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "asks for it as a resume, counting no retry" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      failed = record_version!(gathering_id, 1)
-      next = record_version!(gathering_id, 3)
-      between = record_version!(gathering_id, 2)
+      failed = DomainEventsFixture.record_version!(gathering_id, 1)
+      next = DomainEventsFixture.record_version!(gathering_id, 3)
+      between = DomainEventsFixture.record_version!(gathering_id, 2)
       {:ok, frozen} = FrozenEvents.freeze(consumer, failed, gathering_id, @error)
       {:ok, :held} = FrozenEvents.hold(consumer, next, gathering_id)
       1 = FrozenEvents.retry_due(frozen.next_retry_at)
@@ -537,9 +537,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "asks for no replay of the next head while an outbox row of its Event with a lower version lies past the checkpoint" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 3)
-      first = record_version!(gathering_id, 1)
-      _between = record_version!(gathering_id, 2)
+      early = DomainEventsFixture.record_version!(gathering_id, 3)
+      first = DomainEventsFixture.record_version!(gathering_id, 1)
+      _between = DomainEventsFixture.record_version!(gathering_id, 2)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       {:ok, :held} = FrozenEvents.hold(consumer, first, gathering_id)
       [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
@@ -560,8 +560,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "makes the cause of the frozen Event critical_failure" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
       [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
@@ -577,8 +577,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "starts the alert's clock at the failure" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
       [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
@@ -598,8 +598,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "is false for an Event frozen for order only" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
 
       assert FrozenEvents.frozen?(gathering_id) == false
@@ -934,8 +934,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "has the retry job ask for no replay of a head while an outbox row of its Event with a lower version lies past the checkpoint, keeping the ask" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
       now = DateTime.add(frozen.frozen_at, 1, :second)
@@ -955,8 +955,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     test "has the retry job ask for the replay of the head with the lowest Event version as a retry asked for, once the consumer reached it" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
       [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
@@ -1512,8 +1512,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       telemetry_ref = attach_alerts()
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      _awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      _awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
       a_day_later = DateTime.add(frozen.frozen_at, 1, :day)
@@ -1532,8 +1532,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       telemetry_ref = attach_alerts()
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
-      early = record_version!(gathering_id, 2)
-      awaited = record_version!(gathering_id, 1)
+      early = DomainEventsFixture.record_version!(gathering_id, 2)
+      awaited = DomainEventsFixture.record_version!(gathering_id, 1)
       failed_after_freeze = :timer.minutes(5)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
@@ -1893,20 +1893,6 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     {:ok, [published]} =
       Repo.transact(fn -> {:ok, Outbox.append(Server.DomainEventsFixture.versioned([event]))} end)
 
-    Position.of(published)
-  end
-
-  # Records one RosterChanged about the Event `gathering_id` with the Event
-  # version `event_version`, whatever versions its outbox holds, and returns
-  # its position: the outbox's order then differs from the versions'.
-  defp record_version!(gathering_id, event_version) do
-    event =
-      VersionedDomainEvent.new(
-        WireEvent.new("RosterChanged", %{"event_id" => gathering_id}),
-        event_version
-      )
-
-    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     Position.of(published)
   end
 

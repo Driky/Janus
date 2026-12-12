@@ -13,8 +13,8 @@ defmodule Server.DomainEventsFixture do
   use Boundary, top_level?: true, check: [in: false, out: false]
 
   alias Ecto.Adapters.SQL.Sandbox
-  alias Server.DomainEvents.{Contract, VersionedDomainEvent}
-  alias Server.DomainEventsFixture.NoteWritten
+  alias Server.DomainEvents.{Contract, Outbox, Position, VersionedDomainEvent}
+  alias Server.DomainEventsFixture.{NoteWritten, WireEvent}
   alias Server.Repo
 
   @doc "Creates an empty notebook table and returns its name."
@@ -98,6 +98,24 @@ defmodule Server.DomainEventsFixture do
     Enum.map(rows, fn [event_id, type, payload] ->
       %{event_id: event_id, type: type, payload: payload}
     end)
+  end
+
+  @doc """
+  Records one `RosterChanged` about the Event `gathering_id` in the outbox
+  with the Event version `event_version`, whatever versions its outbox
+  holds, and returns its position: the outbox's order then differs from
+  the versions'.
+  """
+  @spec record_version!(Ecto.UUID.t(), pos_integer()) :: Position.t()
+  def record_version!(gathering_id, event_version) do
+    event =
+      VersionedDomainEvent.new(
+        WireEvent.new("RosterChanged", %{"event_id" => gathering_id}),
+        event_version
+      )
+
+    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    Position.of(published)
   end
 
   @doc """
