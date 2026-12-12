@@ -52,12 +52,18 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
 
   require Logger
 
-  alias Server.DomainEvents.Feed
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.SchedulerRuns
 
   # Emitted once per run; ServerWeb.Telemetry sums it.
   @marked_event [:server, :event_planning, :took_place, :marked]
+
+  # How its failures are logged (see SchedulerRuns).
+  @wording %{
+    run: "marking events as took place",
+    event: &__MODULE__.marking_event/1
+  }
 
   @typedoc """
   - `:interval`: the time between two runs, in ms.
@@ -100,67 +106,16 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   end
 
   defp mark(events, %DateTime{time_zone: "Etc/UTC"} = now, batch_size) do
-    outcome = MarkEventsTookPlace.run(events, now, batch_size, &database_away?/2)
+    outcome = MarkEventsTookPlace.run(events, now, batch_size, &SchedulerRuns.database_away?/2)
     if outcome.marked > 0, do: report_marked(outcome.marked, now)
-    Enum.each(outcome.failed, &report_failed/1)
-    if outcome.stopped_by, do: report_stopped(outcome.stopped_by)
+    :ok = SchedulerRuns.report_failures(outcome, @wording)
     :telemetry.execute(@marked_event, %{count: outcome.marked}, %{})
     outcome
   end
 
-  # The database away for a moment (Postgres restarting, the pool out of
-  # connections) is routine, and stops the run: every event after the one
-  # that met it would meet it too. Any other failure (a missing table or
-  # grant, a bug) would fail the same way again, so it is logged as an
-  # error, where it stays visible. Either way the next run tries again.
-  # DBConnection exits from a checkout, rather than raising, when the pool
-  # it checks out from is gone or goes down meanwhile, as when the
-  # repository's pool restarts.
-  defp database_away?(:error, reason), do: is_exception(reason) and Feed.retryable?(reason)
-  defp database_away?(:exit, {_reason, {DBConnection.Holder, :checkout, _args}}), do: true
-  defp database_away?(_kind, _reason), do: false
-
-  defp cause(:error, exception), do: Exception.message(exception)
-  defp cause(:exit, reason), do: Exception.format_exit(reason)
-
-  defp report_stopped(%{event_id: nil, kind: kind, reason: reason} = failure) do
-    if database_away?(kind, reason) do
-      Logger.warning(
-        "marking events as took place could not run, the database is away; the next " <>
-          "run tries again: " <> cause(kind, reason)
-      )
-    else
-      Logger.error(
-        "marking events as took place failed; the next run tries again: " <>
-          Exception.format(kind, reason, failure.stacktrace)
-      )
-    end
-  end
-
-  # Only the database away stops a run at an event.
-  defp report_stopped(%{event_id: event_id, kind: kind, reason: reason}) do
-    Logger.warning(
-      "marking event #{event_id} as took place could not run, the database is away; the " <>
-        "run stops there, and the next one tries again: " <> cause(kind, reason)
-    )
-  end
-
-  # An event that failed otherwise stays scheduled, and the next run reads
-  # it again. One the domain refused raised nothing, so its reason alone
-  # says why.
-  defp report_failed(%{event_id: event_id, kind: :refused, reason: reason}) do
-    Logger.error(
-      "marking event #{event_id} as took place failed; the next run tries it again: " <>
-        "the domain refused it, #{reason}"
-    )
-  end
-
-  defp report_failed(%{event_id: event_id} = failure) do
-    Logger.error(
-      "marking event #{event_id} as took place failed; the next run tries it again: " <>
-        Exception.format(failure.kind, failure.reason, failure.stacktrace)
-    )
-  end
+  @doc false
+  @spec marking_event(String.t()) :: String.t()
+  def marking_event(event_id), do: "marking event #{event_id} as took place"
 
   defp report_marked(marked, now) do
     Logger.info(

@@ -10,19 +10,11 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   Took place never are.
 
   A run reads the candidates through the repository a batch at a time,
-  oldest end first, each batch from the cursor where the one before
-  stopped, until a batch reads fewer than its size, and marks each event
-  in a transaction of its own. One whose marking fails (it raises, throws
-  or exits, or the domain refuses it, which a repository that reads as
-  the domain does never makes it), or that is stored as the domain no
-  longer takes it, so the repository could not read it, does not stop the
-  others: it is reported in the outcome, with what it failed with, or the
-  refusal's reason, for the caller to log, and stays scheduled, so the
-  next run reads it again; the paging past it keeps this run from reading
-  it over and over. A failure the caller's `stops_run?` accepts, such as
-  the database being away, stops the run there instead, as does a read
-  that fails: the outcome then still reports what the run marked before,
-  with the failure that stopped it, so nothing committed goes unreported.
+  oldest end first, and marks each event in a transaction of its own, by
+  `EventsInBatches`: one whose marking fails, or that is stored as the
+  domain no longer takes it, does not stop the others and stays
+  scheduled, for the next run; the database away, or a read that fails,
+  stops the run, whose outcome still reports what it marked before.
 
   The repository stores a mark only while the stored event is still
   scheduled, with the date the run read, in one conditional statement: an
@@ -32,16 +24,12 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   as failed.
   """
 
+  alias Server.EventPlanning.Application.EventsInBatches
   alias Server.EventPlanning.Domain.Event
 
   @typedoc """
-  What failed in a run: the ID of the event whose marking failed, or nil
-  for a read of the events, and what it raised, threw or exited with,
-  with the stacktrace, for the caller to log (none for an event the
-  repository could not read, which only names it with what its mapping
-  raised); or the ID of an event the
-  domain refused to mark (`kind` `:refused`), with the refusal's reason,
-  which no stacktrace goes with.
+  What failed in a run (see `EventsInBatches.failure/0`); the domain
+  refuses to mark an event that is not scheduled or has not ended.
   """
   @type failure ::
           %{
@@ -83,74 +71,29 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
         batch_size,
         stops_run? \\ &never_stops_run?/2
       ) do
-    outcome = %{marked: 0, failed: [], stopped_by: nil}
-    mark_batches(events, now, batch_size, stops_run?, nil, outcome)
+    outcome =
+      EventsInBatches.run(
+        &events.ended_scheduled(now, &1, &2),
+        &mark(events, &1, now),
+        batch_size,
+        stops_run?
+      )
+
+    %{marked: outcome.changed, failed: outcome.failed, stopped_by: outcome.stopped_by}
   end
 
   defp never_stops_run?(_kind, _reason), do: false
 
-  defp mark_batches(events, now, batch_size, stops_run?, cursor, outcome) do
-    case read(events, now, cursor, batch_size) do
-      {:ok, {batch, cursor}} ->
-        outcome =
-          Enum.reduce_while(batch, outcome, &tally(mark(events, &1, now), &2, stops_run?))
-
-        if outcome.stopped_by || length(batch) < batch_size,
-          do: finish(outcome),
-          else: mark_batches(events, now, batch_size, stops_run?, cursor, outcome)
-
-      {:stopped, failure} ->
-        finish(%{outcome | stopped_by: failure})
-    end
-  end
-
-  defp finish(outcome), do: %{outcome | failed: Enum.reverse(outcome.failed)}
-
-  # A read that fails (it raises, throws or exits) stops the run, which
-  # cannot go on without it; the events marked before stay marked, and the
-  # outcome says so.
-  defp read(events, now, cursor, batch_size) do
-    {:ok, events.ended_scheduled(now, cursor, batch_size)}
-  catch
-    kind, reason ->
-      {:stopped, %{event_id: nil, kind: kind, reason: reason, stacktrace: __STACKTRACE__}}
-  end
-
-  defp tally(:marked, outcome, _stops_run?), do: {:cont, %{outcome | marked: outcome.marked + 1}}
-  defp tally(:skipped, outcome, _stops_run?), do: {:cont, outcome}
-
-  defp tally({:failed, %{kind: :refused} = refusal}, outcome, _stops_run?),
-    do: {:cont, %{outcome | failed: [refusal | outcome.failed]}}
-
-  defp tally({:failed, failure}, outcome, stops_run?) do
-    if stops_run?.(failure.kind, failure.reason),
-      do: {:halt, %{outcome | stopped_by: failure}},
-      else: {:cont, %{outcome | failed: [failure | outcome.failed]}}
-  end
-
-  # An event stored as the domain no longer takes it is reported as
-  # failed, with what its mapping raised, which no stacktrace of this run
-  # goes with.
-  defp mark(_events, {:error, event_id, exception}, _now),
-    do: {:failed, %{event_id: event_id, kind: :error, reason: exception, stacktrace: []}}
-
-  # The repository's read and the domain agree on which events ended, so
-  # the domain refuses an event only when a repository reads otherwise:
-  # that event is reported as failed, with the refusal's reason.
-  defp mark(events, {:ok, event}, now) do
+  defp mark(events, event, now) do
     case Event.mark_took_place(event, now) do
       {:ok, took_place, recorded} -> store_mark(events, took_place, recorded)
-      {:error, reason} -> {:failed, %{event_id: event.id.value, kind: :refused, reason: reason}}
+      {:error, reason} -> {:refused, reason}
     end
-  catch
-    kind, reason ->
-      {:failed,
-       %{event_id: event.id.value, kind: kind, reason: reason, stacktrace: __STACKTRACE__}}
   end
 
   defp store_mark(events, took_place, recorded) do
     case events.mark_took_place(took_place, recorded) do
-      :ok -> :marked
+      :ok -> :changed
       {:error, :not_scheduled} -> :skipped
     end
   end
