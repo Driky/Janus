@@ -26,40 +26,66 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       {:ok, first} = FrozenEvents.freeze(consumer, record!(first_id), first_id, @error)
       {:ok, second} = FrozenEvents.freeze(consumer, record!(second_id), second_id, @error)
       alert_at = DateTime.add(second.critical_failure_at, alert_after(), :millisecond)
-      :ok = fail_alert!(second, "connection_failure")
+      :ok = fail_write!(second, "connection_failure", "NEW.alerted_at IS NOT NULL")
 
       assert_raise Postgrex.Error, fn -> FrozenEvents.retry_due(alert_at) end
 
-      assert Enum.map(alerts(telemetry_ref, consumer), fn {_measurements, metadata} ->
-               metadata.event_id
-             end) == [first.event_id]
+      assert alerted_events(telemetry_ref, consumer) == [first.event_id]
+    end
+
+    # A frozen Event whose retry fails the same way at every run, such as
+    # a write a constraint refuses on a row edited by hand: the alert is
+    # the safety net for it, so the failure is logged and the run goes on
+    # to alert.
+    test "alerts though the retry of a frozen Event fails" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      failing_id = Ecto.UUID.generate()
+      other_id = Ecto.UUID.generate()
+      {:ok, failing} = FrozenEvents.freeze(consumer, record!(failing_id), failing_id, @error)
+      {:ok, other} = FrozenEvents.freeze(consumer, record!(other_id), other_id, @error)
+      alert_at = DateTime.add(other.critical_failure_at, alert_after(), :millisecond)
+      :ok = fail_write!(failing, "raise_exception", "NEW.alerted_at IS NULL")
+
+      _requested = FrozenEvents.retry_due(alert_at)
+
+      assert alerted_events(telemetry_ref, consumer) == [failing.event_id, other.event_id]
     end
   end
 
   defp alert_after,
     do: Application.fetch_env!(:janus_server, FrozenEvents)[:alert_after]
 
-  # Makes the write that marks `frozen` alerted raise the Postgres error
-  # `error_code` (a condition name, such as connection_failure), from a
-  # trigger created in the test's transaction, which rolls back with it.
-  defp fail_alert!(%FrozenEventRow{id: id}, error_code) do
+  # Makes each update of `frozen` that meets `condition` (SQL on OLD and
+  # NEW) raise the Postgres error `error_code` (a condition name, such as
+  # connection_failure), from a trigger created in the test's transaction,
+  # which rolls back with it.
+  defp fail_write!(%FrozenEventRow{id: id}, error_code, condition) do
     _created =
       Repo.query!("""
-      CREATE FUNCTION domain_events.fail_alert() RETURNS trigger LANGUAGE plpgsql AS $$
+      CREATE FUNCTION domain_events.fail_write() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
-        RAISE EXCEPTION 'the alert of the frozen Event failed' USING ERRCODE = '#{error_code}';
+        RAISE EXCEPTION 'the write of the frozen record failed' USING ERRCODE = '#{error_code}';
       END
       $$
       """)
 
     _created =
       Repo.query!(
-        "CREATE TRIGGER fail_alert BEFORE UPDATE ON domain_events.frozen_events " <>
-          "FOR EACH ROW WHEN (OLD.id = #{id} AND NEW.alerted_at IS NOT NULL) " <>
-          "EXECUTE FUNCTION domain_events.fail_alert()"
+        "CREATE TRIGGER fail_write BEFORE UPDATE ON domain_events.frozen_events " <>
+          "FOR EACH ROW WHEN (OLD.id = #{id} AND #{condition}) " <>
+          "EXECUTE FUNCTION domain_events.fail_write()"
       )
 
     :ok
+  end
+
+  # The IDs of the Events alerted for `consumer` so far, in the order they
+  # were alerted.
+  defp alerted_events(telemetry_ref, consumer) do
+    Enum.map(alerts(telemetry_ref, consumer), fn {_measurements, metadata} ->
+      metadata.event_id
+    end)
   end
 
   # Collects the alert telemetry events from here on, for alerts/2.
