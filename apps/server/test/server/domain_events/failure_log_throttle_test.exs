@@ -1,0 +1,71 @@
+defmodule Server.DomainEvents.FailureLogThrottleTest do
+  use ExUnit.Case, async: true
+  use ExUnitProperties
+
+  alias Server.DomainEvents.FailureLogThrottle
+
+  @interval :timer.minutes(10)
+  @start ~U[2026-12-01 10:00:00.000000Z]
+  @key {42, :retry}
+  @error %RuntimeError{message: "the write of the frozen record failed"}
+
+  # One failure repeating at one run after another, the runs any time
+  # apart, from none to several intervals (runs held up by the database
+  # away for a while), and often right at the interval's bound, which is
+  # inclusive.
+  property "logs a failure repeating with the same error in full once, then once per interval, counting since the full log" do
+    gap = one_of([integer(0..(3 * @interval)), member_of([0, @interval - 1, @interval])])
+
+    check all gaps <- list_of(gap, max_length: 40) do
+      verdicts = verdicts(failed_at(gaps))
+      [{_first_at, first} | later] = verdicts
+      logged_at = for {at, verdict} <- verdicts, verdict != :quiet, do: at
+
+      assert first == :full
+      refute Enum.any?(later, &match?({_at, :full}, &1))
+      assert Enum.all?(Enum.zip(logged_at, tl(logged_at)), &spaced?/1)
+      assert Enum.all?(quiet_with_last_line(verdicts), &within_interval?/1)
+      assert Enum.all?(Enum.with_index(verdicts), &counted_since_full?/1)
+    end
+  end
+
+  # The instants of the failures: the first at @start, each later one a
+  # gap after the one before.
+  defp failed_at(gaps) do
+    Enum.scan([0 | gaps], &(&1 + &2)) |> Enum.map(&DateTime.add(@start, &1, :millisecond))
+  end
+
+  # Each failure with its verdict, each in a run of its own.
+  defp verdicts(failed_at) do
+    {verdicts, _throttle} =
+      Enum.map_reduce(failed_at, FailureLogThrottle.new(), fn now, throttle ->
+        run = FailureLogThrottle.start_run(throttle)
+        {verdict, run} = FailureLogThrottle.failed(run, @key, @error, now, @interval)
+        {{now, verdict}, FailureLogThrottle.end_run(run)}
+      end)
+
+    verdicts
+  end
+
+  defp spaced?({earlier, later}), do: DateTime.diff(later, earlier, :millisecond) >= @interval
+
+  # Each quiet failure, with the instant of the last line logged before it.
+  defp quiet_with_last_line(verdicts) do
+    {quiet, _last_line_at} =
+      Enum.flat_map_reduce(verdicts, nil, fn
+        {at, :quiet}, last_line_at -> {[{at, last_line_at}], last_line_at}
+        {at, _logged}, _last_line_at -> {[], at}
+      end)
+
+    quiet
+  end
+
+  defp within_interval?({at, last_line_at}),
+    do: DateTime.diff(at, last_line_at, :millisecond) < @interval
+
+  # The failure at index i is the i-th since the full log, the first.
+  defp counted_since_full?({{_at, {:repeated, full_at, failures_since}}, index}),
+    do: full_at == @start and failures_since == index
+
+  defp counted_since_full?({{_at, _full_or_quiet}, _index}), do: true
+end
