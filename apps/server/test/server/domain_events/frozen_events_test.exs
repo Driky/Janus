@@ -1660,6 +1660,26 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert log =~ expected_text
     end
 
+    # A frozen record left with no open held stream message (its held
+    # records deleted by hand) and no failed replay has no error to name.
+    test "says no error was recorded when it has none" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+
+      {1, _rows} =
+        Repo.delete_all(
+          from parked in ParkedStreamMessageRow, where: parked.consumer == ^consumer
+        )
+
+      alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
+      expected_text = "behind its head, none open; last error: none recorded. "
+
+      log = capture_log(fn -> _requested = FrozenEvents.retry_due(alert_at) end)
+
+      assert log =~ expected_text
+    end
+
     # A lagging overlapping bot held a stream message below the one whose
     # replays failed, which is the head now: the alert names the one that
     # failed too, which the last error is about.
