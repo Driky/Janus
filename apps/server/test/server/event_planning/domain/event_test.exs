@@ -645,6 +645,25 @@ defmodule Server.EventPlanning.Domain.EventTest do
              {:error, :not_an_organizer}
   end
 
+  # Only a scheduled event has a date to move: one gauging interest or
+  # picking a date gets its date by Set date, a draft by being drafted
+  # with it, and one past Took place or off needs none.
+  for {status, reason} <- [
+        draft: :not_published,
+        gauging_interest: :not_scheduled,
+        picking_a_date: :not_scheduled,
+        took_place: :already_took_place,
+        settling_up: :already_took_place,
+        done: :already_took_place,
+        cancelled: :already_cancelled
+      ] do
+    test "refuses to reschedule an event that is #{status} as #{reason}, recording nothing" do
+      not_scheduled = %{event_of_kind(:fixed_date_published) | status: unquote(status)}
+
+      assert Event.reschedule(not_scheduled, @schedule, @drafter, []) == {:error, unquote(reason)}
+    end
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
