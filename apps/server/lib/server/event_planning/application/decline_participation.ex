@@ -29,7 +29,8 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
   the event accepts new attendees (see
   `Server.EventPlanning.Domain.Participation.decline_participation/4`). A
   Person already Declined is answered with their participation, and
-  nothing is recorded, so a repeat click reads as the first one did.
+  nothing is recorded, so a repeat click reads as the first one did,
+  whatever date its button was drawn for.
 
   Whether the acting Person exists is not checked here: the web layer asks
   the Identity and Access context before it calls this use case, so the

@@ -166,7 +166,8 @@ defmodule Server.EventPlanning.Domain.Participation do
   # A participant already in the status the answer asks for is answered as
   # the harmless repeat it is, whatever date the button was drawn for: a
   # reschedule turns everyone Going back to Interested, so one Going now
-  # confirmed the current date.
+  # confirmed the current date, and one Declined is off the roster
+  # whatever the date.
   defp answers_current_date(_event, %__MODULE__{status: status}, status, _options), do: :ok
 
   defp answers_current_date(event, _participation, _status, options),
@@ -228,9 +229,10 @@ defmodule Server.EventPlanning.Domain.Participation do
   never was on the roster, and `ParticipationDeclined`, then
   `RosterChanged`, for a participant Interested or Going, who leaves it.
   A Person already Declined stays so and records nothing, so a repeat
-  click is answered as the first one was. Refused, recording nothing, in
-  this order: what `Server.EventPlanning.Domain.Event.takes_decline/1`
-  refuses, then, given `seen_schedule_event_version:`, the number of the
+  click is answered as the first one was, whatever date its button was
+  drawn for. Refused, recording nothing, in this order: what
+  `Server.EventPlanning.Domain.Event.takes_decline/1` refuses, then, for
+  a Person not Declined yet, given `seen_schedule_event_version:`, the number of the
   date the member's button was drawn for, a date that changed since
   (`:date_changed`, see
   `Server.EventPlanning.Domain.Event.answers_current_date/2`), then a
@@ -252,7 +254,7 @@ defmodule Server.EventPlanning.Domain.Participation do
         options \\ []
       ) do
     with :ok <- Event.takes_decline(event),
-         :ok <- Event.answers_current_date(event, options[:seen_schedule_event_version]),
+         :ok <- answers_current_date(event, participation, :declined, options),
          do: declined(event.id, person_id, participation)
   end
 

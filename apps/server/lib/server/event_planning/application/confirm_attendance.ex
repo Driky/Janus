@@ -24,7 +24,7 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
   with no participation, or one who declined, is not on the roster
   (`:not_on_roster`): anyone joins as Interested first. A participant already Going is answered with
   their participation, and nothing is recorded, so a repeat click reads as
-  the first one did. No event holds the settings for accepting new
+  the first one did, whatever date its button was drawn for. No event holds the settings for accepting new
   attendees or a maximum headcount yet, so neither refuses Going now (see
   `Server.EventPlanning.Domain.Event.takes_going/1`).
 
