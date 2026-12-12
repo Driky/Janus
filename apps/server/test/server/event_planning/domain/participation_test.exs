@@ -122,6 +122,24 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:ok, expected_participation, expected_recorded}
   end
 
+  # A reschedule turns everyone Going back to Interested, so a participant
+  # Going now confirmed the current date: their click on a Going drawn
+  # before the reschedule is a harmless repeat, not a confirmation of a
+  # date they never saw.
+  test "leaves a Going participant Going from a Going drawn for an older date, recording nothing" do
+    published_version = 2
+    rescheduled_version = 5
+    event = %{event(:scheduled) | schedule_event_version: rescheduled_version}
+    going = participation(:going)
+
+    result =
+      Participation.confirm_attendance(event, @person, going,
+        seen_schedule_event_version: published_version
+      )
+
+    assert result == {:ok, going, []}
+  end
+
   # Going is offered once the date is fixed for good: a call for interest's
   # tentative date, or a date poll's options, may still move.
   for status <- [:gauging_interest, :picking_a_date] do
