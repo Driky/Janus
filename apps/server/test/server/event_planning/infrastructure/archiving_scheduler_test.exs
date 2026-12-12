@@ -50,6 +50,18 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
 
       assert log =~ expected_line
     end
+
+    # The job runs every minute: a line for every run that found nothing
+    # to archive would bury the ones that say something.
+    test "logs nothing at info when no event is due" do
+      previous_level = Logger.level()
+      Logger.configure(level: :info)
+      on_exit(fn -> Logger.configure(level: previous_level) end)
+
+      log = capture_log([level: :info], fn -> archive(@after_their_delay) end)
+
+      refute log =~ "archived"
+    end
   end
 
   defp archive(now, options \\ []) do
