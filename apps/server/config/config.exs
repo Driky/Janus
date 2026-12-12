@@ -111,7 +111,10 @@ config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 #   minutes, then max_retry_delay;
 # - max_retry_delay: the longest delay between two retries, which go on
 #   without a limit on their count for as long as the Event stays frozen;
-#   10 minutes, so a gap is at most 10 minutes and 5 seconds;
+#   10 minutes, counted from a failed replay's outcome, so the next retry
+#   comes at most 10 minutes and 5 seconds after it; from the replay's
+#   send, the gap also holds the time the bot took to handle and report
+#   it, which its handler timeout (15 seconds) bounds;
 # - alert_after: how long a freeze has been a critical failure when the
 #   retry job alerts the Janus admin, once per frozen Event, whatever the
 #   retries did: 10 minutes, so the alert lands within 10 minutes and 5
