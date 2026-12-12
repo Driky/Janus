@@ -31,6 +31,10 @@ defmodule Server.EventPlanning.LateEventRepository do
     `compete_after_fetch/1` a competing write, runs it just after the read,
     as if the other request committed between the use case's read of the
     event and whatever it does next. Later fetches read the table.
+  - a process's second fetch of an event, once the test gave
+    `compete_before_second_fetch/1` a competing write, runs it just
+    before the read, as if the other request committed between the use
+    case's first read and its second. Other fetches read the table.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -166,8 +170,22 @@ defmodule Server.EventPlanning.LateEventRepository do
     :ok
   end
 
+  @doc "Commits `write` just before this process's second fetch of an event, once."
+  @spec compete_before_second_fetch((-> term())) :: :ok
+  def compete_before_second_fetch(write) do
+    Process.put(:competing_second_fetch_write, write)
+    :ok
+  end
+
   @impl true
   def fetch(event_id) do
+    fetches = Process.get(:fetches, 0) + 1
+    Process.put(:fetches, fetches)
+
+    with 2 <- fetches,
+         write when write != nil <- Process.delete(:competing_second_fetch_write),
+         do: write.()
+
     fetched = EctoEventRepository.fetch(event_id)
 
     case Process.delete(:competing_fetch_write) do

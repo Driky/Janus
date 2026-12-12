@@ -31,6 +31,11 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
   @starts_at ~U[2027-07-03 18:30:00Z]
   # The date the event is drafted with: 18:00 in Paris on June 12, 2027,
   # 16:00 UTC, for 180 minutes.
+  @drafted_stated_schedule %{
+    starts_at_local: "2027-06-12T18:00",
+    time_zone: "Europe/Paris",
+    duration_minutes: 180
+  }
   @drafted_schedule %{
     "starts_at" => "2027-06-12T16:00:00Z",
     "time_zone" => "Europe/Paris",
@@ -151,15 +156,9 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     interested!(event_id, [@going_id])
     going!(event_id, [@going_id])
 
-    same_date = %{
-      starts_at_local: "2027-06-12T18:00",
-      time_zone: "Europe/Paris",
-      duration_minutes: 180
-    }
-
     {:ok, stored} = EctoEventRepository.fetch(event.id)
 
-    result = reschedule(event_id, @organizer_id, same_date)
+    result = reschedule(event_id, @organizer_id, @drafted_stated_schedule)
 
     assert {result, roster(event), recorded("EventRescheduled")} ==
              {{:ok, stored}, [{@going_id, :going}], []}
@@ -196,6 +195,24 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
 
     assert {rescheduled.schedule.time_zone.name, roster(event), last_recorded(event_id, 1)} ==
              {"Europe/Berlin", [{@going_id, :going}], expected_recorded}
+  end
+
+  # A reschedule to the date the event has stores nothing, and reads the
+  # event again to answer it as stored: a cancel committed between the two
+  # reads refuses it, as a reschedule made after the cancel would be.
+  test "refuses a reschedule to the date the event has once a cancel committed before it read the event again" do
+    event = scheduled!()
+
+    LateEventRepository.compete_before_second_fetch(fn ->
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id
+      })
+    end)
+
+    result = late_reschedule(event.id.value, @drafted_stated_schedule)
+
+    assert {result, recorded("EventRescheduled")} == {{:error, :already_cancelled}, []}
   end
 
   # A cancel commits between this reschedule's read of the event, still
