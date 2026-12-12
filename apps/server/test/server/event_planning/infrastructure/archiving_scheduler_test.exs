@@ -197,6 +197,28 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
     end
   end
 
+  describe "configuration" do
+    # An event is archived within a minute of its archiving delay, 48
+    # hours after it was marked as took place, which leaves room for its
+    # remaining expenses, and soon after a start, so one whose delay
+    # passed while the server was down is archived once it is back. The
+    # tests turn the process off and call archive/1 themselves, so a run
+    # of the application's own never archives their events.
+    test "runs every minute, first 10 seconds after the start, 100 events a read, archives 48 hours after an event took place, and is off in the tests" do
+      expected = [
+        archive_after: 172_800_000,
+        batch_size: 100,
+        enabled: false,
+        first_run: 10_000,
+        interval: 60_000
+      ]
+
+      options = Application.fetch_env!(:janus_server, ArchivingScheduler)
+
+      assert Enum.sort(options) == expected
+    end
+  end
+
   defp archive(now, options \\ []) do
     ArchivingScheduler.archive(
       [now: now, batch_size: @batch_size, archive_after: @archiving_delay] ++ options
