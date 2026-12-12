@@ -178,6 +178,11 @@
               "completed"
             ],
             "type": "string"
+          },
+          "first_claimed_at": {
+            "description": "With resumed only: when a run first claimed the effect, at the server's database time, the earliest any of it can have been done, so the run looks for what was done from then on.",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [

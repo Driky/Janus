@@ -52,8 +52,13 @@ defmodule ServerWeb.OneTimeEffectController do
         :timer.seconds(request.lease_seconds)
       )
 
-    json(conn, %{claim: Atom.to_string(claim)})
+    json(conn, claim_body(claim))
   end
+
+  defp claim_body({:resumed, first_claimed_at}),
+    do: %{claim: "resumed", first_claimed_at: first_claimed_at}
+
+  defp claim_body(claim), do: %{claim: Atom.to_string(claim)}
 
   operation :complete,
     operation_id: "completeOneTimeEffect",

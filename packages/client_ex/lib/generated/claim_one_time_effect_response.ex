@@ -3,16 +3,19 @@ defmodule Janus.Client.ClaimOneTimeEffectResponse do
   Provides struct and type for a ClaimOneTimeEffectResponse
   """
 
-  @type t :: %__MODULE__{claim: String.t()}
+  @type t :: %__MODULE__{claim: String.t(), first_claimed_at: DateTime.t() | nil}
 
-  defstruct [:claim]
+  defstruct [:claim, :first_claimed_at]
 
   @doc false
   @spec __fields__(atom) :: keyword
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [claim: {:enum, ["first", "resumed", "held", "completed"]}]
+    [
+      claim: {:enum, ["first", "resumed", "held", "completed"]},
+      first_claimed_at: {:string, "date-time"}
+    ]
   end
 
   @doc false

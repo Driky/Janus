@@ -703,6 +703,11 @@ export interface components {
        * @enum {string}
        */
       claim: "first" | "resumed" | "held" | "completed";
+      /**
+       * Format: date-time
+       * @description With resumed only: when a run first claimed the effect, at the server's database time, the earliest any of it can have been done, so the run looks for what was done from then on.
+       */
+      first_claimed_at?: string;
     };
     /**
      * CompleteOneTimeEffectRequest
