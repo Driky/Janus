@@ -15,9 +15,10 @@ defmodule Server.EventPlanning.Domain.EventStatus do
 
   An event starts as a draft; publishing makes it scheduled or gauging
   interest, cancelling cancelled, the scheduler marks a scheduled one
-  took place once its end has passed, and the server's policy archives one
-  that took place with no expenses (so far every one) as done. The other
-  statuses come with the stories that reach them.
+  took place once its end has passed, and the scheduler's archiving job
+  archives one that took place with no expenses (so far every one) as done
+  once its archiving delay has passed. The other statuses come with the
+  stories that reach them.
   """
 
   @type t ::
