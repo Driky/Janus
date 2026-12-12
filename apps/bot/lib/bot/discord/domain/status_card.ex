@@ -29,7 +29,10 @@ defmodule Bot.Discord.Domain.StatusCard do
   but Cancelled and Done, since the server says whether the event still
   takes either answer; a cancelled or done event takes none, so its card
   offers Details alone. A scheduled event's card also offers Going,
-  between Interested and Can't make it: Going is open once the date is
+  between Interested and Can't make it, both drawn with the number of its
+  date (`confirm_attendance:<event_id>:<schedule_event_version>`), when
+  the server gives one, so a click on a card drawn for a date the event
+  no longer has records nothing: Going is open once the date is
   fixed for good, so a card of an event gauging interest, picking a date
   or past Scheduled does not offer it, and the server refuses a click on
   a card drawn before the event moved on. Each other control comes with
@@ -134,12 +137,18 @@ defmodule Bot.Discord.Domain.StatusCard do
     do: [control("Details", @open_event_view, event_id)]
 
   # Going is offered once the date is fixed for good, while the event is
-  # scheduled, between Interested and Can't make it.
-  defp controls(%Event{status: "scheduled", event_id: event_id}),
+  # scheduled, between Interested and Can't make it. Both answer the date
+  # the card shows, so they carry its number when the server gives one.
+  defp controls(%Event{status: "scheduled", event_id: event_id} = event),
     do: [
       control("Interested", @declare_interest, event_id),
-      control("Going", @confirm_attendance, event_id),
-      control("Can't make it", @decline_participation, event_id),
+      dated_control("Going", @confirm_attendance, event_id, event.schedule_event_version),
+      dated_control(
+        "Can't make it",
+        @decline_participation,
+        event_id,
+        event.schedule_event_version
+      ),
       control("Details", @open_event_view, event_id)
     ]
 
@@ -181,6 +190,22 @@ defmodule Bot.Discord.Domain.StatusCard do
 
   defp control(label, action, event_id) do
     {:ok, button_id} = ButtonId.new(action, event_id)
+    %{label: label, button_id: button_id}
+  end
+
+  @doc """
+  The button `label` of the action `action`, tied to the event `event_id`
+  and drawn for the date numbered `schedule_event_version`, or, with nil,
+  for none (an event scheduled before the server numbered its date): its
+  handler sends the number back, so a click on a button drawn for a date
+  the event no longer has records nothing.
+  """
+  @spec dated_control(String.t(), String.t(), String.t(), pos_integer() | nil) :: control()
+  def dated_control(label, action, event_id, nil = _schedule_event_version),
+    do: control(label, action, event_id)
+
+  def dated_control(label, action, event_id, schedule_event_version) do
+    {:ok, button_id} = ButtonId.new(action, event_id, schedule_event_version)
     %{label: label, button_id: button_id}
   end
 
