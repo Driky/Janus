@@ -636,6 +636,35 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert recorded == expected_recorded
   end
 
+  # A change of time zone alone keeps the moment people confirmed for, the
+  # same start instant for as long: the zone is stored, and the domain
+  # event keeps the schedule it replaced, but no confirmation is cleared,
+  # so the roster does not change.
+  test "reschedules an event to another time zone alone, at the same instant for as long, clearing nobody Going and recording no RosterChanged" do
+    same_moment_elsewhere = %{@schedule | time_zone: TimeZone.new!("Europe/Berlin")}
+    going = [PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")]
+
+    expected_recorded = [
+      %EventRescheduled{
+        event_id: @event_id,
+        person_id: @drafter,
+        schedule: same_moment_elsewhere,
+        previous_schedule: @schedule,
+        going_cleared_person_ids: []
+      }
+    ]
+
+    {:ok, rescheduled, recorded} =
+      Event.reschedule(
+        event_of_kind(:fixed_date_published),
+        same_moment_elsewhere,
+        @drafter,
+        going
+      )
+
+    assert {rescheduled.schedule, recorded} == {same_moment_elsewhere, expected_recorded}
+  end
+
   # Being Discord server admin of its Discord server makes nobody an
   # organizer: only the event's organizers move its date.
   test "refuses to reschedule an event for a Person who does not organize it" do
