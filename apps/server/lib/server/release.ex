@@ -186,20 +186,26 @@ defmodule Server.Release do
   Nothing is deleted: the record stays, closed, with who dismissed it,
   when and why, the consumer never gets that stream message again, and
   its outbox row goes later by normal retention. Dismiss once the cause is
-  understood and fixed. Returns what
-  `Server.DomainEvents.ParkedStreamMessages.dismiss/4` returns, or
-  `{:error, :unreadable_position}`.
+  understood and fixed. A retired consumer
+  (`Server.DomainEvents.Retention.retired?/1`) is refused: nothing
+  consumes its stream messages any more, and retention deletes its
+  records. Returns what `Server.DomainEvents.ParkedStreamMessages.dismiss/4`
+  returns, `{:error, :retired_consumer}` or `{:error, :unreadable_position}`.
   """
   @spec dismiss_parked_stream_message(String.t(), String.t(), String.t(), String.t()) ::
           {:ok, ParkedStreamMessageRow.t()} | {:error, term()}
   def dismiss_parked_stream_message(consumer, position, janus_admin, reason) do
-    with_position(position, fn position ->
-      fn -> ParkedStreamMessages.dismiss(consumer, position, janus_admin, reason, wake: false) end
-      |> with_repo()
-      |> print_outcome(fn _dismissed ->
-        "Dismissed the parked stream message at position #{Position.to_string(position)} " <>
-          "of consumer #{consumer}: the consumer never gets it again, and its record " <>
-          "stays, closed, for the audit trail."
+    with_live_consumer(consumer, fn ->
+      with_position(position, fn position ->
+        fn ->
+          ParkedStreamMessages.dismiss(consumer, position, janus_admin, reason, wake: false)
+        end
+        |> with_repo()
+        |> print_outcome(fn _dismissed ->
+          "Dismissed the parked stream message at position #{Position.to_string(position)} " <>
+            "of consumer #{consumer}: the consumer never gets it again, and its record " <>
+            "stays, closed, for the audit trail."
+        end)
       end)
     end)
   end
