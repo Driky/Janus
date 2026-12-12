@@ -508,29 +508,38 @@ defmodule Server.DomainEventsCommitTest do
         end)
       end)
 
-    _stream =
-      start_stream(tasks, after_position,
-        pubsub: test,
-        poll_interval: poll_interval,
-        keep_alive_interval: 60_000,
-        held_back_warning_after: held_back_warning_after
-      )
+    {{first_metadata, second_metadata}, log} =
+      with_log(fn ->
+        _stream =
+          start_stream(tasks, after_position,
+            pubsub: test,
+            poll_interval: poll_interval,
+            keep_alive_interval: 60_000,
+            held_back_warning_after: held_back_warning_after
+          )
 
-    assert_receive {^held_back_event, ^telemetry_ref, _first_measurements, first_metadata},
-                   @horizon_wait
+        assert_receive {^held_back_event, ^telemetry_ref, _first_measurements, first_metadata},
+                       @horizon_wait
 
-    send(first_pid, :commit)
-    {:ok, _first_transaction_id} = Task.await(first)
+        send(first_pid, :commit)
+        {:ok, _first_transaction_id} = Task.await(first)
 
-    assert_receive {^held_back_event, ^telemetry_ref, _second_measurements, second_metadata},
-                   @horizon_wait
+        assert_receive {^held_back_event, ^telemetry_ref, _second_measurements, second_metadata},
+                       @horizon_wait
 
-    send(second_pid, :commit)
-    {:ok, _second_transaction_id} = Task.await(second)
+        send(second_pid, :commit)
+        {:ok, _second_transaction_id} = Task.await(second)
+        {first_metadata, second_metadata}
+      end)
 
     assert first_metadata.xmin <= first_transaction_id
     assert first_metadata.xmin < second_metadata.xmin
     assert second_metadata.xmin <= second_transaction_id
+
+    for %{xmin: xmin} <- [first_metadata, second_metadata] do
+      assert log =~
+               ~r/\[warning\] domain event stream after position \S+ has been held back for \d+ ms by the visibility horizon, transaction #{xmin}:/
+    end
   end
 
   # A stall the stream warned about ends when its transaction does, even
@@ -702,6 +711,9 @@ defmodule Server.DomainEventsCommitTest do
   # back, and when it ends nothing wakes the stream if it recorded no
   # domain event. The stream reads again soon while held back, rather than wait
   # for the poll.
+  # Its warning is the signal that the stream has read, not what the test
+  # checks, so the line is captured rather than printed.
+  @tag :capture_log
   test "the stream sends a row held back by a short older transaction soon after it ends, with no wake-up",
        %{notebook: notebook, tasks: tasks, test: test} do
     # Long enough that only the retry can explain a prompt send.
