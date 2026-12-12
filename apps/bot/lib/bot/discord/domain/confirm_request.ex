@@ -35,7 +35,7 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
       title: "The date is set"
     },
     rescheduled: %{
-      intro: "The date changed. Are you still coming? Click Going, or Can't make it.",
+      intro: "The date changed. Can you make it on the new date? Click Going, or Can't make it.",
       title: "The date changed"
     }
   }
