@@ -212,10 +212,14 @@ defmodule Bot.Discord.Infrastructure.RescheduleSubmissionTest do
       {:ok, %{}}
     end)
 
-    {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+    expected_line =
+      "[error] Drawing the setup card of event #{@event_id}, whose date the form submission " <>
+        "1300000000000000006 moved, crashed: "
+
+    {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
     assert_received {:followed_up, ^expected_message}
-    assert ended == :done
+    assert {ended, log =~ expected_line} == {:done, true}
   end
 
   # A scheduled event at its new date.

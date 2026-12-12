@@ -30,8 +30,9 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   @typedoc """
   The change a form makes: `what` it changes, in words for the log and the
   answers (`"place"`, `"date"`); `doing`, the change in words for the log
-  (`"setting the place"`, `"setting the date"`, `"rescheduling"`), so an
-  operator tells the forms apart; `make`, which reads what the member typed
+  (`"setting the place"`, `"setting the date"`, `"rescheduling"`), and
+  `done`, what was done to it (`"set"`, `"moved"`), so an operator tells
+  the forms apart; `make`, which reads what the member typed
   in the form and asks the server for it for the Person, and answers the
   event as stored or why not; `failure`, what
   the member is told when it was not made; and `card_not_redrawn`, what
@@ -40,6 +41,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   @type change :: %{
           what: String.t(),
           doing: String.t(),
+          done: String.t(),
           make: (String.t() -> {:ok, Bot.Discord.Domain.Event.t()} | {:error, term()}),
           failure: (term() -> String.t()),
           card_not_redrawn: String.t()
@@ -54,8 +56,11 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
     case made(interaction, person_id, change) do
       {:ok, event} ->
         case card(interaction, event, change) do
-          {:ok, edit} -> redraw_card(interaction, edit, change, :done)
-          :crashed -> say(interaction, change.card_not_redrawn, change, "is set", :done)
+          {:ok, edit} ->
+            redraw_card(interaction, edit, change, :done)
+
+          :crashed ->
+            say(interaction, change.card_not_redrawn, change, "is #{change.done}", :done)
         end
 
       {:error, reason} ->
@@ -73,6 +78,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
           %{
             :what => String.t(),
             :doing => String.t(),
+            :done => String.t(),
             :failure => (term() -> String.t()),
             optional(atom()) => term()
           },
@@ -80,7 +86,14 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
         ) ::
           InteractionOutcome.t()
   def not_made(interaction, change, reason),
-    do: say(interaction, change.failure.(reason), change, "was not set", {:refused, reason})
+    do:
+      say(
+        interaction,
+        change.failure.(reason),
+        change,
+        "was not #{change.done}",
+        {:refused, reason}
+      )
 
   defp made(interaction, person_id, change) do
     change.make.(person_id)
@@ -106,7 +119,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
 
       Logger.error(
         "Drawing the setup card of event #{event.event_id}, whose #{change.what} the form " <>
-          "submission #{interaction.id} set, crashed: #{crash}"
+          "submission #{interaction.id} #{change.done}, crashed: #{crash}"
       )
 
       :crashed

@@ -69,6 +69,7 @@ defmodule Bot.Discord.Infrastructure.SetDateSubmission do
     do: %{
       what: "date",
       doing: "setting the date",
+      done: "set",
       failure: &DateForm.failure/1,
       card_not_redrawn: DateForm.card_not_redrawn()
     }

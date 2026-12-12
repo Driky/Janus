@@ -61,6 +61,7 @@ defmodule Bot.Discord.Infrastructure.RescheduleSubmission do
     do: %{
       what: "date",
       doing: "rescheduling",
+      done: "moved",
       failure: &DateForm.reschedule_failure/1,
       card_not_redrawn: DateForm.reschedule_card_not_redrawn()
     }
