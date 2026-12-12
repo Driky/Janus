@@ -273,6 +273,37 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
              {{:error, :date_changed}, {:ok, interested}, false}
   end
 
+  # A Going from a button with no number, decided from a read of the event
+  # before its first reschedule committed: the button was drawn for the
+  # date publishing set, which the write sees changed under the event
+  # row's lock.
+  test "refuses to update a participation to Going from a button with no number once the date changed since publishing, storing and recording nothing" do
+    event = publish!()
+    interested = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+
+    :ok =
+      EctoParticipationRepository.add(interested, [
+        %InterestDeclared{event_id: event.id, person_id: @person_id},
+        %RosterChanged{event_id: event.id}
+      ])
+
+    reschedule!(event)
+
+    recorded = [
+      %AttendanceConfirmed{event_id: event.id, person_id: @person_id},
+      %RosterChanged{event_id: event.id}
+    ]
+
+    result =
+      EctoParticipationRepository.update(%{interested | status: :going}, :interested, recorded,
+        seen_schedule_event_version: nil
+      )
+
+    assert {result, EctoParticipationRepository.fetch(event.id, @person_id),
+            "AttendanceConfirmed" in outbox_types()} ==
+             {{:error, :date_changed}, {:ok, interested}, false}
+  end
+
   # The organizer moves the event a week later.
   defp reschedule!(event) do
     {:ok, _rescheduled} =
