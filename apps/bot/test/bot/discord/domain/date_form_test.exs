@@ -55,6 +55,22 @@ defmodule Bot.Discord.Domain.DateFormTest do
     assert DateForm.form(@event_id, prefill) == expected_form
   end
 
+  # Reschedule shares the Set date form's fields, all required, under its
+  # own custom ID, which the router routes to the reschedule: this pins
+  # it.
+  test "is the form reschedule:<event_id>, titled Reschedule, with the Set date form's fields" do
+    {:ok, expected_form_id} = ButtonId.new("reschedule", @event_id)
+    prefill = %{start: "2026-12-12 19:00", duration_minutes: 150, time_zone: "Europe/Paris"}
+
+    expected_form = %{
+      DateForm.form(@event_id, prefill)
+      | form_id: expected_form_id,
+        title: "Reschedule"
+    }
+
+    assert DateForm.reschedule_form(@event_id, prefill) == expected_form
+  end
+
   # The organizer sets for good what was their guess so far: the form
   # opens with the tentative date as they would type it, the start on the
   # wall clock of its own zone (19:00 in Paris is 18:00 UTC in December).
