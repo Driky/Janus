@@ -22,7 +22,8 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
 
   @typedoc "Why a reschedule was refused."
   @type error ::
-          :not_an_organizer
+          :not_found
+          | :not_an_organizer
           | :not_published
           | :not_scheduled
           | :already_took_place
@@ -40,13 +41,20 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
     with {:ok, schedule} <- StatedSchedule.parse(input.schedule, now),
-         {:ok, event} <- events.fetch(EventId.new!(input.event_id)) do
+         {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
+         :ok <- may_see(event, acting_person_id) do
       going = going(participations, event)
 
       with {:ok, rescheduled, recorded} <-
              Event.reschedule(event, schedule, acting_person_id, going),
            do: events.reschedule(rescheduled, event.schedule, going, recorded)
     end
+  end
+
+  # A draft the Person does not organize answers as a missing event would:
+  # telling them apart would reveal it.
+  defp may_see(event, acting_person_id) do
+    if Event.visible_to?(event, acting_person_id), do: :ok, else: {:error, :not_found}
   end
 
   # The PersonIds of the participants Going, in the order they joined the
