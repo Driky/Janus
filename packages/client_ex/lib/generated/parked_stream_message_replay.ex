@@ -10,6 +10,7 @@ defmodule Janus.Client.ParkedStreamMessageReplay do
             | Janus.Client.EventCancelled.t()
             | Janus.Client.EventDrafted.t()
             | Janus.Client.EventPublished.t()
+            | Janus.Client.EventRescheduled.t()
             | Janus.Client.EventScheduled.t()
             | Janus.Client.EventTookPlace.t()
             | Janus.Client.InterestDeclared.t()
@@ -37,6 +38,7 @@ defmodule Janus.Client.ParkedStreamMessageReplay do
            {Janus.Client.EventCancelled, :t},
            {Janus.Client.EventDrafted, :t},
            {Janus.Client.EventPublished, :t},
+           {Janus.Client.EventRescheduled, :t},
            {Janus.Client.EventScheduled, :t},
            {Janus.Client.EventTookPlace, :t},
            {Janus.Client.InterestDeclared, :t},

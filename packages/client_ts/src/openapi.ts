@@ -853,7 +853,8 @@ export interface components {
       | components["schemas"]["PlaceSet"]
       | components["schemas"]["EventArchived"]
       | components["schemas"]["EventScheduled"]
-      | components["schemas"]["ParticipantWithdrew"];
+      | components["schemas"]["ParticipantWithdrew"]
+      | components["schemas"]["EventRescheduled"];
     /**
      * DraftAgainDefaults
      * @description What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, mode, duration and time zone. The mode says which form to open, a fixed date's or a call for interest's, so the new draft keeps the draft's mode. There is no start: the draft's has passed, and the organizer types a new one.
@@ -1252,6 +1253,77 @@ export interface components {
        * @description The event that was published.
        */
       event_id: string;
+    };
+    /**
+     * EventRescheduled
+     * @description An organizer moved the date of a scheduled event: the event stays scheduled with the new date, and every participant who was Going is Interested again, since their confirmation was for the old date.
+     */
+    EventRescheduled: {
+      data: components["schemas"]["EventRescheduledData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always EventRescheduled for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "EventRescheduled";
+    };
+    /**
+     * EventRescheduledData
+     * @description The payload of an EventRescheduled domain event.
+     */
+    EventRescheduledData: {
+      /**
+       * Format: uuid
+       * @description The event whose date moved.
+       */
+      event_id: string;
+      /** @description The PersonIds of the participants who were Going, in the order they joined the roster, none when nobody was: a confirmation was for the old date, so the reschedule turned each of them back to Interested, and a RosterChanged follows when there is at least one. */
+      going_cleared_person_ids: string[];
+      /**
+       * Format: uuid
+       * @description The PersonId of the organizer who rescheduled it.
+       */
+      person_id: string;
+      /** @description The schedule the event had before, which this one replaced. */
+      previous_schedule: {
+        /** @description How long the event lasts, in minutes. */
+        duration_minutes: number;
+        /**
+         * Format: date-time
+         * @description The instant the event starts, in UTC (RFC 3339, with Z).
+         */
+        starts_at: string;
+        /** @description The IANA time zone its organizer stated the start in, such as Europe/Paris. */
+        time_zone: string;
+      };
+      /** @description The schedule set: a consumer compares it with the event's current schedule to tell whether a later reschedule moved the date since. */
+      schedule: {
+        /** @description How long the event lasts, in minutes. */
+        duration_minutes: number;
+        /**
+         * Format: date-time
+         * @description The instant the event starts, in UTC (RFC 3339, with Z).
+         */
+        starts_at: string;
+        /** @description The IANA time zone its organizer stated the start in, such as Europe/Paris. */
+        time_zone: string;
+      };
     };
     /**
      * EventRoster

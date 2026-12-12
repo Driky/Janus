@@ -19,6 +19,7 @@ defmodule ServerWeb.Schemas.DomainEvent do
     EventCancelled,
     EventDrafted,
     EventPublished,
+    EventRescheduled,
     EventScheduled,
     EventTookPlace,
     InterestDeclared,
@@ -42,7 +43,8 @@ defmodule ServerWeb.Schemas.DomainEvent do
     PlaceSet,
     EventArchived,
     EventScheduled,
-    ParticipantWithdrew
+    ParticipantWithdrew,
+    EventRescheduled
   ]
 
   # Built at runtime rather than with OpenApiSpex.schema/2: the variants'
@@ -144,6 +146,39 @@ defmodule ServerWeb.Schemas.DomainEvent do
       type: :object,
       properties: properties,
       required: properties |> Map.keys() |> Enum.sort(),
+      additionalProperties: false
+    }
+  end
+
+  @doc """
+  The schema of a schedule a payload carries, as `EventScheduledData`
+  first wrote it: the start as a UTC instant, the IANA time zone it was
+  stated in and the duration, described by `description`.
+  """
+  @spec schedule_schema(String.t()) :: Schema.t()
+  def schedule_schema(description) do
+    %Schema{
+      type: :object,
+      description: description,
+      properties: %{
+        starts_at: %Schema{
+          type: :string,
+          format: :"date-time",
+          description: "The instant the event starts, in UTC (RFC 3339, with Z)."
+        },
+        time_zone: %Schema{
+          type: :string,
+          description:
+            "The IANA time zone its organizer stated the start in, such as Europe/Paris."
+        },
+        duration_minutes: %Schema{
+          type: :integer,
+          minimum: 1,
+          maximum: 43_200,
+          description: "How long the event lasts, in minutes."
+        }
+      },
+      required: [:duration_minutes, :starts_at, :time_zone],
       additionalProperties: false
     }
   end

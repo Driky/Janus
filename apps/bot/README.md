@@ -257,7 +257,7 @@ The settings are in `config/config.exs` under `:domain_event_stream`: `retry`, `
 [info] The server ended the domain event stream at http://janus-server:4000.
 [info] Reconnecting to the domain event stream at http://janus-server:4000 in 3000 ms.
 [info] Connected to the domain event stream at http://janus-server:4000, resuming after position 7421-3.
-[info] Skipped the domain event 0193... (position 7421-4) of type EventRescheduled, which this bot does not know yet.
+[info] Skipped the domain event 0193... (position 7421-4) of type DatePollOpened, which this bot does not know yet.
 [warning] Skipped the message at position 7422-1 of the domain event stream: its data is not a DomainEvent envelope: ...
 [warning] The domain event stream at http://janus-server:4000 failed before the stream began (connection refused).
 [warning] The domain event stream at http://janus-server:4000 failed: the server answered with status 503.
@@ -274,7 +274,7 @@ The settings are in `config/config.exs` under `:domain_event_stream`: `retry`, `
 [error] Freezing Event 0193... for consumer bot at position 7421-6 at http://janus-server:4000 failed: it answered with status 503
 [info] Event 0193... resumed: the stream hands on its domain events again.
 [info] Replayed the parked stream message at position 7421-5 (replay 1).
-[error] Replay 1 of the parked stream message at position 7421-5 failed: the replay is of type EventRescheduled, which this bot does not know yet. The server opens it again, for a Janus admin to replay again or dismiss.
+[error] Replay 1 of the parked stream message at position 7421-5 failed: the replay is of type DatePollOpened, which this bot does not know yet. The server opens it again, for a Janus admin to replay again or dismiss.
 [info] The server refused the outcome of replay 1 of the parked stream message of consumer bot at position 7421-5: a Janus admin asked for it again since, so the newer replay's outcome settles it.
 [error] The domain event stream request to janus-server:4000 crashed: invalid scheme "janus-server" for url: janus-server:4000/api/domain-events; check that SERVER_BASE_URL starts with http:// or https://.
 ```
