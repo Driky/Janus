@@ -430,15 +430,38 @@ defmodule Bot.Discord.Application.Server do
   @type reschedule_request :: %{person_id: String.t(), schedule: DraftEventForm.schedule()}
 
   @typedoc """
-  Why the server did not reschedule the event.
+  Why the server did not reschedule the event: no event the Person may
+  see (`:not_found`); the Person does not organize the event
+  (`:not_an_organizer`); the event is a draft (`:not_published`), its
+  date is not set yet (`:not_scheduled`: it gauges interest or picks a
+  date, and Set date sets it), it took place, is settling up or done
+  (`:already_took_place`), or it is cancelled (`:already_cancelled`);
+  the time zone is one the server does not know (`:unknown_time_zone`);
+  the server refused the start, with its words (`{:refused_start, why}`);
+  the server could not be reached, timed out, failed, gave up waiting for
+  the request or limited the bot's rate (`:unavailable`); or it refused
+  the request otherwise (`:rejected`).
   """
-  @type reschedule_failure :: :unavailable | :rejected
+  @type reschedule_failure ::
+          :not_found
+          | :not_an_organizer
+          | :not_published
+          | :not_scheduled
+          | :already_took_place
+          | :already_cancelled
+          | :unknown_time_zone
+          | {:refused_start, String.t()}
+          | :unavailable
+          | :rejected
 
   @doc """
   Reschedules the event `event_id`, moving its date: the event stays
   scheduled with the new date, and every participant Going is Interested
   again. Returns the event as the server stored it, or a coarse reason,
-  the implementation having logged the whole cause.
+  the implementation having logged the whole cause. It is not tried
+  again: a reschedule may have reached the server, and a retry could land
+  after a newer one; the date it already has would answer it harmlessly,
+  but another organizer's later date would not.
   """
   @callback reschedule_event(event_id :: String.t(), reschedule_request()) ::
               {:ok, Event.t()} | {:error, reschedule_failure()}

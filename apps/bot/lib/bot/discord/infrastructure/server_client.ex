@@ -81,6 +81,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.RecordEventForumPostRequest
   alias Janus.Client.ReportParkedStreamMessageReplayRequest
   alias Janus.Client.ReportStreamCrashRequest
+  alias Janus.Client.RescheduleEventConflict
   alias Janus.Client.RescheduleEventRequest
   alias Janus.Client.ResolveDiscordPersonRequest
   alias Janus.Client.RosterParticipant
@@ -885,15 +886,21 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
        when is_map_key(@date_conflicts, reason),
        do: Map.fetch!(@date_conflicts, reason)
 
-  defp set_date_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}) do
+  defp set_date_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}),
+    do: schedule_refusal(errors)
+
+  defp set_date_failure(reason, _details), do: read_failure(reason)
+
+  # The field of a stated schedule a 422 refused: the time zone or the
+  # start, which the member can put right, quoting the server's words on
+  # a refused start, or another, which they cannot.
+  defp schedule_refusal(errors) do
     case errors.fields do
       [%{pointer: "/schedule/time_zone"} | _more] -> :unknown_time_zone
       [%{pointer: "/schedule/starts_at_local", message: why} | _more] -> {:refused_start, why}
       _other_fields -> :rejected
     end
   end
-
-  defp set_date_failure(reason, _details), do: read_failure(reason)
 
   @impl true
   def reschedule_event(event_id, request), do: reschedule_event(event_id, request, @timeout_ms)
@@ -916,16 +923,39 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       {:ok, event} ->
         {:ok, to_event(event)}
 
-      {:error, %Error{reason: reason} = error} ->
+      {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
           action: "Rescheduling event #{event_id} for Person #{request.person_id}",
           response: "Event"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, read_failure(reason)}
+        {:error, reschedule_failure(reason, details)}
     end
   end
+
+  # As for setting the date: the 403 is the one the spec describes, the
+  # 409 says which conflict it is, and the 422 which field it refused. A
+  # 409 without a reason the spec describes is refused otherwise.
+  @reschedule_conflicts %{
+    "not_published" => :not_published,
+    "not_scheduled" => :not_scheduled,
+    "already_took_place" => :already_took_place,
+    "already_cancelled" => :already_cancelled
+  }
+
+  defp reschedule_failure({:error_response, 403}, _details), do: :not_an_organizer
+
+  defp reschedule_failure({:error_response, 409}, %RescheduleEventConflict{
+         errors: %{reason: reason}
+       })
+       when is_map_key(@reschedule_conflicts, reason),
+       do: Map.fetch!(@reschedule_conflicts, reason)
+
+  defp reschedule_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}),
+    do: schedule_refusal(errors)
+
+  defp reschedule_failure(reason, _details), do: read_failure(reason)
 
   @impl true
   def declare_interest(event_id, person_id),
