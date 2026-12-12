@@ -129,7 +129,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
             where: record.id == ^event.id.value and record.status == ^:draft,
             select: record
           )
-          |> number_schedule(event.status == :scheduled)
+          |> number_schedule(if event.status == :scheduled, do: :set_by_publishing, else: :kept)
 
         case Repo.update_all(query,
                set: [
@@ -245,14 +245,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
             where: record.id == ^event.id.value and record.status in ^@takes_a_date,
             select: record
           )
-          |> number_schedule(true)
+          |> number_schedule(:changed_since_publishing)
 
         case Repo.update_all(query,
                set:
                  [
                    status: event.status,
                    date_set: event.date_set,
-                   date_changed_since_publishing: true,
                    updated_at: DateTime.utc_now()
                  ] ++ schedule_columns(event.schedule),
                inc: [version: EventVersions.advance_by(events)]
@@ -300,7 +299,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
                 record.duration_minutes == ^from.duration.minutes,
             select: record
           )
-          |> number_schedule(not Schedule.same_moment?(from, event.schedule))
+          |> number_schedule(moved_or_kept(from, event.schedule))
 
         case Repo.update_all(query,
                set: [updated_at: DateTime.utc_now()] ++ schedule_columns(event.schedule),
@@ -348,14 +347,32 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # A reschedule changes the date when it moves the moment people confirm
+  # for; a change of time zone alone keeps it.
+  defp moved_or_kept(from, to),
+    do: if(Schedule.same_moment?(from, to), do: :kept, else: :changed_since_publishing)
+
   # Numbers the schedule a command sets with the Event version of the first
   # domain event it records, the one that sets it: the row's version before
   # the statement advances it, plus one, as Postgres reads every column of
-  # an UPDATE's SET from the row as it was.
-  defp number_schedule(query, false = _sets_the_schedule?), do: query
+  # an UPDATE's SET from the row as it was. With it, whether a change after
+  # publishing set it: a publish that schedules the event sets the date it
+  # was drafted with, a date set or a reschedule that moves the moment
+  # changes it. A command that keeps the moment, a call for interest
+  # published or a change of time zone alone, writes neither.
+  defp number_schedule(query, :kept), do: query
 
-  defp number_schedule(query, true = _sets_the_schedule?),
-    do: update(query, [record], set: [schedule_event_version: record.version + 1])
+  defp number_schedule(query, :set_by_publishing) do
+    update(query, [record],
+      set: [schedule_event_version: record.version + 1, date_changed_since_publishing: false]
+    )
+  end
+
+  defp number_schedule(query, :changed_since_publishing) do
+    update(query, [record],
+      set: [schedule_event_version: record.version + 1, date_changed_since_publishing: true]
+    )
+  end
 
   # The partial index events_scheduled_by_end_index serves it: the
   # expression of the end is the index's, word for word, and the status

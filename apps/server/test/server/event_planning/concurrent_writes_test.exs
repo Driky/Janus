@@ -744,8 +744,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     assert {tally, recorded} == {expected_results, 1}
   end
 
-  # Organizers rescheduling while participants click Going, the bot and
-  # the web app at once: every reschedule stores, each EventRescheduled
+  # Organizers rescheduling while participants click Going at once: every reschedule stores, each EventRescheduled
   # replaces the date the one before it left, and names exactly those
   # Going when it committed, whom it turns back to Interested, so the
   # outbox, replayed in order, ends in the stored roster.
@@ -783,12 +782,17 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
         end
       end
 
+    # Each clicks Going on the post as drawn when they read it, numbered
+    # for the date it had then, as the bot draws it.
     confirmations =
       for person_id <- participants do
         fn ->
+          {:ok, drawn} = EctoEventRepository.fetch(EventId.new!(event_id))
+
           ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
             event_id: event_id,
-            acting_person_id: person_id
+            acting_person_id: person_id,
+            expected_schedule_event_version: drawn.schedule_event_version
           })
         end
       end
@@ -836,7 +840,9 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
           into: MapSet.new(),
           do: participation.person_id.value
 
-    failures = for {:error, reason} <- results, do: reason
+    # A Going drawn for a date a reschedule moved since is refused,
+    # recording nothing: the member never saw the new date.
+    failures = for {:error, reason} <- results, reason != :date_changed, do: reason
 
     assert {failures, chain_breaks, replayed_going} == {[], [], stored_going}
   end

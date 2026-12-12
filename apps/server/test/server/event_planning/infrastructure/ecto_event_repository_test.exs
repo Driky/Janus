@@ -405,7 +405,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       )
 
     assert {stored, roster(event_id), versions(event_id)} ==
-             {%{rescheduled | schedule_event_version: 13}, expected_roster, expected_versions}
+             {%{rescheduled | schedule_event_version: 13, date_changed_since_publishing: true},
+              expected_roster, expected_versions}
   end
 
   # The EventRescheduled sets the schedule, and the RosterChanged after it
@@ -448,7 +449,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # A change of time zone alone keeps the moment people confirmed for, so
   # the buttons drawn for it still confirm it, and no confirm request asks
   # again.
-  test "keeps the number of the schedule for a reschedule to another time zone alone, at the same instant for as long" do
+  test "keeps the number of the schedule, set by publishing, for a reschedule to another time zone alone, at the same instant for as long" do
     event_id = Uniq.UUID.uuid7()
     scheduled = scheduled!(event_id)
     same_moment_elsewhere = %{scheduled.schedule | time_zone: TimeZone.new!("Europe/Berlin")}
@@ -459,8 +460,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {:ok, stored} =
       EctoEventRepository.reschedule(rescheduled, scheduled.schedule, [], [], recorded)
 
-    assert {stored.schedule, stored.schedule_event_version} ==
-             {same_moment_elsewhere, scheduled.schedule_event_version}
+    assert {stored.schedule, stored.schedule_event_version, stored.date_changed_since_publishing} ==
+             {same_moment_elsewhere, scheduled.schedule_event_version, false}
   end
 
   # A reschedule that read the event and those Going, while another write
