@@ -35,9 +35,11 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   column, constraint, hint). The stack trace is never part of it.
 
   **Bounded:** at each failure of a retry or alert, its other errors
-  whose last line is an interval old or more are forgotten, so it holds
-  at most the errors logged within one interval, and one of those
-  coming back is logged in full again. Each run starts from the failures
+  whose last failure, logged or not, is an interval old or more are
+  forgotten, so it holds at most the distinct errors that failed within
+  one interval, and one of those coming back is logged in full again.
+  Two errors alternating at every run keep failing within the interval,
+  so neither is forgotten. Each run starts from the failures
   of the run before (`start_run/1`) and keeps only those that fail again
   (`end_run/1`), all their errors together. A
   retry or alert that went through, a frozen record no longer due or no
@@ -115,7 +117,8 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   failures_since}` for an error it holds, again at or after `interval`
   (in ms) past that error's last line, or before that last line;
   `:quiet` for an error it holds, again within the interval. It forgets
-  the other errors of `key` whose last line is `interval` old or more.
+  the other errors of `key` whose last failure is `interval` old or
+  more.
   """
   @spec failed(t(), key(), Exception.t(), DateTime.t(), pos_integer()) :: {verdict(), t()}
   def failed(

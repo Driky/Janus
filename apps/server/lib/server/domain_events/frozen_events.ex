@@ -150,7 +150,7 @@ defmodule Server.DomainEvents.FrozenEvents do
     once per `:repeated_failure_log_interval`, counting the failures since
     that error's full log, so it never buries the alert, even when the
     failure alternates between errors. At each failure it forgets the
-    other errors whose last line is an interval old or more. The retry
+    other errors whose last failure is an interval old or more. The retry
     job keeps what it logged in memory
     (`Server.DomainEvents.FailureLogThrottle`), the retries and alerts
     apart, and drops a record's once its retry or alert went through or
@@ -738,7 +738,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   A frozen record's retry or alert that fails is logged in full, with
   its stack trace, when its error has no entry in the throttle for that
   retry or alert. The throttle keeps an entry per error, and forgets an
-  error at the next failure once its last line is
+  error at the next failure once its last failure is
   `:repeated_failure_log_interval` (10 minutes) old or more. While an
   error with an entry repeats, it is logged as one short line at most
   once per interval, at its first failure at or after that interval past
