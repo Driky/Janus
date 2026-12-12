@@ -227,7 +227,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       {"EventPublished", %{"event_id" => event_id}}
     ]
 
-    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, _published} = EctoEventRepository.publish(published, [event_published])
 
     rows =
       Repo.all(from row in OutboxRow, order_by: row.sequence, select: {row.type, row.payload})
@@ -240,7 +240,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {published, event_published} = published!(event_id)
     expected_versions = {2, [1, 2]}
 
-    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, _published} = EctoEventRepository.publish(published, [event_published])
 
     assert versions(event_id) == expected_versions
   end
@@ -252,10 +252,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {published, event_published} = published!(event_id)
     expected_schedule_event_version = 2
 
-    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, _published} = EctoEventRepository.publish(published, [event_published])
 
     {:ok, stored} = EctoEventRepository.fetch(published.id)
     assert stored.schedule_event_version == expected_schedule_event_version
+  end
+
+  # A call for interest's date is tentative: nobody confirms Going for it
+  # until its date is set, which numbers it.
+  test "leaves the tentative date of a published call for interest unnumbered" do
+    gauging_interest = gauging_interest!(Uniq.UUID.uuid7())
+
+    {:ok, stored} = EctoEventRepository.fetch(gauging_interest.id)
+
+    assert stored.schedule_event_version == nil
   end
 
   for {label, only_while_draft} <- [
@@ -280,7 +290,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   test "advances the Event version by one with the EventTookPlace of an event marked took place" do
     event_id = Uniq.UUID.uuid7()
     {published, event_published} = published!(event_id)
-    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, _published} = EctoEventRepository.publish(published, [event_published])
     after_its_end = ~U[2027-06-13 12:00:00Z]
     {:ok, took_place, event_took_place} = Event.mark_took_place(published, after_its_end)
     expected_versions = {3, [1, 2, 3]}
@@ -399,12 +409,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # The store numbers the schedule the publish of a fixed date sets, so
+  # the event it answers and reads back is the one published with that
+  # number.
   test "fetches a published event equal to the one it stored, with its forum post reference" do
     {published, event_published} = published!(Uniq.UUID.uuid7())
+    expected_event = %{published | schedule_event_version: 2}
 
-    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, stored} = EctoEventRepository.publish(published, [event_published])
 
-    assert EctoEventRepository.fetch(published.id) == {:ok, published}
+    assert {stored, EctoEventRepository.fetch(published.id)} ==
+             {expected_event, {:ok, expected_event}}
   end
 
   # The second of two publishes of one draft that raced: it read a draft,
@@ -412,7 +427,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # stay behind.
   test "refuses to publish an event stored as no longer a draft, storing nothing of it" do
     {published, event_published} = published!(Uniq.UUID.uuid7())
-    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, _published} = EctoEventRepository.publish(published, [event_published])
     expected_outbox_count = 2
 
     result = EctoEventRepository.publish(published, [event_published])
@@ -474,8 +489,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   test "stores the post of a published event that has none yet" do
     post_id = ChannelId.new!("1578694137836732500")
     {published, event_published} = published!(Uniq.UUID.uuid7())
-    :ok = EctoEventRepository.publish(published, [event_published])
-    {:ok, expected_event} = Event.record_forum_post(published, post_id)
+    {:ok, stored} = EctoEventRepository.publish(published, [event_published])
+    {:ok, expected_event} = Event.record_forum_post(stored, post_id)
 
     :ok = EctoEventRepository.record_forum_post(published.id, post_id)
 
@@ -489,9 +504,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     post_id = ChannelId.new!("1578694137836732500")
     other_post_id = ChannelId.new!("1578694137836732501")
     {published, event_published} = published!(Uniq.UUID.uuid7())
-    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, stored} = EctoEventRepository.publish(published, [event_published])
     :ok = EctoEventRepository.record_forum_post(published.id, post_id)
-    {:ok, expected_event} = Event.record_forum_post(published, post_id)
+    {:ok, expected_event} = Event.record_forum_post(stored, post_id)
 
     :ok = EctoEventRepository.record_forum_post(published.id, other_post_id)
 
@@ -1005,7 +1020,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   defp store!(:published, discord_server_id, event_id) do
     {published, event_published} = published!(event_id, discord_server_id)
-    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, _published} = EctoEventRepository.publish(published, [event_published])
     published
   end
 
@@ -1197,11 +1212,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     %{event: event, roster: [{going, :interested}, {interested, :interested}]}
   end
 
-  # A published fixed date, stored as published: it is scheduled.
+  # A published fixed date, as stored: it is scheduled.
   defp scheduled!(event_id) do
     {published, event_published} = published!(event_id)
-    :ok = EctoEventRepository.publish(published, [event_published])
-    published
+    {:ok, stored} = EctoEventRepository.publish(published, [event_published])
+    stored
   end
 
   defp person_id, do: PersonId.new!(Uniq.UUID.uuid7())
@@ -1237,7 +1252,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     call_for_interest = %{drafted | mode: :call_for_interest}
     :ok = EctoEventRepository.add_draft(call_for_interest, request(drafted), [event_drafted])
     {:ok, published, event_published} = Event.publish(call_for_interest, @forum_channel_id, @now)
-    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, _published} = EctoEventRepository.publish(published, [event_published])
     published
   end
 
@@ -1245,7 +1260,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # once its end passed, as the scheduler stores it.
   defp took_place!(event_id) do
     {published, event_published} = published!(event_id)
-    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, _published} = EctoEventRepository.publish(published, [event_published])
     after_its_end = DateTime.add(Schedule.ends_at(published.schedule), 1, :second)
     {:ok, took_place, recorded} = Event.mark_took_place(published, after_its_end)
     :ok = EctoEventRepository.mark_took_place(took_place, recorded)

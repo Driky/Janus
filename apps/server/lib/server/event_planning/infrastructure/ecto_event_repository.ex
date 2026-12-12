@@ -112,17 +112,23 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # The status changes only from a draft, in one conditional statement: of
   # two publishes of one draft at once, the second waits for the first
   # one's row lock, then finds the row no longer a draft, updates nothing
-  # and rolls back, so exactly one EventPublished is recorded. The same
-  # statement advances the Event version, under the row's lock.
+  # and rolls back, so exactly one EventPublished is recorded. The
+  # statement returns the row it changed, so the event answered is the one
+  # stored. It advances the Event version, under the row's lock, and, for a
+  # fixed date, which publishing schedules, numbers its schedule with the
+  # EventPublished's version: a call for interest's date stays tentative,
+  # nobody confirming Going for it, until its date is set.
   @impl true
-  @spec publish(Event.t(), [struct()]) :: :ok | {:error, :not_a_draft}
+  @spec publish(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :not_a_draft}
   def publish(%Event{} = event, events) do
     result =
       DomainEvents.transact(fn ->
         query =
-          from record in EventRecord,
+          from(record in EventRecord,
             where: record.id == ^event.id.value and record.status == ^:draft,
-            select: record.version
+            select: record
+          )
+          |> number_schedule(event.status == :scheduled)
 
         case Repo.update_all(query,
                set: [
@@ -132,13 +138,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
                ],
                inc: [version: EventVersions.advance_by(events)]
              ) do
-          {1, [event_version]} -> {:ok, :published, EventVersions.pair(events, event_version)}
+          {1, [stored]} -> {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
           {0, []} -> {:error, :not_a_draft}
         end
       end)
 
     case result do
-      {:ok, :published, _published} -> :ok
+      {:ok, stored, _published} -> {:ok, stored}
       {:error, :not_a_draft} -> {:error, :not_a_draft}
     end
   end
@@ -313,6 +319,15 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       do: {:ok, to_domain(stored), EventVersions.pair(events, stored.version)},
       else: {:error, :changed_since_read}
   end
+
+  # Numbers the schedule a command sets with the Event version of the first
+  # domain event it records, the one that sets it: the row's version before
+  # the statement advances it, plus one, as Postgres reads every column of
+  # an UPDATE's SET from the row as it was.
+  defp number_schedule(query, false = _sets_the_schedule?), do: query
+
+  defp number_schedule(query, true = _sets_the_schedule?),
+    do: update(query, [record], set: [schedule_event_version: record.version + 1])
 
   # The partial index events_scheduled_by_end_index serves it: the
   # expression of the end is the index's, word for word, and the status
@@ -662,7 +677,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       place: record.place && Place.new!(record.place),
       organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1),
       forum_post: forum_post(record),
-      date_set: record.date_set
+      date_set: record.date_set,
+      schedule_event_version: record.schedule_event_version
     }
   end
 

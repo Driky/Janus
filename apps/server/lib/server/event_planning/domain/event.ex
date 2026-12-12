@@ -21,6 +21,16 @@ defmodule Server.EventPlanning.Domain.Event do
   turns its participants Going back to Interested, their confirmation
   being for the old date.
 
+  Its `schedule_event_version` names the change that set the moment it is
+  scheduled for, the one people confirm Going for: the Event version of
+  that domain event, the `EventPublished` of a fixed date, the
+  `EventScheduled` of a date set, or the `EventRescheduled` of a
+  reschedule that moved it. The Event version counts the domain events
+  the store recorded about the event, so the store numbers it when it
+  stores that change, and this module never sets it; nil until then, and
+  for an event scheduled before the store kept it. A click on a button
+  drawn for another date carries another version, and is refused.
+
   Once published, it takes declarations of interest (`takes_interest/1`),
   declines, Can't make it (`takes_decline/1`), and withdrawals
   (`takes_withdrawal/1`), until it took place or is cancelled, and once
@@ -71,7 +81,8 @@ defmodule Server.EventPlanning.Domain.Event do
     :schedule,
     :organizer_ids
   ]
-  defstruct @enforce_keys ++ [place: nil, forum_post: nil, date_set: false]
+  defstruct @enforce_keys ++
+              [place: nil, forum_post: nil, date_set: false, schedule_event_version: nil]
 
   @typedoc """
   How an event starts, chosen when it is drafted: a fixed date, or a call
@@ -90,7 +101,8 @@ defmodule Server.EventPlanning.Domain.Event do
           place: Place.t() | nil,
           organizer_ids: [PersonId.t(), ...],
           forum_post: ForumPostReference.t() | nil,
-          date_set: boolean()
+          date_set: boolean(),
+          schedule_event_version: pos_integer() | nil
         }
 
   @doc """

@@ -3,7 +3,9 @@ defmodule Server.EventPlanning.Infrastructure.EventRecord do
   An event as stored in `event_planning.events`. Not the domain's Event:
   `Server.EventPlanning.Infrastructure.EctoEventRepository` maps between
   them. `version` is the Event version, which the domain's Event does not
-  hold (see `Server.EventPlanning.Infrastructure.EventVersions`).
+  hold (see `Server.EventPlanning.Infrastructure.EventVersions`), and
+  `schedule_event_version` the Event version of the domain event that set
+  the moment it is scheduled for, which it does.
   """
 
   use Ecto.Schema
@@ -29,6 +31,7 @@ defmodule Server.EventPlanning.Infrastructure.EventRecord do
     field :forum_channel_id, :string
     field :forum_post_id, :string
     field :version, :integer, default: 0
+    field :schedule_event_version, :integer
 
     timestamps()
   end

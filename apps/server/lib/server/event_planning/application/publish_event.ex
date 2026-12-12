@@ -54,9 +54,7 @@ defmodule Server.EventPlanning.Application.PublishEvent do
          {:ok, published, event_published} <- Event.publish(event, forum_channel_id, now),
          # The repository stores it only while the stored event is a draft:
          # of two publishes racing, the second is refused there.
-         :ok <- events.publish(published, [event_published]) do
-      {:ok, published}
-    end
+         do: events.publish(published, [event_published])
   end
 
   # The forum channel its Discord server has now, fixed on the event for

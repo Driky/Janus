@@ -38,10 +38,13 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   @doc """
   Stores the publishing of an event, its new status and forum channel, and
   the domain events publishing it recorded, all or nothing, provided the
-  stored event is still a draft. Refused when it is not, which happens
-  when two publishes of one draft race: nothing is stored then.
+  stored event is still a draft, and answers the event as stored, with the
+  number of the schedule a fixed date's publishing sets. Refused when it is
+  not, which happens when two publishes of one draft race: nothing is
+  stored then.
   """
-  @callback publish(Event.t(), [EventPublished.t()]) :: :ok | {:error, :not_a_draft}
+  @callback publish(Event.t(), [EventPublished.t()]) ::
+              {:ok, Event.t()} | {:error, :not_a_draft}
 
   @doc """
   Stores the cancelling of an event, its new status, and the domain events
