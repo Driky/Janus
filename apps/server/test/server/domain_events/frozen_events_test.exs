@@ -1524,33 +1524,36 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
 
     # Its clock starts once a replay of it fails, not at the freeze for
-    # order: just before alert_after past the failure, which is past
-    # alert_after since the freeze, nobody is alerted yet.
+    # order: the replay fails 5 minutes after the freeze, and just before
+    # alert_after past the failure, which is past alert_after since the
+    # freeze, nobody is alerted yet.
     test "alerts an Event frozen for order alert_after once its replay failed" do
       telemetry_ref = attach_alerts()
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       early = record_version!(gathering_id, 2)
       awaited = record_version!(gathering_id, 1)
-      alert_after = 600_000
+      failed_after_freeze = :timer.minutes(5)
       {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
       {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
       [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
       1 = FrozenEvents.retry_due(frozen.frozen_at)
-      :ok = ParkedStreamMessages.report_replay(consumer, awaited, 1, {:failed, @error})
-      failed_at = Repo.get!(FrozenEventRow, frozen.id).critical_failure_at
-      alert_at = DateTime.add(failed_at, alert_after, :millisecond)
+      failed_at = DateTime.add(frozen.frozen_at, failed_after_freeze, :millisecond)
+
+      :ok =
+        ParkedStreamMessages.report_replay(consumer, awaited, 1, {:failed, @error},
+          now: failed_at
+        )
+
+      alert_at = DateTime.add(failed_at, @alert_after, :millisecond)
       just_before = DateTime.add(alert_at, -1, :microsecond)
 
       _requested = FrozenEvents.retry_due(just_before)
       alerted_before = Repo.get!(FrozenEventRow, frozen.id).alerted_at
       _requested = FrozenEvents.retry_due(alert_at)
 
-      assert {DateTime.compare(
-                just_before,
-                DateTime.add(frozen.frozen_at, alert_after, :millisecond)
-              ), alerted_before, Repo.get!(FrozenEventRow, frozen.id).alerted_at,
-              length(alerts(telemetry_ref, consumer))} == {:gt, nil, alert_at, 1}
+      assert {alerted_before, Repo.get!(FrozenEventRow, frozen.id).alerted_at,
+              length(alerts(telemetry_ref, consumer))} == {nil, alert_at, 1}
     end
 
     # Its last held stream message dismissed, the Event resumed: the record
