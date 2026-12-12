@@ -204,23 +204,6 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
     assert rolled_back == expected
   end
 
-  # A draft has no forum channel yet, every other status has one.
-  defp insert_event!(repo, event_id, status, took_place_at) do
-    forum_channel_id = if status == "draft", do: "NULL", else: "'1578694137836732426'"
-
-    repo.query!("""
-    INSERT INTO event_planning.events
-      (id, discord_server_id, status, title, description, mode, starts_at, time_zone,
-       duration_minutes, organizer_ids, forum_channel_id, version, took_place_at, inserted_at,
-       updated_at)
-    VALUES
-      ('#{event_id}', '1100000000000000001', '#{status}', 'Picnic by the lake', '',
-       'fixed_date', #{@starts_at}, 'Europe/Paris', 180,
-       ARRAY['0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b']::uuid[], #{forum_channel_id}, 1,
-       #{took_place_at}, now(), now())
-    """)
-  end
-
   defp record_took_place!(repo, event_id, event_version, occurred_at) do
     repo.query!(
       "INSERT INTO domain_events.outbox (type, payload, event_version, occurred_at) " <>
@@ -229,16 +212,30 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
     )
   end
 
-  defp insert_event!(repo, event_id, status) do
+  defp insert_event!(repo, event_id, status, took_place_at),
+    do: insert_event_row!(repo, event_id, status, took_place_at: took_place_at)
+
+  # Before the migration adds the took_place_at column, or once its
+  # rollback dropped it: the row cannot name that column.
+  defp insert_event!(repo, event_id, status), do: insert_event_row!(repo, event_id, status, [])
+
+  # A draft has no forum channel yet, every other status has one. Each of
+  # `columns` is a column and its SQL value, past those every row has.
+  defp insert_event_row!(repo, event_id, status, columns) do
+    forum_channel_id = if status == "draft", do: "NULL", else: "'1578694137836732426'"
+    names = Enum.map_join(columns, fn {name, _value} -> ", #{name}" end)
+    values = Enum.map_join(columns, fn {_name, value} -> ", #{value}" end)
+
     repo.query!("""
     INSERT INTO event_planning.events
       (id, discord_server_id, status, title, description, mode, starts_at, time_zone,
-       duration_minutes, organizer_ids, forum_channel_id, version, inserted_at, updated_at)
+       duration_minutes, organizer_ids, forum_channel_id, version, inserted_at,
+       updated_at#{names})
     VALUES
       ('#{event_id}', '1100000000000000001', '#{status}', 'Picnic by the lake', '',
        'fixed_date', #{@starts_at}, 'Europe/Paris', 180,
-       ARRAY['0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b']::uuid[], '1578694137836732426', 1,
-       now(), now())
+       ARRAY['0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b']::uuid[], #{forum_channel_id}, 1, now(),
+       now()#{values})
     """)
   end
 end
