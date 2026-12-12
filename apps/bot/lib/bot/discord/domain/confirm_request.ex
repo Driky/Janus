@@ -65,6 +65,16 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
         }
 
   @typedoc """
+  A schedule as far as its moment goes: its start instant and its
+  duration, whatever else it carries, such as its zone.
+  """
+  @type moment :: %{
+          required(:starts_at) => DateTime.t(),
+          required(:duration_minutes) => pos_integer(),
+          optional(atom()) => term()
+        }
+
+  @typedoc """
   Why the request asks: the date was set (`EventScheduled`), or it
   changed (`EventRescheduled`), a confirmation for the old date no longer
   counting.
@@ -121,6 +131,18 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
       fn taken -> {:cont, Enum.reverse(taken), []} end
     )
   end
+
+  @doc """
+  Whether a reschedule from the schedule `previous` to `schedule` asks to
+  confirm again: only when it moves the start instant or the duration. A
+  change of time zone alone keeps the moment those Going confirmed for,
+  so every confirmation still holds and nobody is asked.
+  """
+  @spec asks_again?(moment(), moment()) :: boolean()
+  def asks_again?(previous, schedule),
+    do:
+      DateTime.compare(previous.starts_at, schedule.starts_at) != :eq or
+        previous.duration_minutes != schedule.duration_minutes
 
   @doc """
   The marker of the confirm request of the domain event of Event version

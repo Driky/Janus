@@ -10,7 +10,13 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandler do
   with the `why` `:rescheduled`, run by
   `Bot.Discord.Infrastructure.EventPosts` and logged by
   `Bot.Discord.Infrastructure.ConfirmRequests`, as the `EventScheduled`
-  handler's confirm request is). Every other domain event is left alone.
+  handler's confirm request is). A reschedule that changed the time zone
+  alone, at the same start instant for as long
+  (`Bot.Discord.Domain.ConfirmRequest.asks_again?/2`, read from the
+  payload's previous and new schedule), cleared nobody's Going, since the
+  moment they confirmed for did not change: the post is drawn with the
+  zone now stated, and nobody is asked, which the log says at info.
+  Every other domain event is left alone.
 
   **Critical**, by both rules: the request is a mention of everyone
   Interested, a one-time effect later handlers depend on, and when nobody
@@ -30,6 +36,7 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandler do
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
 
+  alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Infrastructure.ConfirmRequests
   alias Janus.Client.EventRescheduled
 
@@ -38,9 +45,9 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandler do
 
   @impl true
   def handle_event(
-        %EventRescheduled{data: %{event_id: event_id, schedule: schedule}} = rescheduled
+        %EventRescheduled{data: %{event_id: event_id, schedule: schedule} = data} = rescheduled
       ) do
-    ConfirmRequests.ask(%{
+    request = %{
       why: :rescheduled,
       event_id: event_id,
       event_version: rescheduled.event_version,
@@ -49,7 +56,11 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandler do
         time_zone: schedule.time_zone,
         duration_minutes: schedule.duration_minutes
       }
-    })
+    }
+
+    if ConfirmRequest.asks_again?(data.previous_schedule, schedule),
+      do: ConfirmRequests.ask(request),
+      else: ConfirmRequests.draw_without_asking(request, :same_moment)
   end
 
   def handle_event(_domain_event), do: :ok

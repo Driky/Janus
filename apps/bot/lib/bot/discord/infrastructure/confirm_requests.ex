@@ -50,6 +50,31 @@ defmodule Bot.Discord.Infrastructure.ConfirmRequests do
     end
   end
 
+  @doc """
+  Draws the post of the event of `request` without asking anyone, since
+  `why_not` (`:same_moment`: its reschedule changed the time zone alone,
+  at the same moment for as long, so every confirmation still holds),
+  logging that it asked nobody, and returns the drawing's failure, if any,
+  logged as an error, for the dispatcher to freeze the Event.
+  """
+  @spec draw_without_asking(AskToConfirm.request(), :same_moment) ::
+          :ok | {:error, term()}
+  def draw_without_asking(request, why_not) do
+    case EventPosts.draw(request.event_id) do
+      :ok ->
+        log_outcome(request, why_not)
+
+      {:error, failure} = failed ->
+        Logger.error(
+          "Drawing the post of event #{request.event_id} with its new date failed: " <>
+            "#{EventPosts.describe(failure)}. The event is frozen until it succeeds; " <>
+            "meanwhile the organizer's Refresh on the setup card draws its post."
+        )
+
+        failed
+    end
+  end
+
   # A resumed request whose lookup was cut: the run asked everyone it did
   # not find asked, and only the log can say that some may be mentioned
   # twice.
@@ -84,6 +109,12 @@ defmodule Bot.Discord.Infrastructure.ConfirmRequests do
 
   defp why_nobody(:nobody_to_ask), do: "nobody Interested has a Discord account"
   defp why_nobody(:asked_already), do: "its request asked everyone Interested already"
+
+  defp why_nobody(:same_moment),
+    do:
+      "its time zone alone changed, at the same moment for as long, so every " <>
+        "confirmation still holds"
+
   defp why_nobody(:date_moved), do: "the event's date moved since, and its change asks for itself"
 
   defp why_nobody({:not_scheduled, status}),
