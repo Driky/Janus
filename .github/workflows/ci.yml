@@ -23,9 +23,17 @@
 # while a `workflow_run` workflow only ever runs from the default branch's
 # copy, so it could not be tried before it is merged.
 #
-# Every job runs on every change, without path filters: a required check
-# skipped by a filter stays pending forever, and the generated API clients
-# tie the apps together, so a server change can break the bot or the web app.
+# On a pull request, the changes job first lists which app jobs the change
+# can affect, and the others are skipped. That is a job-level `if`, not a
+# path filter on the workflow: GitHub counts a skipped job as passed for a
+# required check, while a check whose workflow a filter never started stays
+# pending forever. The generated API clients tie the apps together, so a
+# change to either client runs the server job too, whose contract drift step
+# regenerates them, and a change to anything shared (the toolchain, the
+# lockfiles, lefthook or the workflows) runs every job. On main every job
+# always runs: an older pending run may have been replaced (see
+# `concurrency` below), so a push's own diff does not show everything the
+# release will deploy. The deploy job always runs; it is short.
 name: CI
 
 on:
@@ -55,7 +63,53 @@ permissions:
   contents: read
 
 jobs:
+  # Sets server, bot and web to true or false: whether the change can affect
+  # that app's job. Compares the pull request's merge commit with its first
+  # parent, the base branch it merges into, so it sees exactly what merging
+  # would change, deletions and both sides of a rename included. A path that
+  # no rule names runs every job, so a new kind of file is checked until a
+  # rule says otherwise. Outside a pull request, every job runs.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      server: ${{ steps.affected.outputs.server }}
+      bot: ${{ steps.affected.outputs.bot }}
+      web: ${{ steps.affected.outputs.web }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: List the app jobs the change affects
+        id: affected
+        run: |
+          server=false bot=false web=false
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            server=true bot=true web=true
+          else
+            changed="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+            while IFS= read -r path; do
+              case "$path" in
+                "") ;;
+                apps/server/* | api/* | compose.yaml) server=true ;;
+                apps/bot/*) bot=true ;;
+                apps/web/*) web=true ;;
+                packages/client_ex/*) server=true bot=true ;;
+                packages/client_ts/*) server=true web=true ;;
+                tools/* | docs/* | .claude/* | *.md) ;;
+                *) server=true bot=true web=true ;;
+              esac
+            done <<< "$changed"
+            printf 'Changed paths:\n%s\n' "$changed"
+          fi
+          printf 'server=%s\nbot=%s\nweb=%s\n' "$server" "$bot" "$web" | tee -a "$GITHUB_OUTPUT"
+
   server:
+    needs: changes
+    # Runs unless the changes job said false, so a failed changes job, which
+    # sets nothing, runs the app rather than skipping it.
+    if: ${{ !cancelled() && needs.changes.outputs.server != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -148,6 +202,8 @@ jobs:
         run: echo "::error title=Contract drift::The OpenAPI spec or a generated client is out of date with the server. Run mix api.gen in apps/server and commit the result; the Contract drift step shows the diff."
 
   bot:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.bot != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -266,6 +322,8 @@ jobs:
           key: ${{ steps.client-ex-plts.outputs.key }}
 
   web:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
