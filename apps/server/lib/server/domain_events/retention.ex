@@ -75,7 +75,7 @@ defmodule Server.DomainEvents.Retention do
 
   require Logger
 
-  alias Server.DomainEvents.{Feed, Position}
+  alias Server.DomainEvents.{ConsumerPositions, Feed, Position}
   alias Server.Repo
 
   # The consumers no server runs any more. A server older than the change
@@ -94,10 +94,13 @@ defmodule Server.DomainEvents.Retention do
   # can run against this database, a rollback included.
   @retired_consumers ["server:archive_when_took_place"]
 
-  # The records of the retired consumers, in the one order every write of
-  # a consumer's checkpoint, crash record and parked records locks them
-  # (see Server.DomainEvents.StreamCrashes), so the deletes never wait in a
-  # circle with a write of an older server's consumer.
+  # The records of the retired consumers, deleted in the one order every
+  # write of a consumer's checkpoint, crash record and parked records locks
+  # them (see Server.DomainEvents.StreamCrashes): the consumer's advisory
+  # lock first (ConsumerPositions.lock/1, which forget_retired_consumers/0
+  # takes for each before these), then the checkpoint, the crash record and
+  # the parked records, so the deletes never wait in a circle with a write
+  # of an older server's consumer.
   @forget_retired_consumers [
     "DELETE FROM domain_events.consumer_positions WHERE consumer = ANY($1)",
     "DELETE FROM domain_events.stream_crashes WHERE consumer = ANY($1)",
@@ -295,10 +298,13 @@ defmodule Server.DomainEvents.Retention do
     deleted
   end
 
-  # In one transaction, so the records of a consumer go together.
+  # In one transaction, so the records of a consumer go together. The
+  # consumers' locks come in name order, so two runs take them alike.
   defp forget_retired_consumers do
     {:ok, :ok} =
       Repo.transact(fn ->
+        @retired_consumers |> Enum.sort() |> Enum.each(&ConsumerPositions.lock/1)
+
         Enum.each(@forget_retired_consumers, fn statement ->
           %{num_rows: _deleted} = Repo.query!(statement, [@retired_consumers])
         end)
