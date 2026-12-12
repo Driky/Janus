@@ -143,6 +143,27 @@ defmodule Bot.Discord.Infrastructure.RescheduleSubmissionTest do
     end
   end
 
+  # A bug in the bot is logged without the arguments its stack frames
+  # carry, and the line names the reschedule, so an operator tells a
+  # failed Reschedule from a failed Set date.
+  test "logs a crash of the reschedule as rescheduling, without the date typed" do
+    interaction = modal_submit_interaction(@custom_id, @typed)
+
+    expected_line =
+      "[error] Rescheduling of the event of the form submission 1300000000000000006 crashed: "
+
+    stub(Bot.ServerMock, :reschedule_event, fn _event_id, request ->
+      raise ArgumentError, "bad port: " <> request.schedule.starts_at_local
+    end)
+
+    stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> {:ok, %{}} end)
+
+    {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert {log =~ expected_line, log =~ @schedule.starts_at_local, ended} ==
+             {true, false, {:refused, :crashed}}
+  end
+
   defp resolve(:crash), do: raise("resolving crashed")
   defp resolve(failure), do: failure
 
