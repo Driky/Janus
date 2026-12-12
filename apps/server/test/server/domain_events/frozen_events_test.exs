@@ -38,6 +38,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     assert FrozenEvents.resume() == "resume"
   end
 
+  @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
+
   @janus_admin "ada"
   @reason "the notification went out by hand"
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
@@ -1400,6 +1402,35 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert {alerted_before, Repo.get!(FrozenEventRow, frozen.id).alerted_at,
               length(alerts(telemetry_ref, consumer))} == {nil, alert_at, 1}
+    end
+
+    # The head's replay was sent, claimed by the bot, and got no outcome:
+    # the alert comes all the same. While the replay is in flight, the run
+    # at alert_after alerts; once it is stuck (the run delayed past
+    # alert_after, by the database away, until the replay has been out for
+    # the stuck replay timeout), the same run asks for it again, then
+    # alerts.
+    for {label, run_after_alert, expected_replays} <- [
+          {"in flight", 0, 1},
+          {"stuck", :timer.minutes(1), 2}
+        ] do
+      test "alerts while the head's replay sent is #{label}, with no outcome" do
+        telemetry_ref = attach_alerts()
+        consumer = unique_consumer()
+        gathering_id = Ecto.UUID.generate()
+        {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+        1 = FrozenEvents.retry_due(frozen.next_retry_at)
+        [_claimed] = ParkedStreamMessages.claim_replays(consumer, frozen.next_retry_at)
+        alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
+        run_at = DateTime.add(alert_at, unquote(run_after_alert), :millisecond)
+
+        _requested = FrozenEvents.retry_due(run_at)
+
+        assert {Repo.get!(FrozenEventRow, frozen.id).alerted_at,
+                length(alerts(telemetry_ref, consumer)),
+                Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).replays} ==
+                 {run_at, 1, unquote(expected_replays)}
+      end
     end
 
     # The telemetry event to alert on, with how long the freeze has been a
