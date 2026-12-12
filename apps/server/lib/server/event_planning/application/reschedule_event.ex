@@ -3,9 +3,55 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   Reschedules a scheduled event, for one of its organizers, moving its
   date to the schedule they state (see
   `Server.EventPlanning.Application.StatedSchedule`), and turns every
-  participant Going back to Interested, since their confirmation was for
-  the old date. It records `EventRescheduled`, then `RosterChanged` when
-  anyone was Going, in the same transaction.
+  participant Going back to Interested, in their place on the roster,
+  since their confirmation was for the old date. It records
+  `EventRescheduled` (the schedule set, the one it replaced, and who was
+  Going), then `RosterChanged` when anyone was Going, in the same
+  transaction, which the bot reads from the domain event stream to draw
+  the event's post with the new date and ask everyone Interested to
+  confirm again.
+
+  A schedule that breaks a rule is refused first, naming the field
+  (`{:invalid, [:schedule, field], message}`), whatever the event, as for
+  setting the date: a start before `now`, the instant of the command,
+  included. Then the reschedule is refused, recording nothing, in this
+  order: an event the acting Person may not see, or an ID that is no
+  EventId, is not found (`:not_found`), a draft being private to its
+  organizers; a Person who does not organize the event is refused
+  (`:not_an_organizer`), whatever their role in its Discord server; then
+  a draft (`:not_published`); an event gauging interest or picking a
+  date (`:not_scheduled`), whose date is set by Set date; an event that
+  took place, is settling up or done (`:already_took_place`); and a
+  cancelled event (`:already_cancelled`). The date the event already has
+  (the same start, zone and duration) stores nothing and records
+  nothing, those Going staying Going, so a retried submission is
+  harmless, and is answered with the event as stored, read again.
+
+  Only an organizer of the event reschedules it, so this context asks the
+  Identity and Access context nothing, not even whether the acting Person
+  exists, which the web layer checks.
+
+  The event and those Going are read before the repository's
+  transaction, which stores the reschedule only while the stored event is
+  still scheduled with the date read and its participants Going are
+  exactly those read, under the event row's lock, which also advances its
+  Event version and keeps every participation of the event from changing
+  until it commits. A cancel, the marking as took place, another
+  reschedule or a participant's Going or Interested click committed in
+  between refuses the write, and the reschedule is decided again from
+  what is stored: refused as one made after a cancel or the marking as
+  took place would be; after another reschedule, stored from the date
+  that one set, so two reschedules at once to different dates both
+  store, the last to commit winning, each recording its
+  `EventRescheduled` with the date it replaced; after a click, turning
+  back exactly those Going then. No domain event is ever recorded for a
+  change that did not happen, nor anyone named who was not Going.
+
+  The decision is made again as often as the write loses, with no cap,
+  as for withdrawing: each new decision follows a change another request
+  committed to the event or its participations between this request's
+  read and its write, so it goes round only while other requests keep
+  committing, and each round makes progress for one of them.
   """
 
   alias Server.EventPlanning.Application.StatedSchedule
