@@ -820,6 +820,44 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Reschedule a scheduled event, moving its date
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may reschedule it: being Discord server admin of its Discord server makes nobody an organizer. The new date is stated as a draft's is, on the wall clock of an IANA time zone. The event stays scheduled with the new date, and every participant who was Going is Interested again, in their place on the roster, since their confirmation was for the old date. It records EventRescheduled (the new and the previous schedule, and who was Going), then RosterChanged when anyone was Going, from which the bot draws the event's post with the new date and asks everyone Interested to confirm again. The date the event already has stores and records nothing, those Going staying Going, and is answered with the event as it is, so a retried request is harmless.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person rescheduling the event, and the new date
+  """
+  @spec reschedule_event(
+          event_id :: String.t(),
+          body :: Janus.Client.RescheduleEventRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def reschedule_event(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :reschedule_event},
+      url: "/api/events/#{event_id}/reschedule",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.RescheduleEventRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Event, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Clear a consumer's checkpoint, so that it reads the stream from the start
 
   Clearing a consumer that has no checkpoint is no error: the answer is the same.

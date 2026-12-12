@@ -24,6 +24,7 @@ defmodule Server.EventPlanning.Application do
       MarkEventsTookPlace,
       PublishEvent,
       RecordForumPost,
+      RescheduleEvent,
       SetDate,
       SetPlace,
       WithdrawParticipation

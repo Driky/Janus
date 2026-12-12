@@ -2343,6 +2343,26 @@
         "title": "ReportStreamCrashRequest",
         "type": "object"
       },
+      "RescheduleEventRequest": {
+        "additionalProperties": false,
+        "description": "The Person rescheduling an event, and the new date they state. It states no Discord server: only the event's organizers reschedule it, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person rescheduling the event (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/DraftEventSchedule"
+          }
+        },
+        "required": [
+          "acting_person_id",
+          "schedule"
+        ],
+        "title": "RescheduleEventRequest",
+        "type": "object"
+      },
       "ResolveDiscordPersonRequest": {
         "additionalProperties": false,
         "description": "The Discord account of a member who interacts with the bot, and the Discord server they act in (server), which is absent when they act outside any server, as in a direct message.",
@@ -5415,6 +5435,109 @@
           }
         },
         "summary": "Publish a draft event, so that the bot posts it in the Discord server's forum",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/reschedule": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may reschedule it: being Discord server admin of its Discord server makes nobody an organizer. The new date is stated as a draft's is, on the wall clock of an IANA time zone. The event stays scheduled with the new date, and every participant who was Going is Interested again, in their place on the roster, since their confirmation was for the old date. It records EventRescheduled (the new and the previous schedule, and who was Going), then RosterChanged when anyone was Going, from which the bot draws the event's post with the new date and asks everyone Interested to confirm again. The date the event already has stores and records nothing, those Going staying Going, and is answered with the event as it is, so a retried request is harmless.",
+        "operationId": "rescheduleEvent",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleEventRequest"
+              }
+            }
+          },
+          "description": "The Person rescheduling the event, and the new date",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "The event, scheduled with its new date"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the schedule breaks a rule: a day the calendar does not have, a time the zone's clocks skip or a start before the current instant (/schedule/starts_at_local), a time zone the server does not know (/schedule/time_zone). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded"
+          }
+        },
+        "summary": "Reschedule a scheduled event, moving its date",
         "tags": []
       }
     },

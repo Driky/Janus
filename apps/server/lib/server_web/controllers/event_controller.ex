@@ -23,6 +23,7 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
   alias ServerWeb.Schemas.RecordEventForumPostRequest
+  alias ServerWeb.Schemas.RescheduleEventRequest
   alias ServerWeb.Schemas.SetDateConflict
   alias ServerWeb.Schemas.SetDateRequest
   alias ServerWeb.Schemas.SetPlaceConflict
@@ -47,7 +48,8 @@ defmodule ServerWeb.EventController do
               :withdraw_participation,
               :cancel,
               :set_place,
-              :set_date
+              :set_date,
+              :reschedule
             ]
 
   # Before the cast too: only the bot creates forum posts, so any other
@@ -884,6 +886,44 @@ defmodule ServerWeb.EventController do
 
   defp date_conflict_detail(:already_cancelled),
     do: "The event is cancelled: its date can no longer be set."
+
+  operation :reschedule,
+    operation_id: "rescheduleEvent",
+    summary: "Reschedule a scheduled event, moving its date",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may reschedule it: being Discord server admin of its Discord server makes nobody an organizer. The new date is stated as a draft's is, on the wall clock of an IANA time zone. The event stays scheduled with the new date, and every participant who was Going is Interested again, in their place on the roster, since their confirmation was for the old date. It records EventRescheduled (the new and the previous schedule, and who was Going), then RosterChanged when anyone was Going, from which the bot draws the event's post with the new date and asks everyone Interested to confirm again. The date the event already has stores and records nothing, those Going staying Going, and is answered with the event as it is, so a retried request is harmless.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person rescheduling the event, and the new date", "application/json",
+       RescheduleEventRequest, required: true},
+    responses: [
+      ok: {"The event, scheduled with its new date", "application/json", Event},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the schedule breaks a rule: a day the calendar does not have, a time the zone's clocks skip or a start before the current instant (/schedule/starts_at_local), a time zone the server does not know (/schedule/time_zone). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning reschedules the event for that Person.
+  def reschedule(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      schedule: request.schedule
+    }
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, event} <- Server.EventPlanning.reschedule_event(input) do
+      json(conn, EventBody.event(event))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+    end
+  end
 
   operation :record_forum_post,
     operation_id: "recordEventForumPost",

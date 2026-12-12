@@ -46,6 +46,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
+  alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Application.WithdrawParticipation
@@ -225,6 +226,24 @@ defmodule Server.EventPlanning do
   """
   @spec set_date(SetDate.input()) :: {:ok, Event.t()} | {:error, SetDate.error()}
   def set_date(input), do: SetDate.run(EctoEventRepository, input, DateTime.utc_now())
+
+  @doc """
+  Reschedules a scheduled event, for one of its organizers, moving its
+  date and turning every participant Going back to Interested, recording
+  `EventRescheduled`, then `RosterChanged` when anyone was Going, or
+  answers the date it already has with the event as it is, recording
+  nothing; see `Server.EventPlanning.Application.RescheduleEvent`.
+  """
+  @spec reschedule_event(RescheduleEvent.input()) ::
+          {:ok, Event.t()} | {:error, RescheduleEvent.error()}
+  def reschedule_event(input),
+    do:
+      RescheduleEvent.run(
+        EctoEventRepository,
+        EctoParticipationRepository,
+        input,
+        DateTime.utc_now()
+      )
 
   @doc """
   How many participants the event `event_id`, read already, has in each

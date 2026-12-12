@@ -90,6 +90,7 @@ defmodule ServerWeb.Router do
     post "/events/:event_id/cancel", EventController, :cancel
     put "/events/:event_id/place", EventController, :set_place
     put "/events/:event_id/date", EventController, :set_date
+    post "/events/:event_id/reschedule", EventController, :reschedule
     put "/events/:event_id/forum-post", EventController, :record_forum_post
   end
 
