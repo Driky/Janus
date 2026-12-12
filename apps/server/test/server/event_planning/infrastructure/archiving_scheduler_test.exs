@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.FailingEventRepository
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.ArchivingScheduler
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -61,6 +62,24 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
       log = capture_log([level: :info], fn -> archive(@after_their_delay) end)
 
       refute log =~ "archived"
+    end
+
+    # The archiving of one event fails: it is logged, as an error, naming
+    # the event, which stays took place for the next run, and the others
+    # are archived all the same.
+    test "logs an error naming each event it could not archive, and archives the others" do
+      [failing, _other] = took_place!([publish!(), publish!()])
+      :ok = FailingEventRepository.fail_archiving(failing.id.value)
+
+      expected_line =
+        "[error] archiving event #{failing.id.value} failed; the next run tries it again:"
+
+      log =
+        capture_log(fn ->
+          assert %{archived: 1} = archive(@after_their_delay, events: FailingEventRepository)
+        end)
+
+      assert log =~ expected_line
     end
   end
 
