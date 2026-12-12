@@ -232,16 +232,19 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # any other write that moved the status on since the caller read the
   # event leaves the row out the same way, and is never overwritten. The
   # statement returns the row it changed, so the event answered is the one
-  # stored, and the Event version it advanced to, under the row's lock.
+  # stored, and the Event version it advanced to, under the row's lock,
+  # numbering the schedule it sets with its EventScheduled's.
   @impl true
   @spec set_date(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :date_not_settable}
   def set_date(%Event{} = event, events) do
     result =
       DomainEvents.transact(fn ->
         query =
-          from record in EventRecord,
+          from(record in EventRecord,
             where: record.id == ^event.id.value and record.status in ^@takes_a_date,
             select: record
+          )
+          |> number_schedule(true)
 
         case Repo.update_all(query,
                set:
