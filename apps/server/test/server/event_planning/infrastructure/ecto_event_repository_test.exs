@@ -390,6 +390,24 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {rescheduled, expected_roster, expected_versions}
   end
 
+  # The EventRescheduled sets the schedule, and the RosterChanged after it
+  # takes the Event version after its own.
+  test "numbers the schedule a reschedule sets with the Event version of its EventRescheduled" do
+    event_id = Uniq.UUID.uuid7()
+    scheduled = scheduled!(event_id)
+    going = person_id()
+    interested!(scheduled, [going])
+    going!(scheduled, [going])
+    {:ok, rescheduled, recorded} = Event.reschedule(scheduled, @set_schedule, @drafter, [going])
+    expected_schedule_event_version = 7
+
+    {:ok, stored} =
+      EctoEventRepository.reschedule(rescheduled, scheduled.schedule, [going], recorded)
+
+    assert {stored.schedule_event_version, versions(event_id)} ==
+             {expected_schedule_event_version, {8, Enum.to_list(1..8)}}
+  end
+
   # A reschedule that read the event and those Going, while another write
   # committed since: its domain events may not stay behind, the other
   # write is not overwritten, and nobody is turned back to Interested on
