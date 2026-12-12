@@ -433,7 +433,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
-        {"The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); the Going was drawn for a date the event no longer has, its expected_schedule_event_version not the event's schedule_event_version (reason date_changed); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order",
+        {"The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); the Going was drawn for a date the event no longer has, its expected_schedule_event_version not the event's schedule_event_version, or left out once a date set or a reschedule changed the date publishing set (reason date_changed); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order",
          "application/json", ConfirmAttendanceConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
@@ -515,7 +515,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
-        {"The Person cannot decline, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Can't make it was drawn for a date the event no longer has, its expected_schedule_event_version not the event's schedule_event_version (reason date_changed), or the Person withdrew from it (reason withdrawn). The reasons are checked in that order",
+        {"The Person cannot decline, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Can't make it was drawn for a date the event no longer has, its expected_schedule_event_version not the event's schedule_event_version, or left out once a date set or a reschedule changed the date publishing set (reason date_changed), or the Person withdrew from it (reason withdrawn). The reasons are checked in that order",
          "application/json", DeclineParticipationConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
