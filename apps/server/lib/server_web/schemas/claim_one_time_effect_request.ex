@@ -35,14 +35,14 @@ defmodule ServerWeb.Schemas.ClaimOneTimeEffectRequest do
           minLength: 1,
           maxLength: 64,
           description:
-            "The run that claims, a name it makes up once per run (the bot sends a random UUID): a claim by the run that holds the effect answers resumed, so a run that tries once more after a failure that may pass is not held off by its own claim."
+            "The run that claims: an opaque name of 1 to 64 characters it makes up once per run, unique to it, which the server only compares: a claim by the run that holds the effect answers resumed, so a run that tries once more after a failure that may pass is not held off by its own claim."
         },
         lease_seconds: %Schema{
           type: :integer,
           minimum: 1,
           maximum: 3600,
           description:
-            "How long the claim holds the effect from now, in seconds, past which another run may resume it. It outlasts the longest the run may take, with a margin for its last requests to land (the bot's handler timeout is 15 seconds, and it sends 25)."
+            "How long the claim holds the effect from now, in seconds, past which another run may resume it. It is the consumer's to choose: it outlasts the longest the run may take, with a margin for its last requests to land."
         }
       },
       required: [:effect, :event_id, :event_version, :claimant, :lease_seconds],

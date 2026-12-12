@@ -679,7 +679,7 @@ export interface components {
      * @description A run of the consumer about to do a one-time effect of a domain event about an Event (the bot's confirm request of an EventScheduled), asking whether it may, and for how long it holds the effect.
      */
     ClaimOneTimeEffectRequest: {
-      /** @description The run that claims, a name it makes up once per run (the bot sends a random UUID): a claim by the run that holds the effect answers resumed, so a run that tries once more after a failure that may pass is not held off by its own claim. */
+      /** @description The run that claims: an opaque name of 1 to 64 characters it makes up once per run, unique to it, which the server only compares: a claim by the run that holds the effect answers resumed, so a run that tries once more after a failure that may pass is not held off by its own claim. */
       claimant: string;
       /** @description The effect's name, as the consumer names it (the bot's confirm request is confirm_request), so that two effects of one domain event are claimed apart. */
       effect: string;
@@ -690,7 +690,7 @@ export interface components {
       event_id: string;
       /** @description The Event version the domain event produced, as its envelope's event_version names it: with event_id, it names exactly that domain event. */
       event_version: number;
-      /** @description How long the claim holds the effect from now, in seconds, past which another run may resume it. It outlasts the longest the run may take, with a margin for its last requests to land (the bot's handler timeout is 15 seconds, and it sends 25). */
+      /** @description How long the claim holds the effect from now, in seconds, past which another run may resume it. It is the consumer's to choose: it outlasts the longest the run may take, with a margin for its last requests to land. */
       lease_seconds: number;
     };
     /**
