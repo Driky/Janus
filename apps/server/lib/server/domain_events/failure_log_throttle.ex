@@ -13,13 +13,18 @@ defmodule Server.DomainEvents.FailureLogThrottle do
 
   A failure is that of a frozen record's retry, or of its alert, each
   throttled apart (`t:key/0`), so an alert's failure is never hidden
-  behind its retry's, nor the other way round. The first failure, and one
-  whose error differs from the last one logged for it in full, is logged
-  in full (`:full`). The same error again is logged as one short line at
-  its first failure at or after the interval past the last line, full or
-  short (`{:repeated, logged_in_full_at, failures_since}`), and not at
-  all in between (`:quiet`). The count runs from the full log, the
-  current failure included, and a short line does not restart it.
+  behind its retry's, nor the other way round. Each keeps an entry per
+  error it logged, so one alternating between two errors (a lock wait
+  timing out between runs where a constraint refuses the write) is
+  throttled too. A failure with an error that has no entry is logged in
+  full (`:full`). An error that has one is logged as one short line at
+  its first failure at or after the interval past that error's last
+  line, full or short, or at once at a `now` before that last line (the
+  wall clock stepped back), so the line is never held back beyond the
+  interval (`{:repeated, logged_in_full_at, failures_since}`); and not
+  at all in between (`:quiet`). The count runs from that error's full
+  log, the current failure included, and a short line does not restart
+  it.
 
   **The same error** is the exception's module and message, except for a
   `Postgrex.Error` the server raised: its message ends with the server's
@@ -29,8 +34,12 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   the server's primary message, the query and the metadata (table,
   column, constraint, hint). The stack trace is never part of it.
 
-  **Bounded:** each run starts from the failures of the run before
-  (`start_run/1`) and keeps only those that fail again (`end_run/1`). A
+  **Bounded:** at each failure of a retry or alert, its other errors
+  whose last line is an interval old or more are forgotten, so it holds
+  at most the errors logged within one interval, and one of those
+  coming back is logged in full again. Each run starts from the failures
+  of the run before (`start_run/1`) and keeps only those that fail again
+  (`end_run/1`), all their errors together. A
   retry or alert that went through, a frozen record no longer due or no
   longer frozen, and one another server node dealt with are dropped by
   construction, so a later failure of it is logged in full again. A
@@ -99,11 +108,12 @@ defmodule Server.DomainEvents.FailureLogThrottle do
 
   @doc """
   Records that `error` failed what `key` names at `now`, in the current
-  run, and says how to log it (`t:verdict/0`): `:full` for a failure not
-  logged yet, or with another error than the last one logged for `key`;
-  `{:repeated, logged_in_full_at, failures_since}` for the same error
-  again at or after `interval` (in ms) past its last line; `:quiet` for
-  the same error again within the interval.
+  run, and says how to log it (`t:verdict/0`): `:full` for an error
+  `key` holds no entry of; `{:repeated, logged_in_full_at,
+  failures_since}` for an error it holds, again at or after `interval`
+  (in ms) past that error's last line, or before that last line;
+  `:quiet` for an error it holds, again within the interval. It forgets
+  the other errors of `key` whose last line is `interval` old or more.
   """
   @spec failed(t(), key(), Exception.t(), DateTime.t(), pos_integer()) :: {verdict(), t()}
   def failed(
