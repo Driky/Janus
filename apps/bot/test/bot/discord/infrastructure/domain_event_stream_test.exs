@@ -55,6 +55,35 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   describe "its checkpoint" do
+    # Each call to the server takes the base URL and API token the stream
+    # was given, and the time it may take when the stream was given one;
+    # without it, the client keeps its own (ServerClient.stream_call_timeout/0).
+    for {label, options, expected_timeout} <- [
+          {"the time its calls may take, when it was given one", [server_call_timeout: 1_234],
+           [timeout: 1_234]},
+          {"no time of its own, when it was given none", [], []}
+        ] do
+      test "hands its calls to the server its base URL, API token and #{label}", context do
+        test_process = self()
+
+        expected_connection =
+          [base_url: "http://localhost:#{context.bypass.port}", api_token: @api_token] ++
+            unquote(expected_timeout)
+
+        stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn "bot", connection ->
+          send(test_process, {:loading_with, connection})
+          {:ok, nil}
+        end)
+
+        serve_script(context, [])
+
+        start_stream(context, unquote(options))
+
+        assert_receive {:loading_with, ^expected_connection}, @network_wait
+        finish(context)
+      end
+    end
+
     test "resumes after the checkpoint it loads before its first connect", context do
       checkpoint = "742-18"
 
