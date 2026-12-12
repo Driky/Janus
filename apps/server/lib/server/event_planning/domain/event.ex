@@ -17,6 +17,9 @@ defmodule Server.EventPlanning.Domain.Event do
   of its organizers sets its date (`set_date/3`), once it is published and
   before its date is fixed (gauging interest or picking a date): that
   fixes it for good and makes it scheduled, `date_set` true from then on.
+  A scheduled event's date moves by a reschedule (`reschedule/4`), which
+  turns its participants Going back to Interested, their confirmation
+  being for the old date.
 
   Once published, it takes declarations of interest (`takes_interest/1`),
   declines, Can't make it (`takes_decline/1`), and withdrawals
@@ -367,9 +370,27 @@ defmodule Server.EventPlanning.Domain.Event do
   end
 
   @doc """
-  Reschedules `event` to `schedule` for `acting_person_id`, given `going`,
-  the PersonIds of its participants Going, and the domain events it
-  records.
+  Reschedules `event` to `schedule` for `acting_person_id`, moving its
+  date, given `going`, the PersonIds of its participants Going, in the
+  order they joined the roster, and the domain events it records:
+  `EventRescheduled`, with the schedule set, the one it replaced and
+  `going`, then `RosterChanged` when `going` is not empty. A
+  confirmation was for the old date, so the reschedule turns each
+  participant Going back to Interested, and the domain event keeps who
+  had confirmed; the participation repository stores that change with the
+  event's. Only a scheduled event has a date to move. Refused, recording
+  nothing, in this order: to a Person who is not one of its organizers
+  (`:not_an_organizer`), whatever their role in its Discord server; then
+  a draft (`:not_published`), which gets its date by being drafted with
+  it; then an event gauging interest or picking a date
+  (`:not_scheduled`), whose date is set by `set_date/3`; then once the
+  event took place, is settling up or done (`:already_took_place`); then
+  once it is cancelled (`:already_cancelled`). The date it already has
+  (the same start, zone and duration) is answered as it is, nothing
+  recorded and nobody cleared, so a retried submission is harmless. The
+  schedule's start is checked by whoever builds it
+  (`Server.EventPlanning.Domain.Schedule.from_local/4` refuses a start
+  before the current instant).
   """
   @spec reschedule(t(), Schedule.t(), PersonId.t(), [PersonId.t()]) ::
           {:ok, t(), [EventRescheduled.t() | RosterChanged.t()]}
