@@ -1382,6 +1382,30 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "retry_due/2, alerting the Janus admin" do
+    # The alert is told by the time the freeze has been a critical
+    # failure, whatever the retries did: here no replay failed, the head's
+    # first retry still in flight with no outcome.
+    test "alerts at the first run once the critical failure lasted alert_after, not one run before" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      alert_after = 600_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+      just_before = DateTime.add(alert_at, -1, :microsecond)
+
+      _requested = FrozenEvents.retry_due(just_before)
+      alerted_before = Repo.get!(FrozenEventRow, frozen.id).alerted_at
+      _requested = FrozenEvents.retry_due(alert_at)
+
+      assert {alerted_before, Repo.get!(FrozenEventRow, frozen.id).alerted_at,
+              length(alerts(telemetry_ref, consumer))} == {nil, alert_at, 1}
+    end
+  end
+
   describe "the outcome failed of a held stream message's replay, at the alert threshold" do
     # With the defaults, about 15 minutes frozen: a failure that passes
     # within minutes alerts nobody, one that lasts alerts the Janus admin.
@@ -1731,6 +1755,26 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
   defp act(:dismiss, consumer, position),
     do: ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
+
+  # Collects the alert telemetry events from here on, for alerts/2.
+  defp attach_alerts do
+    alert_event = [:server, :domain_events, :frozen_event, :alert]
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    telemetry_ref
+  end
+
+  # The alerts received for `consumer` so far, each its measurements and
+  # metadata, in the order they came.
+  defp alerts(telemetry_ref, consumer, received \\ []) do
+    receive do
+      {[:server, :domain_events, :frozen_event, :alert], ^telemetry_ref, measurements,
+       %{consumer: ^consumer} = metadata} ->
+        alerts(telemetry_ref, consumer, [{measurements, metadata} | received])
+    after
+      0 -> Enum.reverse(received)
+    end
+  end
 
   # Asks for `count` retries of the head at `head` of `frozen`, each due
   # when asked, and reports each failed.
