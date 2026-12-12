@@ -27,6 +27,8 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   @scheduled_tag_id "1578694137836731003"
   @cancelled_tag_id "1578694137836731006"
   @occurred_at ~U[2026-12-01 18:30:00Z]
+  # When a run first claimed the request, seconds after it occurred.
+  @first_claimed_at ~U[2026-12-01 18:30:04Z]
   # A minute before the domain event occurred, as a message ID.
   @lookup_after "1577391080079360000"
   @interested_user_id "80351110224678913"
@@ -206,7 +208,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # is asked already.
   test "asks nobody again on a replay that finds its request posted" do
     stub_draw(event(%{}))
-    stub_claim(:resumed)
+    stub_claim({:resumed, @first_claimed_at})
     stub_roster([@interested_user_id])
 
     stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, @lookup_after ->
@@ -222,7 +224,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   test "completes a resumed request its lookup finds posted whole" do
     test_pid = self()
     stub_draw(event(%{}))
-    stub_claim(:resumed)
+    stub_claim({:resumed, @first_claimed_at})
     stub_roster([@interested_user_id])
 
     stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, @lookup_after ->
@@ -244,7 +246,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # (its Event frozen meanwhile) is found that way.
   test "reads the post on, a page at a time, past a full page, to find its request" do
     stub_draw(event(%{}))
-    stub_claim(:resumed)
+    stub_claim({:resumed, @first_claimed_at})
     stub_roster([@interested_user_id])
     full_page = chat_page(1..100)
     last_of_page = "1578694137836760100"
@@ -270,7 +272,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   test "asks everyone it did not find asked when 5 full pages of the post did not end its lookup" do
     test_pid = self()
     stub_draw(event(%{}))
-    stub_claim(:resumed)
+    stub_claim({:resumed, @first_claimed_at})
     stub_roster([@interested_user_id])
 
     first_page_after = "1578694137836760000"
@@ -310,7 +312,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
       ] do
     test "fails with #{step} when that step is refused" do
       stub_draw(event(%{}))
-      stub_claim(:resumed)
+      stub_claim({:resumed, @first_claimed_at})
       stub_roster([@interested_user_id])
       stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
       stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
@@ -387,7 +389,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # run does not fail, as when the posting meets it gone.
   test "asks nobody, failing nothing, when a moderator deleted the post before the lookup" do
     stub_draw(event(%{}))
-    stub_claim(:resumed)
+    stub_claim({:resumed, @first_claimed_at})
     stub_roster([@interested_user_id])
 
     stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, @lookup_after ->
@@ -541,7 +543,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     user_ids = for n <- 1..100, do: Integer.to_string(80_351_110_224_600_000 + n)
     [first | _more] = ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids)
     stub_draw(event(%{}))
-    stub_claim(:resumed)
+    stub_claim({:resumed, @first_claimed_at})
     stub_roster(user_ids)
 
     stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, @lookup_after ->

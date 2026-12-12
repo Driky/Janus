@@ -157,10 +157,12 @@ defmodule Bot.Discord.Application.Server do
   What the server answers a claim of a one-time effect: `:first` when no
   run claimed it before, so none did any of it; `:resumed` when a run
   claimed it, never completed it and its lease is over, or the run is
-  `claimant` itself, so part of it may be done; `:held` while another run
-  holds it; `:completed` once a run did it whole.
+  `claimant` itself, so part of it may be done, with when a run first
+  claimed it, at the server's database time, the earliest any of it can
+  have been done; `:held` while another run holds it; `:completed` once a
+  run did it whole.
   """
-  @type claim :: :first | :resumed | :held | :completed
+  @type claim :: :first | {:resumed, first_claimed_at :: DateTime.t()} | :held | :completed
 
   @doc """
   Claims the one-time `effect` for the run `claimant`, for `lease_ms`

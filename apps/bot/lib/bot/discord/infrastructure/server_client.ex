@@ -427,8 +427,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       {:ok, %ClaimOneTimeEffectResponse{claim: "first"}} ->
         {:ok, :first}
 
-      {:ok, %ClaimOneTimeEffectResponse{claim: "resumed"}} ->
-        {:ok, :resumed}
+      # The server sends when the effect was first claimed with every
+      # resumed answer.
+      {:ok, %ClaimOneTimeEffectResponse{claim: "resumed", first_claimed_at: %DateTime{} = at}} ->
+        {:ok, {:resumed, at}}
 
       {:ok, %ClaimOneTimeEffectResponse{claim: "held"}} ->
         {:ok, :held}

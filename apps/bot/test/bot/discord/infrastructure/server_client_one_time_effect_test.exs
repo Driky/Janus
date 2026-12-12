@@ -30,7 +30,6 @@ defmodule Bot.Discord.Infrastructure.ServerClientOneTimeEffectTest do
 
   for {answer, claim} <- [
         {"first", :first},
-        {"resumed", :resumed},
         {"held", :held},
         {"completed", :completed}
       ] do

@@ -33,6 +33,8 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   @scheduled_tag_id "1578694137836731003"
   @interested_user_id "80351110224678913"
   @effect %{effect: "confirm_request", event_id: @event_id, event_version: 7}
+  # When a run first claimed the request, seconds after it occurred.
+  @first_claimed_at ~U[2026-12-01 18:30:04Z]
   @schedule %EventSchedule{
     starts_at: ~U[2026-12-12 18:00:00Z],
     ends_at: ~U[2026-12-12 21:00:00Z],
@@ -137,7 +139,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   # so it warns, naming the event and the Event version, never a member.
   test "succeeds, warning that some may be mentioned twice, when the lookup for its request was cut" do
     stub_draw()
-    stub_claim(:resumed)
+    stub_claim({:resumed, @first_claimed_at})
     stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
 
     stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, after_id ->
@@ -252,7 +254,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
 
   defp arrange(:asked) do
     stub_draw()
-    stub_claim(:resumed)
+    stub_claim({:resumed, @first_claimed_at})
 
     [message] =
       ConfirmRequest.messages(@event_id, @schedule, 7, [@interested_user_id])

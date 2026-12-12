@@ -244,7 +244,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
       {:ok, :held} -> {:error, {:claim_request, :held}}
       {:ok, :completed} -> {:ok, :asked_already}
       # A run claimed it and never completed it: it may have posted part.
-      {:ok, :resumed} -> ask_missing(ports, event, request, user_ids)
+      {:ok, {:resumed, _first_claimed_at}} -> ask_missing(ports, event, request, user_ids)
       {:error, reason} -> {:error, {:claim_request, reason}}
     end
   end
