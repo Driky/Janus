@@ -16,11 +16,18 @@ defmodule Bot.Discord.Application.AskToConfirm do
      that fails fails the run; a post a moderator deleted, which no other
      post can replace, is nothing to ask in (`{:post_gone, post_id}`).
   2. The domain event may be handled long after the date was set (a
-     replay, the retry of a frozen Event), so it reads the event again as
-     it is now: one no longer scheduled (cancelled, took place, ...) asks
-     nobody (`{:not_scheduled, status}`), nor one whose schedule differs
-     from the one the domain event set (`:date_moved`): a later change
-     asks for itself.
+     replay, the retry of a frozen Event, a bot down or lagging), so it
+     reads the event again as it is now: one no longer scheduled
+     (cancelled, took place, ...) asks nobody (`{:not_scheduled, status}`),
+     nor one whose date a later domain event set (`:superseded`): the
+     server numbers the event's date with the Event version of the domain
+     event that set it (`schedule_event_version`), and the request asks
+     only when that is its own. A later change asks for itself, even one
+     that set the same date again (a date moved away and back), so
+     everyone Interested is mentioned once for one date. An event
+     scheduled before the server kept the number has none, and asks
+     nobody: no request can be waiting for it, since the domain events
+     that ask came with the number.
   3. It reads the roster for no Person (`get_event_roster`): nobody
      Interested with a Discord account asks nobody (`:nobody_to_ask`).
   4. A replay of the same domain event must never ask twice, nor may two
@@ -95,7 +102,6 @@ defmodule Bot.Discord.Application.AskToConfirm do
   alias Bot.Discord.Application.Retry
   alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.Event
-  alias Bot.Discord.Domain.EventSchedule
 
   # The name the server records the confirm request of a domain event
   # under, as one of the bot's one-time effects.
@@ -156,7 +162,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
           {:asked | :asked_past_cut, pos_integer()}
           | :asked_already
           | :nobody_to_ask
-          | :date_moved
+          | :superseded
           | {:not_scheduled, status :: String.t()}
           | {:post_gone, post_id :: String.t()}
 
@@ -206,9 +212,9 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp ask_if_scheduled(ports, request) do
     case ports.server.get_event(request.event_id, nil) do
       {:ok, %Event{status: "scheduled"} = event} ->
-        if same_date?(event.schedule, request.schedule),
+        if event.schedule_event_version == request.event_version,
           do: ask_interested(ports, event, request),
-          else: {:ok, :date_moved}
+          else: {:ok, :superseded}
 
       {:ok, %Event{status: status}} ->
         {:ok, {:not_scheduled, status}}
@@ -232,12 +238,6 @@ defmodule Bot.Discord.Application.AskToConfirm do
         {:error, {:read_roster, reason}}
     end
   end
-
-  # The date the domain event set, as the event has it now.
-  defp same_date?(%EventSchedule{} = current, set),
-    do:
-      DateTime.compare(current.starts_at, set.starts_at) == :eq and
-        current.time_zone == set.time_zone and current.duration_minutes == set.duration_minutes
 
   defp ask(_ports, _event, _request, []), do: {:ok, :nobody_to_ask}
 

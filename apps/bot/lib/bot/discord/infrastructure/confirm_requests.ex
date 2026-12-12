@@ -115,7 +115,8 @@ defmodule Bot.Discord.Infrastructure.ConfirmRequests do
       "its time zone alone changed, at the same moment for as long, so every " <>
         "confirmation still holds"
 
-  defp why_nobody(:date_moved), do: "the event's date moved since, and its change asks for itself"
+  defp why_nobody(:superseded),
+    do: "a later change set the event's date since, and asks for itself"
 
   defp why_nobody({:not_scheduled, status}),
     do: "the event is " <> String.replace(status, "_", " ")

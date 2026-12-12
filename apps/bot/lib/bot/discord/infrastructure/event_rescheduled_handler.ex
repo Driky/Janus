@@ -26,12 +26,14 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandler do
   an overlapping deploy is safe, by the confirm request's own rules: the
   request is claimed on the server as a one-time effect of this domain
   event (its Event and Event version, which its marker names too), and
-  the run asks nobody once the event is no longer scheduled, or its
-  schedule differs from the one this reschedule set (a later reschedule
-  asks for itself), or nobody Interested has a Discord account. The
-  `EventScheduled` handler makes the same check, so a replay of an older
-  request, a date set or an earlier reschedule, never asks for a date the
-  event no longer has.
+  the run asks nobody once the event is no longer scheduled, or a later
+  domain event set its date (the server numbers the event's date with the
+  Event version of the domain event that set it, and a later reschedule
+  asks for itself, even one back to the same date), or nobody Interested
+  has a Discord account. The `EventScheduled` handler makes the same
+  check, so a request left unfinished, a date set or an earlier
+  reschedule, asks nobody once another domain event set the date: one
+  date, one mention of everyone Interested.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

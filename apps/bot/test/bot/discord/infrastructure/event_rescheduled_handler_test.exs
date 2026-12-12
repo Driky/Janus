@@ -157,7 +157,7 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
   # Interested. Nothing to ask is no failure, logged at info.
   for {label, arrange, expected_reason} <- [
         {"a later reschedule moved the date since", :moved_since,
-         "the event's date moved since, and its change asks for itself"},
+         "a later change set the event's date since, and asks for itself"},
         {"the event is no longer scheduled", :cancelled, "the event is cancelled"},
         {"nobody Interested has a Discord account", :nobody,
          "nobody Interested has a Discord account"}
@@ -211,7 +211,10 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
   defp arrange(:moved_since) do
     stub_draw()
     moved = %{@schedule | starts_at: ~U[2026-12-19 18:00:00Z], ends_at: ~U[2026-12-19 21:00:00Z]}
-    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, %{event() | schedule: moved}} end)
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      {:ok, %{event() | schedule: moved, schedule_event_version: 9}}
+    end)
   end
 
   defp arrange(:cancelled) do
@@ -310,6 +313,7 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
       status: "scheduled",
       mode: :call_for_interest,
       schedule: @schedule,
+      schedule_event_version: 7,
       discord_server_id: @guild_id,
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
       organizers: []

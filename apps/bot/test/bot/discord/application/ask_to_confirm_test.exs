@@ -197,14 +197,13 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert_received :closed_and_locked
   end
 
-  # A later change moved the date since (a reschedule, once it exists),
-  # and asks for confirmations itself: this request, for a date gone,
-  # asks nobody.
-  test "asks nobody, reading no roster, once the event's date differs from the one set" do
+  # A later reschedule moved the date since, and asks for confirmations
+  # itself: this request, for a date gone, asks nobody.
+  test "asks nobody, reading no roster, once a later domain event moved the event's date" do
     moved = %{@schedule | starts_at: ~U[2026-12-19 18:00:00Z], ends_at: ~U[2026-12-19 21:00:00Z]}
-    stub_draw(event(%{schedule: moved}))
+    stub_draw(event(%{schedule: moved, schedule_event_version: @event_version + 1}))
 
-    assert AskToConfirm.run(ports(), request()) == {:ok, :date_moved}
+    assert AskToConfirm.run(ports(), request()) == {:ok, :superseded}
   end
 
   # The request was left unfinished (a frozen Event, a bot down, a
@@ -755,8 +754,8 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     )
   end
 
-  # A scheduled event whose date was set, with its post recorded, with
-  # `changes`.
+  # A scheduled event whose date the domain event of the request set,
+  # with its post recorded, with `changes`.
   defp event(changes) do
     struct!(
       %Event{
@@ -766,6 +765,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
         status: "scheduled",
         mode: :call_for_interest,
         schedule: @schedule,
+        schedule_event_version: @event_version,
         discord_server_id: @guild_id,
         forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
         organizers: []

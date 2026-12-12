@@ -235,7 +235,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
          "its request asked everyone Interested already"},
         {"the event is no longer scheduled", :cancelled, "the event is cancelled"},
         {"a reschedule moved the date since", :rescheduled_since,
-         "the event's date moved since, and its change asks for itself"}
+         "a later change set the event's date since, and asks for itself"}
       ] do
     test "succeeds, saying at info why it asked nobody, when #{label}" do
       arrange(unquote(arrange))
@@ -281,7 +281,10 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   defp arrange(:rescheduled_since) do
     stub_draw()
     moved = %{@schedule | starts_at: ~U[2026-12-19 18:00:00Z], ends_at: ~U[2026-12-19 21:00:00Z]}
-    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, %{event() | schedule: moved}} end)
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      {:ok, %{event() | schedule: moved, schedule_event_version: 9}}
+    end)
   end
 
   defp arrange(:cancelled) do
@@ -357,6 +360,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
       status: "scheduled",
       mode: :call_for_interest,
       schedule: @schedule,
+      schedule_event_version: 7,
       discord_server_id: @guild_id,
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
       organizers: []

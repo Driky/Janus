@@ -30,7 +30,9 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
 
   What leaves nobody to ask is no failure, and never freezes the Event:
   nobody Interested with a Discord account, everyone asked already, an
-  event no longer scheduled, a date moved since, logged at info; a post a
+  event no longer scheduled, a date a later domain event set since (a
+  reschedule, which asks for itself, even back to the same date), logged
+  at info; a post a
   moderator deleted, which nobody can be asked in, logged as a warning.
   A resumed request whose lookup was cut at its bound asks everyone it
   did not find asked, and warns that some may be mentioned twice, rather
