@@ -71,28 +71,45 @@ defmodule Mix.Tasks.Api.Drift do
 
   # Only git's standard output is compared: git can succeed and still write a
   # warning to standard error (core.autocrlf on a file with CRLF line
-  # endings), which is not drift, so it goes to the terminal as it is. When
-  # git fails, for example in a folder outside any repository or in one with
-  # no commit yet, the command runs again with its error output captured for
-  # the message; every command here only reads, so running one twice is safe.
-  # git runs in the C locale, so its messages are in English like the rest of
-  # the message, whatever the language of the machine. git's repository
-  # variables, such as the GIT_DIR a git hook sets (absolute in a linked
-  # worktree), are cleared, as git clears them when it enters another
-  # repository: git then finds the repository that holds `directory`, and
-  # its root, rather than take the folder as the root of the one they name.
+  # endings), which is not drift. What git writes to standard error is kept
+  # apart, in a file of its own, since System.cmd/3 can only merge it into
+  # the output: a warning is shown through the Mix shell once git succeeds,
+  # and when git fails, for example in a folder outside any repository or in
+  # one with no commit yet, its error is the message, with nothing written
+  # to the terminal behind the task's back. git runs in the C locale, so its
+  # messages are in English like the rest of the message, whatever the
+  # language of the machine. git's repository variables, such as the GIT_DIR
+  # a git hook sets (absolute in a linked worktree), are cleared, as git
+  # clears them when it enters another repository: git then finds the
+  # repository that holds `directory`, and its root, rather than take the
+  # folder as the root of the one they name.
   defp git!(directory, args) do
-    options = [cd: directory, env: [{"LC_ALL", "C"} | cleared_repository_variables()]]
+    errors_path =
+      Path.join(System.tmp_dir!(), "api-drift-git-#{System.unique_integer([:positive])}")
 
-    case System.cmd("git", args, options) do
-      {output, 0} ->
+    env = [{"LC_ALL", "C"} | cleared_repository_variables()]
+    script = ~s(exec git "$@" 2>"$0")
+
+    {output, status} =
+      System.cmd("sh", ["-c", script, errors_path | args], cd: directory, env: env)
+
+    errors = read_and_remove(errors_path)
+
+    case status do
+      0 ->
+        if errors != "", do: Mix.shell().error(String.trim_trailing(errors))
         output
 
-      {_output, _status} ->
-        {output, status} = System.cmd("git", args, [stderr_to_stdout: true] ++ options)
+      _failed ->
         command = Enum.join(["git" | args], " ")
-        Mix.raise("`#{command}` failed in #{directory} with exit status #{status}:\n#{output}")
+        Mix.raise("`#{command}` failed in #{directory} with exit status #{status}:\n#{errors}")
     end
+  end
+
+  defp read_and_remove(path) do
+    content = File.read!(path)
+    File.rm!(path)
+    content
   end
 
   defp cleared_repository_variables do
