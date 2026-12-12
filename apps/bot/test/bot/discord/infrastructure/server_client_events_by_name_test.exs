@@ -9,6 +9,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsByNameTest do
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
+
   @user_id "80351110224678912"
   @server_id "1100000000000000001"
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -89,7 +95,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsByNameTest do
       end
     )
 
-    result = ServerClient.find_events_by_name(@user_id, @server_id, name)
+    result = ServerClient.find_events_by_name(@user_id, @server_id, name, @answer_timeout_ms)
 
     assert_received {:query, ^expected_query}
     assert result == {:ok, expected_entries}
@@ -120,7 +126,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsByNameTest do
         fn conn -> respond(conn, 200, body) end
       )
 
-      {:ok, entries} = ServerClient.find_events_by_name(@user_id, @server_id, "games")
+      {:ok, entries} =
+        ServerClient.find_events_by_name(@user_id, @server_id, "games", @answer_timeout_ms)
 
       assert Enum.map(entries, & &1.participation_status) == expected_statuses
     end
@@ -150,7 +157,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsByNameTest do
         )
 
         {result, log} =
-          with_log(fn -> ServerClient.find_events_by_name(@user_id, @server_id, name) end)
+          with_log(fn ->
+            ServerClient.find_events_by_name(@user_id, @server_id, name, @answer_timeout_ms)
+          end)
 
         assert {result, log =~ expected_line, log =~ name} ==
                  {{:error, expected_reason}, true, false}

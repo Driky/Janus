@@ -7,6 +7,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonDiscordAccountTest do
 
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
+
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
 
   setup do
@@ -30,7 +36,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonDiscordAccountTest do
       &respond(&1, 200, body)
     )
 
-    assert ServerClient.get_person_discord_account(@person_id) == {:ok, discord_user_id}
+    assert ServerClient.get_person_discord_account(@person_id, @answer_timeout_ms) ==
+             {:ok, discord_user_id}
   end
 
   # The follow reads the Discord account alone: a server older than the
@@ -48,7 +55,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonDiscordAccountTest do
       &respond(&1, 200, body)
     )
 
-    assert ServerClient.get_person_discord_account(@person_id) == {:ok, discord_user_id}
+    assert ServerClient.get_person_discord_account(@person_id, @answer_timeout_ms) ==
+             {:ok, discord_user_id}
   end
 
   # ParticipantWithdrew names the participant by PersonId alone; the bot
@@ -67,7 +75,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonDiscordAccountTest do
       &respond(&1, 200, body)
     )
 
-    assert ServerClient.get_person_discord_account_and_name(@person_id) == {:ok, expected_account}
+    assert ServerClient.get_person_discord_account_and_name(@person_id, @answer_timeout_ms) ==
+             {:ok, expected_account}
   end
 
   describe "get_person_discord_account gives a coarse reason and logs why it failed" do
@@ -96,7 +105,10 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonDiscordAccountTest do
           &respond(&1, unquote(status), unquote(body))
         )
 
-        {result, log} = with_log(fn -> ServerClient.get_person_discord_account(@person_id) end)
+        {result, log} =
+          with_log(fn ->
+            ServerClient.get_person_discord_account(@person_id, @answer_timeout_ms)
+          end)
 
         assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
       end

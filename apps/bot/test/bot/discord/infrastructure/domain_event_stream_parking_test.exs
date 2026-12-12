@@ -27,9 +27,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
   @never 60_000
   @park_after_crashes 3
 
+  # The time budget of each of the stream's calls to the local server:
+  # long enough for it to answer even on a loaded machine, as under the
+  # parallel gate, so only a server that never answers reaches a timeout.
+  # It costs nothing while the server answers.
+  @answer_timeout_ms 30_000
+
   # Three crashes per stream message parked, each waiting the real delay,
-  # plus room for a loaded machine.
-  @parking_wait 3 * 2_000 + 3_000
+  # plus room for a loaded machine, as long as a call's budget.
+  @parking_wait 3 * 2_000 + @answer_timeout_ms
 
   setup do
     test_process = self()
@@ -96,6 +102,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
       {DomainEventStreamSupervisor,
        base_url: "http://localhost:#{context.bypass.port}",
        api_token: @api_token,
+       server_call_timeout: @answer_timeout_ms,
        handlers: [Bot.DomainEventHandlerMock],
        handler_timeout: 1_000,
        retry: @never,

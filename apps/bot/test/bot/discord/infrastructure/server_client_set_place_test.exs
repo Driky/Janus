@@ -7,6 +7,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
 
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
+
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
   @place "The lakeside pavilion"
@@ -60,7 +66,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
         respond(conn, 200, @with_place_body)
       end)
 
-      {:ok, event} = ServerClient.set_place(@event_id, %{person_id: @person_id, place: @place})
+      {:ok, event} =
+        ServerClient.set_place(
+          @event_id,
+          %{person_id: @person_id, place: @place},
+          @answer_timeout_ms
+        )
 
       assert_received {:sent, ^expected_body}
       assert {event.event_id, event.place} == {@event_id, @place}
@@ -80,7 +91,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
         respond(conn, 200, cleared_body)
       end)
 
-      {:ok, event} = ServerClient.set_place(@event_id, %{person_id: @person_id, place: nil})
+      {:ok, event} =
+        ServerClient.set_place(
+          @event_id,
+          %{person_id: @person_id, place: nil},
+          @answer_timeout_ms
+        )
 
       assert_received {:sent, ^expected_body}
       assert event.place == nil
@@ -134,7 +150,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
 
         {result, log} =
           with_log(fn ->
-            ServerClient.set_place(@event_id, %{person_id: @person_id, place: @place})
+            ServerClient.set_place(
+              @event_id,
+              %{person_id: @person_id, place: @place},
+              @answer_timeout_ms
+            )
           end)
 
         assert {result, log =~ expected_line, log =~ @place} ==
@@ -147,7 +167,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
 
       {result, log} =
         with_log(fn ->
-          ServerClient.set_place(@event_id, %{person_id: @person_id, place: @place})
+          ServerClient.set_place(
+            @event_id,
+            %{person_id: @person_id, place: @place},
+            @answer_timeout_ms
+          )
         end)
 
       assert {result, log =~ @place} == {{:error, :unavailable}, false}

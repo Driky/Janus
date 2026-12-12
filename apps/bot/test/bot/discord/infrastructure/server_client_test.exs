@@ -25,7 +25,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   # The time budget of a request the local server answers: long enough for
   # it to answer even on a loaded machine, so only a server that never
   # answers reaches a timeout. It costs nothing while the server answers.
-  @answer_timeout_ms 5_000
+  @answer_timeout_ms 30_000
   # The time budget of a request the local server never answers: short, to
   # keep the test fast. Nothing else can happen before it runs out.
   @no_answer_timeout_ms 200

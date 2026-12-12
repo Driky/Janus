@@ -10,6 +10,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventListTest do
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
+
   @server_id "1100000000000000001"
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -75,7 +81,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventListTest do
       respond(conn, 200, body)
     end)
 
-    result = ServerClient.list_events(@server_id, @person_id, :first)
+    result = ServerClient.list_events(@server_id, @person_id, :first, @answer_timeout_ms)
 
     assert_received {:query, ^expected_query}
     assert result == {:ok, expected_page}
@@ -107,7 +113,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventListTest do
         respond(conn, 200, body)
       end)
 
-      {:ok, page} = ServerClient.list_events(@server_id, @person_id, :first)
+      {:ok, page} = ServerClient.list_events(@server_id, @person_id, :first, @answer_timeout_ms)
 
       assert Enum.map(page.entries, & &1.participation_status) == expected_statuses
     end
@@ -128,7 +134,13 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventListTest do
         respond(conn, 200, body)
       end)
 
-      result = ServerClient.list_events(@server_id, @person_id, {unquote(page), @event_id})
+      result =
+        ServerClient.list_events(
+          @server_id,
+          @person_id,
+          {unquote(page), @event_id},
+          @answer_timeout_ms
+        )
 
       assert_received {:query, ^expected_query}
       assert result == {:ok, expected_page}
@@ -157,7 +169,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventListTest do
         )
 
         {result, log} =
-          with_log(fn -> ServerClient.list_events(@server_id, @person_id, :first) end)
+          with_log(fn ->
+            ServerClient.list_events(@server_id, @person_id, :first, @answer_timeout_ms)
+          end)
 
         assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
       end

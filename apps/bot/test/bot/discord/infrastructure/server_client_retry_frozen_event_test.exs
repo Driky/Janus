@@ -7,6 +7,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientRetryFrozenEventTest do
 
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
+
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
 
   setup do
@@ -29,7 +35,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientRetryFrozenEventTest do
       Plug.Conn.resp(conn, 204, "")
     end)
 
-    assert ServerClient.retry_frozen_event(@event_id) == :ok
+    assert ServerClient.retry_frozen_event(@event_id, @answer_timeout_ms) == :ok
     assert_received :asked
   end
 
@@ -47,7 +53,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientRetryFrozenEventTest do
       |> Plug.Conn.resp(503, JSON.encode!(%{"errors" => %{"detail" => "Service Unavailable"}}))
     end)
 
-    {result, log} = with_log(fn -> ServerClient.retry_frozen_event(@event_id) end)
+    {result, log} =
+      with_log(fn -> ServerClient.retry_frozen_event(@event_id, @answer_timeout_ms) end)
 
     assert {result, log =~ expected_start} == {{:error, {:unexpected_status, 503}}, true}
   end

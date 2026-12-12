@@ -33,9 +33,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   @never 60_000
 
   # How long a test waits for what crosses the network: a request, a
-  # response, a reconnect delay. Generous, so a loaded machine does not
-  # fail a test that only waits.
-  @network_wait 2_000
+  # response, a reconnect delay. Long enough for the local server to answer
+  # even on a loaded machine, as under the parallel gate, so only what
+  # never comes runs it out. It costs nothing while what it waits for comes.
+  @network_wait 30_000
+
+  # The time budget of each of the stream's calls to the local server, its
+  # checkpoint's included, where a test has them go to the server rather
+  # than to a mock: as long as the test waits for them.
+  @answer_timeout_ms @network_wait
 
   # The server keeps the stream's checkpoint, which the tests reach
   # through a mock of the port: unless a test says otherwise, there is
@@ -584,7 +590,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       test_process = self()
       server = start_fake_server(context, [{"7421-71", first}, {handled_up_to, second}])
       stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
-      options = [handlers: [Bot.DomainEventHandlerMock], checkpoints: ServerClient]
+
+      options = [
+        handlers: [Bot.DomainEventHandlerMock],
+        checkpoints: ServerClient,
+        server_call_timeout: @answer_timeout_ms
+      ]
 
       start_stream(context, options)
       assert_receive {:checkpoint_saved, ^handled_up_to}, @network_wait

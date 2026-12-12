@@ -7,6 +7,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
 
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
+
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
 
@@ -36,7 +42,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
         end
       )
 
-      result = ServerClient.decline_participation(@event_id, @person_id, nil)
+      result = ServerClient.decline_participation(@event_id, @person_id, nil, @answer_timeout_ms)
 
       assert_received {:sent, ^expected_body}
       assert result == :ok
@@ -65,7 +71,13 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
         end
       )
 
-      result = ServerClient.decline_participation(@event_id, @person_id, schedule_event_version)
+      result =
+        ServerClient.decline_participation(
+          @event_id,
+          @person_id,
+          schedule_event_version,
+          @answer_timeout_ms
+        )
 
       assert {result, received_body()} == {:ok, expected_body}
     end
@@ -106,7 +118,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
         )
 
         {result, log} =
-          with_log(fn -> ServerClient.decline_participation(@event_id, @person_id, nil) end)
+          with_log(fn ->
+            ServerClient.decline_participation(@event_id, @person_id, nil, @answer_timeout_ms)
+          end)
 
         assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
       end
@@ -165,7 +179,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
         )
 
         {result, log} =
-          with_log(fn -> ServerClient.decline_participation(@event_id, @person_id, nil) end)
+          with_log(fn ->
+            ServerClient.decline_participation(@event_id, @person_id, nil, @answer_timeout_ms)
+          end)
 
         assert {result, length(String.split(log, expected_line)) - 1} ==
                  {{:error, :unavailable}, expected_lines}
@@ -177,7 +193,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
       Bypass.down(bypass)
 
       {result, _log} =
-        with_log(fn -> ServerClient.decline_participation(@event_id, @person_id, nil) end)
+        with_log(fn ->
+          ServerClient.decline_participation(@event_id, @person_id, nil, @answer_timeout_ms)
+        end)
 
       assert result == {:error, expected_reason}
     end

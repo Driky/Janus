@@ -7,6 +7,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
 
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The time budget of a call the local server answers: long enough for it
+  # to answer even on a loaded machine, as under the parallel gate, so only
+  # a server that never answers reaches a timeout. It costs nothing while
+  # the server answers.
+  @answer_timeout_ms 30_000
+
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
 
@@ -58,7 +64,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
         respond(conn, 200, event_body(nil))
       end)
 
-      {:ok, event} = ServerClient.publish_event(@event_id, publish_request())
+      {:ok, event} = ServerClient.publish_event(@event_id, publish_request(), @answer_timeout_ms)
 
       assert_received {:sent, ^expected_body}
       assert {event.event_id, event.status} == {@event_id, "scheduled"}
@@ -101,7 +107,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
         )
 
         {result, log} =
-          with_log(fn -> ServerClient.publish_event(@event_id, publish_request()) end)
+          with_log(fn ->
+            ServerClient.publish_event(@event_id, publish_request(), @answer_timeout_ms)
+          end)
 
         assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
       end
@@ -111,7 +119,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
       Bypass.down(bypass)
 
       {result, _log} =
-        with_log(fn -> ServerClient.publish_event(@event_id, publish_request()) end)
+        with_log(fn ->
+          ServerClient.publish_event(@event_id, publish_request(), @answer_timeout_ms)
+        end)
 
       assert result == {:error, :unavailable}
     end
@@ -129,7 +139,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
         respond(conn, 200, event_body(post_id))
       end)
 
-      {:ok, event} = ServerClient.record_forum_post(@event_id, post_id)
+      {:ok, event} = ServerClient.record_forum_post(@event_id, post_id, @answer_timeout_ms)
 
       assert_received {:sent, ^expected_body}
       assert event.forum_post.post_id == post_id
@@ -158,7 +168,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
         &respond(&1, 409, conflict_body)
       )
 
-      {result, log} = with_log(fn -> ServerClient.record_forum_post(@event_id, post_id) end)
+      {result, log} =
+        with_log(fn -> ServerClient.record_forum_post(@event_id, post_id, @answer_timeout_ms) end)
 
       assert {result, log =~ expected_line} == {{:error, :conflict}, true}
     end
@@ -182,7 +193,10 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
           &respond(&1, unquote(status), unquote(body))
         )
 
-        {result, log} = with_log(fn -> ServerClient.record_forum_post(@event_id, post_id) end)
+        {result, log} =
+          with_log(fn ->
+            ServerClient.record_forum_post(@event_id, post_id, @answer_timeout_ms)
+          end)
 
         assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
       end
