@@ -1406,6 +1406,24 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "the outcome failed of a held stream message's replay, before alert_after" do
+    # The retries at 30 seconds, 1, 2 and 4 minutes, the fifth 7.5 minutes
+    # in, all failed: a failure that passes within minutes alerts nobody,
+    # however many retries it took.
+    test "alerts nobody, however many retries failed" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+
+      :ok = fail_retries(consumer, head, frozen, 5)
+
+      assert {alerts(telemetry_ref, consumer), Repo.get!(FrozenEventRow, frozen.id).alerted_at} ==
+               {[], nil}
+    end
+  end
+
   describe "the outcome failed of a held stream message's replay, at the alert threshold" do
     # With the defaults, about 15 minutes frozen: a failure that passes
     # within minutes alerts nobody, one that lasts alerts the Janus admin.
