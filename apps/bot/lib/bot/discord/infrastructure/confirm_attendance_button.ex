@@ -46,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case confirmed(interaction, ButtonId.event_id(button_id), person) do
+    case confirmed(interaction, button_id, person) do
       :ok ->
         edit_reply(interaction, AttendanceReply.going(), :done)
 
@@ -84,8 +84,8 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
 
   # A crash of the confirmation still gets the member an answer, and is
   # logged without the arguments its stack frames carry.
-  defp confirmed(interaction, event_id, person) do
-    server().confirm_attendance(event_id, person.person_id)
+  defp confirmed(interaction, button_id, person) do
+    server().confirm_attendance(ButtonId.event_id(button_id), person.person_id, nil)
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)

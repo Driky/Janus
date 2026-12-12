@@ -1007,11 +1007,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp interest_conflict("no_longer_open"), do: :no_longer_open
 
   @impl true
-  def confirm_attendance(event_id, person_id),
-    do: confirm_attendance(event_id, person_id, @timeout_ms)
+  def confirm_attendance(event_id, person_id, drawn_for),
+    do: confirm_attendance(event_id, person_id, drawn_for, @timeout_ms)
 
   @doc """
-  Confirms a Person's attendance like `confirm_attendance/2`, giving up
+  Confirms a Person's attendance like `confirm_attendance/3`, giving up
   after `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
   A failure is logged. The call is never tried again: a timeout, a lost
   connection or a 5xx may come after the server committed it, and a retry
@@ -1019,11 +1019,15 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   Interested, and make them Going again. Such a failure is `:unavailable`,
   and the member's next click is their latest answer.
   """
-  @spec confirm_attendance(String.t(), String.t(), pos_integer(), keyword()) ::
+  @spec confirm_attendance(String.t(), String.t(), pos_integer() | nil, pos_integer(), keyword()) ::
           :ok | {:error, Server.confirm_attendance_failure()}
-  def confirm_attendance(event_id, person_id, timeout_ms, client_options \\ []) do
+  def confirm_attendance(event_id, person_id, drawn_for, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
-    body = %ConfirmAttendanceRequest{acting_person_id: person_id}
+
+    body = %ConfirmAttendanceRequest{
+      acting_person_id: person_id,
+      expected_schedule_event_version: drawn_for
+    }
 
     case Operations.confirm_attendance(event_id, body, options) do
       {:ok, _participation} ->

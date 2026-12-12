@@ -36,7 +36,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientAttendanceTest do
         end
       )
 
-      result = ServerClient.confirm_attendance(@event_id, @person_id)
+      result = ServerClient.confirm_attendance(@event_id, @person_id, nil)
 
       assert_received {:sent, ^expected_body}
       assert result == :ok
@@ -107,7 +107,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientAttendanceTest do
         )
 
         {result, log} =
-          with_log(fn -> ServerClient.confirm_attendance(@event_id, @person_id) end)
+          with_log(fn -> ServerClient.confirm_attendance(@event_id, @person_id, nil) end)
 
         assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
       end
@@ -139,7 +139,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientAttendanceTest do
       answer.(conn)
     end)
 
-    result = ServerClient.confirm_attendance(@event_id, @person_id, timeout_ms)
+    result = ServerClient.confirm_attendance(@event_id, @person_id, nil, timeout_ms)
 
     assert result == {:error, expected_reason}
   end
@@ -166,7 +166,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientAttendanceTest do
         )
 
         {result, log} =
-          with_log(fn -> ServerClient.confirm_attendance(@event_id, @person_id) end)
+          with_log(fn -> ServerClient.confirm_attendance(@event_id, @person_id, nil) end)
 
         assert {result, length(String.split(log, expected_line)) - 1} ==
                  {{:error, :unavailable}, expected_lines}
@@ -178,7 +178,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientAttendanceTest do
       Bypass.down(bypass)
 
       {result, _log} =
-        with_log(fn -> ServerClient.confirm_attendance(@event_id, @person_id) end)
+        with_log(fn -> ServerClient.confirm_attendance(@event_id, @person_id, nil) end)
 
       assert result == {:error, expected_reason}
     end

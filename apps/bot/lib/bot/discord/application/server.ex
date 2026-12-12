@@ -514,15 +514,22 @@ defmodule Bot.Discord.Application.Server do
 
   @doc """
   Confirms the attendance of the Person `person_id` at the event
-  `event_id`, which makes them, a participant on its roster, Going. A
-  participant already Going is answered the same, the server recording
-  nothing. Returns `:ok`, or a coarse reason, the implementation having
-  logged the whole cause. Going is the participant's own, whatever their
-  role in the event's Discord server, so the Discord server the member
-  acts in does not go with it.
+  `event_id`, which makes them, a participant on its roster, Going, for
+  the date numbered `drawn_for`, the event's `schedule_event_version`
+  when the Going clicked was drawn, or nil for a button drawn with no
+  number (posted before the server numbered dates, or for an event
+  scheduled before it did), which the server takes for the date the
+  event has. A participant already Going is answered the same, the server
+  recording nothing. Returns `:ok`, or a coarse reason, the
+  implementation having logged the whole cause. Going is the
+  participant's own, whatever their role in the event's Discord server,
+  so the Discord server the member acts in does not go with it.
   """
-  @callback confirm_attendance(event_id :: String.t(), person_id :: String.t()) ::
-              :ok | {:error, confirm_attendance_failure()}
+  @callback confirm_attendance(
+              event_id :: String.t(),
+              person_id :: String.t(),
+              drawn_for :: pos_integer() | nil
+            ) :: :ok | {:error, confirm_attendance_failure()}
 
   @typedoc """
   Why the server did not record the Person Declined: no event the Person

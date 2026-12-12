@@ -41,7 +41,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
       {:ok}
     end)
 
-    expect(Bot.ServerMock, :confirm_attendance, fn @event_id, person_id ->
+    expect(Bot.ServerMock, :confirm_attendance, fn @event_id, person_id, nil ->
       send(test_pid, {:confirmed_for, person_id})
       :ok
     end)
@@ -78,7 +78,9 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
       expected_edit = %{content: apply(AttendanceReply, unquote(reply), [])}
       test_pid = self()
 
-      stub(Bot.ServerMock, :confirm_attendance, fn @event_id, @person_id -> {:error, refusal} end)
+      stub(Bot.ServerMock, :confirm_attendance, fn @event_id, @person_id, nil ->
+        {:error, refusal}
+      end)
 
       expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
         send(test_pid, {:edited, edit})
@@ -125,7 +127,9 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
     expected_edit = %{content: AttendanceReply.not_recorded()}
     test_pid = self()
 
-    stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id -> {:error, :rejected} end)
+    stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id, _drawn_for ->
+      {:error, :rejected}
+    end)
 
     expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
       send(test_pid, {:edited, edit})
@@ -149,7 +153,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
 
     test_pid = self()
 
-    stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id ->
+    stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id, _drawn_for ->
       raise ArgumentError, "bad port"
     end)
 
@@ -175,7 +179,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
       "[error] Could not edit the private reply of the button interaction 1300000000000000002 " <>
         "after confirming attendance: "
 
-    stub(Bot.ServerMock, :confirm_attendance, fn @event_id, @person_id -> :ok end)
+    stub(Bot.ServerMock, :confirm_attendance, fn @event_id, @person_id, nil -> :ok end)
 
     stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
       {:error, %Nostrum.Error.ApiError{status_code: 401, response: %{code: 50_027}}}
@@ -197,7 +201,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
         "1300000000000000002 after confirming attendance crashed, so whether Discord got it " <>
         "is unknown: ** (exit) time out"
 
-    stub(Bot.ServerMock, :confirm_attendance, fn @event_id, @person_id -> :ok end)
+    stub(Bot.ServerMock, :confirm_attendance, fn @event_id, @person_id, nil -> :ok end)
 
     stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
       exit(:timeout)
@@ -212,7 +216,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
 
   defp arrange(:server_unavailable),
     do:
-      stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id ->
+      stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id, _drawn_for ->
         {:error, :unavailable}
       end)
 
