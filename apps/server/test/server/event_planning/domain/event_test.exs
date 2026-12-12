@@ -46,6 +46,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
     published?: false,
     cancelled?: false,
     took_place?: false,
+    took_place_at: nil,
     done?: false,
     first_post: nil
   }
@@ -828,18 +829,6 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
-  # An event that took place with no expenses is over for good: no ledger
-  # exists yet, so every one has none. No Person acts.
-  test "archives an event that took place as done, recording EventArchived" do
-    expected = {:done, [%EventArchived{event_id: @event_id}]}
-    {event, _event_drafted} = draft()
-    took_place = %{event | status: :took_place}
-
-    {:ok, archived, recorded} = Event.archive(took_place)
-
-    assert {archived.status, recorded} == expected
-  end
-
   # The archiving delay, counted from the instant the event was marked,
   # leaves room for remaining expenses: once it has passed, the event is
   # archived, Done.
@@ -876,13 +865,13 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
-  # Archiving runs again after a crash, a replay or a second server, so
-  # an event archived already is answered as it is.
+  # An event archived already is answered as it is, whatever the instant:
+  # archiving it again is harmless.
   test "answers the archiving of an event done already with the event as it is, recording nothing" do
     {event, _event_drafted} = draft()
     done = %{event | status: :done}
 
-    assert Event.archive(done) == {:ok, done, []}
+    assert Event.archive(done, @took_place_at, @archiving_delay) == {:ok, done, []}
   end
 
   # Only an event that took place is over: the ones before it are not,
@@ -900,7 +889,10 @@ defmodule Server.EventPlanning.Domain.EventTest do
       {event, _event_drafted} = draft()
       not_took_place = %{event | status: unquote(status)}
 
-      assert Event.archive(not_took_place) == {:error, :not_took_place}
+      long_after = DateTime.add(@took_place_at, 365, :day)
+
+      assert Event.archive(not_took_place, long_after, @archiving_delay) ==
+               {:error, :not_took_place}
     end
   end
 
@@ -916,7 +908,9 @@ defmodule Server.EventPlanning.Domain.EventTest do
   # took place (`:not_scheduled` first), once its end has passed
   # (`:not_ended`), at a chance instant around its end, as publishing's is
   # around its start; and only an event that took place is archived, as
-  # done, once (`:not_took_place` otherwise).
+  # done, once (`:not_took_place` otherwise), once its archiving delay has
+  # passed since it was marked (`:not_due`), at a chance instant around
+  # the end of that delay.
   property "keeps its forum post reference exactly once published, and its first post, whatever is asked at whatever instant" do
     channel_ids =
       map(integer(1..20), &ChannelId.new!(Integer.to_string(1_578_694_137_836_732_400 + &1)))
@@ -937,13 +931,21 @@ defmodule Server.EventPlanning.Domain.EventTest do
     mark_instants =
       map(seconds_from_start, &DateTime.add(Schedule.ends_at(@schedule), &1, :second))
 
+    archive_instants =
+      map(
+        seconds_from_start,
+        &(Schedule.ends_at(@schedule)
+          |> DateTime.add(@archiving_delay, :millisecond)
+          |> DateTime.add(&1, :second))
+      )
+
     command =
       one_of([
         tuple({constant(:publish), channel_ids, publish_instants}),
         tuple({constant(:record), channel_ids}),
         constant({:cancel}),
         tuple({constant(:mark_took_place), mark_instants}),
-        constant({:archive})
+        tuple({constant(:archive), archive_instants})
       ])
 
     check all commands <- list_of(command, max_length: 8) do
@@ -983,7 +985,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
   defp apply_command(event, {:mark_took_place, now}), do: Event.mark_took_place(event, now)
 
-  defp apply_command(event, {:archive}), do: Event.archive(event)
+  defp apply_command(event, {:archive, now}), do: Event.archive(event, now, @archiving_delay)
 
   defp apply_date_command(event, {:publish_call}) do
     with {:ok, published, event_published} <- Event.publish(event, @forum_channel_id, @now),
@@ -1055,17 +1057,21 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
   defp model_command(model, {:mark_took_place, now}) do
     case DateTime.compare(Schedule.ends_at(@schedule), now) do
-      :lt -> {{:ok, [EventTookPlace]}, %{model | took_place?: true}}
+      :lt -> {{:ok, [EventTookPlace]}, %{model | took_place?: true, took_place_at: now}}
       _not_passed -> {{:error, :not_ended}, model}
     end
   end
 
-  defp model_command(%{done?: true} = model, {:archive}), do: {{:ok, []}, model}
+  defp model_command(%{done?: true} = model, {:archive, _now}), do: {{:ok, []}, model}
 
-  defp model_command(%{took_place?: true} = model, {:archive}),
-    do: {{:ok, [EventArchived]}, %{model | done?: true}}
+  defp model_command(%{took_place?: true, took_place_at: took_place_at} = model, {:archive, now}) do
+    case DateTime.compare(DateTime.add(took_place_at, @archiving_delay, :millisecond), now) do
+      :lt -> {{:ok, [EventArchived]}, %{model | done?: true}}
+      _not_passed -> {{:error, :not_due}, model}
+    end
+  end
 
-  defp model_command(model, {:archive}), do: {{:error, :not_took_place}, model}
+  defp model_command(model, {:archive, _now}), do: {{:error, :not_took_place}, model}
 
   defp model_command(%{published?: false} = model, {:record, _post_id}),
     do: {{:error, :not_published}, model}

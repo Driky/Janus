@@ -8,7 +8,6 @@ defmodule Server.EventPlanning.Application do
     layer: :application,
     exports: [
       ArchiveDueEvents,
-      ArchiveEvent,
       CancelEvent,
       ConfirmAttendance,
       CountParticipations,

@@ -34,6 +34,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   @reader PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
   @forum_channel_id ChannelId.new!("1578694137836732426")
   @now ~U[2026-12-06 12:00:00Z]
+  @archiving_delay :timer.hours(48)
   @set_schedule %Schedule{
     starts_at: ~U[2027-07-03 17:30:00Z],
     time_zone: TimeZone.new!("Europe/Lisbon"),
@@ -547,7 +548,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   test "advances the Event version by one with the EventArchived of an archiving" do
     event_id = Uniq.UUID.uuid7()
     took_place = took_place!(event_id)
-    {:ok, archived, event_archived} = Event.archive(took_place)
+
+    {:ok, archived, event_archived} =
+      Event.archive(took_place, archived_at(took_place), @archiving_delay)
+
     expected_versions = {4, [1, 2, 3, 4]}
 
     :ok = EctoEventRepository.archive(archived, event_archived)
@@ -560,7 +564,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   test "stores an archived event as done, with its EventArchived after its EventTookPlace" do
     event_id = Uniq.UUID.uuid7()
     took_place = took_place!(event_id)
-    {:ok, archived, recorded} = Event.archive(took_place)
+
+    {:ok, archived, recorded} =
+      Event.archive(took_place, archived_at(took_place), @archiving_delay)
+
     expected = {:done, {"EventArchived", %{"event_id" => event_id}}}
 
     :ok = EctoEventRepository.archive(archived, recorded)
@@ -584,7 +591,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # not stay behind.
   test "refuses to archive an event stored as no longer took place, storing nothing of it" do
     took_place = took_place!(Uniq.UUID.uuid7())
-    {:ok, archived, recorded} = Event.archive(took_place)
+
+    {:ok, archived, recorded} =
+      Event.archive(took_place, archived_at(took_place), @archiving_delay)
+
     :ok = EctoEventRepository.archive(archived, recorded)
     expected_outbox_count = Repo.aggregate(OutboxRow, :count)
 
@@ -1477,6 +1487,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     :ok = EctoEventRepository.mark_took_place(took_place, recorded)
     took_place
   end
+
+  # An instant the archiving delay of `took_place` has passed at.
+  defp archived_at(took_place),
+    do: DateTime.add(took_place.took_place_at, @archiving_delay + 1_000, :millisecond)
 
   defp done!(event_id, marked_at, now, archiving_delay) do
     took_place = took_place!(event_id, marked_at)

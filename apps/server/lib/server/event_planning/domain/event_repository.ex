@@ -167,7 +167,8 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   Stores the archiving of an event, its new status, Done, and the domain
   events archiving it recorded, all or nothing, provided the stored event
   still took place. Refused when it does not, which happens when two
-  archivings of one event race (a replay, two servers side by side):
+  archivings of one event race (the archiving jobs of two servers side
+  by side):
   nothing is stored then.
   """
   @callback archive(Event.t(), [EventArchived.t()]) :: :ok | {:error, :not_took_place}

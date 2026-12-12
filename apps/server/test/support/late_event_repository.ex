@@ -26,7 +26,7 @@ defmodule Server.EventPlanning.LateEventRepository do
     request committed between the run's read of the event and its mark.
   - a process's first archiving first runs the competing write the test
     gave `compete_before_archive/1`, as if the other archiving committed
-    between the use case's read of the event and its archiving.
+    between the run's read of the event and its archiving.
   - a process's first fetch of an event, once the test gave
     `compete_after_fetch/1` a competing write, runs it just after the read,
     as if the other request committed between the use case's read of the

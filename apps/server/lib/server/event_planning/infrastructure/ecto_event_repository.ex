@@ -525,8 +525,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   # The status changes only from Took place, in one conditional statement:
-  # of two archivings of one event at once (a replay, two servers side by
-  # side during a rolling deploy), the second waits for the first one's
+  # of two archivings of one event at once (the archiving jobs of two
+  # servers side by side during a rolling deploy), the second waits for the first one's
   # row lock, then finds the row done, updates nothing and rolls back, so
   # exactly one EventArchived is recorded. The same statement advances the
   # Event version, under the row's lock.

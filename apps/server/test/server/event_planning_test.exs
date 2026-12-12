@@ -4,9 +4,7 @@ defmodule Server.EventPlanningTest do
   import Server.SnowflakeFixture
 
   alias Server.EventPlanning
-  alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.ForumChannelsStubs.WithForum
-  alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
 
@@ -53,23 +51,6 @@ defmodule Server.EventPlanningTest do
       EventPlanning.record_forum_post(%{event_id: published.id.value, post_id: post_id})
 
     assert {recorded.status, recorded.forum_post.post_id.value} == {:scheduled, post_id}
-  end
-
-  # How the server's policy archives an event the scheduler marked as
-  # took place: no Person acts.
-  test "archives an event that took place, which reads back as done" do
-    # The draft starts at 18:00 in Paris, 16:00 UTC, for 60 minutes.
-    after_its_end = ~U[2999-06-12 17:00:01Z]
-    batch_size = 100
-    {:ok, drafted, :drafted} = EventPlanning.draft_event(draft_input("Europe/Paris"), WithForum)
-    input = %{event_id: drafted.id.value, acting_person_id: @acting_person_id}
-    {:ok, _published} = EventPlanning.publish_event(input, WithForum)
-    %{marked: 1} = MarkEventsTookPlace.run(EctoEventRepository, after_its_end, batch_size)
-
-    archived = EventPlanning.archive_event(%{event_id: drafted.id.value})
-
-    {:ok, read} = EventPlanning.get_event(input)
-    assert {archived, read.status} == {{:ok, :archived}, :done}
   end
 
   # The zone that prefills a new event's form when its organizer has none.

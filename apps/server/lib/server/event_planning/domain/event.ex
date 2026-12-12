@@ -44,8 +44,8 @@ defmodule Server.EventPlanning.Domain.Event do
   (`takes_going/1`) too. Once scheduled,
   it is marked as took place (`mark_took_place/2`) when its end has
   passed, by the scheduler; cancelling it is refused from then on. Once
-  it took place with no expenses, it is archived (`archive/1`), Done, by
-  the server's policy, and its post is closed and locked.
+  it took place, it is archived (`archive/3`), Done, by the scheduler, once
+  its archiving delay has passed, and its post is closed and locked.
 
   Its place, where it takes place as its organizers write it
   (`Server.EventPlanning.Domain.Place`), is nil while none is set. A draft
@@ -553,22 +553,6 @@ defmodule Server.EventPlanning.Domain.Event do
   def mark_took_place(%__MODULE__{}, %DateTime{}), do: {:error, :not_scheduled}
 
   @doc """
-  Archives `event`, which took place, and the `EventArchived` it records:
-  it is Done, over for good, and its post is closed and locked. An event
-  done already is answered as it is, with nothing recorded, so archiving
-  it again is harmless. Any other status is refused, recording nothing
-  (`:not_took_place`): one before Took place is not over, one settling up
-  still has transfers open, and a cancelled one is off.
-  """
-  @spec archive(t()) :: {:ok, t(), [EventArchived.t()]} | {:error, :not_took_place}
-  def archive(%__MODULE__{status: :took_place} = event),
-    do: {:ok, %{event | status: :done}, [%EventArchived{event_id: event.id}]}
-
-  def archive(%__MODULE__{status: :done} = event), do: {:ok, event, []}
-
-  def archive(%__MODULE__{}), do: {:error, :not_took_place}
-
-  @doc """
   Archives `event`, which took place, at `now`, the current instant, once
   its archiving delay, `archiving_delay` in milliseconds, has passed since
   it was marked as took place (`took_place_at`), and the `EventArchived`
@@ -598,9 +582,15 @@ defmodule Server.EventPlanning.Domain.Event do
       else: {:error, :not_due}
   end
 
-  def archive(%__MODULE__{} = event, %DateTime{}, archiving_delay)
+  def archive(%__MODULE__{status: :done} = event, %DateTime{}, archiving_delay)
       when is_integer(archiving_delay) and archiving_delay >= 0,
-      do: archive(event)
+      do: {:ok, event, []}
+
+  # An event that took place always has the instant it did, which the
+  # marking sets and the table's check keeps: none is no refusal.
+  def archive(%__MODULE__{status: status}, %DateTime{}, archiving_delay)
+      when status != :took_place and is_integer(archiving_delay) and archiving_delay >= 0,
+      do: {:error, :not_took_place}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published
