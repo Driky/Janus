@@ -290,6 +290,28 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       assert FailureLogThrottle.failing(throttle) == [frozen.id]
       assert FailureLogThrottle.failing(throttle_after) == []
     end
+
+    # The alert is the safety net of a failing retry: its failure is never
+    # hidden behind the retry's, even with the same error.
+    test "logs an alert's failure in full while the same failure of the retry is throttled" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = fail_write!(frozen, "raise_exception", "true")
+      retry_failed_at = frozen.next_retry_at
+      alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
+
+      expected_line =
+        "[error] the alert of the frozen record #{frozen.id} of Event #{gathering_id} for " <>
+          "consumer #{consumer} failed;"
+
+      {_requested, throttle} =
+        FrozenEvents.retry_due(retry_failed_at, FailureLogThrottle.new(), [])
+
+      log = capture_log(fn -> FrozenEvents.retry_due(alert_at, throttle, []) end)
+
+      assert log =~ expected_line
+    end
   end
 
   describe "retry_due/2, warning of a retry" do
