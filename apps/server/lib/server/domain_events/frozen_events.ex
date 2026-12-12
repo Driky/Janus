@@ -225,6 +225,15 @@ defmodule Server.DomainEvents.FrozenEvents do
   # retry job asks for it again, in ms.
   @default_stuck_replay_timeout 600_000
 
+  # How long the retry and alert transactions of the retry job wait for a
+  # lock: a frozen record another transaction holds longer (one left open
+  # in a console, say) then fails with lock_not_available, that Event's
+  # failure alone, logged and skipped, well before the Repo's query
+  # timeout (15 seconds), whose DBConnection.ConnectionError reads as the
+  # database away and would end the run, holding back the retries and
+  # alerts of the other frozen Events.
+  @lock_timeout "3s"
+
   # How many times lock_of_held/2 starts over when the frozen Event a
   # record is held for changes while it reads it.
   @lock_attempts 3
@@ -666,7 +675,9 @@ defmodule Server.DomainEvents.FrozenEvents do
   own with its frozen record locked, logging and emitting each alert as
   soon as its own transaction commits. A frozen Event whose retry or
   alert fails is logged as an error and tried again at the next run,
-  while the run goes on with the others; the database away
+  while the run goes on with the others; a lock one of them waits for
+  more than 3 seconds (another transaction holding its frozen record)
+  is such a failure. The database away
   (`Server.DomainEvents.Feed.retryable?/1`) fails them all, so it raises
   at once. Returns how many replays it asked for.
 
@@ -755,6 +766,8 @@ defmodule Server.DomainEvents.FrozenEvents do
   defp alert(frozen_id, alert_before, now) do
     {:ok, alerted} =
       Repo.transact(fn ->
+        :ok = limit_lock_waits()
+
         query =
           from frozen in alerts_due(alert_before),
             where: frozen.id == ^frozen_id,
@@ -898,6 +911,8 @@ defmodule Server.DomainEvents.FrozenEvents do
   defp retry(frozen_id, now, stuck_before) do
     {:ok, retried} =
       Repo.transact(fn ->
+        :ok = limit_lock_waits()
+
         query =
           from frozen in FrozenEventRow,
             where: frozen.id == ^frozen_id and frozen.status == "frozen",
@@ -913,6 +928,13 @@ defmodule Server.DomainEvents.FrozenEvents do
       end)
 
     retried
+  end
+
+  # For the rest of the transaction it runs in, a lock waited for longer
+  # than @lock_timeout fails with lock_not_available.
+  defp limit_lock_waits do
+    _set = Repo.query!("SET LOCAL lock_timeout = '#{@lock_timeout}'")
+    :ok
   end
 
   # The bot that got a replay stopped before it reported the outcome: that

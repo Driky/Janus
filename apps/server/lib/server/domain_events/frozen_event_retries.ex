@@ -26,7 +26,9 @@ defmodule Server.DomainEvents.FrozenEventRetries do
 
   One frozen Event whose retry or alert fails is logged as an error by
   `retry_due/2`, which goes on with the others, so it never holds back
-  their retries or alerts. A run that fails because the database is away
+  their retries or alerts; so is one whose frozen record another
+  transaction holds locked for more than 3 seconds, rather than waiting
+  for the Repo's query timeout, which would read as the database away. A run that fails because the database is away
   (`Server.DomainEvents.Feed.retryable?/1`) logs a warning; any other
   failure of the whole run, such as a missing table or grant, logs an
   error with the exception. Either way the process lives on and runs again at the next
