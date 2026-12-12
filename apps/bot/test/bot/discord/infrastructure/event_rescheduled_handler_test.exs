@@ -83,6 +83,124 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
     assert EventRescheduledHandler.handle_event(event_scheduled) == :ok
   end
 
+  # Asking again is a one-time effect, a mention of everyone Interested,
+  # and its drawing is the only one of the new date when nobody was Going,
+  # since no RosterChanged follows then: skipping a failure loses both for
+  # good, so a failure freezes the Event.
+  test "is critical" do
+    assert EventRescheduledHandler.critical?()
+  end
+
+  # The failure goes back to the dispatcher, which freezes the Event since
+  # the handler is critical. The log says why, as for a date set.
+  test "returns and logs why asking to confirm again failed" do
+    stub_draw()
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> {:error, :missing_access} end)
+
+    expected_line =
+      "[error] Asking those Interested in event #{@event_id} to confirm its date failed: " <>
+        "Discord refused at post_request: :missing_access."
+
+    {result, log} = with_log(fn -> EventRescheduledHandler.handle_event(event_rescheduled()) end)
+
+    assert {result, log =~ expected_line} == {{:error, {:post_request, :missing_access}}, true}
+  end
+
+  # Another run holds the request's claim, a second bot of an overlapping
+  # deploy: the Event freezes on purpose, which the log warns of.
+  test "returns the held claim and warns that the Event is frozen on purpose" do
+    stub_draw()
+    stub_claim(:held)
+
+    expected_line =
+      "[warning] Asking those Interested in event #{@event_id} to confirm its date waits: " <>
+        "another run holds the claim of its confirm request"
+
+    {result, log} = with_log(fn -> EventRescheduledHandler.handle_event(event_rescheduled()) end)
+
+    assert {result, log =~ expected_line} == {{:error, {:claim_request, :held}}, true}
+  end
+
+  # A replay or a retry may come long after the reschedule: nothing is
+  # asked once the event is no longer scheduled, nor for a date it no
+  # longer has, a later reschedule asking for itself, nor when nobody is
+  # Interested. Nothing to ask is no failure, logged at info.
+  for {label, arrange, expected_reason} <- [
+        {"a later reschedule moved the date since", :moved_since,
+         "the event's date moved since, and its change asks for itself"},
+        {"the event is no longer scheduled", :cancelled, "the event is cancelled"},
+        {"nobody Interested has a Discord account", :nobody,
+         "nobody Interested has a Discord account"}
+      ] do
+    test "succeeds, saying at info why it asked nobody, when #{label}" do
+      arrange(unquote(arrange))
+
+      expected_line =
+        "[info] Asked nobody in event #{@event_id} to confirm its date: #{unquote(expected_reason)}."
+
+      {result, log} =
+        with_log(fn -> EventRescheduledHandler.handle_event(event_rescheduled()) end)
+
+      assert {result, log =~ expected_line} == {:ok, true}
+    end
+  end
+
+  # Two bots of an overlapping deploy both handle the same EventRescheduled
+  # live, at once: the server's claim, which the agent stands for here,
+  # lets one post the request, and the other fails, freezing the Event.
+  @tag :capture_log
+  test "asks again once when two runs handle the same domain event at once" do
+    test_pid = self()
+    stub_draw()
+    claims = start_supervised!({Agent, fn -> nil end})
+
+    stub(Bot.ServerMock, :claim_one_time_effect, fn @effect, claimant, _lease ->
+      Agent.get_and_update(claims, fn
+        nil -> {{:ok, :first}, claimant}
+        holder -> {{:ok, :held}, holder}
+      end)
+    end)
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
+      send(test_pid, {:asked, message.mentions})
+      :ok
+    end)
+
+    runs =
+      for _bot <- 1..2,
+          do: Task.async(fn -> EventRescheduledHandler.handle_event(event_rescheduled()) end)
+
+    results = runs |> Task.await_many() |> Enum.sort()
+
+    assert {results, received_in_order(2)} ==
+             {[:ok, {:error, {:claim_request, :held}}],
+              [{:asked, [@interested_user_id, @was_going_user_id]}, :nothing]}
+  end
+
+  # What a test arranges once the post is drawn.
+  defp arrange(:moved_since) do
+    stub_draw()
+    moved = %{@schedule | starts_at: ~U[2026-12-19 18:00:00Z], ends_at: ~U[2026-12-19 21:00:00Z]}
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, %{event() | schedule: moved}} end)
+  end
+
+  defp arrange(:cancelled) do
+    stub_draw()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      {:ok, %{event() | status: "cancelled"}}
+    end)
+
+    stub(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id -> :ok end)
+    stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
+  end
+
+  defp arrange(:nobody) do
+    stub_draw()
+    stub(Bot.ServerMock, :get_event_roster, fn @event_id -> {:ok, []} end)
+  end
+
   # The server answers `claim` to the run's claim of the request, which
   # names the domain event and holds it for the configured lease.
   defp stub_claim(claim) do

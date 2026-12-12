@@ -233,7 +233,9 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
          "nobody Interested has a Discord account"},
         {"its request asked everyone already", :asked,
          "its request asked everyone Interested already"},
-        {"the event is no longer scheduled", :cancelled, "the event is cancelled"}
+        {"the event is no longer scheduled", :cancelled, "the event is cancelled"},
+        {"a reschedule moved the date since", :rescheduled_since,
+         "the event's date moved since, and its change asks for itself"}
       ] do
     test "succeeds, saying at info why it asked nobody, when #{label}" do
       arrange(unquote(arrange))
@@ -271,6 +273,15 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
          }
        ]}
     end)
+  end
+
+  # A replay of the date set, once a reschedule moved it: the
+  # reschedule's own request asks for the date the event has, so this one
+  # never asks for a date it no longer has.
+  defp arrange(:rescheduled_since) do
+    stub_draw()
+    moved = %{@schedule | starts_at: ~U[2026-12-19 18:00:00Z], ends_at: ~U[2026-12-19 21:00:00Z]}
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, %{event() | schedule: moved}} end)
   end
 
   defp arrange(:cancelled) do
