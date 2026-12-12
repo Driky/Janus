@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Application.ArchiveDueEventsTest do
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -47,6 +48,26 @@ defmodule Server.EventPlanning.Application.ArchiveDueEventsTest do
                {%{archived: expected_archived, failed: [], stopped_by: nil}, expected_status,
                 expected_recorded}
     end
+  end
+
+  # Two servers side by side, as a rolling deploy runs the old and the
+  # new one together: the other one archives the event between this run's
+  # read of it and its archiving. The repository stores an archiving only
+  # while the event still took place, so this run skips it, failing
+  # nothing, and the event records one EventArchived.
+  test "skips an event another archiving overtook between the run's read and its archiving, recording no second EventArchived" do
+    event = took_place!()
+    now = DateTime.add(@due_at, 1, :second)
+    expected_recorded = [{"EventArchived", %{"event_id" => event.id.value}}]
+
+    LateEventRepository.compete_before_archive(fn ->
+      ArchiveDueEvents.run(EctoEventRepository, now, @archiving_delay, @batch_size)
+    end)
+
+    outcome = ArchiveDueEvents.run(LateEventRepository, now, @archiving_delay, @batch_size)
+
+    assert {outcome, stored_status(event), recorded("EventArchived")} ==
+             {%{archived: 0, failed: [], stopped_by: nil}, :done, expected_recorded}
   end
 
   defp stored_status(event) do
