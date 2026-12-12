@@ -202,9 +202,11 @@ config :bot, :status_card_edits,
 # with the Done tag, then closes and locks it; an EventScheduled draws the
 # event's whole post, now Scheduled, then asks everyone Interested to
 # confirm, in a reply in it, once it claimed that confirm request on the
-# server (see :confirm_request_lease under :event_post above); and a
+# server (see :confirm_request_lease under :event_post above); a
 # ParticipantWithdrew posts a notice in the post that mentions the
-# organizers. ParticipationDeclined has one because a decline by a
+# organizers; and an EventRescheduled draws the event's whole post, with
+# its new date, then asks everyone Interested to confirm again, as an
+# EventScheduled does, those whose Going the reschedule cleared included. ParticipationDeclined has one because a decline by a
 # Person who had no participation records no RosterChanged, yet changes
 # the Declined count. The AttendanceConfirmed handler only follows: the
 # RosterChanged recorded after it has the card redrawn, so such a click
@@ -227,7 +229,10 @@ config :bot, :status_card_edits,
 # later messages reach the Person only if they follow it. So is the
 # EventScheduled handler: its confirm request is a mention of everyone
 # Interested, a one-time effect, and its drawing gives the post the
-# Scheduled tag, which no later domain event redraws. The
+# Scheduled tag, which no later domain event redraws. So is the
+# EventRescheduled handler: its request to confirm again is a mention,
+# and when nobody was Going no RosterChanged follows it, so no later
+# domain event would draw the new date. The
 # ParticipantWithdrew handler is critical as well: its notice to the
 # organizers is a one-time message no later domain event repeats. The
 # RosterChanged, ParticipationDeclined and PlaceSet handlers are not: the
@@ -244,7 +249,8 @@ config :bot,
     Bot.Discord.Infrastructure.PlaceSetHandler,
     Bot.Discord.Infrastructure.EventArchivedHandler,
     Bot.Discord.Infrastructure.EventScheduledHandler,
-    Bot.Discord.Infrastructure.ParticipantWithdrewHandler
+    Bot.Discord.Infrastructure.ParticipantWithdrewHandler,
+    Bot.Discord.Infrastructure.EventRescheduledHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the
