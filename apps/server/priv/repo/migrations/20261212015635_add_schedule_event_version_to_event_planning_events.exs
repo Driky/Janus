@@ -19,6 +19,15 @@ defmodule Server.Repo.Migrations.AddScheduleEventVersionToEventPlanningEvents do
   # than it never writes it: a fixed date it publishes during a rolling
   # deploy is left null the same way.
   #
+  # Deploy rule: setting the date (EventScheduled), rescheduling
+  # (EventRescheduled) and this migration reach production in one deploy,
+  # and no commit between them is ever deployed. The bot drops a pending
+  # EventScheduled for an event whose number is null as superseded, asking
+  # nobody, so a server that recorded EventScheduled without writing the
+  # number would leave its confirm requests unasked; with the three in one
+  # deploy no EventScheduled is ever recorded without it, which is why
+  # nothing is backfilled.
+  #
   # Whether a change after publishing set that moment: true once an
   # EventScheduled, or an EventRescheduled that moved the moment, set it,
   # written in the same statement as the number; false while publishing
