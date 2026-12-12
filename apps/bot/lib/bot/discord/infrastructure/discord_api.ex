@@ -160,6 +160,13 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
   @callback fetch_message(channel_id :: pos_integer(), message_id :: pos_integer()) ::
               {:ok, Message.t()} | api_error()
 
+  @doc """
+  Deletes a message of a channel, such as a forum post (`DELETE
+  /channels/{channel id}/messages/{message id}`).
+  """
+  @callback delete_message(channel_id :: pos_integer(), message_id :: pos_integer()) ::
+              {:ok} | api_error()
+
   @doc "Deletes a channel, such as a forum post (`DELETE /channels/{id}`)."
   @callback delete_channel(channel_id :: pos_integer()) ::
               {:ok, Nostrum.Struct.Channel.t()} | api_error()

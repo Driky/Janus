@@ -117,12 +117,14 @@ if config_env() == :test do
   config :bot, :event_post,
     forums: Bot.ForumsMock,
     forum_posts: Bot.ForumPostsMock,
+    post_messages: Bot.PostMessagesMock,
     retry_delay: 0,
     attempt_time: 0
 else
   config :bot, :event_post,
     forums: Bot.Discord.Infrastructure.ForumChannels,
     forum_posts: Bot.Discord.Infrastructure.ForumThreads,
+    post_messages: Bot.Discord.Infrastructure.ForumThreads,
     retry_delay: :timer.seconds(1),
     attempt_time: :timer.seconds(5)
 end
@@ -194,12 +196,13 @@ config :bot, :status_card_edits,
 # of a window into one edit; an EventCancelled draws the event's whole
 # post, which says it is off, then closes and locks it; a PlaceSet marks
 # the status card changed as a RosterChanged does, so it shows the place;
-# and an EventArchived draws the event's whole post, which says it took
-# place, with the Done tag, then closes and locks it; and an
-# EventScheduled draws the event's whole post, now Scheduled, then asks
-# everyone Interested to confirm, in a reply in it, once it claimed that
-# confirm request on the server (see :confirm_request_lease under
-# :event_post above). ParticipationDeclined has one because a decline by a
+# an EventArchived draws the event's whole post, which says it took place,
+# with the Done tag, then closes and locks it; an EventScheduled draws the
+# event's whole post, now Scheduled, then asks everyone Interested to
+# confirm, in a reply in it, once it claimed that confirm request on the
+# server (see :confirm_request_lease under :event_post above); and a
+# ParticipantWithdrew posts a notice in the post that mentions the
+# organizers. ParticipationDeclined has one because a decline by a
 # Person who had no participation records no RosterChanged, yet changes
 # the Declined count. The AttendanceConfirmed handler only follows: the
 # RosterChanged recorded after it has the card redrawn, so such a click
@@ -222,10 +225,12 @@ config :bot, :status_card_edits,
 # later messages reach the Person only if they follow it. So is the
 # EventScheduled handler: its confirm request is a mention of everyone
 # Interested, a one-time effect, and its drawing gives the post the
-# Scheduled tag, which no later domain event redraws. The RosterChanged,
-# ParticipationDeclined and PlaceSet handlers are not: the next change, a
-# Refresh or a cancel redraws the counts and the place, so their failure
-# is logged and moved past.
+# Scheduled tag, which no later domain event redraws. The
+# ParticipantWithdrew handler is critical as well: its notice to the
+# organizers is a one-time message no later domain event repeats. The
+# RosterChanged, ParticipationDeclined and PlaceSet handlers are not: the
+# next change, a Refresh or a cancel redraws the counts and the place, so
+# their failure is logged and moved past.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
@@ -236,7 +241,8 @@ config :bot,
     Bot.Discord.Infrastructure.EventCancelledHandler,
     Bot.Discord.Infrastructure.PlaceSetHandler,
     Bot.Discord.Infrastructure.EventArchivedHandler,
-    Bot.Discord.Infrastructure.EventScheduledHandler
+    Bot.Discord.Infrastructure.EventScheduledHandler,
+    Bot.Discord.Infrastructure.ParticipantWithdrewHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the

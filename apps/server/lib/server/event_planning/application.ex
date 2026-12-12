@@ -25,6 +25,7 @@ defmodule Server.EventPlanning.Application do
       PublishEvent,
       RecordForumPost,
       SetDate,
-      SetPlace
+      SetPlace,
+      WithdrawParticipation
     ]
 end

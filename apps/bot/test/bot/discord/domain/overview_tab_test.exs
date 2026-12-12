@@ -14,7 +14,8 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
   # Paris is on UTC+1 in December. The roster lists the viewer too, in
   # the order its participants joined.
-  test "shows the event's title, when, duration, place, who is Going, who is Interested and the viewer's status, with Refresh" do
+  test "shows the event's title, when, duration, place, who is Going, who is Interested and the viewer's status, with Withdraw and Refresh" do
+    {:ok, withdraw_button_id} = ButtonId.new(OverviewTab.withdraw_action(), @event_id)
     {:ok, refresh_button_id} = ButtonId.new(OverviewTab.refresh_action(), @event_id)
 
     roster = [
@@ -38,7 +39,10 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
         %{name: "Your status", value: "Interested"}
       ],
       footer: "Overview",
-      controls: [%{label: "Refresh", button_id: refresh_button_id}]
+      controls: [
+        %{label: "Withdraw", button_id: withdraw_button_id, style: :danger},
+        %{label: "Refresh", button_id: refresh_button_id}
+      ]
     }
 
     card = OverviewTab.card(view(%{roster: roster}))
@@ -169,6 +173,20 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert List.last(card.fields) == expected_status_field
   end
 
+  # A Withdrawn viewer is off the roster, which the groups list, so the
+  # tab says in words that they withdrew, and how they come back: with
+  # Interested on the status card, which the tab does not offer.
+  test "says a Withdrawn viewer withdrew and that Interested on the status card brings them back" do
+    expected_status_field = %{
+      name: "Your status",
+      value: "You withdrew. Click Interested on the event's status card to come back."
+    }
+
+    card = OverviewTab.card(view(%{participation_status: "withdrawn", roster: []}))
+
+    assert List.last(card.fields) == expected_status_field
+  end
+
   # A web-only Person has no Discord account to mention.
   test "names a participant with no Discord account by their display name" do
     roster = [
@@ -260,10 +278,64 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   # The tab is a private card, a snapshot, so it offers Refresh, which
   # reads the view again and redraws it in place, on every status: a
   # cancelled event's view is still readable. The custom ID is posted on
-  # the tab and kept by Discord, so this pins it.
+  # the tab and kept by Discord, so this pins it. The viewer is not on the
+  # roster, so Refresh is all there is.
   for status <-
         ~w(draft gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
     test "offers Refresh, refresh_event_view:<event_id>, while the event is #{status}" do
+      {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
+      expected_controls = [%{label: "Refresh", button_id: refresh_button_id}]
+
+      card =
+        OverviewTab.card(
+          view(%{
+            event: %{event() | status: unquote(status)},
+            participation_status: nil,
+            roster: []
+          })
+        )
+
+      assert card.controls == expected_controls
+    end
+  end
+
+  # A participant on the roster withdraws from the tab: the click leaves
+  # the roster, tells the organizers, and redraws the tab in place. The
+  # custom ID is posted on the tab and kept by Discord, so this pins it.
+  # The notice in the event post is public and is not taken back, so the
+  # button is in the danger style.
+  for viewer_status <- ~w(interested going),
+      event_status <- ~w(gauging_interest picking_a_date scheduled) do
+    test "offers Withdraw, withdraw:<event_id>, before Refresh, to a viewer #{viewer_status} while the event is #{event_status}" do
+      {:ok, withdraw_button_id} = ButtonId.decode("withdraw:#{@event_id}")
+      {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
+
+      expected_controls = [
+        %{label: "Withdraw", button_id: withdraw_button_id, style: :danger},
+        %{label: "Refresh", button_id: refresh_button_id}
+      ]
+
+      card =
+        OverviewTab.card(
+          view(%{
+            event: %{event() | status: unquote(event_status)},
+            participation_status: unquote(viewer_status),
+            roster: [
+              participant(@viewer_person_id, @viewer_discord_user_id, unquote(viewer_status))
+            ]
+          })
+        )
+
+      assert card.controls == expected_controls
+    end
+  end
+
+  # An event that took place, is settling up, done or cancelled takes no
+  # more withdrawals, which the server would refuse: the tab offers none,
+  # Refresh alone. A tab drawn before can still be clicked, which the
+  # server refuses.
+  for status <- ~w(took_place settling_up done cancelled) do
+    test "offers no Withdraw to a viewer on the roster while the event is #{status}" do
       {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
       expected_controls = [%{label: "Refresh", button_id: refresh_button_id}]
 

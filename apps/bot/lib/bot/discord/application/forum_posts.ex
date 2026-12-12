@@ -120,6 +120,6 @@ defmodule Bot.Discord.Application.ForumPosts do
   bot does not know its own user yet (before Discord's READY), which a
   moment later may not meet.
   """
-  @callback list_messages_after(post_id :: String.t(), after_id :: String.t()) ::
+  @callback read_messages_after(post_id :: String.t(), after_id :: String.t()) ::
               {:ok, [PostMessage.t()]} | {:error, ForumSetup.refusal() | :bot_user_unknown}
 end

@@ -68,8 +68,8 @@ defmodule Bot.Discord.Infrastructure.TalliedForumPosts do
     do: RedrawTally.request(posts().post_message(post_id, message))
 
   @impl true
-  def list_messages_after(post_id, after_id),
-    do: RedrawTally.request(posts().list_messages_after(post_id, after_id))
+  def read_messages_after(post_id, after_id),
+    do: RedrawTally.request(posts().read_messages_after(post_id, after_id))
 
   defp posts, do: Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :forum_posts)
 end

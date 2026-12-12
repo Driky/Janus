@@ -26,6 +26,7 @@ defmodule Server.EventPlanning.Domain do
       ForumPostReference,
       IdempotencyKey,
       InterestDeclared,
+      ParticipantWithdrew,
       Participation,
       ParticipationDeclined,
       ParticipationRepository,

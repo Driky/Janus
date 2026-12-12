@@ -114,8 +114,13 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert field.value == expected_value
   end
 
-  # A Declined viewer is told in the words of the Can't make it button.
-  for {status, in_words} <- [{"going", "Going"}, {"declined", "Can't make it"}] do
+  # A Declined viewer is told in the words of the Can't make it button, a
+  # Withdrawn one that they withdrew.
+  for {status, in_words} <- [
+        {"going", "Going"},
+        {"declined", "Can't make it"},
+        {"withdrawn", "Withdrawn"}
+      ] do
     test "says the viewer's status in an event they are #{status} in" do
       expected_value =
         "<t:1797098400:F> (<t:1797098400:R>)\nScheduled · Your status: #{unquote(in_words)}"
@@ -326,7 +331,8 @@ defmodule Bot.Discord.Domain.EventListTest do
                     status: member_of(@statuses),
                     mode: member_of([:fixed_date, :call_for_interest]),
                     schedule: member_of(@schedules),
-                    participation_status: member_of([nil, "interested", "going", "declined"])
+                    participation_status:
+                      member_of([nil, "interested", "going", "declined", "withdrawn"])
                   }),
                   max_length: 25
                 ),

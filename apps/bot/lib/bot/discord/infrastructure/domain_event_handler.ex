@@ -50,7 +50,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   later posted in the post rely on it. The `EventScheduled` handler is
   critical by both (`Bot.Discord.Infrastructure.EventScheduledHandler`):
   its confirm request is a one-time mention, and its drawing gives the
-  post the Scheduled tag no later domain event redraws. A handler that converges, and
+  post the Scheduled tag no later domain event redraws. The
+  `ParticipantWithdrew` handler is critical by the second
+  (`Bot.Discord.Infrastructure.ParticipantWithdrewHandler`): its notice to
+  the organizers is a one-time message no later domain event of the Event
+  repeats. A handler that converges, and
   whose failure a later domain event repairs, as the `RosterChanged`,
   `ParticipationDeclined` and `PlaceSet` handlers' do, is not critical: it leaves
   `critical?/0` out, and its failure is logged and moved past, the next

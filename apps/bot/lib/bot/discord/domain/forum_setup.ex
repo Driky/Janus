@@ -127,8 +127,8 @@ defmodule Bot.Discord.Domain.ForumSetup do
   def reply({:discord_refused, forum_id, :permissions, :missing_permissions}) do
     "Discord would not let me change who may post in #{mention(forum_id)}. Give my role " <>
       "Manage Roles, and View Channel, Send Messages, Send Messages in Threads, Manage " <>
-      "Threads and Embed Links, which I give myself there. If my role has them all, a " <>
-      "permission overwrite on the forum allows or denies a permission my role lacks: " <>
+      "Threads, Embed Links and Read Message History, which I give myself there. If my " <>
+      "role has them all, a permission overwrite on the forum allows or denies a permission my role lacks: " <>
       "remove that permission from it. Then run /setup again."
   end
 

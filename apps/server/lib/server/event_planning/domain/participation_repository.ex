@@ -8,6 +8,7 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.InterestDeclared
+  alias Server.EventPlanning.Domain.ParticipantWithdrew
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.ParticipationDeclined
   alias Server.EventPlanning.Domain.PersonId
@@ -70,6 +71,7 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
                 InterestDeclared.t()
                 | AttendanceConfirmed.t()
                 | ParticipationDeclined.t()
+                | ParticipantWithdrew.t()
                 | RosterChanged.t()
               ]
             ) :: :ok | {:error, :status_changed | :no_longer_open}

@@ -27,6 +27,7 @@ defmodule ServerWeb.EventControllerTest do
   @declare_interest_operation_id "declareInterest"
   @confirm_attendance_operation_id "confirmAttendance"
   @decline_participation_operation_id "declineParticipation"
+  @withdraw_participation_operation_id "withdrawParticipation"
   @cancel_operation_id "cancelEvent"
   @set_place_operation_id "setPlace"
   @post_id "1578694137836732500"
@@ -1667,7 +1668,9 @@ defmodule ServerWeb.EventControllerTest do
         {"a draft's organizer", :own_draft, "not_published",
          "The event is not published: it takes no decline while it is a draft."},
         {"a participant of an event that took place", :took_place, "no_longer_open",
-         "The event no longer takes a decline: it took place, is settling up, done or cancelled."}
+         "The event no longer takes a decline: it took place, is settling up, done or cancelled."},
+        {"a participant who withdrew", :withdrawn, "withdrawn",
+         "The Person withdrew from the event: they come back by declaring interest, while the event accepts new attendees, and cannot decline instead."}
       ] do
     test "POST /api/events/:event_id/decline-participation answers the 409 the API spec describes to #{label}, saying #{reason}, recording nothing",
          %{conn: conn, discord_server_id: discord_server_id} do
@@ -1742,6 +1745,142 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # Both clients may withdraw: the web app for the Person of its session,
+  # the bot for the Person its interaction resolved, from the Overview
+  # tab.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+    test "POST /api/events/:event_id/withdraw makes a participant Withdrawn for #{label}, answering their participation, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
+      declare_interest!(conn, published["event_id"], person_id)
+
+      expected_body = %{
+        "event_id" => published["event_id"],
+        "person_id" => person_id,
+        "status" => "withdrawn"
+      }
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(
+          ~p"/api/events/#{published["event_id"]}/withdraw",
+          withdraw_participation_request(person_id)
+        )
+
+      assert json_response(conn, 200) == expected_body
+      assert_operation_response(conn, @withdraw_participation_operation_id)
+    end
+  end
+
+  # A draft is private to its organizers; telling it apart from a missing
+  # event would reveal it.
+  test "POST /api/events/:event_id/withdraw answers the 404 the API spec describes to a Person who may not see the draft, recording nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    person_id = register_person!()
+    expected_withdrew_count = 0
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/withdraw",
+        withdraw_participation_request(person_id)
+      )
+
+    assert {json_response(conn, 404), withdrew_count()} ==
+             {@not_found_body, expected_withdrew_count}
+
+    assert_operation_response(conn, @withdraw_participation_operation_id)
+  end
+
+  # Each refusal is a reason of its own, so the bot tells the member why.
+  # Only the API lets an organizer ask about their draft, which has no post
+  # to click on; no story moves an event past Scheduled through the API, so
+  # the stored event is put there directly.
+  for {label, arrangement, reason, detail} <- [
+        {"a draft's organizer", :own_draft, "not_published",
+         "The event is not published: it has no roster to withdraw from while it is a draft."},
+        {"a participant of an event that took place", :took_place, "no_longer_open",
+         "The event no longer takes a withdrawal: it took place, is settling up, done or cancelled."},
+        {"a Person not on the roster", :not_on_roster, "not_on_roster",
+         "The Person is not on the event's roster, Interested or Going, so has nothing to withdraw from."}
+      ] do
+    test "POST /api/events/:event_id/withdraw answers the 409 the API spec describes to #{label}, saying #{reason}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      {event_id, person_id} = arrange_going(unquote(arrangement), conn, discord_server_id)
+      expected_body = %{"errors" => %{"detail" => unquote(detail), "reason" => unquote(reason)}}
+      expected_withdrew_count = 0
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{event_id}/withdraw",
+          withdraw_participation_request(person_id)
+        )
+
+      assert {json_response(conn, 409), withdrew_count()} ==
+               {expected_body, expected_withdrew_count}
+
+      assert_operation_response(conn, @withdraw_participation_operation_id)
+    end
+  end
+
+  for {label, acting_person_id} <- [
+        {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
+        {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
+      ] do
+    test "POST /api/events/:event_id/withdraw answers the 422 the API spec describes to an acting Person ID that #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      expected_pointers = ["/acting_person_id"]
+      expected_withdrew_count = 0
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/withdraw",
+          withdraw_participation_request(unquote(acting_person_id))
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+
+      assert {Enum.map(fields, & &1["pointer"]), withdrew_count()} ==
+               {expected_pointers, expected_withdrew_count}
+
+      assert_operation_response(conn, @withdraw_participation_operation_id)
+    end
+  end
+
+  # A participant on the roster may withdraw, whatever their role in its
+  # Discord server, so the request takes no Discord server context: it is
+  # a field the spec does not describe, from the bot as from any client.
+  for client <- [:bot, :web] do
+    test "POST /api/events/:event_id/withdraw answers the 422 the API spec describes, naming /server, to a Discord server the #{client} client states, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
+      declare_interest!(conn, published["event_id"], person_id)
+      server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+      request = Map.put(withdraw_participation_request(person_id), "server", server)
+      expected_pointers = ["/server"]
+      expected_withdrew_count = 0
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(~p"/api/events/#{published["event_id"]}/withdraw", request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+
+      assert {Enum.map(fields, & &1["pointer"]), withdrew_count()} ==
+               {expected_pointers, expected_withdrew_count}
+
+      assert_operation_response(conn, @withdraw_participation_operation_id)
+    end
+  end
+
   defp arrange_going(:own_draft, conn, discord_server_id) do
     organizer_id = register_person!()
 
@@ -1776,6 +1915,21 @@ defmodule ServerWeb.EventControllerTest do
     person_id = register_person!()
     declare_interest!(conn, drafted["event_id"], person_id)
     {drafted["event_id"], person_id}
+  end
+
+  defp arrange_going(:withdrawn, conn, discord_server_id) do
+    published = publish!(conn, discord_server_id)
+    person_id = register_person!()
+    declare_interest!(conn, published["event_id"], person_id)
+
+    conn
+    |> post_json(
+      ~p"/api/events/#{published["event_id"]}/withdraw",
+      withdraw_participation_request(person_id)
+    )
+    |> json_response(200)
+
+    {published["event_id"], person_id}
   end
 
   defp arrange_going(:not_on_roster, conn, discord_server_id),
@@ -2341,6 +2495,9 @@ defmodule ServerWeb.EventControllerTest do
   defp decline_participation_request(acting_person_id),
     do: %{"acting_person_id" => acting_person_id}
 
+  defp withdraw_participation_request(acting_person_id),
+    do: %{"acting_person_id" => acting_person_id}
+
   # The Person Declined, as the API answers a click on Can't make it.
   defp decline_participation!(conn, event_id, person_id) do
     conn
@@ -2475,6 +2632,15 @@ defmodule ServerWeb.EventControllerTest do
 
     Server.Repo.aggregate(
       from(row in Server.DomainEvents.OutboxRow, where: row.type == "ParticipationDeclined"),
+      :count
+    )
+  end
+
+  defp withdrew_count do
+    import Ecto.Query
+
+    Server.Repo.aggregate(
+      from(row in Server.DomainEvents.OutboxRow, where: row.type == "ParticipantWithdrew"),
       :count
     )
   end

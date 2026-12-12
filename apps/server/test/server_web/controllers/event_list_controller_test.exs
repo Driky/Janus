@@ -48,9 +48,13 @@ defmodule ServerWeb.EventListControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
-  # The Going and Can't make it buttons set the reader's status, which
+  # The Going, Can't make it and Withdraw buttons set the reader's status, which
   # the list gives as the API spec names it.
-  for {status, answer} <- [{"going", :confirm_attendance}, {"declined", :decline_participation}] do
+  for {status, answer} <- [
+        {"going", :confirm_attendance},
+        {"declined", :decline_participation},
+        {"withdrawn", :withdraw_participation}
+      ] do
     test "GET /api/discord-servers/:discord_server_id/events gives a reader who is #{status} their status",
          %{conn: conn, discord_server_id: discord_server_id} do
       reader_id = register_person!(unique_snowflake())

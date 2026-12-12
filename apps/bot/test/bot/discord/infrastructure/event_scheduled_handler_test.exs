@@ -46,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   test "draws the post, then asks those Interested to confirm in it" do
     test_pid = self()
     stub_draw()
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
 
     expect(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
       send(test_pid, {:asked, message.mentions})
@@ -119,7 +119,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   # request. The log says why.
   test "returns and logs why asking to confirm failed" do
     stub_draw()
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
 
     stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> {:error, :missing_access} end)
 
@@ -140,7 +140,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     stub_claim(:resumed)
     stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
 
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, after_id ->
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, after_id ->
       next = String.to_integer(after_id)
 
       {:ok,
@@ -208,7 +208,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   # the post.
   test "succeeds, warning that nobody can be asked, when a moderator deleted the post" do
     stub_draw()
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
 
     stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message ->
       {:error, :unknown_channel}
@@ -257,7 +257,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     [message] =
       ConfirmRequest.messages(@event_id, @schedule, 7, [@interested_user_id])
 
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id ->
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id ->
       {:ok,
        [
          %PostMessage{

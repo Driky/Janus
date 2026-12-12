@@ -345,10 +345,11 @@
                 "type": "string"
               },
               "reason": {
-                "description": "not_published: the event is a draft, which only its organizers see, and takes no decline until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more RSVP answers.",
+                "description": "not_published: the event is a draft, which only its organizers see, and takes no decline until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more RSVP answers. withdrawn: the Person withdrew from the event, and comes back by declaring interest, on their own, while the event accepts new attendees, rather than by declining, which would let them skip that rule and lose that they withdrew.",
                 "enum": [
                   "not_published",
-                  "no_longer_open"
+                  "no_longer_open",
+                  "withdrawn"
                 ],
                 "type": "string"
               }
@@ -444,6 +445,7 @@
             "EventScheduled": "#/components/schemas/EventScheduled",
             "EventTookPlace": "#/components/schemas/EventTookPlace",
             "InterestDeclared": "#/components/schemas/InterestDeclared",
+            "ParticipantWithdrew": "#/components/schemas/ParticipantWithdrew",
             "ParticipationDeclined": "#/components/schemas/ParticipationDeclined",
             "PlaceSet": "#/components/schemas/PlaceSet",
             "RosterChanged": "#/components/schemas/RosterChanged"
@@ -483,6 +485,9 @@
           },
           {
             "$ref": "#/components/schemas/EventScheduled"
+          },
+          {
+            "$ref": "#/components/schemas/ParticipantWithdrew"
           }
         ],
         "title": "DomainEvent",
@@ -1079,11 +1084,12 @@
             "type": "string"
           },
           "participation_status": {
-            "description": "The reading Person's own Participation status in the event, or null while they have no participation in it, or no Person yet. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. declined: answered Can't make it, off the roster. Withdrawn and Removed arrive with the stories that add them.",
+            "description": "The reading Person's own Participation status in the event, or null while they have no participation in it, or no Person yet. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. declined: answered Can't make it, off the roster. withdrawn: withdrew from the event, off the roster. Removed arrives with the story that adds it.",
             "enum": [
               "interested",
               "going",
               "declined",
+              "withdrawn",
               null
             ],
             "nullable": true,
@@ -1725,6 +1731,74 @@
         "title": "ParkedStreamMessageReplay",
         "type": "object"
       },
+      "ParticipantWithdrew": {
+        "additionalProperties": false,
+        "description": "A participant on a published event's roster, Interested or Going, withdrew from it: they are Withdrawn, a participant off its roster, and stay a participant. A RosterChanged follows it, in the same transaction. A consumer that tells the organizers reads the participant's current status before it does, since they may have come back by declaring interest since.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ParticipantWithdrewData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always ParticipantWithdrew for this one.",
+            "enum": [
+              "ParticipantWithdrew"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "event_version",
+          "occurred_at",
+          "data"
+        ],
+        "title": "ParticipantWithdrew",
+        "type": "object"
+      },
+      "ParticipantWithdrewData": {
+        "additionalProperties": false,
+        "description": "The payload of a ParticipantWithdrew domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event the participant withdrew from.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the participant who withdrew.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "person_id"
+        ],
+        "title": "ParticipantWithdrewData",
+        "type": "object"
+      },
       "Participation": {
         "additionalProperties": false,
         "description": "One Person's part in one event: having one, whatever its status, makes the Person a participant of the event.",
@@ -1740,11 +1814,12 @@
             "type": "string"
           },
           "status": {
-            "description": "The Participation status. interested: on the event's roster, not yet committed. going: on the event's roster, committed, an attendee counted in its headcount and its cost splits. declined: answered Can't make it, off the roster; they come back as Interested. Withdrawn and Removed arrive with the stories that add them.",
+            "description": "The Participation status. interested: on the event's roster, not yet committed. going: on the event's roster, committed, an attendee counted in its headcount and its cost splits. declined: answered Can't make it, off the roster; they come back as Interested. withdrawn: withdrew from the event, off the roster, and still a participant; they come back as Interested, on their own, while the event accepts new attendees. Removed arrives with the story that adds it.",
             "enum": [
               "interested",
               "going",
-              "declined"
+              "declined",
+              "withdrawn"
             ],
             "type": "string"
           }
@@ -1827,17 +1902,22 @@
       },
       "PersonDiscordAccount": {
         "additionalProperties": false,
-        "description": "The Discord account linked to a Person, which a client needs to mention them in Discord: the bot makes a Person who declared interest follow the event's post by mentioning them.",
+        "description": "The Discord account linked to a Person, which a client needs to mention them in Discord, and the name they go by, which names one it cannot mention: the bot makes a Person who declared interest follow the event's post by mentioning them, and names a participant who withdrew to the organizers.",
         "properties": {
           "discord_user_id": {
             "description": "The Person's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only Person).",
             "nullable": true,
             "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
             "type": "string"
+          },
+          "display_name": {
+            "description": "The name the Person goes by: their Discord global display name, or username, when they were registered, for a Discord member.",
+            "type": "string"
           }
         },
         "required": [
-          "discord_user_id"
+          "discord_user_id",
+          "display_name"
         ],
         "title": "PersonDiscordAccount",
         "type": "object"
@@ -1882,18 +1962,19 @@
             "$ref": "#/components/schemas/Event"
           },
           "participation_status": {
-            "description": "The Person's own Participation status in the event, or null while they have no participation in it. It always agrees with roster: a status that puts the Person on the roster is given only when roster lists them. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. declined: answered Can't make it, off the roster, which does not list them. Withdrawn and Removed arrive with the stories that add them.",
+            "description": "The Person's own Participation status in the event, or null while they have no participation in it. It always agrees with roster: a status that puts the Person on the roster is given only when roster lists them. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. declined: answered Can't make it, off the roster, which does not list them. withdrawn: withdrew from the event, off the roster, which does not list them; they come back by declaring interest. Removed arrives with the story that adds it.",
             "enum": [
               "interested",
               "going",
               "declined",
+              "withdrawn",
               null
             ],
             "nullable": true,
             "type": "string"
           },
           "roster": {
-            "description": "The participants on the event's roster, those Interested and those Going, in the order they joined the roster, a participant who declined and came back counting from their return, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it.",
+            "description": "The participants on the event's roster, those Interested and those Going, in the order they joined the roster, a participant who declined or withdrew and came back counting from their return, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it.",
             "items": {
               "$ref": "#/components/schemas/RosterParticipant"
             },
@@ -2480,6 +2561,56 @@
           "errors"
         ],
         "title": "ValidationErrorResponse",
+        "type": "object"
+      },
+      "WithdrawParticipationConflict": {
+        "additionalProperties": false,
+        "description": "Why the Person cannot withdraw, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_published: the event is a draft, which only its organizers see, and has no roster to withdraw from until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more withdrawals. not_on_roster: the Person is not on the event's roster, Interested or Going, so has nothing to withdraw from: they have no participation, or they answered Can't make it.",
+                "enum": [
+                  "not_published",
+                  "no_longer_open",
+                  "not_on_roster"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "WithdrawParticipationConflict",
+        "type": "object"
+      },
+      "WithdrawParticipationRequest": {
+        "additionalProperties": false,
+        "description": "The participant withdrawing from an event. It states no Discord server: a participant on the roster may withdraw, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person withdrawing (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id"
+        ],
+        "title": "WithdrawParticipationRequest",
         "type": "object"
       }
     },
@@ -4544,7 +4675,7 @@
     "/api/events/{event_id}/decline-participation": {
       "post": {
         "callbacks": {},
-        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster.",
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster. A participant who withdrew (withdrawParticipation) cannot decline: Declined would let them skip the rule that they come back on their own only while the event accepts new attendees, and would lose that they withdrew.",
         "operationId": "declineParticipation",
         "parameters": [
           {
@@ -4637,7 +4768,7 @@
                 }
               }
             },
-            "description": "The event takes no decline, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open). The reasons are checked in that order"
+            "description": "The Person cannot decline, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Person withdrew from it (reason withdrawn). The reasons are checked in that order"
           },
           "413": {
             "content": {
@@ -5227,6 +5358,129 @@
         "tags": []
       }
     },
+    "/api/events/{event_id}/withdraw": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the Overview tab's Withdraw button), the web app for the Person of its signed-in session. A participant on the event's roster, Interested or Going, withdraws: it records ParticipantWithdrew, then RosterChanged, from which the bot tells the event's organizers and redraws its status card. The participation is kept, Withdrawn: they stay a participant, off the roster, and come back on their own by declaring interest (declareInterest) while the event accepts new attendees; confirmAttendance refuses them as not on the roster, and declineParticipation refuses them as withdrawn. A participant already Withdrawn is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+        "operationId": "withdrawParticipation",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawParticipationRequest"
+              }
+            }
+          },
+          "description": "The participant withdrawing",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Participation"
+                }
+              }
+            },
+            "description": "The participant is Withdrawn, off the event's roster: newly, or as they were already"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawParticipationConflict"
+                }
+              }
+            },
+            "description": "The Person cannot withdraw, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Person is not on its roster, with no participation or Declined (reason not_on_roster). The reasons are checked in that order"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded"
+          }
+        },
+        "summary": "Withdraw from a published event, the participant becoming Withdrawn",
+        "tags": []
+      }
+    },
     "/api/persons/discord": {
       "post": {
         "callbacks": {},
@@ -5652,7 +5906,7 @@
     "/api/persons/{person_id}/discord-account": {
       "get": {
         "callbacks": {},
-        "description": "Domain events and every context but Identity and Access name Persons by PersonId alone; a client that mentions a Person in Discord reads their Discord account here. The bot reads it when a Person declared interest, to make them follow the event's post.",
+        "description": "Domain events and every context but Identity and Access name Persons by PersonId alone; a client that mentions a Person in Discord, or names one it cannot mention, reads their Discord account and display name here. The bot reads it when a Person declared interest, to make them follow the event's post, and when a participant withdrew, to name them to the organizers.",
         "operationId": "getPersonDiscordAccount",
         "parameters": [
           {

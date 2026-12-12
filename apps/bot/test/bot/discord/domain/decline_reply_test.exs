@@ -21,6 +21,14 @@ defmodule Bot.Discord.Domain.DeclineReplyTest do
     assert DeclineReply.no_longer_open() == expected
   end
 
+  # A participant who withdrew comes back with Interested, which the card
+  # offers beside Can't make it, not by declining.
+  test "says the member withdrew and can click Interested to come back" do
+    expected = "You withdrew from this event. If you want to come back, click Interested."
+
+    assert DeclineReply.withdrawn() == expected
+  end
+
   # A decline that timed out may still have been recorded, so the reply
   # cannot say it was not; a repeat decline records nothing more.
   test "says it could not mark the member as not coming and that clicking Can't make it again is safe" do

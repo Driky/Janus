@@ -18,6 +18,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Application.SetDate
+  alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
@@ -615,6 +616,46 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
              {true, true, expected_tails, [], true, true}
   end
 
+  # Two clicks on Withdraw at once, or the bot and the web app: every
+  # withdrawal reads the participation Going, but the stored one changes
+  # from Going once only, so one ParticipantWithdrew and one RosterChanged
+  # are recorded, in that order, the bot tells the organizers once, and
+  # every withdrawal is answered with the participant Withdrawn.
+  test "withdrawals of one Going participant at once store Withdrawn once and record one ParticipantWithdrew and one RosterChanged" do
+    withdrawals = 10
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a91"
+    event_id = publish_draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+    input = %{event_id: event_id, acting_person_id: person_id}
+
+    for use_case <- [DeclareInterest, ConfirmAttendance] do
+      {:ok, _participation} =
+        use_case.run(EctoEventRepository, EctoParticipationRepository, input)
+    end
+
+    expected_results = %{withdrawn: withdrawals}
+
+    expected_recorded = [
+      {"ParticipantWithdrew", %{"event_id" => event_id, "person_id" => person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
+    ]
+
+    results =
+      1..withdrawals
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          WithdrawParticipation.run(EctoEventRepository, EctoParticipationRepository, input)
+        end)
+      end)
+      |> Task.await_many()
+
+    # The declaration of interest and the confirmation recorded the first
+    # four.
+    recorded = event_id |> rsvp_recorded() |> Enum.drop(4)
+
+    assert {tally(results), recorded} == {expected_results, expected_recorded}
+  end
+
   # Two clicks on Yes, cancel it at once, or two organizers, or the bot and
   # the web app: every cancel reads the event before it took place, but the
   # stored event becomes cancelled once only, so one EventCancelled is
@@ -771,7 +812,8 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     end)
   end
 
-  # The domain events the event's RSVP answers recorded, oldest first.
+  # The domain events the event's RSVP answers and withdrawals recorded,
+  # oldest first.
   defp rsvp_recorded(event_id) do
     Repo.all(
       from row in OutboxRow,
@@ -780,6 +822,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
             "InterestDeclared",
             "AttendanceConfirmed",
             "ParticipationDeclined",
+            "ParticipantWithdrew",
             "RosterChanged"
           ] and fragment("?->>'event_id'", row.payload) == ^event_id,
         order_by: [row.transaction_id, row.sequence],

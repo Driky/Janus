@@ -10,6 +10,7 @@ defmodule Bot.Discord.Application do
     deps: [Bot.Discord.Domain],
     exports: [
       AskToConfirm,
+      ClosedForGoodPost,
       ConfirmServer,
       DraftEvent,
       DrawEventPost,
@@ -18,13 +19,16 @@ defmodule Bot.Discord.Application do
       FollowServer,
       ForumPosts,
       Forums,
+      NotifyWithdrawal,
       PingServer,
+      PostMessages,
       PostStartHere,
       ReadEvent,
       ReadPersonalEventView,
       ResolveActingPerson,
       Server,
       SetUpForum,
-      UpdateStatusCard
+      UpdateStatusCard,
+      WithdrawalNoticeServer
     ]
 end

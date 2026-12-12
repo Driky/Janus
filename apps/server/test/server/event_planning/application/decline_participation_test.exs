@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
@@ -295,6 +296,25 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
             EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
             recorded()} ==
              {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
+  end
+
+  # A participant clicks Withdraw on the Overview tab and Can't make it on
+  # the status card at once: the withdrawal stores them Withdrawn between
+  # this decline's read, Interested, and its write, which then changes
+  # nothing. Decided again from the participation stored, the decline is
+  # refused, and the withdrawal stands.
+  test "refuses a decline that lost the race to the participant's withdrawal as withdrawn, recording no ParticipationDeclined" do
+    event_id = publish!()
+    answer!([DeclareInterest], event_id, @person_id)
+    expected_declined = []
+
+    LateParticipationRepository.compete_before_update(fn ->
+      answer!([WithdrawParticipation], event_id, @person_id)
+    end)
+
+    result = decline_late(event_id, @person_id)
+
+    assert {result, declined()} == {{:error, :withdrawn}, expected_declined}
   end
 
   defp arrange(:own_draft), do: {draft!(:fixed_date).id.value, @organizer_id}

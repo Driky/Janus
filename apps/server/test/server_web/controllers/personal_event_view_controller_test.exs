@@ -150,6 +150,41 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # A Withdrawn viewer sees their own status, and is off the roster, which
+  # lists only the participants Interested or Going.
+  test "GET /api/events/:event_id/personal-view gives a Withdrawn Person their status, off the roster, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    other_discord_user_id = unique_snowflake()
+    published = publish!(conn, discord_server_id)
+    other = register_person!(other_discord_user_id, "Bea")
+    viewer = register_person!(unique_snowflake(), "Ada")
+    declare_interest!(conn, published["event_id"], other)
+    declare_interest!(conn, published["event_id"], viewer)
+    confirm_attendance!(conn, published["event_id"], viewer)
+    withdraw!(conn, published["event_id"], viewer)
+
+    expected_body = %{
+      "participation_status" => "withdrawn",
+      "roster" => [
+        %{
+          "person_id" => other,
+          "display_name" => "Bea",
+          "discord_user_id" => other_discord_user_id,
+          "status" => "interested"
+        }
+      ]
+    }
+
+    conn =
+      get(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/personal-view?#{[acting_person_id: viewer]}"
+      )
+
+    assert Map.delete(json_response(conn, 200), "event") == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
   # Event Planning keeps a participant's PersonId whatever becomes of the
   # Person: a merge of two Persons (PersonsMerged) will leave one gone
   # while participations still name it. The view is still answered, the
@@ -298,6 +333,12 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
     |> post_json(~p"/api/events/#{event_id}/decline-participation", %{
       "acting_person_id" => person_id
     })
+    |> json_response(200)
+  end
+
+  defp withdraw!(conn, event_id, person_id) do
+    conn
+    |> post_json(~p"/api/events/#{event_id}/withdraw", %{"acting_person_id" => person_id})
     |> json_response(200)
   end
 

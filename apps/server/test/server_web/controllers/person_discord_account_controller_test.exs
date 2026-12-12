@@ -9,13 +9,14 @@ defmodule ServerWeb.PersonDiscordAccountControllerTest do
   @operation_id "getPersonDiscordAccount"
 
   # The bot makes a Person who declared interest follow the event's post
-  # by mentioning their Discord account; InterestDeclared names the Person
-  # by PersonId alone.
-  test "GET /api/persons/:person_id/discord-account answers the Discord user ID of the Person's Discord account",
+  # by mentioning their Discord account, and names a participant who
+  # withdrew to the organizers, by their display name where it cannot
+  # mention them; the domain events name the Person by PersonId alone.
+  test "GET /api/persons/:person_id/discord-account answers the Discord user ID of the Person's Discord account and their display name",
        %{conn: conn} do
     discord_user_id = unique_snowflake()
     person_id = register_person!(discord_user_id)
-    expected_body = %{"discord_user_id" => discord_user_id}
+    expected_body = %{"discord_user_id" => discord_user_id, "display_name" => "Ada"}
 
     conn = get(conn, account_path(person_id))
 

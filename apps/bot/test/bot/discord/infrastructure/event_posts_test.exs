@@ -435,6 +435,53 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     end
   end
 
+  # What the error line of a failed withdrawal notice says when time ran
+  # out: the search says it ran out of time and how many pages it read,
+  # so a post too busy to search within a run shows as the cause, while
+  # a search that read no page names what used the time instead; the
+  # drawing of the post the notice handed over is repaired by the retry
+  # of the frozen event.
+  for {failure, expected} <- [
+        {{:search_out_of_time, 0},
+         "too little time was left before the handler timeout to read the first page of the post's messages, the drawing of the post or the reads before it having used the time; the retry of the frozen event searches again"},
+        {{:search_out_of_time, 42},
+         "the search for the notice in the post ran out of time after reading 42 pages of its messages since the withdrawal; the retry of the frozen event searches again, but a post with more messages since the withdrawal than a run can read in time keeps the event frozen until a Janus admin dismisses the held domain event"},
+        {:out_of_time,
+         "too little time was left before the handler timeout to draw the post; the retry of the frozen event draws it and tells the organizers"},
+        {:no_time_to_close,
+         "the notice is posted, but too little time was left before the handler timeout to close the post of the event, cancelled or done since; the retry of the frozen event finds the notice posted and closes the post"}
+      ] do
+    test "says why a withdrawal notice ran out of time: #{inspect(failure)}" do
+      assert EventPosts.describe_notify(unquote(Macro.escape(failure))) == unquote(expected)
+    end
+  end
+
+  # What the warning of a stopped sweep for duplicate notices says: the
+  # notice is posted, so time running out only cut the sweep short.
+  for {failure, expected} <- [
+        {{:search_out_of_time, 3},
+         "too little time was left before the handler timeout to read the next page of the post's messages, after reading 3"},
+        {{:read_messages, :missing_access}, "Discord refused at read_messages: :missing_access"}
+      ] do
+    test "says why a sweep for duplicate notices stopped: #{inspect(failure)}" do
+      assert EventPosts.describe_stopped_notice_sweep(unquote(Macro.escape(failure))) ==
+               unquote(expected)
+    end
+  end
+
+  # What the warning of a duplicate notice the sweep left says of why:
+  # Discord refused to delete it, or the run had too little time left to
+  # try, which no refusal of Discord's caused.
+  for {reason, expected} <- [
+        {:missing_permissions, "that Discord refused to delete: :missing_permissions"},
+        {:no_time_to_delete,
+         "that the sweep had too little time left before the handler timeout to delete"}
+      ] do
+    test "says why a duplicate notice was left: #{inspect(reason)}" do
+      assert EventPosts.describe_left_notice(unquote(reason)) == unquote(expected)
+    end
+  end
+
   # What the log line of a stopped sweep says: the post is drawn, so time
   # running out only cut the sweep short.
   for {failure, expected} <- [

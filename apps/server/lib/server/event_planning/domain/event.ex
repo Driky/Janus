@@ -18,10 +18,11 @@ defmodule Server.EventPlanning.Domain.Event do
   before its date is fixed (gauging interest or picking a date): that
   fixes it for good and makes it scheduled, `date_set` true from then on.
 
-  Once published, it takes declarations of interest (`takes_interest/1`)
-  and declines, Can't make it (`takes_decline/1`), until it took place or
-  is cancelled, and once scheduled, its date fixed for good,
-  confirmations of Going (`takes_going/1`) too. Once scheduled,
+  Once published, it takes declarations of interest (`takes_interest/1`),
+  declines, Can't make it (`takes_decline/1`), and withdrawals
+  (`takes_withdrawal/1`), until it took place or is cancelled, and once
+  scheduled, its date fixed for good, confirmations of Going
+  (`takes_going/1`) too. Once scheduled,
   it is marked as took place (`mark_took_place/2`) when its end has
   passed, by the scheduler; cancelling it is refused from then on. Once
   it took place with no expenses, it is archived (`archive/1`), Done, by
@@ -225,6 +226,19 @@ defmodule Server.EventPlanning.Domain.Event do
 
   def takes_decline(%__MODULE__{status: status}) do
     if status in EventStatus.taking_decline(), do: :ok, else: {:error, :no_longer_open}
+  end
+
+  @doc """
+  Whether `event` takes a withdrawal, as far as the event itself says: one
+  gauging interest, picking a date or scheduled does; a draft does not,
+  since it is not published (`:not_published`), nor one that took place,
+  is settling up, done or cancelled (`:no_longer_open`).
+  """
+  @spec takes_withdrawal(t()) :: :ok | {:error, :not_published | :no_longer_open}
+  def takes_withdrawal(%__MODULE__{status: :draft}), do: {:error, :not_published}
+
+  def takes_withdrawal(%__MODULE__{status: status}) do
+    if status in EventStatus.taking_withdrawal(), do: :ok, else: {:error, :no_longer_open}
   end
 
   @doc """

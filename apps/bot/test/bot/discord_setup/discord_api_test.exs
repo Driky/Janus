@@ -111,10 +111,9 @@ defmodule Bot.DiscordSetup.DiscordApiTest do
     assert DiscordApi.current_guilds(get, token) == {:ok, expected_guilds}
   end
 
-  # View Channel, Send Messages, Embed Links, Manage Threads and Send
-  # Messages in Threads, which the bot gives itself on the forum, plus
-  # Manage Channels and Manage Roles to lock it, and Read Message History
-  # to find the forum's closed posts.
+  # View Channel, Send Messages, Embed Links, Manage Threads, Send
+  # Messages in Threads and Read Message History, which the bot gives
+  # itself on the forum, plus Manage Channels and Manage Roles to lock it.
   test "builds the link that adds the bot to a guild with the permissions it needs for the forum" do
     application_id = "1100000000000000007"
 

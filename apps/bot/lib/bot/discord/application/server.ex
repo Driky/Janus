@@ -241,10 +241,28 @@ defmodule Bot.Discord.Application.Server do
   implementation having logged the whole cause: `:not_found` only when
   the server says no Person has the PersonId (a merge of two Persons will
   leave one gone); a server that does not know the operation is
-  `:rejected`.
+  `:rejected`. It needs no display name in the server's answer, so it
+  reads a server older than `c:get_person_discord_account_and_name/1`.
   """
   @callback get_person_discord_account(person_id :: String.t()) ::
               {:ok, discord_user_id :: String.t() | nil} | {:error, read_failure()}
+
+  @typedoc """
+  How a Person is named in Discord: the Discord user ID of their Discord
+  account, nil for a Person with none (a web-only Person), and the
+  display name they go by, which names one who cannot be mentioned.
+  """
+  @type person_naming :: %{discord_user_id: String.t() | nil, display_name: String.t()}
+
+  @doc """
+  Reads the Discord account of the Person `person_id`, as
+  `c:get_person_discord_account/1` does, with the display name they go
+  by, so the bot can name a Person it cannot mention, such as a
+  participant who withdrew, named to the organizers. Fails as
+  `c:get_person_discord_account/1` does.
+  """
+  @callback get_person_discord_account_and_name(person_id :: String.t()) ::
+              {:ok, person_naming()} | {:error, read_failure()}
 
   @typedoc """
   Who publishes: the acting Person. Only the event's organizers publish
@@ -462,12 +480,19 @@ defmodule Bot.Discord.Application.Server do
   Why the server did not record the Person Declined: no event the Person
   may see (`:not_found`); the event is a draft its organizer sees
   (`:not_published`); it took place, is settling up, done or cancelled
-  (`:no_longer_open`); the server could not be reached, timed out,
-  failed, gave up waiting for the request or limited the bot's rate
-  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  (`:no_longer_open`); the Person withdrew from it, and comes back with
+  Interested rather than Can't make it (`:withdrawn`); the server could
+  not be reached, timed out, failed, gave up waiting for the request or
+  limited the bot's rate (`:unavailable`); or it refused the request
+  otherwise (`:rejected`).
   """
   @type decline_participation_failure ::
-          :not_found | :not_published | :no_longer_open | :unavailable | :rejected
+          :not_found
+          | :not_published
+          | :no_longer_open
+          | :withdrawn
+          | :unavailable
+          | :rejected
 
   @doc """
   Declines the participation of the Person `person_id` in the event
@@ -481,6 +506,36 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback decline_participation(event_id :: String.t(), person_id :: String.t()) ::
               :ok | {:error, decline_participation_failure()}
+
+  @typedoc """
+  Why the server did not record the participant Withdrawn: no event the
+  Person may see (`:not_found`); the event is a draft its organizer sees
+  (`:not_published`); it took place, is settling up, done or cancelled
+  (`:no_longer_open`); the Person is not on its roster, with no
+  participation or having declined (`:not_on_roster`); the server could
+  not be reached, timed out, failed, gave up waiting for the request or
+  limited the bot's rate (`:unavailable`); or it refused the request
+  otherwise (`:rejected`).
+  """
+  @type withdraw_participation_failure ::
+          :not_found
+          | :not_published
+          | :no_longer_open
+          | :not_on_roster
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Withdraws the Person `person_id` from the event `event_id`, which makes
+  them, a participant on its roster, Withdrawn, off it. A participant
+  already Withdrawn is answered the same, the server recording nothing.
+  Returns `:ok`, or a coarse reason, the implementation having logged the
+  whole cause. Withdrawing is the participant's own, whatever their role
+  in the event's Discord server, so the Discord server the member acts in
+  does not go with it.
+  """
+  @callback withdraw_participation(event_id :: String.t(), person_id :: String.t()) ::
+              :ok | {:error, withdraw_participation_failure()}
 
   @typedoc """
   Why the server did not record a forum post: another post is recorded

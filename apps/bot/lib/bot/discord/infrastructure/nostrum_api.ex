@@ -95,6 +95,9 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
     do: Channel.messages(channel_id, limit, {:after, after_id})
 
   @impl true
+  def delete_message(channel_id, message_id), do: Message.delete(channel_id, message_id)
+
+  @impl true
   def delete_channel(channel_id), do: Channel.delete(channel_id)
 
   defp decoded({:ok, body}) when is_binary(body), do: JSON.decode(body)

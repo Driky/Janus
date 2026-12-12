@@ -108,7 +108,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
   completes the request (`Bot.Discord.Application.ConfirmServer`), and
   posts that also post a reply and read a post's messages
   (`c:Bot.Discord.Application.ForumPosts.post_message/2`,
-  `c:Bot.Discord.Application.ForumPosts.list_messages_after/2`);
+  `c:Bot.Discord.Application.ForumPosts.read_messages_after/2`);
   `claimant`, the name this run claims the request under, its own, and
   `claim_lease`, how long a claim holds it, in milliseconds; `drawn`,
   which gets how each drawing of the post ended; and `not_read_again`,
@@ -286,7 +286,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp posted_since(_ports, _post_id, _after_id, 0 = _pages_left, read), do: {:cut, read}
 
   defp posted_since(ports, post_id, after_id, pages_left, read) do
-    case ports.posts.list_messages_after(post_id, after_id) do
+    case ports.posts.read_messages_after(post_id, after_id) do
       {:ok, page} when length(page) == @page ->
         posted_since(ports, post_id, greatest_id(page), pages_left - 1, page ++ read)
 

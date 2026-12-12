@@ -12,6 +12,7 @@ defmodule Janus.Client.DomainEvent do
           | Janus.Client.EventScheduled.t()
           | Janus.Client.EventTookPlace.t()
           | Janus.Client.InterestDeclared.t()
+          | Janus.Client.ParticipantWithdrew.t()
           | Janus.Client.ParticipationDeclined.t()
           | Janus.Client.PlaceSet.t()
           | Janus.Client.RosterChanged.t()
@@ -32,6 +33,7 @@ defmodule Janus.Client.DomainEvent do
       "EventScheduled" => Janus.Client.EventScheduled,
       "EventTookPlace" => Janus.Client.EventTookPlace,
       "InterestDeclared" => Janus.Client.InterestDeclared,
+      "ParticipantWithdrew" => Janus.Client.ParticipantWithdrew,
       "ParticipationDeclined" => Janus.Client.ParticipationDeclined,
       "PlaceSet" => Janus.Client.PlaceSet,
       "RosterChanged" => Janus.Client.RosterChanged

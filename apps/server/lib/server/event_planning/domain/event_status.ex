@@ -44,6 +44,7 @@ defmodule Server.EventPlanning.Domain.EventStatus do
   @taking_interest [:gauging_interest, :picking_a_date, :scheduled]
   @taking_going [:scheduled]
   @taking_decline [:gauging_interest, :picking_a_date, :scheduled]
+  @taking_withdrawal [:gauging_interest, :picking_a_date, :scheduled]
 
   @doc """
   The statuses in which an event takes a declaration of interest: published,
@@ -67,6 +68,15 @@ defmodule Server.EventPlanning.Domain.EventStatus do
   """
   @spec taking_decline() :: [:gauging_interest | :picking_a_date | :scheduled, ...]
   def taking_decline, do: @taking_decline
+
+  @doc """
+  The statuses in which an event takes a withdrawal: those in which it
+  takes interest, since a participant leaves the roster while the event is
+  still to come, and once it took place or was cancelled the roster is
+  what it was. Named apart so that each rule says what it accepts.
+  """
+  @spec taking_withdrawal() :: [:gauging_interest | :picking_a_date | :scheduled, ...]
+  def taking_withdrawal, do: @taking_withdrawal
 
   @doc "Every status, in the lifecycle's order, Cancelled last."
   @spec all() :: [t(), ...]

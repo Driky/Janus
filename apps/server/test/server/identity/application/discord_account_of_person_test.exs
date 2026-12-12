@@ -15,9 +15,10 @@ defmodule Server.Identity.Application.DiscordAccountOfPersonTest do
   # email identity is not built yet, so `Person.new/3` cannot make one
   # today: the Person is built as the repository will give it once it is,
   # its identities holding no Discord account.
-  test "gives no Discord user ID for a Person with no Discord account" do
+  test "gives no Discord user ID, and the display name, for a Person with no Discord account" do
     person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
     expected_person_id = PersonId.new!(person_id)
+    expected_account = %{discord_user_id: nil, display_name: "Bea"}
 
     web_only = %Person{
       id: expected_person_id,
@@ -27,6 +28,6 @@ defmodule Server.Identity.Application.DiscordAccountOfPersonTest do
 
     expect(PersonRepositoryMock, :fetch, fn ^expected_person_id -> {:ok, web_only} end)
 
-    assert DiscordAccountOfPerson.run(PersonRepositoryMock, person_id) == {:ok, nil}
+    assert DiscordAccountOfPerson.run(PersonRepositoryMock, person_id) == {:ok, expected_account}
   end
 end

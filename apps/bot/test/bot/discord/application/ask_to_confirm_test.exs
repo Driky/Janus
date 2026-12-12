@@ -63,7 +63,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
        ]}
     end)
 
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, @lookup_after -> {:ok, []} end)
 
     expect(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
       send(test_pid, {:posted, message})
@@ -209,7 +209,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     stub_claim(:resumed)
     stub_roster([@interested_user_id])
 
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after ->
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, @lookup_after ->
       {:ok, [posted_request([@interested_user_id], @event_version)]}
     end)
 
@@ -225,7 +225,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     stub_claim(:resumed)
     stub_roster([@interested_user_id])
 
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after ->
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, @lookup_after ->
       {:ok, [posted_request([@interested_user_id], @event_version)]}
     end)
 
@@ -249,7 +249,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     full_page = chat_page(1..100)
     last_of_page = "1578694137836760100"
 
-    stub(Bot.ForumPostsMock, :list_messages_after, fn
+    stub(Bot.ForumPostsMock, :read_messages_after, fn
       @post_id, @lookup_after ->
         {:ok, full_page}
 
@@ -275,7 +275,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
 
     first_page_after = "1578694137836760000"
 
-    stub(Bot.ForumPostsMock, :list_messages_after, fn
+    stub(Bot.ForumPostsMock, :read_messages_after, fn
       @post_id, @lookup_after ->
         send(test_pid, :read)
         {:ok, chat_page(1..100)}
@@ -312,7 +312,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
       stub_draw(event(%{}))
       stub_claim(:resumed)
       stub_roster([@interested_user_id])
-      stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+      stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
       stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
       refuse(unquote(failing))
 
@@ -350,7 +350,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     test_pid = self()
     stub_draw(event(%{}))
     stub_roster([@interested_user_id])
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
 
     expect(Bot.ForumPostsMock, :post_message, 2, fn @post_id, _message ->
       send(test_pid, :post_tried)
@@ -373,7 +373,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   test "asks nobody, failing nothing, when a moderator deleted the post before the request" do
     stub_draw(event(%{}))
     stub_roster([@interested_user_id])
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
 
     stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message ->
       {:error, :unknown_channel}
@@ -390,7 +390,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     stub_claim(:resumed)
     stub_roster([@interested_user_id])
 
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after ->
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, @lookup_after ->
       {:error, :unknown_channel}
     end)
 
@@ -406,7 +406,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     test_pid = self()
     stub_draw(event(%{}))
     stub_roster([@interested_user_id])
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
     stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
 
     # The drawing reads the event twice and the request once before it
@@ -490,7 +490,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # posts only what the first attempt did not.
   test "asks once more, whole, after a failure that may pass" do
     stub_draw(event(%{}))
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
     stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
 
     stub(Bot.ServerMock, :get_event_roster, fn @event_id ->
@@ -517,7 +517,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     user_ids = for n <- 1..100, do: Integer.to_string(80_351_110_224_600_000 + n)
     stub_draw(event(%{}))
     stub_roster(user_ids)
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
 
     stub(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
       send(test_pid, {:posted, message.mentions})
@@ -544,7 +544,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     stub_claim(:resumed)
     stub_roster(user_ids)
 
-    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after ->
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, @lookup_after ->
       {:ok, [posted_request(first.mentions, @event_version)]}
     end)
 
@@ -637,7 +637,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   end
 
   defp refuse(:messages),
-    do: stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _ -> {:error, :rejected} end)
+    do: stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _ -> {:error, :rejected} end)
 
   defp refuse(:complete),
     do: stub(Bot.ServerMock, :complete_one_time_effect, fn @effect -> {:error, :rejected} end)

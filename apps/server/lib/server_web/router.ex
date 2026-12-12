@@ -86,6 +86,7 @@ defmodule ServerWeb.Router do
     post "/events/:event_id/declare-interest", EventController, :declare_interest
     post "/events/:event_id/confirm-attendance", EventController, :confirm_attendance
     post "/events/:event_id/decline-participation", EventController, :decline_participation
+    post "/events/:event_id/withdraw", EventController, :withdraw_participation
     post "/events/:event_id/cancel", EventController, :cancel
     put "/events/:event_id/place", EventController, :set_place
     put "/events/:event_id/date", EventController, :set_date

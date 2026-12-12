@@ -24,6 +24,7 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     place_set_ref = "#/components/schemas/PlaceSet"
     event_archived_ref = "#/components/schemas/EventArchived"
     event_scheduled_ref = "#/components/schemas/EventScheduled"
+    participant_withdrew_ref = "#/components/schemas/ParticipantWithdrew"
 
     expected_discriminator = %Discriminator{
       propertyName: "type",
@@ -38,7 +39,8 @@ defmodule ServerWeb.Schemas.DomainEventTest do
         "ParticipationDeclined" => participation_declined_ref,
         "PlaceSet" => place_set_ref,
         "EventArchived" => event_archived_ref,
-        "EventScheduled" => event_scheduled_ref
+        "EventScheduled" => event_scheduled_ref,
+        "ParticipantWithdrew" => participant_withdrew_ref
       }
     }
 
@@ -57,7 +59,8 @@ defmodule ServerWeb.Schemas.DomainEventTest do
              participation_declined_ref,
              place_set_ref,
              event_archived_ref,
-             event_scheduled_ref
+             event_scheduled_ref,
+             participant_withdrew_ref
            ]
 
     assert envelope.discriminator == expected_discriminator
