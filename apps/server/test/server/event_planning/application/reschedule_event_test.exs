@@ -164,6 +164,20 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
              {{:ok, stored}, [{@going_id, :going}], []}
   end
 
+  # The prefilled form submitted unchanged, or a retried submission, once
+  # the event started but before its end, while it is still Scheduled:
+  # nothing moves, so the start having passed refuses nothing.
+  test "answers a reschedule to the date the event has with the event as stored once its start has passed" do
+    event = scheduled!()
+    # The event starts at 16:00 UTC for 180 minutes.
+    during_the_event = ~U[2027-06-12 17:00:00Z]
+    {:ok, stored} = EctoEventRepository.fetch(event.id)
+
+    result = reschedule(event.id.value, @organizer_id, @drafted_stated_schedule, during_the_event)
+
+    assert {result, recorded("EventRescheduled")} == {{:ok, stored}, []}
+  end
+
   # The same moment stated in another zone (18:00 in Berlin is 18:00 in
   # Paris on June 12, 2027): the zone is stored and the change recorded
   # with the schedule it replaced, but those Going confirmed for that
@@ -342,13 +356,13 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
              {expected_schedule_event_version, {:ok, rescheduled}}
   end
 
-  defp reschedule(event_id, acting_person_id, schedule),
+  defp reschedule(event_id, acting_person_id, schedule, now \\ @now),
     do:
       RescheduleEvent.run(
         EctoEventRepository,
         EctoParticipationRepository,
         %{event_id: event_id, acting_person_id: acting_person_id, schedule: schedule},
-        @now
+        now
       )
 
   defp late_reschedule(event_id, schedule),
