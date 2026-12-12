@@ -776,12 +776,16 @@ defmodule Server.DomainEvents.FrozenEvents do
     due =
       Repo.all(from frozen in alerts_due(alert_before), order_by: frozen.id, select: frozen.id)
 
-    Enum.each(due, fn frozen_id ->
-      case isolated(frozen_id, "alert", fn -> alert(frozen_id, alert_before, now) end) do
-        :failed -> :ok
-        alerted -> announce_committed(alerted)
-      end
-    end)
+    Enum.each(due, &alert_isolated(&1, alert_before, now))
+  end
+
+  # Only the transaction is isolated: once it committed, the alert is no
+  # longer tried again, whatever its announcement does.
+  defp alert_isolated(frozen_id, alert_before, now) do
+    case isolated(frozen_id, "alert", fn -> alert(frozen_id, alert_before, now) end) do
+      :failed -> :ok
+      alerted -> announce_committed(alerted)
+    end
   end
 
   # The alert committed: no later run finds it due again, so an
