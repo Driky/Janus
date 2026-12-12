@@ -81,7 +81,9 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
   # After a reschedule, everyone Interested, those whose Going it
   # cleared included, is asked again: the request says the date changed
   # and gives the new one, with the same buttons and the marker of the
-  # reschedule's Event version.
+  # reschedule's Event version. Most of those asked never said they were
+  # coming, so it asks whether they can make it, not whether they still
+  # come.
   test "asks those it names to confirm again once the date changed, giving the new date" do
     user_ids = ["80351110224678913"]
 
@@ -92,7 +94,7 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
       %{
         first_request
         | content:
-            "The date changed. Are you still coming? Click Going, or Can't make it.\n" <>
+            "The date changed. Can you make it on the new date? Click Going, or Can't make it.\n" <>
               "<@80351110224678913>",
           embed: %{first_request.embed | title: "The date changed"}
       }
