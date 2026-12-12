@@ -79,7 +79,9 @@ defmodule Server.Release do
   @doc """
   Clears the stream checkpoint of every consumer of the outbox, so that
   each reads the stream from the start of the outbox the next time it
-  starts, and returns the consumers it cleared, in name order:
+  starts, and returns the consumers it cleared, in name order. A retired
+  consumer (`Server.DomainEvents.Retention.retired?/1`) it clears runs
+  nowhere, and the log says so:
 
       bin/server eval "Server.Release.reset_consumer_positions()"
 
@@ -102,7 +104,10 @@ defmodule Server.Release do
 
   Run it for a consumer that is gone for good: its checkpoint holds back
   the retention of the outbox (`Server.DomainEvents.Retention`), which
-  never deletes a row a consumer with a checkpoint has not read.
+  never deletes a row a consumer with a checkpoint has not read. Clearing
+  a retired consumer (`Server.DomainEvents.Retention.retired?/1`) is
+  allowed, and the log says no server reads it any more: retention deletes
+  its records at each run anyway.
   """
   @spec reset_consumer_positions(String.t()) :: [String.t()]
   def reset_consumer_positions(consumer) when is_binary(consumer),
@@ -399,10 +404,29 @@ defmodule Server.Release do
 
   defp log_cleared([]), do: Logger.info("no consumer had a stream checkpoint to clear")
 
+  # A retired consumer runs nowhere, so it reads nothing from the start: its
+  # checkpoint is gone, as retention would have made it at its next run.
   defp log_cleared(cleared) do
+    {retired, live} = Enum.split_with(cleared, &Retention.retired?/1)
+    log_cleared_live(live)
+    log_cleared_retired(retired)
+  end
+
+  defp log_cleared_live([]), do: :ok
+
+  defp log_cleared_live(live) do
     Logger.info(
-      "cleared the stream checkpoints of #{Enum.join(cleared, ", ")}: each reads the stream " <>
+      "cleared the stream checkpoints of #{Enum.join(live, ", ")}: each reads the stream " <>
         "from the start of the outbox the next time it starts"
+    )
+  end
+
+  defp log_cleared_retired([]), do: :ok
+
+  defp log_cleared_retired(retired) do
+    Logger.info(
+      "cleared the stream checkpoint of #{Enum.join(retired, ", ")}, which is retired: no " <>
+        "server reads it any more, and outbox retention deletes its records at each run anyway"
     )
   end
 
