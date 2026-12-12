@@ -673,7 +673,9 @@ defmodule Server.DomainEvents.FrozenEvents do
   Event whose freeze has been a critical failure for `:alert_after` at
   `now` and that was not alerted yet, once, each in a transaction of its
   own with its frozen record locked, logging and emitting each alert as
-  soon as its own transaction commits. A frozen Event whose retry or
+  soon as its own transaction commits; an announcement that fails then
+  is logged as an error saying the alert committed but was not
+  announced, since no later run finds it due again. A frozen Event whose retry or
   alert fails is logged as an error and tried again at the next run,
   while the run goes on with the others; a lock one of them waits for
   more than 3 seconds (another transaction holding its frozen record)
@@ -757,10 +759,29 @@ defmodule Server.DomainEvents.FrozenEvents do
       Repo.all(from frozen in alerts_due(alert_before), order_by: frozen.id, select: frozen.id)
 
     Enum.each(due, fn frozen_id ->
-      isolated(frozen_id, "alert", fn ->
-        frozen_id |> alert(alert_before, now) |> announce_alert()
-      end)
+      case isolated(frozen_id, "alert", fn -> alert(frozen_id, alert_before, now) end) do
+        :failed -> :ok
+        alerted -> announce_committed(alerted)
+      end
     end)
+  end
+
+  # The alert committed: no later run finds it due again, so an
+  # announcement that raises is logged as an alert recorded but never
+  # announced, not as one tried again, and the run goes on.
+  defp announce_committed(alerted) do
+    announce_alert(alerted)
+  rescue
+    error ->
+      {frozen, _head, _failed} = alerted
+
+      Logger.error(
+        "the Janus admin's alert of Event #{frozen.event_id}, frozen for consumer " <>
+          "#{frozen.consumer}, committed, but its announcement failed, and no later run " <>
+          "announces it; list the frozen Events with bin/server eval " <>
+          ~s|'Server.Release.frozen_events("#{frozen.consumer}")': | <>
+          Exception.format(:error, error, __STACKTRACE__)
+      )
   end
 
   defp alert(frozen_id, alert_before, now) do
