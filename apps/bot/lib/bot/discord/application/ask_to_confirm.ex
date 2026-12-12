@@ -143,18 +143,14 @@ defmodule Bot.Discord.Application.AskToConfirm do
   @typedoc """
   The domain event the request is for: why it asks
   (`t:Bot.Discord.Domain.ConfirmRequest.why/0`: the date set by an
-  `EventScheduled`, or moved by an `EventRescheduled`), the event, the Event version the domain event
-  produced, and the schedule it set.
+  `EventScheduled`, or moved by an `EventRescheduled`), the event, and
+  the Event version the domain event produced, which the event's
+  `schedule_event_version` names while that domain event set its date.
   """
   @type request :: %{
           why: ConfirmRequest.why(),
           event_id: String.t(),
-          event_version: pos_integer(),
-          schedule: %{
-            starts_at: DateTime.t(),
-            time_zone: String.t(),
-            duration_minutes: pos_integer()
-          }
+          event_version: pos_integer()
         }
 
   @typedoc "How a run ended with nothing failed (see the steps above)."

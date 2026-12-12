@@ -51,20 +51,13 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
   def critical?, do: true
 
   @impl true
-  def handle_event(%EventScheduled{data: %{event_id: event_id, schedule: schedule}} = scheduled) do
-    request = %{
-      why: :date_set,
-      event_id: event_id,
-      event_version: scheduled.event_version,
-      schedule: %{
-        starts_at: schedule.starts_at,
-        time_zone: schedule.time_zone,
-        duration_minutes: schedule.duration_minutes
-      }
-    }
-
-    ConfirmRequests.ask(request)
-  end
+  def handle_event(%EventScheduled{data: %{event_id: event_id}} = scheduled),
+    do:
+      ConfirmRequests.ask(%{
+        why: :date_set,
+        event_id: event_id,
+        event_version: scheduled.event_version
+      })
 
   def handle_event(_domain_event), do: :ok
 end

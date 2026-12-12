@@ -49,16 +49,7 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandler do
   def handle_event(
         %EventRescheduled{data: %{event_id: event_id, schedule: schedule} = data} = rescheduled
       ) do
-    request = %{
-      why: :rescheduled,
-      event_id: event_id,
-      event_version: rescheduled.event_version,
-      schedule: %{
-        starts_at: schedule.starts_at,
-        time_zone: schedule.time_zone,
-        duration_minutes: schedule.duration_minutes
-      }
-    }
+    request = %{why: :rescheduled, event_id: event_id, event_version: rescheduled.event_version}
 
     if ConfirmRequest.asks_again?(data.previous_schedule, schedule),
       do: ConfirmRequests.ask(request),

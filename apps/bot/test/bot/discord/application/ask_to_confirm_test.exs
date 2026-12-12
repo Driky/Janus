@@ -632,12 +632,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     %{
       why: :date_set,
       event_id: @event_id,
-      event_version: @event_version,
-      schedule: %{
-        starts_at: @schedule.starts_at,
-        time_zone: @schedule.time_zone,
-        duration_minutes: @schedule.duration_minutes
-      }
+      event_version: @event_version
     }
   end
 
