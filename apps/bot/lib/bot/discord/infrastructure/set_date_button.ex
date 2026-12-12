@@ -38,18 +38,19 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(interaction, button_id) do
     event_id = ButtonId.event_id(button_id)
+    reschedule? = ButtonId.action(button_id) == SetupCard.reschedule_action()
     %{user_id: user_id, server_id: server_id} = ActingMember.ids(interaction)
+    opened = %{interaction_id: interaction.id, title: title(reschedule?)}
 
     defaults =
-      read(interaction, "the server's defaults", fn -> suggested_zone(user_id, server_id) end)
+      read(opened, "the server's defaults", fn -> suggested_zone(user_id, server_id) end)
 
-    event = read(interaction, "the event", fn -> schedule(event_id) end)
+    event = read(opened, "the event", fn -> schedule(event_id) end)
 
     [event_schedule, zone] = awaited([event, defaults])
 
     form =
-      button_id
-      |> ButtonId.action()
+      reschedule?
       |> form(event_id, DateForm.prefill(event_schedule, zone))
       |> DraftEventModal.response()
 
@@ -58,11 +59,13 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
 
   # The form the button opens: Set date's, or Reschedule's, which shares
   # its fields under its own action.
-  defp form(action, event_id, prefill) do
-    if action == SetupCard.reschedule_action(),
-      do: DateForm.reschedule_form(event_id, prefill),
-      else: DateForm.form(event_id, prefill)
-  end
+  defp form(true = _reschedule?, event_id, prefill),
+    do: DateForm.reschedule_form(event_id, prefill)
+
+  defp form(false = _reschedule?, event_id, prefill), do: DateForm.form(event_id, prefill)
+
+  defp title(true = _reschedule?), do: "Reschedule"
+  defp title(false = _reschedule?), do: "Set date"
 
   # The event's schedule, nil for one with no date or one the server could
   # not give, which the server client logged.
@@ -85,7 +88,7 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
   # A read runs in a task of its own, so both run at once; a crash is
   # caught in it, logged without the arguments its stack frames carry,
   # and reads as nothing, as a failed read does.
-  defp read(interaction, what, fun) do
+  defp read(opened, what, fun) do
     Task.async(fn ->
       try do
         fun.()
@@ -94,7 +97,8 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
           crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
 
           Logger.warning(
-            "Opened the Set date form of interaction #{interaction.id} without #{what}: " <>
+            "Opened the #{opened.title} form of interaction #{opened.interaction_id} " <>
+              "without #{what}: " <>
               "reading it crashed: #{crash}"
           )
 
