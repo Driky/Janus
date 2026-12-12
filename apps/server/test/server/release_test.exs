@@ -313,6 +313,30 @@ defmodule Server.ReleaseTest do
     assert output == expected_output
   end
 
+  # A server older than the retirement may park a stream message of the
+  # retired consumer during a rolling deploy; no stream sends its replay.
+  test "replay_parked_stream_message refuses a stream message of a retired consumer, which nothing consumes any more" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    retired_consumer = "server:archive_when_took_place"
+    position = Position.of(record!(WireEvent.roster_changed()))
+    token = Position.to_string(position)
+    _parked = ParkedStreamMessages.park(retired_consumer, position, "** (RuntimeError) boom", 3)
+
+    expected_output =
+      "Refused: consumer server:archive_when_took_place is retired, nothing consumes its " <>
+        "stream messages any more; outbox retention deletes its records at its next run.\n"
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn -> Release.replay_parked_stream_message(retired_consumer, token, "ada") end)
+      end)
+
+    assert {output, hd(ParkedStreamMessages.list(consumer: retired_consumer)).status} ==
+             {expected_output, "open"}
+  end
+
   # The Janus admin copies the token from a listing or a log line.
   test "replay_parked_stream_message prints how to write a position it cannot read" do
     expected_output =
