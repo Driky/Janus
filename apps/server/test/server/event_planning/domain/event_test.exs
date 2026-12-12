@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.EventRescheduled
   alias Server.EventPlanning.Domain.EventScheduled
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
@@ -575,6 +576,33 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # A scheduled event's date moves by a reschedule: the domain event keeps
+  # the date it had, and nobody was Going, so no confirmation is cleared.
+  test "reschedules a scheduled event for one of its organizers, recording EventRescheduled with the date it had" do
+    new_schedule = %Schedule{
+      starts_at: ~U[2027-07-10 17:30:00Z],
+      time_zone: TimeZone.new!("Europe/Lisbon"),
+      duration: EventDuration.new!(120)
+    }
+
+    scheduled = event_of_kind(:fixed_date_published)
+
+    expected_recorded = [
+      %EventRescheduled{
+        event_id: @event_id,
+        person_id: @drafter,
+        schedule: new_schedule,
+        previous_schedule: @schedule,
+        going_cleared_person_ids: []
+      }
+    ]
+
+    {:ok, rescheduled, recorded} = Event.reschedule(scheduled, new_schedule, @drafter, [])
+
+    assert {rescheduled.status, rescheduled.schedule, recorded} ==
+             {:scheduled, new_schedule, expected_recorded}
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
@@ -875,6 +903,13 @@ defmodule Server.EventPlanning.Domain.EventTest do
   defp event_of_kind(:fixed_date) do
     {event, _event_drafted} = draft(:fixed_date)
     event
+  end
+
+  defp event_of_kind(:fixed_date_published) do
+    {:ok, published, _event_published} =
+      Event.publish(event_of_kind(:fixed_date), @forum_channel_id, @now)
+
+    published
   end
 
   defp draft(mode \\ :fixed_date),
