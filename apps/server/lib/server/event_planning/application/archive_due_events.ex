@@ -23,6 +23,12 @@ defmodule Server.EventPlanning.Application.ArchiveDueEvents do
   archived before. Nothing but the stored event decides, so an event left
   took place by a run that failed, or by a server that stopped, is
   archived by the next run that reads it.
+
+  The repository stores an archiving only while the stored event still
+  took place, in one conditional statement under the row's lock that
+  advances the Event version: an event another run archived first (two
+  servers side by side during a rolling deploy) is skipped, recording
+  nothing, and counts neither as archived nor as failed.
   """
 
   alias Server.EventPlanning.Application.EventsInBatches
@@ -97,8 +103,13 @@ defmodule Server.EventPlanning.Application.ArchiveDueEvents do
     end
   end
 
+  # Another archiving stored its own first, between the read and the
+  # write (two servers side by side during a rolling deploy): the
+  # repository stored nothing, so the event records one EventArchived.
   defp store(events, archived, recorded) do
-    :ok = events.archive(archived, recorded)
-    :changed
+    case events.archive(archived, recorded) do
+      :ok -> :changed
+      {:error, :not_took_place} -> :skipped
+    end
   end
 end
