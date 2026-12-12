@@ -27,6 +27,7 @@ defmodule Server.Application do
         retention() ++
         frozen_event_retries() ++
         took_place_scheduler() ++
+        archiving_scheduler() ++
         durable_consumers() ++
         [
           # Start to serve requests, typically the last entry
@@ -66,6 +67,19 @@ defmodule Server.Application do
 
     {enabled?, options} = Keyword.pop!(options, :enabled)
     if enabled?, do: [{Server.EventPlanning.Infrastructure.TookPlaceScheduler, options}], else: []
+  end
+
+  # Archives the events that took place whose archiving delay has passed.
+  # The tests run it themselves.
+  defp archiving_scheduler do
+    options =
+      Application.fetch_env!(
+        :janus_server,
+        Server.EventPlanning.Infrastructure.ArchivingScheduler
+      )
+
+    {enabled?, options} = Keyword.pop!(options, :enabled)
+    if enabled?, do: [{Server.EventPlanning.Infrastructure.ArchivingScheduler, options}], else: []
   end
 
   # The durable consumers of the outbox that run in the server, each a

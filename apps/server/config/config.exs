@@ -75,6 +75,26 @@ config :janus_server, Server.EventPlanning.Infrastructure.TookPlaceScheduler,
   first_run: :timer.seconds(10),
   batch_size: 100
 
+# The scheduler's archiving of the events that took place whose archiving
+# delay has passed (Server.EventPlanning.Infrastructure.ArchivingScheduler),
+# in milliseconds unless said otherwise:
+# - archive_after: the archiving delay, counted from the instant an event
+#   was marked as took place, which leaves room to record its remaining
+#   expenses before it is Done and its post closed;
+# - interval: the time between two runs, so an event is archived within a
+#   minute of its delay passing;
+# - first_run: the time from the server's start to the first run, so an
+#   event whose delay passed while the server was down is archived soon
+#   after; the same as the took place scheduler's, since neither waits for
+#   the other (an event marked at a start is not due for two days);
+# - batch_size: the most events one read takes, in events.
+config :janus_server, Server.EventPlanning.Infrastructure.ArchivingScheduler,
+  enabled: true,
+  interval: :timer.minutes(1),
+  first_run: :timer.seconds(10),
+  batch_size: 100,
+  archive_after: :timer.hours(48)
+
 # The durable consumers of the outbox that run in the server
 # (Server.DomainEvents.Consumer, listed by
 # Server.Application.DomainEventHandlers.durable_consumers/0), in
