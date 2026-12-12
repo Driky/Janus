@@ -90,6 +90,30 @@ defmodule Server.DomainEvents.FrozenEventRetriesTest do
 
       assert occurrences(log, full_line <> "consumer #{consumer} failed;") == 1
     end
+
+    # A run failing as a whole (here a missing table, renamed and back in
+    # the test's transaction) loses only its own updates of the throttle.
+    test "keeps what it logged across a run that fails as a whole" do
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = make_due!(frozen)
+      :ok = fail_retries!(frozen)
+      full_line = "the retry of the frozen record #{frozen.id} of Event #{gathering_id} for "
+      retries = start_supervised!({FrozenEventRetries, interval: @never})
+
+      log =
+        capture_log(fn ->
+          :ok = run!(retries)
+          _renamed = Repo.query!("ALTER TABLE domain_events.frozen_events RENAME TO gone")
+          :ok = run!(retries)
+          _renamed = Repo.query!("ALTER TABLE domain_events.gone RENAME TO frozen_events")
+          :ok = run!(retries)
+        end)
+
+      assert log =~ "the retry job of the frozen Events failed"
+      assert occurrences(log, full_line <> "consumer #{consumer} failed;") == 1
+    end
   end
 
   # Runs the retry job once, and waits for the run to end.
