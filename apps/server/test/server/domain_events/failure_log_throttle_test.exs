@@ -90,6 +90,21 @@ defmodule Server.DomainEvents.FailureLogThrottleTest do
     assert verdict == {:repeated, first_at, failures_since}
   end
 
+  # The short line of a stepped-back clock is the error's last line from
+  # then on: were the later instant kept, every run until the clock caught
+  # up with it would log a short line, about 720 for a step of an hour.
+  test "logs nothing for the same error again within the interval after the short line of a stepped-back clock" do
+    first_at = @start
+    stepped_back_at = DateTime.add(@start, -1, :hour)
+    next_run_at = DateTime.add(stepped_back_at, 5, :second)
+
+    {_first, throttle} = one_run(FailureLogThrottle.new(), @error, first_at)
+    {_stepped_back, throttle} = one_run(throttle, @error, stepped_back_at)
+    {verdict, _throttle} = one_run(throttle, @error, next_run_at)
+
+    assert verdict == :quiet
+  end
+
   # One failure repeating at one run after another, the runs any time
   # apart, from none to several intervals (runs held up by the database
   # away for a while), and often right at the interval's bound, which is
