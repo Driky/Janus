@@ -489,6 +489,50 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert_received :closed_and_locked
   end
 
+  # A posting that failed for a moment leaves the retry to the run, which
+  # tries the request once more, whole: the read of the event after it,
+  # which may close the post of an event cancelled meanwhile, is tried
+  # once, not retried, lest its retry spend the time the run's needs.
+  test "reads the event once after a posting that failed for a moment, leaving the retry to the run" do
+    test_pid = self()
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message ->
+      answer =
+        if Process.put(:posted, true), do: :ok, else: {:error, {:discord_unavailable, :timeout}}
+
+      send(test_pid, {:posted, answer})
+      answer
+    end)
+
+    # The drawing reads the event twice and the request once before it
+    # posts: the fourth read, after the failed posting, fails for a moment.
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      reads = Process.get(:event_reads, 0) + 1
+      Process.put(:event_reads, reads)
+      answer = if reads == 4, do: {:error, :unavailable}, else: {:ok, event(%{})}
+      send(test_pid, {:read, reads})
+      answer
+    end)
+
+    expected_trace = [
+      {:read, 1},
+      {:read, 2},
+      {:read, 3},
+      {:posted, {:error, {:discord_unavailable, :timeout}}},
+      {:read, 4},
+      # The run's retry: the request read again, posted, then the event.
+      {:read, 5},
+      {:posted, :ok},
+      {:read, 6},
+      :nothing
+    ]
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
+    assert received_in_order(9) == expected_trace
+  end
+
   # A failure that may pass (the server away for a moment) runs the
   # request once more, whole: it reads again whom it asked, so the retry
   # posts only what the first attempt did not.
