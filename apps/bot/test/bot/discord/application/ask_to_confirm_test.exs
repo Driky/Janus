@@ -27,10 +27,13 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   @scheduled_tag_id "1578694137836731003"
   @cancelled_tag_id "1578694137836731006"
   @occurred_at ~U[2026-12-01 18:30:00Z]
-  # When a run first claimed the request, seconds after it occurred.
-  @first_claimed_at ~U[2026-12-01 18:30:04Z]
-  # A minute before the domain event occurred, as a message ID.
-  @lookup_after "1577391080079360000"
+  # When a run first claimed the request: five hours after the domain
+  # event occurred, its Event frozen meanwhile, as members chatted in the
+  # post. Nothing of the request can have been posted before it.
+  @first_claimed_at ~U[2026-12-01 23:30:04Z]
+  # A minute before the request was first claimed, as a message ID: a
+  # resumed run reads the post from there on, past the chat before it.
+  @lookup_after "1577466594328576000"
   @interested_user_id "80351110224678913"
   # The run's name in its claim, and how long the claim holds the request.
   @claimant "5b0f2d43-7c55-4a8e-9f5e-0c1d2e3f4a5b"
@@ -204,7 +207,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   # A replay of the same domain event (at least once delivery, the retry
   # of a frozen Event, a Janus admin's replay) never asks twice: the
   # bot's own request of this Event version is found in the post, read
-  # from a minute before the domain event occurred, and everyone it asked
+  # from a minute before the request was first claimed, and everyone it asked
   # is asked already.
   test "asks nobody again on a replay that finds its request posted" do
     stub_draw(event(%{}))
