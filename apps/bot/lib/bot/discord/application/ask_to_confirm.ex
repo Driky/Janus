@@ -74,7 +74,9 @@ defmodule Bot.Discord.Application.AskToConfirm do
      that fails for good, or again after the one retry of a failure that
      may pass, keeps the run's outcome: the request is asked, and only the
      check is missing, which goes to the ports' `not_read_again`, for the
-     caller to warn.
+     caller to warn. After a posting that failed, the event is read once
+     and not retried, the run's own retry reading it anew, so that the
+     read's retry cannot spend the time the run's needs.
 
   A step the server or Discord refuses fails the run with the step and why;
   one that may pass runs steps 2 to 6 once more, whole, after
@@ -347,9 +349,10 @@ defmodule Bot.Discord.Application.AskToConfirm do
   # A cancel or an archiving may have closed and locked the post after
   # this run read the event, and this run's posting, or its reopening of
   # the post, may have opened it again: the event is read again once the
-  # request is posted, whatever its posting answered, and the whole post
-  # of one cancelled or done since is drawn, which closes and locks it.
-  defp read_again(ports, event, posted) do
+  # request is posted, with one retry of a failure that may pass, and the
+  # whole post of one cancelled or done since is drawn, which closes and
+  # locks it.
+  defp read_again(ports, event, {:ok, _outcome} = posted) do
     case Retry.once(ports, read_event(ports, event), fn -> read_event(ports, event) end) do
       {:ok, %Event{} = current} ->
         if Event.post_closed_for_good?(current),
@@ -361,6 +364,23 @@ defmodule Bot.Discord.Application.AskToConfirm do
       # closed again is left unchecked, which the caller logs.
       {:error, failure} ->
         ports.not_read_again.(failure)
+        posted
+    end
+  end
+
+  # A posting that failed fails the run, which its caller may try once
+  # more, whole: the event is read once, not retried, lest that retry
+  # spend the time the run's needs. The read is still made, since the
+  # failure may have come after the post was reopened; a read that fails
+  # leaves the run's failure as it is, its retry reading the event anew.
+  defp read_again(ports, event, {:error, _failure} = posted) do
+    case read_event(ports, event) do
+      {:ok, %Event{} = current} ->
+        if Event.post_closed_for_good?(current),
+          do: drawn_again(ports, event, posted),
+          else: posted
+
+      {:error, _not_read} ->
         posted
     end
   end
