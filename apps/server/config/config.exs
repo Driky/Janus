@@ -124,12 +124,20 @@ config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 #   30 s, 1, 2 and 4 minutes, the fourth 7.5 minutes in) alerts nobody;
 # - stuck_replay_timeout: how long a head's replay sent may go without an
 #   outcome (the consumer stopped while it handled it) before the retry job
-#   asks for it again; 10 minutes, also a gap under the bound.
+#   asks for it again; 10 minutes, also a gap under the bound;
+# - repeated_failure_log_interval: how often the retry job logs again the
+#   retry or alert of a frozen record that keeps failing with the same
+#   error, as one short line without the stack trace; the first failure,
+#   and any with another error, is logged in full. 10 minutes, as
+#   max_retry_delay: a retry failing at every run, 5 seconds apart, logs
+#   one short line per 10 minutes rather than 120 stack traces, which
+#   would bury the Janus admin's alert. It holds no part of the bound.
 config :janus_server, Server.DomainEvents.FrozenEvents,
   first_retry_delay: :timer.seconds(30),
   max_retry_delay: :timer.minutes(10),
   alert_after: :timer.minutes(10),
-  stuck_replay_timeout: :timer.minutes(10)
+  stuck_replay_timeout: :timer.minutes(10),
+  repeated_failure_log_interval: :timer.minutes(10)
 
 # The retry job of the frozen Events (Server.DomainEvents.FrozenEventRetries):
 # - interval: the time between two runs, in milliseconds.

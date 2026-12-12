@@ -778,7 +778,7 @@ defmodule Server.DomainEvents.FrozenEvents do
           {frozen.id, kind},
           error,
           now,
-          @default_repeated_failure_log_interval
+          setting(:repeated_failure_log_interval)
         )
 
       :ok = log_failure(verdict, frozen, kind, error, __STACKTRACE__)
@@ -1698,6 +1698,9 @@ defmodule Server.DomainEvents.FrozenEvents do
     do: setting(:stuck_replay_timeout, @default_stuck_replay_timeout)
 
   defp setting(:alert_after), do: setting(:alert_after, @default_alert_after)
+
+  defp setting(:repeated_failure_log_interval),
+    do: setting(:repeated_failure_log_interval, @default_repeated_failure_log_interval)
 
   defp setting(key, default) do
     :janus_server
