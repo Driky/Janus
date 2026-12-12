@@ -121,8 +121,10 @@ defmodule Bot.Discord.Domain.DateForm do
           | :rejected
           | :crashed
 
-  @prefix "Could not set the date: "
-  @again "Click Set date again."
+  # What a refusal says of each form: what was not done, and the button
+  # that opens the form again.
+  @set_date_words %{prefix: "Could not set the date: ", button: "Set date"}
+  @reschedule_words %{prefix: "Could not reschedule: ", button: "Reschedule"}
 
   @doc """
   What the member is told, privately, when the date was not set and the
@@ -131,61 +133,113 @@ defmodule Bot.Discord.Domain.DateForm do
   click Set date again.
   """
   @spec failure(failure()) :: String.t()
-  def failure(:not_found), do: @prefix <> "this event is no longer available to you."
-  def failure(:not_an_organizer), do: @prefix <> "only the event's organizers can set it."
-
-  def failure(:not_published),
-    do: @prefix <> "the event is a draft. Publish it with its date, or draft it again with one."
+  def failure(:not_an_organizer),
+    do: @set_date_words.prefix <> "only the event's organizers can set it."
 
   def failure(:already_scheduled),
-    do: @prefix <> "the event is scheduled already, its date fixed."
+    do: @set_date_words.prefix <> "the event is scheduled already, its date fixed."
 
-  def failure(:already_took_place), do: @prefix <> "the event already took place."
-  def failure(:already_cancelled), do: @prefix <> "the event is cancelled."
+  def failure(reason), do: refusal(@set_date_words, reason)
 
-  def failure(:invalid_start),
+  @typedoc """
+  Why a submitted Reschedule form did not move the date: as for Set date
+  (`t:failure/0`), but for an event whose date is not set yet
+  (`:not_scheduled`) where Set date has one scheduled already, as the
+  server says (`t:Bot.Discord.Application.Server.reschedule_failure/0`).
+  """
+  @type reschedule_failure ::
+          :invalid_start
+          | :invalid_duration
+          | :missing_duration
+          | :missing_time_zone
+          | :missing_duration_and_time_zone
+          | :not_found
+          | :not_an_organizer
+          | :not_published
+          | :not_scheduled
+          | :already_took_place
+          | :already_cancelled
+          | :unknown_time_zone
+          | {:refused_start, String.t()}
+          | :unavailable
+          | :rejected
+          | :crashed
+
+  @doc """
+  What the member is told, privately, when the event was not rescheduled
+  and the setup card left as it was: why, and what may fix it, in the
+  words of `failure/1`, what the member can put right saying to click
+  Reschedule again. An event whose date is not set yet, a card drawn
+  before a Refresh would show it, is told to set it with Set date.
+  """
+  @spec reschedule_failure(reschedule_failure()) :: String.t()
+  def reschedule_failure(:not_an_organizer),
+    do: @reschedule_words.prefix <> "only the event's organizers can reschedule it."
+
+  def reschedule_failure(:not_scheduled),
     do:
-      @prefix <>
+      @reschedule_words.prefix <>
+        "the event's date is not set yet. Refresh this card and click Set date to set it."
+
+  def reschedule_failure(reason), do: refusal(@reschedule_words, reason)
+
+  defp refusal(words, :not_found), do: words.prefix <> "this event is no longer available to you."
+
+  defp refusal(words, :not_published),
+    do:
+      words.prefix <>
+        "the event is a draft. Publish it with its date, or draft it again with one."
+
+  defp refusal(words, :already_took_place), do: words.prefix <> "the event already took place."
+  defp refusal(words, :already_cancelled), do: words.prefix <> "the event is cancelled."
+
+  defp refusal(words, :invalid_start),
+    do:
+      words.prefix <>
         "write the start as YYYY-MM-DD HH:MM on a 24-hour clock, such as 2027-03-14 19:30, " <>
-        "then click Set date again."
+        "then click #{words.button} again."
 
-  def failure(:invalid_duration),
+  defp refusal(words, :invalid_duration),
     do:
-      @prefix <>
+      words.prefix <>
         "write the duration in days, hours and minutes, such as 2h30, 90m or 1d, from 1 " <>
-        "minute to 30 days, then click Set date again."
+        "minute to 30 days, then click #{words.button} again."
 
-  def failure(:missing_duration),
-    do: @prefix <> "a start needs a duration, such as 2h30, 90m or 1d. " <> @again
+  defp refusal(words, :missing_duration),
+    do: words.prefix <> "a start needs a duration, such as 2h30, 90m or 1d. " <> again(words)
 
-  def failure(:missing_time_zone),
-    do: @prefix <> "a start needs a time zone, an IANA name such as Europe/Paris. " <> @again
-
-  def failure(:missing_duration_and_time_zone),
+  defp refusal(words, :missing_time_zone),
     do:
-      @prefix <>
+      words.prefix <>
+        "a start needs a time zone, an IANA name such as Europe/Paris. " <> again(words)
+
+  defp refusal(words, :missing_duration_and_time_zone),
+    do:
+      words.prefix <>
         "a start needs a duration, such as 2h30, and a time zone, an IANA name such as " <>
-        "Europe/Paris. " <> @again
+        "Europe/Paris. " <> again(words)
 
-  def failure(:unknown_time_zone),
+  defp refusal(words, :unknown_time_zone),
     do:
-      @prefix <>
+      words.prefix <>
         "the server does not know that time zone. Use an IANA name, such as Europe/Paris or " <>
-        "America/New_York, then click Set date again."
+        "America/New_York, then click #{words.button} again."
 
-  def failure({:refused_start, why}), do: @prefix <> why <> ". " <> @again
+  defp refusal(words, {:refused_start, why}), do: words.prefix <> why <> ". " <> again(words)
 
-  def failure(:unavailable),
-    do: @prefix <> "the server could not be reached or failed. Try again in a moment."
+  defp refusal(words, :unavailable),
+    do: words.prefix <> "the server could not be reached or failed. Try again in a moment."
 
-  def failure(:rejected),
-    do: @prefix <> "the server refused. Ask whoever runs the bot, whose log says why."
+  defp refusal(words, :rejected),
+    do: words.prefix <> "the server refused. Ask whoever runs the bot, whose log says why."
 
-  def failure(:crashed),
+  defp refusal(words, :crashed),
     do:
-      @prefix <>
+      words.prefix <>
         "something went wrong in the bot. Try again, and if it happens again, ask whoever " <>
         "runs the bot."
+
+  defp again(words), do: "Click #{words.button} again."
 
   @doc """
   What the member is told, privately, when the date was set but drawing
