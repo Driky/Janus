@@ -34,6 +34,7 @@ defmodule Server.DomainEvents.FrozenEventRow do
     field :status, :string
     field :cause, :string
     field :frozen_at, :utc_datetime_usec
+    field :critical_failure_at, :utc_datetime_usec
     field :resumed_at, :utc_datetime_usec
     field :retries, :integer, default: 0
     field :next_retry_at, :utc_datetime_usec

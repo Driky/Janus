@@ -1314,6 +1314,7 @@ defmodule Server.DomainEvents.FrozenEvents do
       status: "frozen",
       cause: cause,
       frozen_at: now,
+      critical_failure_at: if(cause == @critical_failure, do: now),
       retries: 0,
       next_retry_at: first_retry_at(cause, now),
       updated_at: now
