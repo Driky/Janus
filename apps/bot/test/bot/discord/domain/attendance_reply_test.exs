@@ -60,4 +60,15 @@ defmodule Bot.Discord.Domain.AttendanceReplyTest do
 
     assert AttendanceReply.date_changed(schedule) == expected
   end
+
+  # The event could not be read once the server said the date changed:
+  # the reply still says why nothing was recorded and where to answer.
+  test "says the date changed since the button was drawn, and where to answer again, when the date the event has now is not known" do
+    expected =
+      "The date changed since this button was drawn. Nothing was recorded. The latest " <>
+        "request and the status card show the new date: if you can make it, click Going " <>
+        "again there; if not, click Can't make it there."
+
+    assert AttendanceReply.date_changed(nil) == expected
+  end
 end
