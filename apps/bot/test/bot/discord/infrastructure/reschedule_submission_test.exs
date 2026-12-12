@@ -62,6 +62,37 @@ defmodule Bot.Discord.Infrastructure.RescheduleSubmissionTest do
     assert {when_field.value =~ "Sat 3 Jul 2027, 19:30", ended} == {true, :done}
   end
 
+  # Reachable through a bug in drawing the card, for an event the server
+  # answered (here one with no title, which no server sends). The event
+  # is rescheduled, so the member must not read that it was not, nor try
+  # again for nothing: they are told it is, and to refresh the card.
+  test "says privately the event is rescheduled but the card was not redrawn, and ends done, when drawing the card crashes" do
+    interaction = modal_submit_interaction(@custom_id, @typed)
+
+    expected_message = %{
+      content:
+        "The event is rescheduled, but the bot could not redraw this card. Refresh it to " <>
+          "see the new date.",
+      flags: 64
+    }
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :reschedule_event, fn _event_id, _request ->
+      {:ok, %{scheduled() | title: nil}}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert ended == :done
+  end
+
   # A scheduled event at its new date.
   defp scheduled do
     %Event{
