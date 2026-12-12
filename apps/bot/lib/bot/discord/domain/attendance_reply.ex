@@ -5,6 +5,9 @@ defmodule Bot.Discord.Domain.AttendanceReply do
   attendance could not be recorded or confirmed.
   """
 
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.EventTime
+
   @doc "What a member whose attendance the server recorded is told, privately."
   @spec going() :: String.t()
   def going, do: "You are Going to this event."
@@ -74,4 +77,24 @@ defmodule Bot.Discord.Domain.AttendanceReply do
   @spec not_recorded() :: String.t()
   def not_recorded,
     do: "Janus could not record your attendance. Ask whoever runs the bot to check its log."
+
+  @doc """
+  What a member is told, privately, when the Going or Can't make it they
+  clicked was drawn for a date the event no longer has (a request or a
+  status card drawn before a reschedule): the server recorded nothing,
+  and the reply gives the date the event has now, `schedule`, in its own
+  zone and in theirs, and sends them to the buttons drawn for it, the
+  latest request's or the status card's. Can't make it's reply says the
+  same (see `Bot.Discord.Domain.DeclineReply.date_changed/1`).
+  """
+  @spec date_changed(EventSchedule.t()) :: String.t()
+  def date_changed(%EventSchedule{} = schedule) do
+    span = EventTime.local_span(schedule)
+    for_viewer = EventTime.start_for_viewer(schedule)
+
+    "The date changed since this button was drawn: the event is now on #{span}, " <>
+      "which in your time zone is #{for_viewer}. Nothing was recorded. If you can make " <>
+      "it, click Going again on the latest request or on the status card; if not, click " <>
+      "Can't make it there."
+  end
 end
