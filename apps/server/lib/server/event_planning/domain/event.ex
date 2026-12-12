@@ -46,6 +46,7 @@ defmodule Server.EventPlanning.Domain.Event do
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.EventRescheduled
   alias Server.EventPlanning.Domain.EventScheduled
   alias Server.EventPlanning.Domain.EventStatus
   alias Server.EventPlanning.Domain.EventTookPlace
@@ -362,6 +363,30 @@ defmodule Server.EventPlanning.Domain.Event do
         {:ok, %{event | status: :scheduled, schedule: schedule, date_set: true},
          [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
     end
+  end
+
+  @doc """
+  Reschedules `event` to `schedule` for `acting_person_id`, given `going`,
+  the PersonIds of its participants Going, and the domain events it
+  records.
+  """
+  @spec reschedule(t(), Schedule.t(), PersonId.t(), [PersonId.t()]) ::
+          {:ok, t(), [EventRescheduled.t()]}
+  def reschedule(
+        %__MODULE__{} = event,
+        %Schedule{} = schedule,
+        %PersonId{} = acting_person_id,
+        going
+      ) do
+    rescheduled = %EventRescheduled{
+      event_id: event.id,
+      person_id: acting_person_id,
+      schedule: schedule,
+      previous_schedule: event.schedule,
+      going_cleared_person_ids: going
+    }
+
+    {:ok, %{event | schedule: schedule}, [rescheduled]}
   end
 
   @doc """
