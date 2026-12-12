@@ -750,8 +750,11 @@ defmodule Server.DomainEvents.FrozenEvents do
   throttle returned holds only the retries and alerts that failed in
   this run: one that went through, or is no longer due or no longer
   frozen, is dropped, and its next failure is logged in full. A run
-  that raises returns no throttle: the caller keeps the one it had.
-  The instants are the run's `now`.
+  that raises returns no throttle: the caller keeps the one it had, so
+  a failure the run logged before it raised is logged again at the next
+  run, in full or as its short line, and at each run while every run
+  raises, its count stuck; such runs never reach the alerts. The
+  instants are the run's `now`.
   """
   @spec retry_due(DateTime.t(), FailureLogThrottle.t(), keyword()) ::
           {non_neg_integer(), FailureLogThrottle.t()}

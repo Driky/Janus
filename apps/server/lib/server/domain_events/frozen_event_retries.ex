@@ -48,12 +48,21 @@ defmodule Server.DomainEvents.FrozenEventRetries do
   (`Server.DomainEvents.Feed.retryable?/1`) logs a warning; any other
   failure of the whole run, such as a missing table or grant, logs an
   error with the exception. Either way the process keeps the throttle it
-  had before that run (the run's own updates of it are lost, which at
-  worst logs a failure in full once more), lives on and runs again at
-  the next interval, as `Server.DomainEvents.Retention` does. The tests
-  turn the process off (`enabled: false` in `config/test.exs`) and call
-  `retry_due/2` or `retry_due/3` themselves, or start it and send it
-  `:run`.
+  had before that run, lives on and runs again at the next interval, as
+  `Server.DomainEvents.Retention` does. What that run's retries and
+  alerts logged before it failed is lost, so after one such run a
+  failure it logged is logged once more at the next run, should it fail
+  there, in full or as its short line. While every run fails as a whole
+  (one frozen record's retry ending each run as the database away, say),
+  the retries and alerts before the failure are logged at each run as if
+  nothing had been logged since the last run that went through: a
+  failure the kept throttle holds no entry of in full at each run, and
+  one it holds as its short line at each run once the interval passed,
+  its count stuck. Such runs never reach the alerts anyway.
+
+  The tests turn the process off (`enabled: false` in `config/test.exs`)
+  and call `retry_due/2` or `retry_due/3` themselves, or start it and
+  send it `:run`.
   """
 
   use GenServer
@@ -82,9 +91,11 @@ defmodule Server.DomainEvents.FrozenEventRetries do
     {:noreply, %{state | throttle: throttle}}
   end
 
-  # A run that fails as a whole keeps the throttle of the run before: what
-  # its own retries and alerts logged is lost, which at worst logs one of
-  # them in full once more. The run's now is the throttle's clock.
+  # A run that fails as a whole keeps the throttle the job had: what its
+  # own retries and alerts logged is lost, so the next run logs those
+  # failures again, in full or as their short line, and while every run
+  # fails as a whole they are logged so at each run. The run's now is the
+  # throttle's clock.
   defp run(%{interval: interval, throttle: throttle}) do
     {_requested, throttle} = FrozenEvents.retry_due(DateTime.utc_now(), throttle, [])
     throttle
