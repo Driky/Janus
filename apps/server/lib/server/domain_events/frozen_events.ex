@@ -715,6 +715,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   @spec retry_due(DateTime.t(), FailureLogThrottle.t(), keyword()) ::
           {non_neg_integer(), FailureLogThrottle.t()}
   def retry_due(%DateTime{} = now, %FailureLogThrottle{} = throttle, options) do
+    throttle = FailureLogThrottle.start_run(throttle)
     stuck_before = DateTime.add(now, -setting(:stuck_replay_timeout), :millisecond)
 
     due =
@@ -756,7 +757,7 @@ defmodule Server.DomainEvents.FrozenEvents do
     requested = Enum.count(retried, &requested?/1)
     if requested > 0, do: :ok = ParkedStreamMessages.wake_streams(options)
     throttle = alert_due(now, throttle)
-    {requested, throttle}
+    {requested, FailureLogThrottle.end_run(throttle)}
   end
 
   # One frozen Event's retry or alert that fails is logged, and the run

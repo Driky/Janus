@@ -5,14 +5,28 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   each time. A pure value, kept in memory by the job between its runs.
   """
 
-  @enforce_keys [:entries]
+  @enforce_keys [:earlier, :entries]
   defstruct @enforce_keys
 
-  @opaque t :: %__MODULE__{entries: %{term() => term()}}
+  @opaque t :: %__MODULE__{earlier: %{term() => term()}, entries: %{term() => term()}}
 
   @doc "A throttle that remembers no failure: the next one is logged in full."
   @spec new() :: t()
-  def new, do: %__MODULE__{entries: %{}}
+  def new, do: %__MODULE__{earlier: %{}, entries: %{}}
+
+  @doc """
+  Starts a run of the retry job: the failures of the run before are read
+  by `failed/5`, and only the ones that fail again in this run are kept.
+  """
+  @spec start_run(t()) :: t()
+  def start_run(%__MODULE__{entries: entries}), do: %__MODULE__{earlier: entries, entries: %{}}
+
+  @doc """
+  Ends a run of the retry job: the throttle keeps only the failures of
+  this run, for the next.
+  """
+  @spec end_run(t()) :: t()
+  def end_run(%__MODULE__{} = throttle), do: %{throttle | earlier: %{}}
 
   @doc """
   Records that `error` failed what `key` names at `now`, and says how to
@@ -24,11 +38,17 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   """
   @spec failed(t(), term(), Exception.t(), DateTime.t(), pos_integer()) ::
           {:full | {:repeated, DateTime.t(), pos_integer()} | :quiet, t()}
-  def failed(%__MODULE__{entries: entries} = throttle, key, error, now, interval) do
+  def failed(
+        %__MODULE__{earlier: earlier, entries: entries} = throttle,
+        key,
+        error,
+        now,
+        interval
+      ) do
     identity = identity(error)
 
     {verdict, entry} =
-      case entries do
+      case earlier do
         %{^key => %{identity: ^identity} = entry} ->
           repeated(entry, now, interval)
 
