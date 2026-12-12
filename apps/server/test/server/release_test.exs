@@ -377,6 +377,32 @@ defmodule Server.ReleaseTest do
              {expected_output, "dismissed", "ada", reason}
   end
 
+  # Dismissing says the consumer never gets the stream message again, of a
+  # consumer that gets nothing any more; retention deletes the record.
+  test "dismiss_parked_stream_message refuses a stream message of a retired consumer, which nothing consumes any more" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    retired_consumer = "server:archive_when_took_place"
+    position = Position.of(record!(WireEvent.roster_changed()))
+    token = Position.to_string(position)
+    _parked = ParkedStreamMessages.park(retired_consumer, position, "** (RuntimeError) boom", 3)
+
+    expected_output =
+      "Refused: consumer server:archive_when_took_place is retired, nothing consumes its " <>
+        "stream messages any more; outbox retention deletes its records at its next run.\n"
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn ->
+          Release.dismiss_parked_stream_message(retired_consumer, token, "ada", "gone")
+        end)
+      end)
+
+    assert {output, hd(ParkedStreamMessages.list(consumer: retired_consumer)).status} ==
+             {expected_output, "open"}
+  end
+
   test "parked_stream_messages prints those of every consumer, each line naming its consumer" do
     owner = Sandbox.start_owner!(Server.Repo, shared: true)
     on_exit(fn -> Sandbox.stop_owner(owner) end)
