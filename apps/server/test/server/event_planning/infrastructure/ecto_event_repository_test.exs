@@ -367,6 +367,18 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {expected_schedule_event_version, {:ok, stored}}
   end
 
+  # The post is drawn again for the date set, with numbered buttons: one
+  # with no number was drawn for the tentative date.
+  test "stores that a date set changed the date since publishing" do
+    gauging_interest = gauging_interest!(Uniq.UUID.uuid7())
+    {:ok, scheduled, event_scheduled} = Event.set_date(gauging_interest, @set_schedule, @drafter)
+
+    {:ok, stored} = EctoEventRepository.set_date(scheduled, event_scheduled)
+
+    assert {stored.date_changed_since_publishing, EctoEventRepository.fetch(scheduled.id)} ==
+             {true, {:ok, stored}}
+  end
+
   # The new date and those it turns back to Interested commit together,
   # each participant keeping their place on the roster, and its domain
   # events take the Event versions after the last one.
