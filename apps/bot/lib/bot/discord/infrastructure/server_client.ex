@@ -1302,7 +1302,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       interested_count: event.participation_counts.interested,
       going_count: event.participation_counts.going,
       declined_count: event.participation_counts.declined,
-      frozen: event.frozen
+      frozen: event.frozen,
+      schedule_event_version: event.schedule_event_version
     }
   end
 

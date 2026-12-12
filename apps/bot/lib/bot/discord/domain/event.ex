@@ -8,10 +8,15 @@ defmodule Bot.Discord.Domain.Event do
   it belongs to, its forum post reference, nil for a draft, its
   organizers, in order, how many participants are Interested in it, how
   many are Going, its attendees: the headcount, while plus-ones do not
-  exist, how many are Declined, having answered Can't make it, and
+  exist, how many are Declined, having answered Can't make it,
   whether it is frozen: the bot holds back its domain events behind a
   failed critical handler, so its updates are paused while a problem is
-  fixed.
+  fixed, and the number of its date, `schedule_event_version`: the Event
+  version of the domain event that set the moment it is scheduled for,
+  the one people confirm Going for, nil while it is not scheduled or was
+  scheduled before the server kept it. A confirm request asks only for
+  that domain event, and the Going and Can't make it the bot draws for it
+  carry it.
   """
 
   alias Bot.Discord.Domain.EventForumPost
@@ -28,7 +33,8 @@ defmodule Bot.Discord.Domain.Event do
                 interested_count: 0,
                 going_count: 0,
                 declined_count: 0,
-                frozen: false
+                frozen: false,
+                schedule_event_version: nil
               ]
 
   @typedoc """
@@ -51,7 +57,8 @@ defmodule Bot.Discord.Domain.Event do
           interested_count: non_neg_integer(),
           going_count: non_neg_integer(),
           declined_count: non_neg_integer(),
-          frozen: boolean()
+          frozen: boolean(),
+          schedule_event_version: pos_integer() | nil
         }
 
   # The statuses whose post ends closed and locked, only moderators writing
