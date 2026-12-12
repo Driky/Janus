@@ -673,6 +673,44 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.reschedule(scheduled, @schedule, @drafter, going) == {:ok, scheduled, []}
   end
 
+  # Reschedules to dates drawn from a few, so the same one often comes
+  # twice in a row: EventRescheduled is recorded exactly when the date
+  # moves, naming the date it had, and the event keeps the date set last.
+  property "records EventRescheduled exactly when the date moves, from the date it had, keeping the date set last" do
+    schedules =
+      member_of([
+        @schedule,
+        %{@schedule | starts_at: ~U[2027-07-10 16:00:00Z]},
+        %{@schedule | time_zone: TimeZone.new!("Europe/Lisbon")},
+        %{@schedule | duration: EventDuration.new!(60)}
+      ])
+
+    check all new_schedules <- list_of(schedules, max_length: 8) do
+      final =
+        Enum.reduce(new_schedules, event_of_kind(:fixed_date_published), fn schedule, event ->
+          expected_recorded =
+            if schedule == event.schedule,
+              do: [],
+              else: [
+                %EventRescheduled{
+                  event_id: @event_id,
+                  person_id: @drafter,
+                  schedule: schedule,
+                  previous_schedule: event.schedule,
+                  going_cleared_person_ids: []
+                }
+              ]
+
+          {:ok, changed, recorded} = Event.reschedule(event, schedule, @drafter, [])
+
+          assert recorded == expected_recorded
+          changed
+        end)
+
+      assert final.schedule == List.last(new_schedules, @schedule)
+    end
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
