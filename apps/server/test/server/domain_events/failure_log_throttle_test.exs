@@ -9,6 +9,19 @@ defmodule Server.DomainEvents.FailureLogThrottleTest do
   @key {42, :retry}
   @error %RuntimeError{message: "the write of the frozen record failed"}
 
+  # Any exception but a Postgres one is told apart by its message too, so
+  # another failure of the same module is not hidden behind the first.
+  test "logs in full an exception of the same module as the last one logged but with another message" do
+    first_at = @start
+    second_at = DateTime.add(@start, 5, :second)
+    other_error = %RuntimeError{message: "the alert of the frozen record failed"}
+
+    {_verdict, throttle} = one_run(FailureLogThrottle.new(), @error, first_at)
+    {verdict, _throttle} = one_run(throttle, other_error, second_at)
+
+    assert verdict == :full
+  end
+
   # One failure repeating at one run after another, the runs any time
   # apart, from none to several intervals (runs held up by the database
   # away for a while), and often right at the interval's bound, which is
@@ -35,13 +48,19 @@ defmodule Server.DomainEvents.FailureLogThrottleTest do
     Enum.scan([0 | gaps], &(&1 + &2)) |> Enum.map(&DateTime.add(@start, &1, :millisecond))
   end
 
+  # One run of the retry job in which @key fails with error at now.
+  defp one_run(throttle, error, now) do
+    run = FailureLogThrottle.start_run(throttle)
+    {verdict, run} = FailureLogThrottle.failed(run, @key, error, now, @interval)
+    {verdict, FailureLogThrottle.end_run(run)}
+  end
+
   # Each failure with its verdict, each in a run of its own.
   defp verdicts(failed_at) do
     {verdicts, _throttle} =
       Enum.map_reduce(failed_at, FailureLogThrottle.new(), fn now, throttle ->
-        run = FailureLogThrottle.start_run(throttle)
-        {verdict, run} = FailureLogThrottle.failed(run, @key, @error, now, @interval)
-        {{now, verdict}, FailureLogThrottle.end_run(run)}
+        {verdict, throttle} = one_run(throttle, @error, now)
+        {{now, verdict}, throttle}
       end)
 
     verdicts
