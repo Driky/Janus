@@ -7,7 +7,11 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   asks again), gives it as the status card does (in the event's own
   zone, and in each viewer's through Discord timestamp markup), mentions
   those it asks, and offers the status card's Going and Can't make it
-  buttons, whose custom IDs the existing button handlers answer. Its
+  buttons, whose custom IDs the existing button handlers answer, drawn
+  for the date its domain event set: the request asks only while that
+  domain event set the event's date, so its Event version is the number
+  of the date (`confirm_attendance:<event_id>:<event_version>`), and a
+  click on a request posted before the date moved again records nothing. Its
   footer, the request's marker, names the Event version of the domain
   event that asked for it, which identifies exactly one domain event of
   the Event, so a replay of that domain event finds the request already
@@ -19,7 +23,6 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
 
   import Bitwise
 
-  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.PostMessage
@@ -99,8 +102,18 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
     }
 
     buttons = [
-      button("Going", StatusCard.confirm_attendance_action(), event_id),
-      button("Can't make it", StatusCard.decline_participation_action(), event_id)
+      StatusCard.dated_control(
+        "Going",
+        StatusCard.confirm_attendance_action(),
+        event_id,
+        event_version
+      ),
+      StatusCard.dated_control(
+        "Can't make it",
+        StatusCard.decline_participation_action(),
+        event_id,
+        event_version
+      )
     ]
 
     for mentions <- split(intro, user_ids) do
@@ -181,10 +194,5 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   def lookup_after(%DateTime{} = first_claimed_at) do
     milliseconds = DateTime.to_unix(first_claimed_at, :millisecond) - @clock_margin_ms
     Integer.to_string((milliseconds - @discord_epoch) <<< 22)
-  end
-
-  defp button(label, action, event_id) do
-    {:ok, button_id} = ButtonId.new(action, event_id)
-    %{label: label, button_id: button_id}
   end
 end

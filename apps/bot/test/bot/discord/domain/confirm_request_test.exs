@@ -25,8 +25,8 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
   # the request of this Event version, so a replay finds it.
   test "asks those it names to confirm in one message, giving the date as the status card does" do
     user_ids = ["80351110224678913", "80351110224678914"]
-    {:ok, going} = ButtonId.new("confirm_attendance", @event_id)
-    {:ok, cant_make_it} = ButtonId.new("decline_participation", @event_id)
+    {:ok, going} = ButtonId.new("confirm_attendance", @event_id, @event_version)
+    {:ok, cant_make_it} = ButtonId.new("decline_participation", @event_id, @event_version)
 
     expected = [
       %{
