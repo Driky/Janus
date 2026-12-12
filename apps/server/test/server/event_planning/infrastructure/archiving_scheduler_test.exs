@@ -14,6 +14,7 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.ArchivingScheduler
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.Test.LogForwarder
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -128,6 +129,72 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
       _second = took_place_long_ago!()
       assert_receive {@archived_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
     end
+
+    # The run's read raises the error Postgres gives for a lost connection
+    # (SQLSTATE 08006): the events' table is put behind a view that calls
+    # a function raising it, in the test's transaction, which the process
+    # shares and which rolls back with the test. Replacing the function
+    # brings the database back: the event left took place is archived at
+    # the next interval, as after a restart.
+    test "logs a warning when the database is away, and archives at the next interval" do
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [@archived_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      :ok = LogForwarder.forward_to_self()
+      wait = 2_000
+      interval = 10
+
+      expected_line =
+        "archiving events that took place could not run, the database is away; the next " <>
+          "run tries again:"
+
+      _event = took_place_long_ago!()
+      :ok = make_database_away!()
+
+      capture_log(fn ->
+        scheduler =
+          start_supervised!(
+            {ArchivingScheduler,
+             interval: interval,
+             first_run: 0,
+             batch_size: @batch_size,
+             archive_after: @archiving_delay}
+          )
+
+        assert_receive {:log, :warning, ^expected_line <> _cause, ^scheduler}, wait
+        :ok = bring_database_back!()
+        assert_receive {@archived_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+      end)
+    end
+
+    # A failure the database will give again, such as a missing table or
+    # grant, is no reason to restart the process: it waits for the next
+    # interval, logging the failure each time, as an error. Two failures
+    # logged by the process first started show it outlived the first.
+    @tag :takes_a_table_away
+    test "logs an error when a run fails otherwise, and keeps running" do
+      :ok = LogForwarder.forward_to_self()
+      wait = 2_000
+      interval = 10
+      expected_line = "archiving events that took place failed; the next run tries again:"
+      _renamed = Repo.query!("ALTER TABLE event_planning.events RENAME TO events_gone")
+
+      log =
+        capture_log(fn ->
+          scheduler =
+            start_supervised!(
+              {ArchivingScheduler,
+               interval: interval,
+               first_run: 0,
+               batch_size: @batch_size,
+               archive_after: @archiving_delay}
+            )
+
+          assert_receive {:log, :error, ^expected_line <> _first_cause, ^scheduler}, wait
+          assert_receive {:log, :error, ^expected_line <> _second_cause, ^scheduler}, wait
+        end)
+
+      refute log =~ "terminating"
+    end
   end
 
   defp archive(now, options \\ []) do
@@ -160,6 +227,40 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
           "FOR EACH ROW WHEN (OLD.id = '#{event_id}') " <>
           "EXECUTE FUNCTION event_planning.fail_archiving()"
       )
+
+    :ok
+  end
+
+  defp make_database_away! do
+    _renamed = Repo.query!("ALTER TABLE event_planning.events RENAME TO events_behind")
+
+    :ok =
+      set_database_away!(
+        "RAISE EXCEPTION 'the connection to the database was lost' " <>
+          "USING ERRCODE = 'connection_failure';"
+      )
+
+    _created =
+      Repo.query!(
+        "CREATE VIEW event_planning.events AS SELECT * FROM event_planning.events_behind " <>
+          "WHERE event_planning.database_away()"
+      )
+
+    :ok
+  end
+
+  defp bring_database_back!, do: set_database_away!("RETURN true;")
+
+  defp set_database_away!(body) do
+    _created =
+      Repo.query!("""
+      CREATE OR REPLACE FUNCTION event_planning.database_away() RETURNS boolean
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        #{body}
+      END
+      $$
+      """)
 
     :ok
   end
