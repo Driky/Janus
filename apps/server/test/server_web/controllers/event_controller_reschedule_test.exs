@@ -136,6 +136,72 @@ defmodule ServerWeb.EventControllerRescheduleTest do
     end
   end
 
+  # The acting Person is checked with Identity first, then the schedule
+  # by the rules of a draft's, named as the request names it.
+  for {label, acting_person, schedule, pointer} <- [
+        {"an acting Person ID no Person has", :unknown,
+         %{
+           "starts_at_local" => "2099-07-03T19:30",
+           "time_zone" => "Etc/UTC",
+           "duration_minutes" => 60
+         }, "/acting_person_id"},
+        {"a start before the current instant", :organizer,
+         %{
+           "starts_at_local" => "2020-07-03T19:30",
+           "time_zone" => "Etc/UTC",
+           "duration_minutes" => 60
+         }, "/schedule/starts_at_local"},
+        {"a time zone the server does not know", :organizer,
+         %{
+           "starts_at_local" => "2099-07-03T19:30",
+           "time_zone" => "Mars/Olympus",
+           "duration_minutes" => 60
+         }, "/schedule/time_zone"}
+      ] do
+    test "POST /api/events/:event_id/reschedule answers the 422 the API spec describes, naming #{pointer}, to #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      {event_id, organizer_id} = scheduled!(conn, discord_server_id)
+      acting_person_id = acting_person_id(unquote(acting_person), organizer_id)
+      expected_pointers = [unquote(pointer)]
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{event_id}/reschedule",
+          reschedule_request(acting_person_id, unquote(Macro.escape(schedule)))
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert {Enum.map(fields, & &1["pointer"]), rescheduled_count()} == {expected_pointers, 0}
+      assert_operation_response(conn, @reschedule_operation_id)
+    end
+  end
+
+  # A retried request, or the date the event has stated again, moves
+  # nothing: answered with the event as it is.
+  test "POST /api/events/:event_id/reschedule answers a reschedule to the date the event has with the event as it is, recording nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    {event_id, organizer_id} = scheduled!(conn, discord_server_id)
+
+    same_date = %{
+      "starts_at_local" => "2099-06-12T18:00",
+      "time_zone" => "Europe/Paris",
+      "duration_minutes" => 180
+    }
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{event_id}/reschedule",
+        reschedule_request(organizer_id, same_date)
+      )
+
+    assert {json_response(conn, 200)["schedule"]["starts_at"], rescheduled_count()} ==
+             {"2099-06-12T16:00:00Z", 0}
+
+    assert_operation_response(conn, @reschedule_operation_id)
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
@@ -230,6 +296,11 @@ defmodule ServerWeb.EventControllerRescheduleTest do
     |> post_json(~p"/api/events", request)
     |> json_response(201)
   end
+
+  # The acting Person a test names: the event's organizer, or a PersonId
+  # no Person has.
+  defp acting_person_id(:organizer, organizer_id), do: organizer_id
+  defp acting_person_id(:unknown, _organizer_id), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
 
   # How many EventRescheduled the outbox holds.
   defp rescheduled_count,
