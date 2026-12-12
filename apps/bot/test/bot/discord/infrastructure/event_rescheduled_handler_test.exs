@@ -17,6 +17,9 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
   alias Janus.Client.EventRescheduledData
   alias Janus.Client.EventRescheduledDataPreviousSchedule
   alias Janus.Client.EventRescheduledDataSchedule
+  alias Janus.Client.EventScheduled
+  alias Janus.Client.EventScheduledData
+  alias Janus.Client.EventScheduledDataSchedule
 
   setup :set_mox_private
   setup :verify_on_exit!
@@ -54,6 +57,30 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
 
     assert EventRescheduledHandler.handle_event(event_rescheduled()) == :ok
     assert_received {:asked, "The date changed", [@interested_user_id, @was_going_user_id]}
+  end
+
+  # The stream hands every domain event to every handler: an
+  # EventScheduled asks for itself, through its own handler. Any server or
+  # Discord call fails the test, since the mocks have no expectation.
+  test "leaves every other domain event alone, asking nobody" do
+    event_scheduled = %EventScheduled{
+      id: "0193f1a2-7b3c-7def-8123-000000000002",
+      event_id: @event_id,
+      event_version: 6,
+      type: "EventScheduled",
+      occurred_at: ~U[2026-12-01 18:00:00Z],
+      data: %EventScheduledData{
+        event_id: @event_id,
+        person_id: @person_id,
+        schedule: %EventScheduledDataSchedule{
+          starts_at: @schedule.starts_at,
+          time_zone: @schedule.time_zone,
+          duration_minutes: @schedule.duration_minutes
+        }
+      }
+    }
+
+    assert EventRescheduledHandler.handle_event(event_scheduled) == :ok
   end
 
   # The server answers `claim` to the run's claim of the request, which
