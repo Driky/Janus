@@ -90,6 +90,9 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   @doc """
   The retries and alerts the throttle holds a failure of, in order: once
   a run ended, those that failed in it.
+
+  The retry job does not use it: it exists to inspect which frozen
+  records' retries or alerts are failing, as the tests do.
   """
   @spec failing(t()) :: [key()]
   def failing(%__MODULE__{entries: entries}), do: entries |> Map.keys() |> Enum.sort()
