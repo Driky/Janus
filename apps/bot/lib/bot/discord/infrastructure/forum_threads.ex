@@ -20,6 +20,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Infrastructure.DiscordRefusal
+  alias Nostrum.Error.ApiError
   alias Nostrum.Struct.Embed
   alias Nostrum.Struct.Message
 
@@ -27,6 +28,9 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
 
   # The most messages Discord gives in one page.
   @page 100
+
+  # Discord's code for a user who is not a member of a thread.
+  @unknown_member 10_007
 
   @impl true
   def list_open_posts(guild_id, forum_id) do
@@ -267,6 +271,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   def member_of_post(post_id, user_id) do
     case discord_api().get_thread_member(String.to_integer(post_id), String.to_integer(user_id)) do
       {:ok, _member} -> {:ok, :member}
+      # Unknown Member: the user does not follow the post.
+      {:error, %ApiError{response: %{code: @unknown_member}}} -> {:ok, :not_member}
       {:error, error} -> {:error, DiscordRefusal.from_error(error)}
     end
   end
