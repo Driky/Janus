@@ -482,6 +482,49 @@ defmodule Server.ReleaseTest do
     assert output == expected_output
   end
 
+  # Once the retry job alerted the Janus admin, the listing says when.
+  @tag :capture_log
+  test "frozen_events prints when the Janus admin was alerted of a frozen Event" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    gathering_id = Ecto.UUID.generate()
+    error = "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
+    head = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+    alert_after = 600_000
+    {:ok, frozen} = FrozenEvents.freeze(consumer, Position.of(head), gathering_id, error)
+    alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+    _requested = FrozenEvents.retry_due(alert_at)
+
+    expected_text =
+      "; critical failure since #{DateTime.to_iso8601(frozen.critical_failure_at)}, " <>
+        "alerted at #{DateTime.to_iso8601(alert_at)}; "
+
+    output = capture_io(fn -> Release.frozen_events(consumer) end)
+
+    assert output =~ expected_text
+  end
+
+  # An Event frozen for order is out of the alert until a replay of it
+  # fails: the listing says it has no critical failure.
+  @tag :capture_log
+  test "frozen_events prints that an Event frozen for order has no critical failure, so no alert" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    gathering_id = Ecto.UUID.generate()
+    early = record_version!(gathering_id, 2)
+    _awaited = record_version!(gathering_id, 1)
+    {:ok, :held} = FrozenEvents.hold(consumer, Position.of(early), gathering_id)
+    expected_text = "; no critical failure, so no alert; "
+
+    output = capture_io(fn -> Release.frozen_events(consumer) end)
+
+    assert output =~ expected_text
+  end
+
   # A held stream message crashed nothing: the listing says why it is parked, and
   # behind which frozen Event.
   @tag :capture_log
@@ -515,6 +558,19 @@ defmodule Server.ReleaseTest do
         {:ok, Outbox.append(Server.DomainEventsFixture.versioned([event]))}
       end)
 
+    published
+  end
+
+  # Records one RosterChanged about the Event `gathering_id` with the Event
+  # version `event_version`, whatever versions the outbox holds.
+  defp record_version!(gathering_id, event_version) do
+    event =
+      Server.DomainEvents.VersionedDomainEvent.new(
+        WireEvent.new("RosterChanged", %{"event_id" => gathering_id}),
+        event_version
+      )
+
+    {:ok, [published]} = Server.Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     published
   end
 
