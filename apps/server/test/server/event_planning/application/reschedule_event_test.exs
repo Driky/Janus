@@ -215,6 +215,28 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     assert {result, recorded("EventRescheduled")} == {{:error, :already_cancelled}, []}
   end
 
+  # Another organizer moves the date between this reschedule's read, which
+  # found the date it asks for, and its second read: the last write wins,
+  # so it is decided again from the date that one set, moving the event
+  # back to the date asked for, never answering another date as success.
+  test "moves the event back to the date asked for once another reschedule moved it before the reschedule read it again" do
+    event = scheduled!()
+    event_id = event.id.value
+    other_schedule = %{@stated_schedule | starts_at_local: "2027-07-10T19:30"}
+    drafted_starts_at = ~U[2027-06-12 16:00:00Z]
+
+    LateEventRepository.compete_before_second_fetch(fn ->
+      reschedule(event_id, @organizer_id, other_schedule)
+    end)
+
+    {:ok, rescheduled} = late_reschedule(event_id, @drafted_stated_schedule)
+
+    assert {rescheduled.schedule.starts_at, starts_at(event),
+            Enum.map(recorded("EventRescheduled"), & &1["schedule"]["starts_at"])} ==
+             {drafted_starts_at, drafted_starts_at,
+              ["2027-07-10T18:30:00Z", "2027-06-12T16:00:00Z"]}
+  end
+
   # A cancel commits between this reschedule's read of the event, still
   # scheduled, and its write, which the repository then refuses: the
   # event read again is refused as a reschedule made after it would be,
