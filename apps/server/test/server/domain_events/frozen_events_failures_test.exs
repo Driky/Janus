@@ -36,6 +36,38 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
     end
   end
 
+  describe "retry_due/2, warning of a retry" do
+    # Each retry commits on its own: its warning is logged once it did, so
+    # the database away for a moment during a later Event's retry never
+    # loses it. Here the first Event has no next retry and no replay in
+    # flight, so its retry schedules one, with a warning.
+    test "logs the warning of a retry it committed though a later retry of the same run fails" do
+      consumer = unique_consumer()
+      first_id = Ecto.UUID.generate()
+      second_id = Ecto.UUID.generate()
+      {:ok, first} = FrozenEvents.freeze(consumer, record!(first_id), first_id, @error)
+      {:ok, second} = FrozenEvents.freeze(consumer, record!(second_id), second_id, @error)
+
+      {1, _rows} =
+        Repo.update_all(from(row in FrozenEventRow, where: row.id == ^first.id),
+          set: [next_retry_at: nil]
+        )
+
+      :ok = fail_write!(second, "connection_failure", "true")
+
+      expected_line =
+        "[warning] Event #{first_id} of consumer #{consumer} is frozen with no retry " <>
+          "scheduled and no replay in flight"
+
+      log =
+        capture_log(fn ->
+          assert_raise Postgrex.Error, fn -> FrozenEvents.retry_due(second.next_retry_at) end
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "retry_due/2, alerting the Janus admin" do
     # Each alert commits on its own: one already committed is announced
     # before the next alert's transaction, so the database away for a
