@@ -87,6 +87,18 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {0, first_retry_delay}
     end
 
+    # The alert's clock starts once the freeze is a critical failure: for
+    # a freeze after one, at the freeze itself.
+    test "keeps its frozen_at as the instant its freeze became a critical failure" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      position = record!(gathering_id)
+
+      {:ok, frozen} = FrozenEvents.freeze(consumer, position, gathering_id, @error)
+
+      assert Repo.get!(FrozenEventRow, frozen.id).critical_failure_at == frozen.frozen_at
+    end
+
     # During a deploy the old and the new bot both handle the stream: the
     # second freeze of one Event reuses the record the first created.
     test "reuses the frozen record of an Event frozen already for the consumer, holding both stream messages" do
