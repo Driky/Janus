@@ -14,7 +14,9 @@ defmodule Janus.Client.ConfirmAttendanceConflictErrors do
   def __fields__(:t) do
     [
       detail: :string,
-      reason: {:enum, ["not_published", "no_longer_open", "not_scheduled", "not_on_roster"]}
+      reason:
+        {:enum,
+         ["not_published", "no_longer_open", "not_scheduled", "date_changed", "not_on_roster"]}
     ]
   end
 

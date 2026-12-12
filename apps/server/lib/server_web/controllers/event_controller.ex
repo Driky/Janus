@@ -433,7 +433,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
-        {"The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order",
+        {"The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); the Going was drawn for a date the event no longer has, its expected_schedule_event_version not the event's schedule_event_version (reason date_changed); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order",
          "application/json", ConfirmAttendanceConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
@@ -444,7 +444,12 @@ defmodule ServerWeb.EventController do
   # Event Planning confirms the attendance of that Person.
   def confirm_attendance(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
-    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      expected_schedule_event_version: Map.get(request, :expected_schedule_event_version)
+    }
 
     with :ok <- acting_person_exists(request.acting_person_id),
          {:ok, participation} <- Server.EventPlanning.confirm_attendance(input) do
@@ -484,8 +489,14 @@ defmodule ServerWeb.EventController do
   defp not_going_detail(:not_scheduled),
     do: "The event is not scheduled yet: it takes Going once its date is fixed."
 
+  defp not_going_detail(:date_changed), do: date_changed_detail()
+
   defp not_going_detail(:not_on_roster),
     do: "The Person is not on the event's roster: they must declare interest first."
+
+  defp date_changed_detail,
+    do:
+      "The event's date changed since the button was drawn: the Person never saw the date they would answer for."
 
   operation :decline_participation,
     operation_id: "declineParticipation",

@@ -753,10 +753,15 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description not_published: the event is a draft, which only its organizers see, and takes no Going until it is published and scheduled. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more Going. not_scheduled: the event gauges interest or picks a date, and takes Going once its date is fixed for good, when it is scheduled. not_on_roster: the Person is not on the event's roster, having no participation in it or being Declined: anyone joins its roster as Interested first, then confirms Going.
+         * @description not_published: the event is a draft, which only its organizers see, and takes no Going until it is published and scheduled. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more Going. not_scheduled: the event gauges interest or picks a date, and takes Going once its date is fixed for good, when it is scheduled. date_changed: the Going clicked was drawn for a date the event no longer has (expected_schedule_event_version is not its schedule_event_version): the Person never saw the date they would confirm, and clicks Going again on the event as it is now. not_on_roster: the Person is not on the event's roster, having no participation in it or being Declined: anyone joins its roster as Interested first, then confirms Going.
          * @enum {string}
          */
-        reason: "not_published" | "no_longer_open" | "not_scheduled" | "not_on_roster";
+        reason:
+          | "not_published"
+          | "no_longer_open"
+          | "not_scheduled"
+          | "date_changed"
+          | "not_on_roster";
       };
     };
     /**
@@ -769,6 +774,8 @@ export interface components {
        * @description The internal ID of the Person confirming attendance (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
        */
       acting_person_id: string;
+      /** @description The event's schedule_event_version when the Going the Person clicked was drawn, the number of the date they saw: a click on a button drawn for another date is refused as date_changed, nothing being recorded, checked in the same write that records Going. Left out, a button drawn with no number (before the server kept it, or for an event whose date is not numbered), the date is taken as the event has it. */
+      expected_schedule_event_version?: number;
     };
     /**
      * ConsumerPositionResponse
@@ -3438,7 +3445,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order */
+      /** @description The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); the Going was drawn for a date the event no longer has, its expected_schedule_event_version not the event's schedule_event_version (reason date_changed); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order */
       409: {
         headers: {
           [name: string]: unknown;
