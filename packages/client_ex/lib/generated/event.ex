@@ -15,6 +15,7 @@ defmodule Janus.Client.Event do
           participation_counts: Janus.Client.EventParticipationCounts.t(),
           place: String.t() | nil,
           schedule: Janus.Client.EventSchedule.t() | nil,
+          schedule_event_version: integer | nil,
           status: String.t(),
           title: String.t()
         }
@@ -31,6 +32,7 @@ defmodule Janus.Client.Event do
     :participation_counts,
     :place,
     :schedule,
+    :schedule_event_version,
     :status,
     :title
   ]
@@ -52,6 +54,7 @@ defmodule Janus.Client.Event do
       participation_counts: {Janus.Client.EventParticipationCounts, :t},
       place: {:union, [:string, :null]},
       schedule: {:union, [{Janus.Client.EventSchedule, :t}, :null]},
+      schedule_event_version: {:union, [:integer, :null]},
       status:
         {:enum,
          [
@@ -85,6 +88,7 @@ defmodule Janus.Client.Event do
       :participation_counts,
       :place,
       :schedule,
+      :schedule_event_version,
       :status,
       :title
     ]

@@ -60,6 +60,10 @@ expectTypeOf<GetNewEventDefaults["responses"][200]["content"]["application/json"
   has_forum_channel: boolean;
 }>();
 
+// The Event version of the domain event that set the date people confirm
+// for, none while the event is not scheduled.
+expectTypeOf<Event["schedule_event_version"]>().toEqualTypeOf<number | null>();
+
 // The whole lifecycle, so a later state needs no change in the web app's
 // types.
 expectTypeOf<Event["status"]>().toEqualTypeOf<
@@ -84,6 +88,7 @@ export const calledForInterest: Event = {
   description: "",
   mode: "call_for_interest",
   schedule: null,
+  schedule_event_version: null,
   place: null,
   forum_post: null,
   organizer_ids: [actingPersonId],

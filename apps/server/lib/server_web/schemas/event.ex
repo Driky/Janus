@@ -54,6 +54,13 @@ defmodule ServerWeb.Schemas.Event do
             "How the event starts, chosen when it is drafted. fixed_date: its schedule is its date, and publishing makes it scheduled. call_for_interest: to see who would come before the date is fixed; its schedule, when it has one, is a tentative date until one of its organizers sets the date (setDate), which fixes it for good and schedules the event (schedule.tentative says which), and publishing makes it gauge interest whether it has one or not."
         },
         schedule: ServerWeb.Schemas.EventSchedule,
+        schedule_event_version: %Schema{
+          type: :integer,
+          minimum: 1,
+          nullable: true,
+          description:
+            "The Event version of the domain event that set the moment the event is scheduled for, the one people confirm Going for: the EventPublished of a fixed date, the EventScheduled of a date set (setDate), or the EventRescheduled of a reschedule that moved its start or its duration (rescheduleEvent); a change of time zone alone keeps it. Null while the event is not scheduled yet (a draft, or a call for interest whose date is tentative or missing), and for an event scheduled before the server kept it. A client tells a domain event that set the date apart from a later one that set the same date again by it."
+        },
         place: %Schema{
           type: :string,
           nullable: true,
@@ -115,6 +122,7 @@ defmodule ServerWeb.Schemas.Event do
         :description,
         :mode,
         :schedule,
+        :schedule_event_version,
         :place,
         :forum_post,
         :organizer_ids,

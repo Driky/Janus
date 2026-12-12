@@ -53,6 +53,7 @@ defmodule ServerWeb.EventControllerTest do
         "duration_minutes" => 180,
         "tentative" => false
       },
+      "schedule_event_version" => nil,
       "place" => nil,
       "forum_post" => nil,
       "organizer_ids" => [acting_person_id],

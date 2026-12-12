@@ -182,6 +182,7 @@ defmodule Janus.Client.DecoderTest do
           "description" => "",
           "mode" => "call_for_interest",
           "schedule" => unquote(Macro.escape(schedule)),
+          "schedule_event_version" => nil,
           "forum_post" => nil,
           "organizer_ids" => ["0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"],
           "organizers" => [
@@ -203,6 +204,7 @@ defmodule Janus.Client.DecoderTest do
           description: "",
           mode: "call_for_interest",
           schedule: unquote(Macro.escape(expected_schedule)),
+          schedule_event_version: nil,
           forum_post: nil,
           organizer_ids: ["0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"],
           organizers: [

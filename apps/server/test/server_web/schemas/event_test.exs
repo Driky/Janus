@@ -33,6 +33,7 @@ defmodule ServerWeb.Schemas.EventTest do
       "description" => "",
       "mode" => "call_for_interest",
       "schedule" => nil,
+      "schedule_event_version" => nil,
       "place" => nil,
       "forum_post" => nil,
       "organizer_ids" => ["0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"],
