@@ -570,16 +570,34 @@ defmodule Server.EventPlanning.Domain.Event do
 
   @doc """
   Archives `event`, which took place, at `now`, the current instant, once
-  its archiving delay, `archiving_delay` in milliseconds, has passed, and
-  the `EventArchived` it records: it is Done, over for good, and its post
-  is closed and locked. An event done already is answered as it is, with
-  nothing recorded, so archiving it again is harmless. Any other status is
-  refused, recording nothing (`:not_took_place`): one before Took place is
-  not over, one settling up still has transfers open, and a cancelled one
-  is off.
+  its archiving delay, `archiving_delay` in milliseconds, has passed since
+  it was marked as took place (`took_place_at`), and the `EventArchived`
+  it records: it is Done, over for good, and its post is closed and
+  locked. The delay is what leaves room to record remaining expenses
+  after the event; it runs from the marking, not from the event's end, so
+  an event marked late still gets all of it. Until it has passed (one
+  ending at `now` has not, as an end at it has not), the archiving is
+  refused (`:not_due`), recording nothing. An event done already is
+  answered as it is, with nothing recorded, whatever the instant, so
+  archiving it again is harmless. Any other status is refused, recording
+  nothing (`:not_took_place`): one before Took place is not over, one
+  settling up still has transfers open, and a cancelled one is off.
   """
   @spec archive(t(), DateTime.t(), non_neg_integer()) ::
-          {:ok, t(), [EventArchived.t()]} | {:error, :not_took_place}
+          {:ok, t(), [EventArchived.t()]} | {:error, :not_due | :not_took_place}
+  def archive(
+        %__MODULE__{status: :took_place, took_place_at: %DateTime{} = took_place_at} = event,
+        %DateTime{} = now,
+        archiving_delay
+      )
+      when is_integer(archiving_delay) and archiving_delay >= 0 do
+    due_at = DateTime.add(took_place_at, archiving_delay, :millisecond)
+
+    if DateTime.compare(due_at, now) == :lt,
+      do: {:ok, %{event | status: :done}, [%EventArchived{event_id: event.id}]},
+      else: {:error, :not_due}
+  end
+
   def archive(%__MODULE__{} = event, %DateTime{}, archiving_delay)
       when is_integer(archiving_delay) and archiving_delay >= 0,
       do: archive(event)
