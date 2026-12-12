@@ -87,6 +87,33 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :follows_already}
   end
 
+  # The read of the thread's member is an economy, not a check the follow
+  # relies on: refused, the follow mentions the Person as if they were not
+  # a member.
+  test "mentions the Person when Discord refuses to say whether they are a member of the post" do
+    mention = %{content: "<@#{@discord_user_id}>", mentions: [@discord_user_id]}
+    cleared = %{content: "", mentions: []}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :member_of_post, fn @post_id, @discord_user_id ->
+      {:error, {:discord_unavailable, :timeout}}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->
+      send(test_pid, {:text_edited, text})
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
+    assert received_in_order(2) == [{:text_edited, mention}, {:text_edited, cleared}]
+  end
+
   # A draft, or an event no longer there: a reader acting for no Person
   # sees neither, and it has no post to follow. A domain event replayed
   # long after it was recorded can find the event gone.
