@@ -28,8 +28,8 @@ defmodule Server.EventPlanning.RosterReadBeforeInterest do
   defdelegate count_by_status(event_id), to: EctoParticipationRepository
 
   @impl true
-  defdelegate add(participation, events), to: EctoParticipationRepository
+  defdelegate add(participation, events, options), to: EctoParticipationRepository
 
   @impl true
-  defdelegate update(participation, from, events), to: EctoParticipationRepository
+  defdelegate update(participation, from, events, options), to: EctoParticipationRepository
 end

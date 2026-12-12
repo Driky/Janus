@@ -44,22 +44,22 @@ defmodule Server.EventPlanning.LateParticipationRepository do
   defdelegate count_by_status(event_id), to: EctoParticipationRepository
 
   @impl true
-  def add(participation, events) do
+  def add(participation, events, options \\ []) do
     case Process.delete(:competing_participation_add) do
       nil -> :ok
       write -> write.()
     end
 
-    EctoParticipationRepository.add(participation, events)
+    EctoParticipationRepository.add(participation, events, options)
   end
 
   @impl true
-  def update(participation, from, events) do
+  def update(participation, from, events, options \\ []) do
     case Process.delete(:competing_participation_write) do
       nil -> :ok
       write -> write.()
     end
 
-    EctoParticipationRepository.update(participation, from, events)
+    EctoParticipationRepository.update(participation, from, events, options)
   end
 end

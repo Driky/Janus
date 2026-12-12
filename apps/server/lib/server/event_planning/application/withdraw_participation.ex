@@ -113,7 +113,7 @@ defmodule Server.EventPlanning.Application.WithdrawParticipation do
   # status they were read in; one with no participation never gets here,
   # refused as not on the roster.
   defp store(participations, event, current, participation, recorded) do
-    result = participations.update(participation, current.status, recorded)
+    result = participations.update(participation, current.status, recorded, [])
     stored(result, participations, event, participation)
   end
 

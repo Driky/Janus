@@ -109,7 +109,7 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
     do: {:ok, participation}
 
   defp store(participations, event, current, participation, recorded, seen) do
-    case participations.update(participation, current.status, recorded) do
+    case participations.update(participation, current.status, recorded, []) do
       :ok ->
         {:ok, participation}
 

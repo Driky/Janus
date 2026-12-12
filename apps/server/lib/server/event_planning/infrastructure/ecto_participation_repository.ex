@@ -22,6 +22,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventStatus
   alias Server.EventPlanning.Domain.Participation
+  alias Server.EventPlanning.Domain.ParticipationRepository
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.Infrastructure.EventVersions
@@ -89,9 +90,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   # catching the unique violation keeps the transaction usable until the
   # rollback.
   @impl true
-  @spec add(Participation.t(), [struct()]) ::
-          :ok | {:error, :participation_exists | :no_longer_open}
-  def add(%Participation{} = participation, events) do
+  @spec add(Participation.t(), [struct()], ParticipationRepository.write_options()) ::
+          :ok | {:error, :participation_exists | :no_longer_open | :date_changed}
+  def add(%Participation{} = participation, events, options \\ []) do
     now = DateTime.utc_now()
 
     row = %{
@@ -105,9 +106,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
 
     result =
       DomainEvents.transact(fn ->
-        case advance_if_open(participation.event_id, participation.status, events) do
+        case advance_if_open(participation.event_id, participation.status, events, options) do
           {:ok, event_version} -> insert(row, EventVersions.pair(events, event_version))
-          :no_longer_open -> {:error, :no_longer_open}
+          {:error, reason} -> {:error, reason}
         end
       end)
 
@@ -136,17 +137,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   # participant who joins the roster takes the instant they join it, and
   # one already on it keeps theirs.
   @impl true
-  @spec update(Participation.t(), Participation.status(), [struct()]) ::
-          :ok | {:error, :status_changed | :no_longer_open}
-  def update(%Participation{} = participation, from, events) do
+  @spec update(
+          Participation.t(),
+          Participation.status(),
+          [struct()],
+          ParticipationRepository.write_options()
+        ) :: :ok | {:error, :status_changed | :no_longer_open | :date_changed}
+  def update(%Participation{} = participation, from, events, options \\ []) do
     result =
       DomainEvents.transact(fn ->
-        case advance_if_open(participation.event_id, participation.status, events) do
+        case advance_if_open(participation.event_id, participation.status, events, options) do
           {:ok, event_version} ->
             change_status(participation, from, EventVersions.pair(events, event_version))
 
-          :no_longer_open ->
-            {:error, :no_longer_open}
+          {:error, reason} ->
+            {:error, reason}
         end
       end)
 
@@ -203,16 +208,26 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   # whatever the use case read before, and the commands on one event are
   # serialized, each taking its versions after the last one committed. A
   # read FOR SHARE followed by this update would deadlock two changes of
-  # one event, each waiting for the other's share lock to upgrade.
-  defp advance_if_open(%EventId{value: event_id}, participation_status, events) do
+  # one event, each waiting for the other's share lock to upgrade. The
+  # statement also returns the number of the event's date as the lock
+  # holds it, so a change decided for another date is refused before
+  # anything else is written, the transaction rolling the version back.
+  defp advance_if_open(%EventId{value: event_id}, participation_status, events, options) do
     query =
       from event in EventRecord,
         where: event.id == ^event_id and event.status in ^taking(participation_status),
-        select: event.version
+        select: {event.version, event.schedule_event_version}
+
+    seen = Keyword.get(options, :seen_schedule_event_version)
 
     case Repo.update_all(query, inc: [version: EventVersions.advance_by(events)]) do
-      {1, [event_version]} -> {:ok, event_version}
-      {0, []} -> :no_longer_open
+      {1, [{event_version, schedule_event_version}]} ->
+        if seen in [nil, schedule_event_version],
+          do: {:ok, event_version},
+          else: {:error, :date_changed}
+
+      {0, []} ->
+        {:error, :no_longer_open}
     end
   end
 

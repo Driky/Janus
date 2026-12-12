@@ -14,6 +14,16 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.RosterChanged
 
+  @typedoc """
+  What a write may be conditioned on, besides the event taking the new
+  status: `seen_schedule_event_version:`, the number of the date the
+  change was decided for (see
+  `Server.EventPlanning.Domain.Event.answers_current_date/2`), refused as
+  `:date_changed` once the stored event's differs, nothing being stored;
+  nil or absent, no such condition.
+  """
+  @type write_options :: [seen_schedule_event_version: pos_integer() | nil]
+
   @doc "The participation of the Person in the event, if they have one."
   @callback fetch(EventId.t(), PersonId.t()) :: {:ok, Participation.t()} | {:error, :not_found}
 
@@ -45,13 +55,16 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   the one stored first. Refused too when the event, as stored when the
   participation is, no longer takes its status (`:no_longer_open`), which
   happens when it was cancelled, or took place, after the caller read it:
-  nothing is stored then either.
+  nothing is stored then either; and, as `options` say
+  (`t:write_options/0`), when its date changed since the participation
+  was decided (`:date_changed`).
   """
   @callback add(
               Participation.t(),
-              [InterestDeclared.t() | ParticipationDeclined.t() | RosterChanged.t()]
+              [InterestDeclared.t() | ParticipationDeclined.t() | RosterChanged.t()],
+              write_options()
             ) ::
-              :ok | {:error, :participation_exists | :no_longer_open}
+              :ok | {:error, :participation_exists | :no_longer_open | :date_changed}
 
   @doc """
   Stores the new status of a participation already stored, which it held
@@ -62,7 +75,8 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   first. Refused too when the event, as stored when the change is, no
   longer takes the new status (`:no_longer_open`), which happens when it
   was cancelled, or took place, after the caller read it: nothing is
-  stored then either.
+  stored then either; and, as `options` say (`t:write_options/0`), when
+  its date changed since the change was decided (`:date_changed`).
   """
   @callback update(
               Participation.t(),
@@ -73,6 +87,7 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
                 | ParticipationDeclined.t()
                 | ParticipantWithdrew.t()
                 | RosterChanged.t()
-              ]
-            ) :: :ok | {:error, :status_changed | :no_longer_open}
+              ],
+              write_options()
+            ) :: :ok | {:error, :status_changed | :no_longer_open | :date_changed}
 end

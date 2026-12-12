@@ -106,14 +106,14 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   defp store(_participations, _event, _current, participation, []), do: {:ok, participation}
 
   defp store(participations, event, nil, participation, recorded) do
-    result = participations.add(participation, recorded)
+    result = participations.add(participation, recorded, [])
     stored(result, participations, event, participation)
   end
 
   # A participant Going or Declined is Interested again, a change from the
   # status they were read in.
   defp store(participations, event, current, participation, recorded) do
-    result = participations.update(participation, current.status, recorded)
+    result = participations.update(participation, current.status, recorded, [])
     stored(result, participations, event, participation)
   end
 
