@@ -86,9 +86,10 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
     # 08006, as for a lost connection, from a trigger created in the
     # test's transaction): every event after it would fail the same way,
     # so the run stops there, with one warning naming the event, and the
-    # next run tries them all again.
+    # next run tries them all again. Both are marked at the same instant,
+    # so the one drafted first, whose EventId is lower, is read first.
     test "stops a run at the first event it could not archive because the database is away, warning once" do
-      [failing, left_took_place] = took_place!([publish!("2027-06-12T17:00"), publish!()])
+      [failing, left_took_place] = took_place!([publish!(), publish!()])
       :ok = fail_archiving!(failing.id.value, "connection_failure")
       expected_warnings = 1
 

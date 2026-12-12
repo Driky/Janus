@@ -39,7 +39,8 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
         events,
         now,
         Keyword.fetch!(options, :archive_after),
-        Keyword.fetch!(options, :batch_size)
+        Keyword.fetch!(options, :batch_size),
+        &SchedulerRuns.database_away?/2
       )
 
     if outcome.archived > 0, do: report_archived(outcome.archived, now)
