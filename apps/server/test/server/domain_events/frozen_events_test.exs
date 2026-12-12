@@ -1663,17 +1663,23 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   end
 
   describe "the outcome failed of a held stream message's replay, before alert_after" do
-    # The retries 30 seconds, 1.5, 3.5 and 7.5 minutes after the freeze
-    # all failed: a failure that passes within minutes alerts nobody,
-    # however many retries it took.
+    # Failed retries alone never alert, however many: the frozen record
+    # counts 9 retries already, and the one due 30 seconds into the freeze
+    # fails, long before alert_after.
     test "alerts nobody, however many retries failed" do
       telemetry_ref = attach_alerts()
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       head = record!(gathering_id)
+      retries_before = 9
       {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
 
-      :ok = fail_retries(consumer, head, frozen, 4)
+      {1, _rows} =
+        Repo.update_all(from(row in FrozenEventRow, where: row.id == ^frozen.id),
+          set: [retries: retries_before]
+        )
+
+      :ok = fail_retries(consumer, head, frozen, 1)
 
       assert {alerts(telemetry_ref, consumer), Repo.get!(FrozenEventRow, frozen.id).alerted_at} ==
                {[], nil}
