@@ -10,9 +10,7 @@ defmodule Server.DomainEvents do
 
   The outbox (`domain_events.outbox`) is the durable record of every domain
   event: durable consumers, such as the domain event stream the bot reads
-  (`ServerWeb.DomainEventStream`) and those that run in the server
-  (`Server.DomainEvents.Consumer`, whose handlers implement
-  `Server.DomainEvents.ConsumerHandler`), read it through
+  (`ServerWeb.DomainEventStream`), read it through
   `Server.DomainEvents.Feed`, which `transact/2` wakes once a command has
   committed new domain events. Each consumer saves its checkpoint, the
   position of the last row it dealt with, in
@@ -34,8 +32,6 @@ defmodule Server.DomainEvents do
     deps: [Server.Repo],
     exports: [
       ClaimedReplay,
-      Consumer,
-      ConsumerHandler,
       ConsumerPositions,
       Contract,
       Feed,

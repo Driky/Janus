@@ -2,10 +2,10 @@ defmodule Server.EventPlanning.Infrastructure do
   @moduledoc """
   The Event Planning context's infrastructure layer: the repository over
   Postgres, the generation of new IDs, the mapping of its domain events
-  to the outbox, the scheduler's job that marks the events that ended
-  as took place (`TookPlaceScheduler`), and the policy that archives an
-  event once it took place (`ArchiveWhenTookPlace`), a durable consumer of
-  the outbox. It may use the domain and application layers and the
+  to the outbox, and the scheduler's jobs: the one that marks the events
+  that ended as took place (`TookPlaceScheduler`), and the one that
+  archives the events that took place once their archiving delay has
+  passed (`ArchivingScheduler`). It may use the domain and application layers and the
   context's deps; see `Server.Layer`.
   """
 

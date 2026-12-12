@@ -19,13 +19,11 @@ defmodule Server.DomainEvents.StreamCrashes do
   parks the stream message (`Server.DomainEvents.ParkedStreamMessages`),
   saves the consumer's checkpoint at its position, so it resumes after it,
   and deletes the crash record, in one transaction; the error log and the
-  telemetry event come once it has committed. A consumer that runs in the
-  server (`server:...`) saves forward only
-  (`ConsumerPositions.advance/2`), keeping a later checkpoint another
-  server saved; an API client's checkpoint is replaced
-  (`ConsumerPositions.save/2`). The locks are taken in the one order every
-  write of a consumer's checkpoint, crash record and parked records takes
-  them (see `transact_record/4`), the server's consumers' included.
+  telemetry event come once it has committed. The consumer's checkpoint
+  is replaced (`ConsumerPositions.save/2`), as its stream saves it. The
+  locks are taken in the one order every write of a consumer's
+  checkpoint, crash record and parked records takes them (see
+  `transact_record/4`).
   """
 
   import Ecto.Query
@@ -54,8 +52,7 @@ defmodule Server.DomainEvents.StreamCrashes do
   `error`. The crash that reaches `:park_after_crashes` in a row at one
   position parks the stream message there
   (`Server.DomainEvents.ParkedStreamMessages`), saves the consumer's
-  checkpoint at it (forward only for a consumer that runs in the server,
-  see the moduledoc), so the consumer resumes after it, and removes the
+  checkpoint at it, so the consumer resumes after it, and removes the
   crash record, all in one transaction.
   """
   @spec report(String.t(), Position.t(), String.t()) :: {:ok, report()}
@@ -104,24 +101,13 @@ defmodule Server.DomainEvents.StreamCrashes do
 
     if crashes >= park_after_crashes() do
       {parked, notices} = ParkedStreamMessages.park(consumer, position, error, crashes)
-      :ok = save_checkpoint(consumer, position)
+      :ok = ConsumerPositions.save(consumer, position)
       _deleted = Repo.delete_all(from crash in StreamCrashRow, where: crash.consumer == ^consumer)
       {:parked, parked, notices}
     else
       {:counted, crashes}
     end
   end
-
-  # A consumer that runs in the server (its name has the "server:" prefix,
-  # which no API client's has) saves forward only, as it does after each
-  # domain event: two servers side by side during a rolling deploy both
-  # run it, and the one that parks a domain event behind the checkpoint
-  # the other saved further along must not move it back. An API client's
-  # checkpoint is replaced, as the bot's stream saves it.
-  defp save_checkpoint("server:" <> _name = consumer, position),
-    do: ConsumerPositions.advance(consumer, position)
-
-  defp save_checkpoint(client, position), do: ConsumerPositions.save(client, position)
 
   defp park_after_crashes do
     :janus_server

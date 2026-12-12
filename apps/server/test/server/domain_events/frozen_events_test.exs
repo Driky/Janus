@@ -470,7 +470,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       {:ok, :held} = FrozenEvents.hold(consumer, next, gathering_id)
       1 = FrozenEvents.retry_due(frozen.next_retry_at)
       :ok = ParkedStreamMessages.report_replay(consumer, failed, 1, :handled)
-      :ok = ConsumerPositions.advance(consumer, between)
+      :ok = ConsumerPositions.save(consumer, between)
       expected = {next, FrozenEvents.resume(), 0}
 
       1 = FrozenEvents.retry_due(DateTime.utc_now())

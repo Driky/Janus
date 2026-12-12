@@ -656,10 +656,8 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @doc """
   Gives back the replays of `consumer` at the positions of `unsent`, which
   it claimed at `claimed_at` and could not hand on: the bot's stream when
-  its client went before it wrote them, a consumer that runs in the server
-  (`Server.DomainEvents.Consumer`) when it stopped before handing them to
-  its handler. They turn unsent again, so the consumer's next read (its
-  next stream, or its next catch-up) hands them on. A record asked for
+  its client went before it wrote them. They turn unsent again, so the
+  consumer's next stream hands them on. A record asked for
   again since, or no longer replaying, is left as it is. Logged at info,
   with the positions given back.
   """

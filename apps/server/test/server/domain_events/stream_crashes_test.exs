@@ -71,21 +71,6 @@ defmodule Server.DomainEvents.StreamCrashesTest do
               parked} == {expected_report, {:ok, position}, nil, expected_parked}
     end
 
-    # Two servers side by side during a rolling deploy both run a consumer
-    # that runs in the server: the one that parks a domain event behind
-    # the checkpoint the other saved further along must not move it back.
-    test "keeps a later checkpoint of a consumer that runs in the server" do
-      consumer = "server:" <> unique_consumer()
-      position = record_stream_message!()
-      later = %Position{position | sequence: position.sequence + 1}
-      error = "** (RuntimeError) the stream could not get past it"
-      :ok = ConsumerPositions.advance(consumer, later)
-
-      for _crash <- 1..3, do: StreamCrashes.report(consumer, position, error)
-
-      assert ConsumerPositions.fetch(consumer) == {:ok, later}
-    end
-
     # The bot's stream resumes after the stream message it parks, wherever
     # its checkpoint was, as its saves do (`ConsumerPositions.save/2`).
     test "saves an API client's checkpoint at the stream message it parks, behind a later one" do
@@ -155,35 +140,27 @@ defmodule Server.DomainEvents.StreamCrashesTest do
   end
 
   describe "report/3, once it parks, with a checkpoint saved at once" do
-    # A server parking a domain event while the other saves the checkpoint
-    # at or past it, having handled it, writes the same checkpoint and
-    # crash record, as does a client's stream saving its checkpoint while
-    # its crash is counted. Every one of these writes takes the consumer's
-    # advisory lock first, then the checkpoint, then the crash record, the
-    # one order every write touching a frozen Event takes too, so none
-    # waits on another in a circle.
-    for {label, consumer_prefix, save} <- [
-          {"a consumer that runs in the server, saving forward only", "server:", :advance},
-          {"an API client's stream, replacing its checkpoint", "", :save}
-        ] do
-      test "takes the consumer's lock, then the checkpoint, then the crash record, as a checkpoint's save does, for #{label}" do
-        consumer = unquote(consumer_prefix) <> unique_consumer()
-        position = record_stream_message!()
-        error = "** (RuntimeError) the stream could not get past it"
-        expected_order = ["pg_advisory_xact_lock", "consumer_positions", "stream_crashes"]
-        {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
-        {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
+    # A client's stream saving its checkpoint while its crash is counted
+    # writes the same checkpoint and crash record. Every one of these
+    # writes takes the consumer's advisory lock first, then the
+    # checkpoint, then the crash record, the one order every write
+    # touching a frozen Event takes too, so none waits on another in a
+    # circle.
+    test "takes the consumer's lock, then the checkpoint, then the crash record, as a checkpoint's save does" do
+      consumer = unique_consumer()
+      position = record_stream_message!()
+      error = "** (RuntimeError) the stream could not get past it"
+      expected_order = ["pg_advisory_xact_lock", "consumer_positions", "stream_crashes"]
+      {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
+      {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
 
-        parking_order =
-          tables_written(fn -> StreamCrashes.report(consumer, position, error) end)
+      parking_order =
+        tables_written(fn -> StreamCrashes.report(consumer, position, error) end)
 
-        saving_order =
-          tables_written(fn ->
-            apply(ConsumerPositions, unquote(save), [consumer, position])
-          end)
+      saving_order =
+        tables_written(fn -> ConsumerPositions.save(consumer, position) end)
 
-        assert {parking_order, saving_order} == {expected_order, expected_order}
-      end
+      assert {parking_order, saving_order} == {expected_order, expected_order}
     end
   end
 

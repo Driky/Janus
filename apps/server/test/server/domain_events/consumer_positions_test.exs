@@ -41,65 +41,6 @@ defmodule Server.DomainEvents.ConsumerPositionsTest do
     end
   end
 
-  describe "advance/2" do
-    # Two servers side by side during a rolling deploy run the same
-    # consumer: the one that lags behind must not move the checkpoint
-    # back, before a row the other one parked.
-    test "keeps a later checkpoint when given an earlier position" do
-      consumer = unique_consumer()
-      later = %Position{transaction_id: 742, sequence: 18}
-      earlier = %Position{transaction_id: 742, sequence: 17}
-      :ok = ConsumerPositions.save(consumer, later)
-
-      :ok = ConsumerPositions.advance(consumer, earlier)
-
-      assert ConsumerPositions.fetch(consumer) == {:ok, later}
-    end
-
-    # The row-value comparison orders by transaction ID first: a later
-    # transaction comes after, whatever its sequence.
-    for {label, saved} <- [
-          {"later in the same transaction", {742, 19}},
-          {"in a later transaction with a lower sequence", {743, 1}}
-        ] do
-      test "moves the checkpoint forward to a position #{label}" do
-        stored = %Position{transaction_id: 742, sequence: 18}
-        consumer = unique_consumer()
-        {transaction_id, sequence} = unquote(saved)
-        later = %Position{transaction_id: transaction_id, sequence: sequence}
-        :ok = ConsumerPositions.save(consumer, stored)
-
-        :ok = ConsumerPositions.advance(consumer, later)
-
-        assert ConsumerPositions.fetch(consumer) == {:ok, later}
-      end
-    end
-
-    test "saves a checkpoint for a consumer that has none" do
-      consumer = unique_consumer()
-      position = %Position{transaction_id: 742, sequence: 18}
-
-      :ok = ConsumerPositions.advance(consumer, position)
-
-      assert ConsumerPositions.fetch(consumer) == {:ok, position}
-    end
-
-    # The consumer got past the domain event it crashed on, so a later
-    # crash there no longer counts as one more in a row.
-    test "removes the consumer's crash record when it moves the checkpoint past it" do
-      consumer = unique_consumer()
-      stored = %Position{transaction_id: 742, sequence: 17}
-      crash_position = %Position{transaction_id: 742, sequence: 18}
-      later = %Position{transaction_id: 742, sequence: 19}
-      :ok = ConsumerPositions.save(consumer, stored)
-      {:ok, %{crashes: 1}} = StreamCrashes.report(consumer, crash_position, @crash_error)
-
-      :ok = ConsumerPositions.advance(consumer, later)
-
-      assert Repo.get(StreamCrashRow, consumer) == nil
-    end
-  end
-
   describe "save/2, with a crash record" do
     # The stream got past the stream message it crashed on, so a later
     # crash there no longer counts as one more in a row.

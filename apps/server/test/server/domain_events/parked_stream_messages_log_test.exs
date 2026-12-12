@@ -112,9 +112,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
   describe "give_back_replays/3, in the log" do
     setup :log_at_info
 
-    # Words that fit both kinds of consumer: the bot's stream gives them
-    # back once its client went, a consumer that runs in the server once
-    # it stopped before handing them on.
+    # The bot's stream gives them back once its client went.
     test "logs at info which claimed replays go back unsent, to be handed on again" do
       consumer = unique_consumer()
       position = park!(consumer)
