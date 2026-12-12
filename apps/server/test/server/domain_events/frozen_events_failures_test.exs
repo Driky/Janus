@@ -312,6 +312,35 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
 
       assert log =~ expected_line
     end
+
+    # The other way round: a retry failing after the alert failed the same
+    # way is news of its own.
+    test "logs a retry's failure in full while the same failure of the alert is throttled" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      alert_failed_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
+      retry_failed_at = DateTime.add(alert_failed_at, 5, :second)
+
+      expected_line =
+        "[error] the retry of the frozen record #{frozen.id} of Event #{gathering_id} for " <>
+          "consumer #{consumer} failed;"
+
+      {1, _rows} =
+        Repo.update_all(from(row in FrozenEventRow, where: row.id == ^frozen.id),
+          set: [next_retry_at: retry_failed_at]
+        )
+
+      :ok = fail_write!(frozen, "raise_exception", "true")
+
+      {_requested, throttle} =
+        FrozenEvents.retry_due(alert_failed_at, FailureLogThrottle.new(), [])
+
+      log = capture_log(fn -> FrozenEvents.retry_due(retry_failed_at, throttle, []) end)
+
+      assert FailureLogThrottle.failing(throttle) == [{frozen.id, :alert}]
+      assert log =~ expected_line
+    end
   end
 
   describe "retry_due/2, warning of a retry" do
