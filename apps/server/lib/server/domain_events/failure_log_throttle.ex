@@ -63,11 +63,13 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   @typep identity :: {module(), String.t()}
 
   # A failure logged in full for a key, by its identity: when it was
-  # logged in full, when its last line (full or short) was, and how many
-  # times it failed after its full log.
+  # logged in full, when its last line (full or short) was, when it last
+  # failed (logged or not), and how many times it failed after its full
+  # log.
   @typep entry :: %{
            logged_in_full_at: DateTime.t(),
            last_logged_at: DateTime.t(),
+           last_failed_at: DateTime.t(),
            failures_since: non_neg_integer()
          }
 
@@ -138,29 +140,33 @@ defmodule Server.DomainEvents.FailureLogThrottle do
           repeated(entry, now, interval)
 
         _new_failure ->
-          {:full, %{logged_in_full_at: now, last_logged_at: now, failures_since: 0}}
+          {:full,
+           %{logged_in_full_at: now, last_logged_at: now, last_failed_at: now, failures_since: 0}}
       end
 
     {verdict, %{throttle | entries: Map.put(entries, key, Map.put(logged, identity, entry))}}
   end
 
   # Another error than the one failing now is forgotten once its last
-  # line is an interval old or more, so a key holds at most the errors
-  # logged within one interval.
-  defp forgotten?(entry, now, interval), do: interval_past?(entry, now, interval)
+  # failure is an interval old or more, so a key holds at most the errors
+  # that failed within one interval. One that failed since, though quiet,
+  # is kept: two errors alternating at every run are never forgotten. A
+  # now before its last failure (the wall clock stepped back) keeps it.
+  defp forgotten?(entry, now, interval), do: interval_past?(entry.last_failed_at, now, interval)
 
-  # At or after the interval past the last line, the bound inclusive.
-  defp interval_past?(entry, now, interval),
-    do: DateTime.compare(now, DateTime.add(entry.last_logged_at, interval, :millisecond)) != :lt
+  # At or after the interval past since, the bound inclusive.
+  defp interval_past?(since, now, interval),
+    do: DateTime.compare(now, DateTime.add(since, interval, :millisecond)) != :lt
 
   # A short line is due at the interval past the last line, the bound
   # inclusive, or at a now before the last line: the wall clock stepped
   # back, and waiting for the interval would hold the line back for the
   # step on top of it.
   defp repeated(entry, now, interval) do
-    entry = %{entry | failures_since: entry.failures_since + 1}
+    entry = %{entry | last_failed_at: now, failures_since: entry.failures_since + 1}
 
-    if DateTime.before?(now, entry.last_logged_at) or interval_past?(entry, now, interval) do
+    if DateTime.before?(now, entry.last_logged_at) or
+         interval_past?(entry.last_logged_at, now, interval) do
       {{:repeated, entry.logged_in_full_at, entry.failures_since}, %{entry | last_logged_at: now}}
     else
       {:quiet, entry}
