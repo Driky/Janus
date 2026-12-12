@@ -1377,6 +1377,34 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert {alerted_before, Repo.get!(FrozenEventRow, frozen.id).alerted_at,
               length(alerts(telemetry_ref, consumer))} == {nil, alert_at, 1}
     end
+
+    # The telemetry event to alert on, with how long the freeze has been a
+    # critical failure, and the head a Janus admin replays or dismisses.
+    test "emits the alert telemetry event with the retries and how long the freeze has been a critical failure, naming the head" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      alert_after = 600_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+
+      _requested = FrozenEvents.retry_due(alert_at)
+
+      expected_metadata = %{
+        consumer: consumer,
+        event_id: gathering_id,
+        position: Position.to_string(head),
+        type: "RosterChanged",
+        envelope_id: Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).envelope_id
+      }
+
+      assert alerts(telemetry_ref, consumer) == [
+               {%{count: 1, retries: 1, critical_failure_duration: alert_after},
+                expected_metadata}
+             ]
+    end
   end
 
   describe "retry_due/2, alerting the Janus admin, in the log" do
