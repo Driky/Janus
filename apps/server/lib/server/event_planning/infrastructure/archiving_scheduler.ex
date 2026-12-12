@@ -5,6 +5,8 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
   `Server.EventPlanning.Application.ArchiveDueEvents`.
   """
 
+  require Logger
+
   alias Server.EventPlanning.Application.ArchiveDueEvents
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
@@ -23,16 +25,25 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
   @spec archive(keyword()) :: ArchiveDueEvents.outcome()
   def archive(options) do
     events = Keyword.get(options, :events, EctoEventRepository)
+    now = Keyword.fetch!(options, :now)
 
     outcome =
       ArchiveDueEvents.run(
         events,
-        Keyword.fetch!(options, :now),
+        now,
         Keyword.fetch!(options, :archive_after),
         Keyword.fetch!(options, :batch_size)
       )
 
+    report_archived(outcome.archived, now)
     :telemetry.execute(@archived_event, %{count: outcome.archived}, %{})
     outcome
+  end
+
+  defp report_archived(archived, now) do
+    Logger.info(
+      "archived #{archived} events that took place, their archiving delay having passed at " <>
+        DateTime.to_iso8601(now)
+    )
   end
 end
