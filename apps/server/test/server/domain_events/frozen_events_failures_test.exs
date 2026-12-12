@@ -260,7 +260,7 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
       {_requested, throttle_after} = FrozenEvents.retry_due(next_run_at, throttle, [])
 
-      assert FailureLogThrottle.failing(throttle) == [frozen.id]
+      assert FailureLogThrottle.failing(throttle) == [{frozen.id, :retry}]
       assert FailureLogThrottle.failing(throttle_after) == []
     end
 
@@ -287,7 +287,7 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       :ok = fail_write!(frozen, "raise_exception", @retry_writes)
       {_requested, throttle_after} = FrozenEvents.retry_due(next_run_at, throttle, [])
 
-      assert FailureLogThrottle.failing(throttle) == [frozen.id]
+      assert FailureLogThrottle.failing(throttle) == [{frozen.id, :retry}]
       assert FailureLogThrottle.failing(throttle_after) == []
     end
 
