@@ -17,6 +17,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
+  alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.Domain.EventId
@@ -741,6 +742,103 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       )
 
     assert {tally, recorded} == {expected_results, 1}
+  end
+
+  # Organizers rescheduling while participants click Going, the bot and
+  # the web app at once: every reschedule stores, each EventRescheduled
+  # replaces the date the one before it left, and names exactly those
+  # Going when it committed, whom it turns back to Interested, so the
+  # outbox, replayed in order, ends in the stored roster.
+  test "reschedules racing each other and confirmations of attendance name exactly those Going, each from the date the last one left" do
+    participants = for n <- 1..6, do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4b0#{n}"
+    dates = ["2999-07-03T19:30", "2999-07-10T19:30", "2999-07-17T19:30"]
+    event_id = publish_draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+
+    for person_id <- participants do
+      {:ok, _interested} =
+        DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, %{
+          event_id: event_id,
+          acting_person_id: person_id
+        })
+    end
+
+    reschedules =
+      for starts_at_local <- dates ++ dates do
+        fn ->
+          RescheduleEvent.run(
+            EctoEventRepository,
+            EctoParticipationRepository,
+            %{
+              event_id: event_id,
+              acting_person_id: @organizer_id,
+              schedule: %{
+                starts_at_local: starts_at_local,
+                time_zone: "Etc/UTC",
+                duration_minutes: 90
+              }
+            },
+            DateTime.utc_now()
+          )
+        end
+      end
+
+    confirmations =
+      for person_id <- participants do
+        fn ->
+          ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
+            event_id: event_id,
+            acting_person_id: person_id
+          })
+        end
+      end
+
+    results =
+      (reschedules ++ confirmations)
+      |> Enum.shuffle()
+      |> Enum.map(&Task.async/1)
+      |> Task.await_many()
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type in ["AttendanceConfirmed", "EventRescheduled"] and
+              fragment("?->>'event_id'", row.payload) == ^event_id,
+          # The order the event changed in: a transaction's ID is taken
+          # at its first write, which may come before it waits for the
+          # row's lock, so it does not follow the order they committed.
+          order_by: row.event_version,
+          select: {row.type, row.payload}
+      )
+
+    # The original date, as stored in UTC: 18:00 in Paris is 16:00 UTC.
+    original_start = "2999-06-12T16:00:00Z"
+
+    {replayed_going, _last_start, chain_breaks} =
+      Enum.reduce(recorded, {MapSet.new(), original_start, []}, fn
+        {"AttendanceConfirmed", %{"person_id" => person_id}}, {going, start, breaks} ->
+          {MapSet.put(going, person_id), start, breaks}
+
+        {"EventRescheduled", payload}, {going, start, breaks} ->
+          breaks =
+            if payload["previous_schedule"]["starts_at"] == start and
+                 MapSet.new(payload["going_cleared_person_ids"]) == going,
+               do: breaks,
+               else: [payload | breaks]
+
+          {MapSet.new(), payload["schedule"]["starts_at"], breaks}
+      end)
+
+    stored_going =
+      for participation <- EctoParticipationRepository.roster(EventId.new!(event_id)),
+          participation.status == :going,
+          into: MapSet.new(),
+          do: participation.person_id.value
+
+    failures = for {:error, reason} <- results, do: reason
+
+    assert {failures, chain_breaks, replayed_going} == {[], [], stored_going}
   end
 
   # Two servers side by side, as a rolling deploy runs the old and the
