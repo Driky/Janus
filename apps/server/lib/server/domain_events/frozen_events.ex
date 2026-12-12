@@ -140,8 +140,9 @@ defmodule Server.DomainEvents.FrozenEvents do
     version awaited (`require_ready_head/2`), which they may dismiss.
 
   Every write that touches a frozen Event (freeze, hold, outcome, retry,
-  retry now, dismissal, replay, parking a crash) takes its locks in one
-  order: the frozen record first, then the consumer's checkpoint, then
+  retry now, alert, dismissal, replay, parking a crash) takes its locks
+  in one order (the alert takes the frozen record's alone): the frozen
+  record first, then the consumer's checkpoint, then
   its crash record, then the parked record. A freeze and a hold save the checkpoint
   before they park; a crash report
   (`Server.DomainEvents.StreamCrashes`) locks the frozen record of a held
