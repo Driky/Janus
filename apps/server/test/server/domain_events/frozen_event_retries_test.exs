@@ -114,6 +114,27 @@ defmodule Server.DomainEvents.FrozenEventRetriesTest do
       assert log =~ "the retry job of the frozen Events failed"
       assert occurrences(log, full_line <> "consumer #{consumer} failed;") == 1
     end
+
+    # The throttle lives in the process alone: once the supervisor
+    # restarts it, or the server restarts, the next failure is logged in
+    # full once more.
+    test "logs the failure in full again from a new retry job process" do
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = make_due!(frozen)
+      :ok = fail_retries!(frozen)
+      full_line = "the retry of the frozen record #{frozen.id} of Event #{gathering_id} for "
+
+      log =
+        capture_log(fn ->
+          :ok = run!(start_supervised!({FrozenEventRetries, interval: @never}))
+          :ok = stop_supervised!(FrozenEventRetries)
+          :ok = run!(start_supervised!({FrozenEventRetries, interval: @never}))
+        end)
+
+      assert occurrences(log, full_line <> "consumer #{consumer} failed;") == 2
+    end
   end
 
   # Runs the retry job once, and waits for the run to end.
