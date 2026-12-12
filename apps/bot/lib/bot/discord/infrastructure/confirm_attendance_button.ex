@@ -46,6 +46,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.CurrentSchedule
   alias Bot.Discord.Infrastructure.DiscordCall
 
   require Logger
@@ -60,30 +61,15 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
       :ok ->
         edit_reply(interaction, AttendanceReply.going(), :done)
 
-      {:error, :not_found} ->
-        edit_reply(interaction, AttendanceReply.no_longer_available(), {:refused, :not_found})
-
-      {:error, :not_published} ->
-        edit_reply(interaction, AttendanceReply.not_published(), {:refused, :not_published})
-
-      {:error, :no_longer_open} ->
-        edit_reply(interaction, AttendanceReply.no_longer_open(), {:refused, :no_longer_open})
-
-      {:error, :not_scheduled} ->
-        edit_reply(interaction, AttendanceReply.not_scheduled(), {:refused, :not_scheduled})
-
-      {:error, :not_on_roster} ->
-        edit_reply(interaction, AttendanceReply.not_on_roster(), {:refused, :not_on_roster})
-
+      # The Going was drawn for a date the event no longer has: the reply
+      # gives the date it has now.
       {:error, :date_changed} ->
-        schedule = current_schedule(interaction, ButtonId.event_id(button_id), person)
+        event_id = ButtonId.event_id(button_id)
+        schedule = CurrentSchedule.read(interaction.id, event_id, person.person_id, "a Going")
         edit_reply(interaction, AttendanceReply.date_changed(schedule), {:refused, :date_changed})
 
-      {:error, :rejected} ->
-        edit_reply(interaction, AttendanceReply.not_recorded(), {:refused, :rejected})
-
-      {:error, reason} when reason in [:unavailable, :crashed] ->
-        edit_reply(interaction, AttendanceReply.not_confirmed(), {:refused, reason})
+      {:error, reason} ->
+        edit_reply(interaction, refusal_reply(reason), {:refused, reason})
     end
   end
 
@@ -95,6 +81,16 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
 
   def handle(interaction, _button_id, :error),
     do: edit_reply(interaction, AttendanceReply.not_confirmed(), {:refused, :crashed})
+
+  defp refusal_reply(:not_found), do: AttendanceReply.no_longer_available()
+  defp refusal_reply(:not_published), do: AttendanceReply.not_published()
+  defp refusal_reply(:no_longer_open), do: AttendanceReply.no_longer_open()
+  defp refusal_reply(:not_scheduled), do: AttendanceReply.not_scheduled()
+  defp refusal_reply(:not_on_roster), do: AttendanceReply.not_on_roster()
+  defp refusal_reply(:rejected), do: AttendanceReply.not_recorded()
+
+  defp refusal_reply(reason) when reason in [:unavailable, :crashed],
+    do: AttendanceReply.not_confirmed()
 
   # A crash of the confirmation still gets the member an answer, and is
   # logged without the arguments its stack frames carry.
@@ -113,27 +109,6 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
       )
 
       {:error, :crashed}
-  end
-
-  # The date the event has now, read as the Person may see it, for the
-  # reply to a Going drawn for another date; nil when the read fails, the
-  # server client having logged why, or crashes, logged here without its
-  # arguments: the reply then sends the member to where the date is shown.
-  defp current_schedule(interaction, event_id, person) do
-    case server().get_event(event_id, person.person_id) do
-      {:ok, event} -> event.schedule
-      {:error, _reason} -> nil
-    end
-  catch
-    kind, reason ->
-      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
-
-      Logger.error(
-        "Reading the event's date after a Going drawn for another date, from the button " <>
-          "interaction #{interaction.id}, crashed: #{crash}"
-      )
-
-      nil
   end
 
   defp edit_reply(interaction, content, answer) do
