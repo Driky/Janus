@@ -1,0 +1,56 @@
+defmodule Server.EventPlanning.Application.RescheduleEvent do
+  @moduledoc """
+  Reschedules a scheduled event, for one of its organizers, moving its
+  date to the schedule they state (see
+  `Server.EventPlanning.Application.StatedSchedule`), and turns every
+  participant Going back to Interested, since their confirmation was for
+  the old date. It records `EventRescheduled`, then `RosterChanged` when
+  anyone was Going, in the same transaction.
+  """
+
+  alias Server.EventPlanning.Application.StatedSchedule
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
+
+  @typedoc "The event, the acting Person and the schedule they state."
+  @type input :: %{
+          event_id: String.t(),
+          acting_person_id: String.t(),
+          schedule: StatedSchedule.t()
+        }
+
+  @typedoc "Why a reschedule was refused."
+  @type error ::
+          :not_an_organizer
+          | :not_published
+          | :not_scheduled
+          | :already_took_place
+          | :already_cancelled
+          | {:invalid, field_path :: [atom(), ...], message :: String.t()}
+
+  @doc """
+  Runs the use case with `events`, an implementation of
+  `Server.EventPlanning.Domain.EventRepository`, and `participations`,
+  one of `Server.EventPlanning.Domain.ParticipationRepository`, at `now`,
+  the current instant.
+  """
+  @spec run(module(), module(), input(), DateTime.t()) :: {:ok, Event.t()} | {:error, error()}
+  def run(events, participations, input, now) do
+    acting_person_id = PersonId.new!(input.acting_person_id)
+
+    with {:ok, schedule} <- StatedSchedule.parse(input.schedule, now),
+         {:ok, event} <- events.fetch(EventId.new!(input.event_id)) do
+      going = going(participations, event)
+
+      with {:ok, rescheduled, recorded} <-
+             Event.reschedule(event, schedule, acting_person_id, going),
+           do: events.reschedule(rescheduled, event.schedule, going, recorded)
+    end
+  end
+
+  # The PersonIds of the participants Going, in the order they joined the
+  # roster.
+  defp going(participations, event),
+    do: for(%{status: :going} = going <- participations.roster(event.id), do: going.person_id)
+end
