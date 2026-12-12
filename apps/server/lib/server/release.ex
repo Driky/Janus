@@ -30,6 +30,7 @@ defmodule Server.Release do
 
   alias Server.DomainEvents.{
     ConsumerPositions,
+    FrozenEventRow,
     FrozenEvents,
     ParkedStreamMessageRow,
     ParkedStreamMessages,
@@ -246,12 +247,13 @@ defmodule Server.Release do
     listed
   end
 
-  defp frozen_line(%{frozen: frozen, head: head, held: held}) do
+  defp frozen_line(%{frozen: frozen, head: head, held: held} = listed) do
     "- #{frozen.consumer} Event #{frozen.event_id}: frozen since " <>
       "#{DateTime.to_iso8601(frozen.frozen_at)}, cause #{frozen.cause}, holds back #{held} " <>
       "stream messages; " <>
-      "#{head_text(head)}; #{frozen.retries} retries, #{next_retry(frozen.next_retry_at)}, " <>
-      "#{alerted(frozen.alerted_at)}; error: #{error_preview(frozen.last_error || head_error(head))}"
+      "#{head_text(head)}; #{frozen.retries} retries, #{next_retry(frozen.next_retry_at)}; " <>
+      "#{alert_text(frozen, listed.alert_due_at)}; " <>
+      "error: #{error_preview(frozen.last_error || head_error(head))}"
   end
 
   defp head_text(nil), do: "no head"
@@ -271,8 +273,18 @@ defmodule Server.Release do
   defp next_retry(nil), do: "no retry due while its replay has no outcome"
   defp next_retry(at), do: "next retry at #{DateTime.to_iso8601(at)}"
 
-  defp alerted(nil), do: "not alerted"
-  defp alerted(at), do: "alerted at #{DateTime.to_iso8601(at)}"
+  # An Event frozen for order has no critical failure, and no alert, until
+  # a replay of it fails.
+  defp alert_text(%FrozenEventRow{critical_failure_at: nil}, _alert_due_at),
+    do: "no critical failure, so no alert"
+
+  defp alert_text(%FrozenEventRow{} = frozen, alert_due_at) do
+    "critical failure since #{DateTime.to_iso8601(frozen.critical_failure_at)}, " <>
+      alerted(frozen.alerted_at, alert_due_at)
+  end
+
+  defp alerted(nil, alert_due_at), do: "alert due at #{DateTime.to_iso8601(alert_due_at)}"
+  defp alerted(at, _alert_due_at), do: "alerted at #{DateTime.to_iso8601(at)}"
 
   # Asked again while the replay sent before has no outcome: the consumer
   # may still be handling it.

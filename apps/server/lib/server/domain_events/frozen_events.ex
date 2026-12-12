@@ -457,13 +457,17 @@ defmodule Server.DomainEvents.FrozenEvents do
   @typedoc """
   A frozen Event as the listing gives it: its record, its head (nil only
   for a frozen Event whose held stream messages were all closed outside the
-  resume, which the resume never leaves) and how many stream messages it
-  holds back, open or replaying.
+  resume, which the resume never leaves), how many stream messages it
+  holds back, open or replaying, and when the retry job alerts the Janus
+  admin of it: `:alert_after` past the instant its freeze became a
+  critical failure, nil for an Event frozen for order, out of the alert.
+  The record's `alerted_at` says whether it did already.
   """
   @type listed :: %{
           frozen: FrozenEventRow.t(),
           head: ParkedStreamMessageRow.t() | nil,
-          held: non_neg_integer()
+          held: non_neg_integer(),
+          alert_due_at: DateTime.t() | nil
         }
 
   @doc """
@@ -488,12 +492,23 @@ defmodule Server.DomainEvents.FrozenEvents do
       end
 
     listed =
-      for frozen <- Repo.all(query),
-          do: %{frozen: frozen, head: head(frozen.id), held: held_count(frozen.id)}
+      for frozen <- Repo.all(query) do
+        %{
+          frozen: frozen,
+          head: head(frozen.id),
+          held: held_count(frozen.id),
+          alert_due_at: alert_due_at(frozen)
+        }
+      end
 
     Logger.info("listed #{length(listed)} frozen Events #{whose}")
     listed
   end
+
+  defp alert_due_at(%FrozenEventRow{critical_failure_at: nil}), do: nil
+
+  defp alert_due_at(%FrozenEventRow{critical_failure_at: critical_failure_at}),
+    do: DateTime.add(critical_failure_at, setting(:alert_after), :millisecond)
 
   defp held_count(frozen_id) do
     Repo.aggregate(
