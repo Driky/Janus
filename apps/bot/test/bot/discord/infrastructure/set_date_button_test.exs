@@ -165,6 +165,28 @@ defmodule Bot.Discord.Infrastructure.SetDateButtonTest do
     end
   end
 
+  # The warning of a crashed read names the form it opened without what
+  # it read, Reschedule's or Set date's, never a member.
+  for {action, form_title} <- [{"set_date", "Set date"}, {"reschedule", "Reschedule"}] do
+    test "warns that the #{form_title} form opened without the event when reading it crashed" do
+      interaction = button_interaction("#{unquote(action)}:#{@event_id}")
+
+      expected_line =
+        "Opened the #{unquote(form_title)} form of interaction #{interaction.id} without " <>
+          "the event: reading it crashed"
+
+      stub(Bot.ServerMock, :get_event_briefly, fn @event_id -> read_event(:crashes) end)
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response ->
+        {:ok}
+      end)
+
+      {_ended, log} = with_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert log =~ expected_line
+    end
+  end
+
   # A read that never answers, until the button gives it up.
   defp hang do
     receive do
