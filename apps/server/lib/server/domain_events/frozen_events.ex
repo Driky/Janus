@@ -123,7 +123,16 @@ defmodule Server.DomainEvents.FrozenEvents do
     been a critical failure, its head, the held stream message whose
     replay failed when one did, the last error and the commands, and
     `[:server, :domain_events, :frozen_event, :alert]`, the telemetry
-    event to alert on. Two server nodes running the job at once alert
+    event to alert on. No column records when a replay failed, so the
+    held stream message named as the one whose replay failed is, of the
+    Event's open or replaying held stream messages with a
+    `last_replay_error`, the one whose record changed last
+    (`updated_at`). That names the wrong one only when two of them carry
+    a failed replay's error and the one that failed first was written
+    since the other failed, for another reason: a crash parked at its
+    position, or a replay of it asked for, sent, or given back by a
+    stream that could not send it. The head and the last error stay
+    right. Two server nodes running the job at once alert
     once. An Event frozen for order only is out of the alert, and a
     resumed one is never alerted; frozen again, it has a new frozen
     record with its own alert. With the job's interval of 5 seconds, the
@@ -900,9 +909,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   # The frozen Event's open or replaying held stream message whose replay
   # failed last, or nil when no replay of them failed: a failed replay
   # keeps its error on its record, and of those the one whose record
-  # changed last is taken. Only the head is ever replayed, so that is the
-  # one that failed last; once a lagging overlapping bot held one below
-  # it, the new head has no failed replay yet.
+  # changed last is taken, since no column records when a replay failed.
+  # Only the head is ever replayed, so that is the one that failed last;
+  # once a lagging overlapping bot held one below it, the new head has no
+  # failed replay yet. The moduledoc says when updated_at misleads.
   defp failed_held(frozen_id) do
     Repo.one(
       from parked in ParkedStreamMessageRow,
