@@ -164,6 +164,26 @@ defmodule Bot.Discord.Infrastructure.RescheduleSubmissionTest do
              {true, false, {:refused, :crashed}}
   end
 
+  # The card stays as it was; the log says the member was not told why
+  # the date was not moved, naming the reschedule rather than a date set.
+  test "logs that it could not say the date was not moved, when the private message is refused" do
+    interaction = modal_submit_interaction(@custom_id, @typed)
+
+    expected_line =
+      "[error] Could not say that the date of the form submission 1300000000000000006 " <>
+        "was not moved: :unknown_webhook"
+
+    stub(Bot.ServerMock, :reschedule_event, fn _event_id, _request -> {:error, :unavailable} end)
+
+    stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message ->
+      {:error, :unknown_webhook}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert {log =~ expected_line, ended} == {true, {:answer_failed, {:refused, :unavailable}}}
+  end
+
   defp resolve(:crash), do: raise("resolving crashed")
   defp resolve(failure), do: failure
 
