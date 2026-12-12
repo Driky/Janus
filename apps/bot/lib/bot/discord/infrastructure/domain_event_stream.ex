@@ -363,6 +363,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   @typedoc """
   - `:base_url`: the server's base URL (`SERVER_BASE_URL`).
   - `:api_token`: the bot's API token (`SERVER_API_TOKEN`).
+  - `:server_call_timeout`: how long each of the stream's calls to the
+    server (its checkpoint, crash and replay reports, freezes and holds)
+    may take, in ms, which tests set to outlast a loaded machine; without
+    it, `ServerClient.stream_call_timeout/0`.
   - `:handlers`: the `DomainEventHandler` modules each domain event goes to.
   - `:task_supervisor`: the `Task.Supervisor` the handlers run under.
   - `:handler_timeout`: how long each handler may run per domain event, in ms.
@@ -399,6 +403,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   @type option ::
           {:base_url, String.t()}
           | {:api_token, String.t()}
+          | {:server_call_timeout, pos_integer()}
           | {:handlers, [module()]}
           | {:task_supervisor, Supervisor.supervisor()}
           | {:handler_timeout, pos_integer()}
@@ -423,6 +428,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defstruct [
     :base_url,
     :api_token,
+    :server_call_timeout,
     :consumer,
     :checkpoints,
     :checkpoint_retry,
@@ -462,6 +468,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     state = %__MODULE__{
       base_url: Keyword.fetch!(options, :base_url),
       api_token: Keyword.fetch!(options, :api_token),
+      server_call_timeout: Keyword.get(options, :server_call_timeout),
       consumer: Keyword.fetch!(options, :consumer),
       checkpoints: Keyword.fetch!(options, :checkpoints),
       checkpoint_retry: Keyword.fetch!(options, :checkpoint_retry),
@@ -1400,7 +1407,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   # What the checkpoint's calls need to reach the server.
-  defp connection(state), do: [base_url: state.base_url, api_token: state.api_token]
+  # The connection the stream's calls to the server take, with the time
+  # they may take when the stream was given one.
+  defp connection(%{server_call_timeout: nil} = state),
+    do: [base_url: state.base_url, api_token: state.api_token]
+
+  defp connection(state),
+    do: [base_url: state.base_url, api_token: state.api_token, timeout: state.server_call_timeout]
 
   # Req retries nothing on its own: this process owns reconnecting. No
   # receive timeout either, since the stream stays open for as long as the
