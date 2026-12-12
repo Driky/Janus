@@ -355,6 +355,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert versions(event_id) == expected_versions
   end
 
+  test "numbers the schedule a date set sets with the Event version of its EventScheduled" do
+    gauging_interest = gauging_interest!(Uniq.UUID.uuid7())
+    {:ok, scheduled, event_scheduled} = Event.set_date(gauging_interest, @set_schedule, @drafter)
+    expected_schedule_event_version = 3
+
+    {:ok, stored} = EctoEventRepository.set_date(scheduled, event_scheduled)
+
+    assert {stored.schedule_event_version, EctoEventRepository.fetch(scheduled.id)} ==
+             {expected_schedule_event_version, {:ok, stored}}
+  end
+
   # The new date and those it turns back to Interested commit together,
   # each participant keeping their place on the roster, and its domain
   # events take the Event versions after the last one.
