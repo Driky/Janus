@@ -21,9 +21,9 @@ defmodule Server.Repo.Migrations.AddScheduleEventVersionToEventPlanningEvents do
   #
   # The check holds what the writes guarantee: a version the event has
   # reached, on an event with a schedule. Reverting it drops the column,
-  # and with it which domain event set each date: a bot of this release
-  # then asks nobody, and refuses every button that carries a version, so
-  # the bot rolls back with it.
+  # and with it which domain event set each date, so the bot rolls back
+  # first (see the server README, Rolling back past the number of the
+  # date).
   def change do
     alter table(:events, prefix: "event_planning") do
       add :schedule_event_version, :bigint

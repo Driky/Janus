@@ -59,7 +59,7 @@ defmodule ServerWeb.Schemas.Event do
           minimum: 1,
           nullable: true,
           description:
-            "The Event version of the domain event that set the moment the event is scheduled for, the one people confirm Going for: the EventPublished of a fixed date, the EventScheduled of a date set (setDate), or the EventRescheduled of a reschedule that moved its start or its duration (rescheduleEvent); a change of time zone alone keeps it. Null while the event is not scheduled yet (a draft, or a call for interest whose date is tentative or missing), and for an event scheduled before the server kept it. A client tells a domain event that set the date apart from a later one that set the same date again by it."
+            "The Event version of the domain event that set the moment the event is scheduled for, the one people confirm Going for: the EventPublished of a fixed date, the EventScheduled of a date set (setDate), or the EventRescheduled of a reschedule that moved its start or its duration (rescheduleEvent); a change of time zone alone keeps it. Null while the event is not scheduled yet (a draft, or a call for interest whose date is tentative or missing), and for an event scheduled before the server kept it. A client tells a domain event that set the date apart from a later one that set the same date again by it: the bot asks to confirm only for the domain event it names, and the Going and Can't make it it draws for a scheduled event send it back (expected_schedule_event_version in confirmAttendance and declineParticipation), so a click on a button drawn for another date is refused as date_changed, nothing being recorded."
         },
         place: %Schema{
           type: :string,
