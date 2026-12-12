@@ -100,19 +100,32 @@ config :janus_server, Server.EventPlanning.Infrastructure.ArchivingScheduler,
 # moves past it, and a Janus admin lists, replays or dismisses it.
 config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 
-# The schedule of the retries of a frozen Event's head
-# (Server.DomainEvents.FrozenEvents), in milliseconds unless said
-# otherwise:
+# The schedule of the retries of a frozen Event's head, and the alert of
+# the Janus admin (Server.DomainEvents.FrozenEvents), in milliseconds.
+# The bound they keep: the Janus admin hears of a freeze after a critical
+# failure within 15 minutes, and no two retries are more than 15 minutes
+# apart. Each setting below, plus the retry job's interval (5 seconds),
+# must stay under 15 minutes for that; nothing checks it at boot.
 # - first_retry_delay: the first retry this long after the freeze; each
-#   failed retry doubles the delay to the next;
+#   failed retry doubles the delay to the next: 30 s, then 1, 2, 4 and 8
+#   minutes, then max_retry_delay;
 # - max_retry_delay: the longest delay between two retries, which go on
 #   without a limit on their count for as long as the Event stays frozen;
+#   10 minutes, so a gap is at most 10 minutes and 5 seconds;
+# - alert_after: how long a freeze has been a critical failure when the
+#   retry job alerts the Janus admin, once per frozen Event, whatever the
+#   retries did: 10 minutes, so the alert lands within 10 minutes and 5
+#   seconds; the 5 minutes left to the bound absorb a run delayed by the
+#   database away for a moment and the latency of the log or metrics
+#   pipeline, and a failure that passes within minutes (the retries at
+#   30 s, 1, 2 and 4 minutes, the fifth 7.5 minutes in) alerts nobody;
 # - stuck_replay_timeout: how long a head's replay sent may go without an
 #   outcome (the consumer stopped while it handled it) before the retry job
-#   asks for it again.
+#   asks for it again; 10 minutes, also a gap under the bound.
 config :janus_server, Server.DomainEvents.FrozenEvents,
   first_retry_delay: :timer.seconds(30),
   max_retry_delay: :timer.minutes(10),
+  alert_after: :timer.minutes(10),
   stuck_replay_timeout: :timer.minutes(10)
 
 # The retry job of the frozen Events (Server.DomainEvents.FrozenEventRetries):
