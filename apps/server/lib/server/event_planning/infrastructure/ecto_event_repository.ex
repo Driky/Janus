@@ -279,7 +279,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # back, and the caller decides again from what is stored. The statement
   # returns the row it changed, so the event answered is the one stored,
   # its schedule numbered with the Event version of its EventRescheduled,
-  # the first domain event it records.
+  # the first domain event it records, when it moves the moment people
+  # confirm for: a change of time zone alone keeps the number it had.
   @impl true
   @spec reschedule(Event.t(), Schedule.t(), [PersonId.t()], [Participation.t()], [struct()]) ::
           {:ok, Event.t()} | {:error, :changed_since_read}
@@ -295,7 +296,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
                 record.duration_minutes == ^from.duration.minutes,
             select: record
           )
-          |> number_schedule(true)
+          |> number_schedule(not Schedule.same_moment?(from, event.schedule))
 
         case Repo.update_all(query,
                set: [updated_at: DateTime.utc_now()] ++ schedule_columns(event.schedule),
