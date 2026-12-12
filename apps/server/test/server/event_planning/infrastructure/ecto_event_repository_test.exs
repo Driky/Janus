@@ -245,6 +245,19 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert versions(event_id) == expected_versions
   end
 
+  # The date people confirm for is the one the EventPublished fixed: the
+  # bot's Going and Can't make it carry its Event version.
+  test "numbers the schedule of a published fixed date with the Event version of its EventPublished" do
+    event_id = Uniq.UUID.uuid7()
+    {published, event_published} = published!(event_id)
+    expected_schedule_event_version = 2
+
+    :ok = EctoEventRepository.publish(published, [event_published])
+
+    {:ok, stored} = EctoEventRepository.fetch(published.id)
+    assert stored.schedule_event_version == expected_schedule_event_version
+  end
+
   for {label, only_while_draft} <- [
         {"a cancel", false},
         {"a cancel given only while a draft", true}
