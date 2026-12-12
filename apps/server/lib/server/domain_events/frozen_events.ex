@@ -702,25 +702,27 @@ defmodule Server.DomainEvents.FrozenEvents do
     requested = Enum.count(retried, &requested?/1)
     if requested > 0, do: :ok = ParkedStreamMessages.wake_streams(options)
     Enum.each(retried, &warn_retried/1)
-    Enum.each(alert_due(now), &announce_alert/1)
+    :ok = alert_due(now)
     requested
   end
 
-  # The frozen Events whose freeze has been a critical failure for
-  # :alert_after at `now` and that were not alerted yet, each marked
+  # Alerts each frozen Event whose freeze has been a critical failure for
+  # :alert_after at `now` and that was not alerted yet: each is marked
   # alerted in a transaction of its own, with its frozen record locked as
-  # retry/3 locks it, and found due again once it is: so several server
+  # retry/3 locks it, and found due again once it is, so several server
   # nodes running the job at once alert once. Only the frozen record is
-  # locked, the first lock of the lock order.
+  # locked, the first lock of the lock order. Each alert is announced as
+  # soon as its own transaction commits: a later one that fails cannot
+  # lose it, and no later run finds it due again.
   defp alert_due(now) do
     alert_before = DateTime.add(now, -setting(:alert_after), :millisecond)
 
     due =
       Repo.all(from frozen in alerts_due(alert_before), order_by: frozen.id, select: frozen.id)
 
-    due
-    |> Enum.map(&alert(&1, alert_before, now))
-    |> Enum.reject(&is_nil/1)
+    Enum.each(due, fn frozen_id ->
+      frozen_id |> alert(alert_before, now) |> announce_alert()
+    end)
   end
 
   defp alert(frozen_id, alert_before, now) do
@@ -759,9 +761,13 @@ defmodule Server.DomainEvents.FrozenEvents do
           is_nil(frozen.alerted_at) and frozen.critical_failure_at <= ^alert_before
   end
 
+  # Another server node alerted it first, or it resumed meanwhile.
+  defp announce_alert(nil), do: :ok
+
   # After the commit, never inside the transaction: a rollback would leave
   # an alert about an Event the next run alerts again. It names the head,
   # the only held stream message a Janus admin replays or dismisses.
+
   defp announce_alert({frozen, head, failed}) do
     consumer = frozen.consumer
 
