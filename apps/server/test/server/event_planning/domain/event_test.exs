@@ -19,6 +19,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.Domain.PlaceSet
+  alias Server.EventPlanning.Domain.RosterChanged
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
@@ -601,6 +602,38 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
     assert {rescheduled.status, rescheduled.schedule, recorded} ==
              {:scheduled, new_schedule, expected_recorded}
+  end
+
+  # A confirmation was for the old date: every participant Going is
+  # Interested again, so the roster changes, and the domain event keeps
+  # who had confirmed.
+  test "reschedules an event with participants Going, recording who was Going, then RosterChanged" do
+    new_schedule = %Schedule{
+      starts_at: ~U[2027-07-10 17:30:00Z],
+      time_zone: TimeZone.new!("Europe/Paris"),
+      duration: EventDuration.new!(180)
+    }
+
+    going = [
+      PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"),
+      PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
+    ]
+
+    expected_recorded = [
+      %EventRescheduled{
+        event_id: @event_id,
+        person_id: @drafter,
+        schedule: new_schedule,
+        previous_schedule: @schedule,
+        going_cleared_person_ids: going
+      },
+      %RosterChanged{event_id: @event_id}
+    ]
+
+    {:ok, _rescheduled, recorded} =
+      Event.reschedule(event_of_kind(:fixed_date_published), new_schedule, @drafter, going)
+
+    assert recorded == expected_recorded
   end
 
   # The follow-ups it unlocks, remaining expenses, make sense once it is
