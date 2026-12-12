@@ -191,6 +191,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   # is alerted.
   @default_alert_after_retries 5
 
+  # How long a freeze has been a critical failure when the Janus admin is
+  # alerted, in ms.
+  @default_alert_after 600_000
+
   # How long a head's replay sent may go without an outcome before the
   # retry job asks for it again, in ms.
   @default_stuck_replay_timeout 600_000
@@ -652,7 +656,38 @@ defmodule Server.DomainEvents.FrozenEvents do
     requested = Enum.count(retried, &requested?/1)
     if requested > 0, do: :ok = ParkedStreamMessages.wake_streams(options)
     Enum.each(retried, &warn_retried/1)
+    Enum.each(alert_due(now), &announce_alert/1)
     requested
+  end
+
+  # The frozen Events whose freeze has been a critical failure for
+  # :alert_after at `now`, marked alerted.
+  defp alert_due(now) do
+    alert_before = DateTime.add(now, -setting(:alert_after), :millisecond)
+
+    {_alerted, alerted} =
+      Repo.update_all(
+        from(frozen in FrozenEventRow,
+          where:
+            frozen.status == "frozen" and frozen.cause == @critical_failure and
+              is_nil(frozen.alerted_at) and frozen.critical_failure_at <= ^alert_before,
+          select: frozen
+        ),
+        set: [alerted_at: now, updated_at: now]
+      )
+
+    alerted
+  end
+
+  defp announce_alert(frozen) do
+    Logger.error(
+      "Event #{frozen.event_id} is frozen for consumer #{frozen.consumer} after a critical failure"
+    )
+
+    :telemetry.execute(@alert_event, %{count: 1, retries: frozen.retries}, %{
+      consumer: frozen.consumer,
+      event_id: frozen.event_id
+    })
   end
 
   defp retry(frozen_id, now, stuck_before) do
@@ -1372,6 +1407,8 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   defp setting(:stuck_replay_timeout),
     do: setting(:stuck_replay_timeout, @default_stuck_replay_timeout)
+
+  defp setting(:alert_after), do: setting(:alert_after, @default_alert_after)
 
   defp setting(:alert_after_retries),
     do: setting(:alert_after_retries, @default_alert_after_retries)
