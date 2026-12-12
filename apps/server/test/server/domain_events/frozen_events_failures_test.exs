@@ -93,6 +93,39 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
     end
   end
 
+  describe "retry_due/2, announcing an alert" do
+    # A setting the announcement reads that is no duration (max_retry_delay
+    # written as text in the config) makes it raise once the alert
+    # committed: no later run finds that Event due again, so the log says
+    # the alert was recorded but not announced, rather than that it is
+    # tried again.
+    test "logs that the alert of the frozen Event committed but its announcement failed" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      alert_at = DateTime.add(frozen.critical_failure_at, @alert_after, :millisecond)
+      :ok = put_setting(:max_retry_delay, "10 minutes")
+
+      expected_line =
+        "[error] the Janus admin's alert of Event #{gathering_id}, frozen for consumer " <>
+          "#{consumer}, committed, but its announcement failed, and no later run announces " <>
+          ~s|it; list the frozen Events with bin/server eval | <>
+          ~s|'Server.Release.frozen_events("#{consumer}")': ** (ArithmeticError)|
+
+      log = capture_log(fn -> _requested = FrozenEvents.retry_due(alert_at) end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  # Sets the FrozenEvents setting `key` to `value` for the rest of the
+  # test, which runs apart from the async tests.
+  defp put_setting(key, value) do
+    settings = Application.get_env(:janus_server, FrozenEvents, [])
+    on_exit(fn -> Application.put_env(:janus_server, FrozenEvents, settings) end)
+    Application.put_env(:janus_server, FrozenEvents, Keyword.put(settings, key, value))
+  end
+
   # Makes each update of `frozen` that meets `condition` (SQL on OLD and
   # NEW) raise the Postgres error `error_code` (a condition name, such as
   # connection_failure), from a trigger created in the test's transaction,
