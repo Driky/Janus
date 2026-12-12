@@ -691,7 +691,7 @@ defmodule Server.DomainEvents.FrozenEvents do
               |> Ecto.Changeset.change(alerted_at: now, updated_at: now)
               |> Repo.update!()
 
-            {:ok, alerted}
+            {:ok, {alerted, head(frozen_id)}}
         end
       end)
 
@@ -709,16 +709,68 @@ defmodule Server.DomainEvents.FrozenEvents do
           is_nil(frozen.alerted_at) and frozen.critical_failure_at <= ^alert_before
   end
 
-  defp announce_alert(frozen) do
+  # After the commit, never inside the transaction: a rollback would leave
+  # an alert about an Event the next run alerts again. It names the head,
+  # the only held stream message a Janus admin replays or dismisses.
+  defp announce_alert({frozen, head}) do
+    consumer = frozen.consumer
+
+    critical_failure_for =
+      DateTime.diff(frozen.alerted_at, frozen.critical_failure_at, :millisecond)
+
     Logger.error(
-      "Event #{frozen.event_id} is frozen for consumer #{frozen.consumer} after a critical failure"
+      "Event #{frozen.event_id} is frozen for consumer #{consumer} since " <>
+        "#{DateTime.to_iso8601(frozen.frozen_at)}, after a critical failure since " <>
+        "#{DateTime.to_iso8601(frozen.critical_failure_at)} " <>
+        "(#{duration_text(critical_failure_for)}): the consumer holds back the Event's stream " <>
+        "messages behind its head, #{alert_head_text(head)}; last error: " <>
+        "#{frozen.last_error || head_error(head)}. #{frozen.retries} automatic retries so far, " <>
+        "and they go on, at most #{duration_text(setting(:max_retry_delay))} apart. " <>
+        "Find out why and fix it, then " <> alert_commands(consumer, head)
     )
 
     :telemetry.execute(@alert_event, %{count: 1, retries: frozen.retries}, %{
-      consumer: frozen.consumer,
+      consumer: consumer,
       event_id: frozen.event_id
     })
   end
+
+  defp alert_head_text(nil), do: "none open"
+
+  defp alert_head_text(%ParkedStreamMessageRow{} = head) do
+    "the held stream message at position #{Position.to_string(Position.of(head))} " <>
+      "(#{head.type}, envelope ID #{head.envelope_id})" <> alert_failed_text(head)
+  end
+
+  defp alert_failed_text(%ParkedStreamMessageRow{last_replay_error: nil}), do: ""
+  defp alert_failed_text(%ParkedStreamMessageRow{}), do: ", whose replay failed"
+
+  # The critical handler's error of a freeze no replay failed after.
+  defp head_error(nil), do: nil
+  defp head_error(%ParkedStreamMessageRow{error: error}), do: error
+
+  defp alert_commands(consumer, nil) do
+    ~s|list the frozen Events with bin/server eval 'Server.Release.frozen_events("#{consumer}")'|
+  end
+
+  defp alert_commands(consumer, head) do
+    head_token = Position.to_string(Position.of(head))
+
+    "list the frozen Events with bin/server eval " <>
+      ~s|'Server.Release.frozen_events("#{consumer}")', replay the head with bin/server | <>
+      ~s|eval 'Server.Release.replay_parked_stream_message("#{consumer}", "#{head_token}", | <>
+      ~s|"<Janus admin>")' or dismiss it with bin/server eval | <>
+      ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{head_token}", | <>
+      ~s|"<Janus admin>", "<reason>")'|
+  end
+
+  # A duration in ms as a Janus admin reads it, in whole minutes from a
+  # minute on.
+  defp duration_text(ms) when ms >= 60_000, do: count_text(div(ms, 60_000), "minute")
+  defp duration_text(ms), do: count_text(div(ms, 1_000), "second")
+
+  defp count_text(1, unit), do: "1 #{unit}"
+  defp count_text(count, unit), do: "#{count} #{unit}s"
 
   defp retry(frozen_id, now, stuck_before) do
     {:ok, retried} =

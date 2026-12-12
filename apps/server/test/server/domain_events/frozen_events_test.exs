@@ -1396,14 +1396,15 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
       held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
 
+      # Two retries failed, and the run that alerts asks for a third first.
       expected_line =
         "[error] Event #{gathering_id} is frozen for consumer #{consumer} since " <>
           "#{DateTime.to_iso8601(frozen.frozen_at)}, after a critical failure since " <>
           "#{DateTime.to_iso8601(frozen.critical_failure_at)} (10 minutes): the consumer " <>
           "holds back the Event's stream messages behind its head, the held stream message " <>
           "at position #{token} (RosterChanged, envelope ID #{held.envelope_id}), whose " <>
-          "replay failed; last error: #{replay_error}. 2 automatic retries failed so " <>
-          "far, and they go on, at most 10 minutes apart."
+          "replay failed; last error: #{replay_error}. 3 automatic retries so far, " <>
+          "and they go on, at most 60 minutes apart."
 
       expected_commands = [
         ~s|bin/server eval 'Server.Release.frozen_events("#{consumer}")'|,
