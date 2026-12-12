@@ -46,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case declined(interaction, ButtonId.event_id(button_id), person) do
+    case declined(interaction, button_id, person) do
       :ok ->
         edit_reply(interaction, DeclineReply.declined(), :done)
 
@@ -81,8 +81,12 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
 
   # A crash of the decline still gets the member an answer, and is logged
   # without the arguments its stack frames carry.
-  defp declined(interaction, event_id, person) do
-    server().decline_participation(event_id, person.person_id, nil)
+  defp declined(interaction, button_id, person) do
+    server().decline_participation(
+      ButtonId.event_id(button_id),
+      person.person_id,
+      ButtonId.schedule_event_version(button_id)
+    )
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
