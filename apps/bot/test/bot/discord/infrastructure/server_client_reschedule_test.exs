@@ -93,6 +93,60 @@ defmodule Bot.Discord.Infrastructure.ServerClientRescheduleTest do
     assert {event.status, event.schedule.starts_at} == {"scheduled", ~U[2027-07-03 18:30:00Z]}
   end
 
+  # Each refusal the member can be told about gets its own reason: the
+  # 409 says which conflict, machine readably, and the 422 which field it
+  # refused, with the server's words on a refused start, which the reply
+  # quotes.
+  for {label, status, body, expected_reason} <- [
+        {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+        {"a Person who does not organize the event", 403,
+         ~s({"errors":{"detail":"Only the event's organizers may reschedule it."}}),
+         :not_an_organizer},
+        {"a draft", 409, ~s({"errors":{"detail":"A draft.","reason":"not_published"}}),
+         :not_published},
+        {"an event not scheduled yet", 409,
+         ~s({"errors":{"detail":"Not scheduled.","reason":"not_scheduled"}}), :not_scheduled},
+        {"an event that already took place", 409,
+         ~s({"errors":{"detail":"It took place.","reason":"already_took_place"}}),
+         :already_took_place},
+        {"a cancelled event", 409,
+         ~s({"errors":{"detail":"It is cancelled.","reason":"already_cancelled"}}),
+         :already_cancelled},
+        {"a time zone it does not know", 422,
+         ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/schedule/time_zone","message":"unknown"}]}}),
+         :unknown_time_zone},
+        {"a start it refuses", 422,
+         ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/schedule/starts_at_local","message":"the start is in the past"}]}}),
+         {:refused_start, "the start is in the past"}},
+        {"another field refused", 422,
+         ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/acting_person_id","message":"no Person has this ID"}]}}),
+         :rejected},
+        {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
+        {"a conflict reason it does not know", 409,
+         ~s({"errors":{"detail":"Archived.","reason":"archived"}}), :rejected}
+      ] do
+    test "reschedule_event gives a coarse reason and logs why when the server answers #{label}",
+         %{bypass: bypass, base_url: base_url} do
+      expected_reason = unquote(Macro.escape(expected_reason))
+
+      expected_line =
+        "[warning] Rescheduling event #{@event_id} for Person #{@person_id} " <>
+          "at #{base_url} failed: "
+
+      Bypass.expect_once(
+        bypass,
+        "POST",
+        "/api/events/#{@event_id}/reschedule",
+        &respond(&1, unquote(status), unquote(body))
+      )
+
+      {result, log} =
+        with_log(fn -> ServerClient.reschedule_event(@event_id, @request, @answer_timeout_ms) end)
+
+      assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+    end
+  end
+
   defp respond(conn, status, body) do
     conn
     |> Plug.Conn.put_resp_content_type("application/json")
