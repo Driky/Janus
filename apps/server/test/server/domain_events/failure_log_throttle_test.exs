@@ -55,6 +55,20 @@ defmodule Server.DomainEvents.FailureLogThrottleTest do
     assert third == :full
   end
 
+  # The job's now is the wall clock, which NTP can step back: a failure
+  # before the last line would otherwise stay quiet for the step on top
+  # of the interval.
+  test "logs a short line for the same error failing again before its last line" do
+    first_at = @start
+    stepped_back_at = DateTime.add(@start, -1, :hour)
+    failures_since = 1
+
+    {_first, throttle} = one_run(FailureLogThrottle.new(), @error, first_at)
+    {verdict, _throttle} = one_run(throttle, @error, stepped_back_at)
+
+    assert verdict == {:repeated, first_at, failures_since}
+  end
+
   # One failure repeating at one run after another, the runs any time
   # apart, from none to several intervals (runs held up by the database
   # away for a while), and often right at the interval's bound, which is
