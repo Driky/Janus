@@ -779,6 +779,19 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert recorded == expected_recorded
   end
 
+  # Its archiving delay runs from the instant it was marked, not from its
+  # end: an event whose end passed while the server was down is marked
+  # late, and still gets the whole delay for its remaining expenses.
+  test "records the instant it was marked as took place" do
+    {event, _event_drafted} = draft()
+    scheduled = %{event | status: :scheduled}
+    marked_at = DateTime.add(Schedule.ends_at(@schedule), 3, :hour)
+
+    {:ok, took_place, _recorded} = Event.mark_took_place(scheduled, marked_at)
+
+    assert took_place.took_place_at == marked_at
+  end
+
   # An event under way has not taken place yet. An end at the current
   # instant has not passed, as a start at it has not.
   for {label, seconds_from_end} <- [{"while it is under way", -1}, {"at its end", 0}] do
