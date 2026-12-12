@@ -569,6 +569,22 @@ defmodule Server.EventPlanning.Domain.Event do
   def archive(%__MODULE__{}), do: {:error, :not_took_place}
 
   @doc """
+  Archives `event`, which took place, at `now`, the current instant, once
+  its archiving delay, `archiving_delay` in milliseconds, has passed, and
+  the `EventArchived` it records: it is Done, over for good, and its post
+  is closed and locked. An event done already is answered as it is, with
+  nothing recorded, so archiving it again is harmless. Any other status is
+  refused, recording nothing (`:not_took_place`): one before Took place is
+  not over, one settling up still has transfers open, and a cancelled one
+  is off.
+  """
+  @spec archive(t(), DateTime.t(), non_neg_integer()) ::
+          {:ok, t(), [EventArchived.t()]} | {:error, :not_took_place}
+  def archive(%__MODULE__{} = event, %DateTime{}, archiving_delay)
+      when is_integer(archiving_delay) and archiving_delay >= 0,
+      do: archive(event)
+
+  @doc """
   Records `post_id`, the forum post the bot created for the published
   `event`, in its forum post reference. The first post recorded wins (see
   `Server.EventPlanning.Domain.ForumPostReference.record_post/2`). A draft
