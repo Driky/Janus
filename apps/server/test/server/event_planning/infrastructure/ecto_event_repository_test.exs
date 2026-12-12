@@ -24,6 +24,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   alias Server.EventPlanning.Infrastructure.EventRecord
 
   @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
+
+  # The events of the copy of the events table plans are made against,
+  # and the Discord servers they are spread over (see generic_plan/3).
+  @planned_events 5_000
+  @planned_discord_servers 200
   @reader PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
   @forum_channel_id ChannelId.new!("1578694137836732426")
   @now ~U[2026-12-06 12:00:00Z]
@@ -541,11 +546,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # A partial index serves a query only when the planner can prove its
   # predicate from the query's. Under a generic plan, which a statement
   # prepared and run often can end up with, the parameters are unknown,
-  # so the status must be the literal the index names. The query run is
-  # prepared under a name of its own, which outlives the test's
-  # transaction, so it is deallocated, and planned with no values, which
-  # a generic plan never looks at. Sequential scans are turned off so the
-  # few rows of the test database do not make one cheaper than the index.
+  # so the status must be the literal the index names. The query is
+  # planned against a copy of the events table whose statistics the test
+  # sets (see generic_plan/3), with sequential scans turned off, so a plan
+  # reading the index must exist for it to be planned without one.
   # The first batch's read starts from the oldest end; every later one
   # adds the cursor's row comparison, and is the read a run repeats most.
   for {label, cursor} <- [
@@ -556,7 +560,6 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     test "reads #{label} of the ended scheduled events along the partial index of the scheduled events by their end, under a generic plan" do
       index = "events_scheduled_by_end_index"
       limit = 100
-      statement = "ended_scheduled_#{System.unique_integer([:positive])}"
       handler_id = {__MODULE__, make_ref()}
 
       :ok =
@@ -570,15 +573,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       on_exit(fn -> :telemetry.detach(handler_id) end)
       _events = EctoEventRepository.ended_scheduled(@now, unquote(Macro.escape(cursor)), limit)
       assert_received {:query, sql, params}
-      _set = Repo.query!("SET LOCAL enable_seqscan = off")
-      _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
-      _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
-      no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
-
-      %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
-
-      _deallocated = Repo.query!("DEALLOCATE #{statement}")
-      assert Enum.join(List.flatten(plan), "\n") =~ "Index Scan using #{index}"
+      plan = generic_plan(sql, params, [:seqscan])
+      assert plan =~ "Index Scan using #{index}"
     end
   end
 
@@ -586,19 +582,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # index of the events by their Discord server and ID, backward, so a
   # read stops at its limit rather than sort the Discord server's events
   # first. The title's match, a substring in any case, no B-tree serves,
-  # so the read filters the index's rows by it. Planned as above, with no
-  # values and sequential scans turned off, for a reader with a Person,
-  # whose visibility adds their drafts. Sorts and bitmap scans are turned
-  # off too, so what this proves is that a plan reading the index in the
-  # query's order exists for it, with no Sort node even with sorts turned
-  # off; not that the planner prefers it under real statistics, which the
-  # few rows of a test database, whatever its other tests left in them,
-  # cannot stand for (on them, reading the index of the events by Discord
-  # server and time then sorting can cost less).
+  # so the read filters the index's rows by it. Planned as above, for a
+  # reader with a Person, whose visibility adds their drafts, with
+  # sequential scans, bitmap scans and sorts turned off, so what this
+  # proves is that a plan reading the index in the query's order exists
+  # for it, with no Sort node. The copy's statistics are not production's
+  # either: they stand for many events over many Discord servers, so the
+  # index under test does not tie with reading the primary key backward
+  # and filtering it, as it does on a table that looks empty.
   test "finds events by title along the index of the events by their Discord server and ID, under a generic plan" do
     index = "events_by_discord_server_index"
     limit = 25
-    statement = "find_by_title_#{System.unique_integer([:positive])}"
     handler_id = {__MODULE__, make_ref()}
 
     :ok =
@@ -620,17 +614,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       )
 
     assert_received {:query, sql, params}
-    _set = Repo.query!("SET LOCAL enable_seqscan = off")
-    _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
-    _set = Repo.query!("SET LOCAL enable_sort = off")
-    _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
-    _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
-    no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
-
-    %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
-
-    _deallocated = Repo.query!("DEALLOCATE #{statement}")
-    assert Enum.join(List.flatten(plan), "\n") =~ "Index Scan Backward using #{index}"
+    plan = generic_plan(sql, params, [:seqscan, :bitmapscan, :sort])
+    assert plan =~ "Index Scan Backward using #{index}"
   end
 
   # A page of the event list reads the same index, backward for the first
@@ -648,7 +633,6 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       limit = 25
       cursor = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
       page = page(unquote(page), cursor)
-      statement = "list_page_#{System.unique_integer([:positive])}"
       handler_id = {__MODULE__, make_ref()}
 
       :ok =
@@ -670,17 +654,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
         )
 
       [{sql, params}] = Enum.filter(received_queries(), &read?/1)
-      _set = Repo.query!("SET LOCAL enable_seqscan = off")
-      _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
-      _set = Repo.query!("SET LOCAL enable_sort = off")
-      _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
-      _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
-      no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
-
-      %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
-
-      _deallocated = Repo.query!("DEALLOCATE #{statement}")
-      assert Enum.join(List.flatten(plan), "\n") =~ "#{unquote(scan)} #{index}"
+      plan = generic_plan(sql, params, [:seqscan, :bitmapscan, :sort])
+      assert plan =~ "#{unquote(scan)} #{index}"
     end
   end
 
@@ -699,7 +674,6 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       index = "events_by_discord_server_index"
       limit = 25
       cursor = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
-      statement = "beyond_page_#{System.unique_integer([:positive])}"
       backward_scan = "Index Scan Backward using #{index}"
       forward_scan = "Index Scan using #{index}"
       handler_id = {__MODULE__, make_ref()}
@@ -723,17 +697,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
         )
 
       [{sql, params}] = Enum.filter(received_queries(), &read?/1)
-      _set = Repo.query!("SET LOCAL enable_seqscan = off")
-      _set = Repo.query!("SET LOCAL enable_bitmapscan = off")
-      _set = Repo.query!("SET LOCAL enable_sort = off")
-      _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
-      _prepared = Repo.query!("PREPARE #{statement} AS " <> sql)
-      no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
-
-      %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
-
-      _deallocated = Repo.query!("DEALLOCATE #{statement}")
-      plan = Enum.join(List.flatten(plan), "\n")
+      plan = generic_plan(sql, params, [:seqscan, :bitmapscan, :sort])
       assert {plan =~ backward_scan, plan =~ forward_scan} == {true, true}
     end
   end
@@ -988,6 +952,66 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   defp store!(:elsewhere, _discord_server_id, event_id),
     do: store!(:published, unique_snowflake(), event_id)
+
+  # The plan of `sql`, run with `params`, under a generic plan, with the
+  # planner's `disabled` scans and sorts turned off, against a copy of the
+  # events table: the table the tests share has whatever statistics
+  # autovacuum and the tests running beside this one left, often those of
+  # an empty table, on which reading the primary key costs what reading
+  # the index under test does, and the tie goes either way. The copy, in
+  # the test connection's own temporary schema, has the events table's
+  # columns and, under the same names, its indexes, read from the catalog,
+  # and holds @planned_events events over @planned_discord_servers Discord
+  # servers, analyzed. No other session, autovacuum included, sees it, so
+  # it plans the same on every run; it goes with the test's transaction.
+  # The statement is prepared under a name of its own, which outlives the
+  # transaction, so it is deallocated, and planned with no values, which a
+  # generic plan never looks at.
+  defp generic_plan(sql, params, disabled) do
+    statement = "planned_#{System.unique_integer([:positive])}"
+    copy = ~s("pg_temp"."planned_events")
+
+    _created =
+      Repo.query!(
+        "CREATE TEMP TABLE planned_events (LIKE event_planning.events INCLUDING DEFAULTS)"
+      )
+
+    %{rows: index_definitions} =
+      Repo.query!(
+        "SELECT pg_get_indexdef(indexrelid) FROM pg_index " <>
+          "WHERE indrelid = 'event_planning.events'::regclass"
+      )
+
+    for [definition] <- index_definitions do
+      Repo.query!(String.replace(definition, " ON event_planning.events ", " ON #{copy} "))
+    end
+
+    _filled =
+      Repo.query!(
+        """
+        INSERT INTO #{copy} (id, discord_server_id, status, title, description, organizer_ids,
+          mode, starts_at, time_zone, duration_minutes, inserted_at, updated_at)
+        SELECT gen_random_uuid(), (1100000000000000000 + g % $1)::text,
+          (ARRAY['draft', 'gauging_interest', 'scheduled', 'took_place', 'cancelled'])[1 + g % 5],
+          'Event ' || g, '', ARRAY[gen_random_uuid()], 'fixed_date',
+          timestamptz '2027-01-01 00:00:00Z' + g * interval '1 hour', 'Europe/Paris', 120,
+          now(), now()
+        FROM generate_series(1, $2) AS g
+        """,
+        [@planned_discord_servers, @planned_events]
+      )
+
+    _analyzed = Repo.query!("ANALYZE #{copy}")
+    for scan <- disabled, do: Repo.query!("SET LOCAL enable_#{scan} = off")
+    _set = Repo.query!("SET LOCAL plan_cache_mode = force_generic_plan")
+    planned_sql = String.replace(sql, ~s("event_planning"."events"), copy)
+    _prepared = Repo.query!("PREPARE #{statement} AS " <> planned_sql)
+    no_values = Enum.map_join(params, ", ", fn _param -> "NULL" end)
+    %{rows: plan} = Repo.query!("EXPLAIN EXECUTE #{statement}(#{no_values})")
+    _deallocated = Repo.query!("DEALLOCATE #{statement}")
+    _dropped = Repo.query!("DROP TABLE #{copy}")
+    Enum.join(List.flatten(plan), "\n")
+  end
 
   defp received_queries do
     receive do
