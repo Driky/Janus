@@ -478,6 +478,30 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert event.frozen == true
   end
 
+  # The confirm request asks only for the domain event that set the date
+  # people confirm for, and the Going and Can't make it buttons carry it.
+  test "get_event gives the Event version of the domain event that set the date people confirm for",
+       %{bypass: bypass} do
+    expected_schedule_event_version = 5
+
+    numbered_body =
+      @event_body
+      |> JSON.decode!()
+      |> Map.put("schedule_event_version", expected_schedule_event_version)
+      |> JSON.encode!()
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 200, numbered_body)
+    )
+
+    {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+    assert event.schedule_event_version == expected_schedule_event_version
+  end
+
   # The personal event view shows where the event takes place.
   test "get_event gives the event's place", %{bypass: bypass} do
     expected_place = "The boathouse, north shore"
