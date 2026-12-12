@@ -5,6 +5,7 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
   use ExUnit.Case, async: false
 
   alias Ecto.Adapters.Postgres
+  alias Server.EventPlanning.Domain.EventStatus
   alias Server.ReleaseTestRepo
 
   @app :janus_server
@@ -17,8 +18,20 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
   @took_place_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @done_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
   @scheduled_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
+  @settling_up_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f"
   # 18:00 in Paris, 16:00 UTC, for 180 minutes: each event ends at 19:00 UTC.
   @starts_at "'2027-06-12 16:00:00Z'"
+  # The statuses of an event that took place, which keeps the instant it
+  # did, and those of one that did not, which has none.
+  @took_place_statuses ["took_place", "settling_up", "done"]
+  @not_took_place_statuses [
+    "draft",
+    "gauging_interest",
+    "picking_a_date",
+    "scheduled",
+    "cancelled"
+  ]
+  @an_instant "'2027-06-12 19:00:01Z'"
 
   setup do
     repo_config =
@@ -48,12 +61,13 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
   # retention deleted it. A Done event keeps the instant too; an event
   # that did not take place gets none.
   test "gives each event that took place, or is done, the instant its EventTookPlace was recorded, or else its end" do
-    marked_at = "2027-06-12 19:00:42.123456+00"
+    marked_at = ~U[2027-06-12 19:00:42.123456Z]
 
     expected = [
       [@took_place_id, ~U[2027-06-12 19:00:42.123456Z]],
       [@done_id, ~U[2027-06-12 19:00:00.000000Z]],
-      [@scheduled_id, nil]
+      [@scheduled_id, nil],
+      [@settling_up_id, ~U[2027-06-12 19:00:00.000000Z]]
     ]
 
     {:ok, took_place_at, _started} =
@@ -64,12 +78,8 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
         insert_event!(repo, @took_place_id, "took_place")
         insert_event!(repo, @done_id, "done")
         insert_event!(repo, @scheduled_id, "scheduled")
-
-        repo.query!(
-          "INSERT INTO domain_events.outbox (type, payload, event_version, occurred_at) " <>
-            "VALUES ('EventTookPlace', $1, 1, '#{marked_at}')",
-          [%{"event_id" => @took_place_id}]
-        )
+        insert_event!(repo, @settling_up_id, "settling_up")
+        record_took_place!(repo, @took_place_id, 1, marked_at)
 
         _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
 
@@ -79,14 +89,50 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
     assert took_place_at == expected
   end
 
+  # An event marked more than once (a rolled back marking marked again)
+  # has its archiving delay run from the first marking, the earliest it
+  # could have been archived from.
+  test "gives an event whose EventTookPlace was recorded twice the instant of the first" do
+    first_marked_at = ~U[2027-06-12 19:00:42.123456Z]
+    second_marked_at = ~U[2027-06-12 19:05:00.000000Z]
+    expected = [[@took_place_id, ~U[2027-06-12 19:00:42.123456Z]]]
+
+    {:ok, took_place_at, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions =
+          Ecto.Migrator.run(repo, @migrations, :up, to: @before_took_place_at, log: false)
+
+        insert_event!(repo, @took_place_id, "took_place")
+        record_took_place!(repo, @took_place_id, 1, second_marked_at)
+        record_took_place!(repo, @took_place_id, 2, first_marked_at)
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+        repo.query!("SELECT id::text, took_place_at FROM event_planning.events").rows
+      end)
+
+    assert took_place_at == expected
+  end
+
+  # The cases below must name every status, so that the check is pinned
+  # for each.
+  test "the statuses the check is pinned for are every status of the lifecycle" do
+    expected = Enum.map(EventStatus.all(), &Atom.to_string/1)
+
+    assert Enum.sort(@took_place_statuses ++ @not_took_place_statuses) == Enum.sort(expected)
+  end
+
   # The archiving delay runs from the instant an event took place, so one
-  # that took place, or any status past it, keeps it, and one before it
-  # has none, whatever writes the row.
-  for {label, status, took_place_at} <- [
-        {"an event that took place with no instant it did", "took_place", "NULL"},
-        {"a done event with no instant it took place", "done", "NULL"},
-        {"a scheduled event with an instant it took place", "scheduled", "'2027-06-12 19:00:01Z'"}
-      ] do
+  # that took place, or any status past it, keeps it, and one before it, or
+  # cancelled, has none, whatever writes the row.
+  for {label, status, took_place_at} <-
+        Enum.map(
+          @took_place_statuses,
+          &{"a #{&1} event with no instant it took place", &1, "NULL"}
+        ) ++
+          Enum.map(
+            @not_took_place_statuses,
+            &{"a #{&1} event with an instant it took place", &1, @an_instant}
+          ) do
     test "the table refuses #{label}" do
       expected_constraint = "took_place_at_once_took_place"
 
@@ -100,6 +146,28 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
         end)
 
       assert error.postgres.constraint == expected_constraint
+    end
+  end
+
+  for {label, status, took_place_at} <-
+        Enum.map(
+          @took_place_statuses,
+          &{"a #{&1} event with the instant it took place", &1, @an_instant}
+        ) ++
+          Enum.map(
+            @not_took_place_statuses,
+            &{"a #{&1} event with no instant it took place", &1, "NULL"}
+          ) do
+    test "the table takes #{label}" do
+      expected_inserted = 1
+
+      {:ok, inserted, _started} =
+        Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+          _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+          insert_event!(repo, @took_place_id, unquote(status), unquote(took_place_at)).num_rows
+        end)
+
+      assert inserted == expected_inserted
     end
   end
 
@@ -136,7 +204,10 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
     assert rolled_back == expected
   end
 
+  # A draft has no forum channel yet, every other status has one.
   defp insert_event!(repo, event_id, status, took_place_at) do
+    forum_channel_id = if status == "draft", do: "NULL", else: "'1578694137836732426'"
+
     repo.query!("""
     INSERT INTO event_planning.events
       (id, discord_server_id, status, title, description, mode, starts_at, time_zone,
@@ -145,9 +216,17 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
     VALUES
       ('#{event_id}', '1100000000000000001', '#{status}', 'Picnic by the lake', '',
        'fixed_date', #{@starts_at}, 'Europe/Paris', 180,
-       ARRAY['0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b']::uuid[], '1578694137836732426', 1,
+       ARRAY['0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b']::uuid[], #{forum_channel_id}, 1,
        #{took_place_at}, now(), now())
     """)
+  end
+
+  defp record_took_place!(repo, event_id, event_version, occurred_at) do
+    repo.query!(
+      "INSERT INTO domain_events.outbox (type, payload, event_version, occurred_at) " <>
+        "VALUES ('EventTookPlace', $1, $2, $3)",
+      [%{"event_id" => event_id}, event_version, occurred_at]
+    )
   end
 
   defp insert_event!(repo, event_id, status) do
