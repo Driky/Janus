@@ -185,7 +185,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   # first retry this long after the freeze, in ms.
   @default_first_retry_delay 30_000
   # The longest delay between two retries, in ms.
-  @default_max_retry_delay 3_600_000
+  @default_max_retry_delay 600_000
 
   # How long a freeze has been a critical failure when the Janus admin is
   # alerted, in ms.

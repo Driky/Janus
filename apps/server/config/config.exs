@@ -112,7 +112,7 @@ config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 #   asks for it again.
 config :janus_server, Server.DomainEvents.FrozenEvents,
   first_retry_delay: :timer.seconds(30),
-  max_retry_delay: :timer.hours(1),
+  max_retry_delay: :timer.minutes(10),
   stuck_replay_timeout: :timer.minutes(10)
 
 # The retry job of the frozen Events (Server.DomainEvents.FrozenEventRetries):

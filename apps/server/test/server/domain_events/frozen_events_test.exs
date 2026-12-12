@@ -1443,7 +1443,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
           "holds back the Event's stream messages behind its head, the held stream message " <>
           "at position #{token} (RosterChanged, envelope ID #{held.envelope_id}), whose " <>
           "replay failed; last error: #{replay_error}. 3 automatic retries so far, " <>
-          "and they go on, at most 60 minutes apart."
+          "and they go on, at most 10 minutes apart."
 
       expected_commands = [
         ~s|bin/server eval 'Server.Release.frozen_events("#{consumer}")'|,
