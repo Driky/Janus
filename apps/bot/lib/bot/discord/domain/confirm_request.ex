@@ -1,8 +1,10 @@
 defmodule Bot.Discord.Domain.ConfirmRequest do
   @moduledoc """
-  The confirm request: once an event's date is set, the bot asks everyone
-  Interested to confirm, in a reply in the event post, a milestone. It says
-  the date is set, gives it as the status card does (in the event's own
+  The confirm request: once an event's date is set, or moved by a
+  reschedule, the bot asks everyone Interested to confirm, in a reply in
+  the event post, a milestone. It says the date is set, or that it
+  changed (a reschedule turned those Going back to Interested, whom it
+  asks again), gives it as the status card does (in the event's own
   zone, and in each viewer's through Discord timestamp markup), mentions
   those it asks, and offers the status card's Going and Can't make it
   buttons, whose custom IDs the existing button handlers answer. Its
@@ -23,7 +25,17 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.StatusCard
 
-  @intro "The date is set. Are you coming? Click Going, or Can't make it."
+  # What a request says, and its embed's title, by why it asks.
+  @wording %{
+    date_set: %{
+      intro: "The date is set. Are you coming? Click Going, or Can't make it.",
+      title: "The date is set"
+    },
+    rescheduled: %{
+      intro: "The date changed. Are you still coming? Click Going, or Can't make it.",
+      title: "The date changed"
+    }
+  }
 
   # A mention as `mention/1` writes it, read back by `asked/2`.
   @mention ~r/<@(\d+)>/
@@ -53,9 +65,11 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
         }
 
   @typedoc """
-  Why the request asks: the date was set (`EventScheduled`).
+  Why the request asks: the date was set (`EventScheduled`), or it
+  changed (`EventRescheduled`), a confirmation for the old date no longer
+  counting.
   """
-  @type why :: :date_set
+  @type why :: :date_set | :rescheduled
 
   @doc """
   The messages that ask the Discord users `user_ids` to confirm that they
@@ -64,15 +78,12 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   """
   @spec messages(why(), String.t(), EventSchedule.t(), pos_integer(), [String.t(), ...]) ::
           [message()]
-  def messages(
-        :date_set,
-        event_id,
-        %EventSchedule{} = schedule,
-        event_version,
-        [_ | _] = user_ids
-      ) do
+  def messages(why, event_id, %EventSchedule{} = schedule, event_version, [_ | _] = user_ids)
+      when is_map_key(@wording, why) do
+    %{intro: intro, title: title} = Map.fetch!(@wording, why)
+
     embed = %{
-      title: "The date is set",
+      title: title,
       fields: EventCard.schedule_fields(schedule),
       footer: marker(event_version)
     }
@@ -82,12 +93,12 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
       button("Can't make it", StatusCard.decline_participation_action(), event_id)
     ]
 
-    for mentions <- split(user_ids) do
-      %{content: content(mentions), mentions: mentions, embed: embed, buttons: buttons}
+    for mentions <- split(intro, user_ids) do
+      %{content: content(intro, mentions), mentions: mentions, embed: embed, buttons: buttons}
     end
   end
 
-  defp content(user_ids), do: @intro <> "\n" <> Enum.map_join(user_ids, " ", &mention/1)
+  defp content(intro, user_ids), do: intro <> "\n" <> Enum.map_join(user_ids, " ", &mention/1)
 
   defp mention(user_id), do: "<@#{user_id}>"
 
@@ -97,14 +108,15 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   # space take at most 24 characters, and a message holds at least 80 of
   # them, under the 100 users Discord's allowed mentions take: the
   # characters always bind first.
-  defp split(user_ids) do
+  defp split(intro, user_ids) do
     user_ids
     |> Enum.chunk_while(
       [],
       fn user_id, taken ->
-        if taken != [] and String.length(content(Enum.reverse([user_id | taken]))) > @max_content,
-          do: {:cont, Enum.reverse(taken), [user_id]},
-          else: {:cont, [user_id | taken]}
+        if taken != [] and
+             String.length(content(intro, Enum.reverse([user_id | taken]))) > @max_content,
+           do: {:cont, Enum.reverse(taken), [user_id]},
+           else: {:cont, [user_id | taken]}
       end,
       fn taken -> {:cont, Enum.reverse(taken), []} end
     )
