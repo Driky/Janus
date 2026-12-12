@@ -150,6 +150,40 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     assert log =~ expected_fragment
   end
 
+  # Only Going and Can't make it are drawn for a date: the bot never posts
+  # another action with the number of a date, so its handler, which
+  # expects none, must not get one.
+  test "answers that a button no longer works when its action takes no number of a date but it has one" do
+    custom_id = "interested:0193f1a2-7b3c-7def-8123-456789abcdef:5"
+    routes = %{"interested" => {Bot.ButtonHandlerMock, :event}}
+    interaction = button_interaction(custom_id)
+
+    expected_response = %{
+      type: 4,
+      data: %{content: "This button no longer works.", flags: 64}
+    }
+
+    expected_fragment =
+      ~s(custom ID "interested:0193f1a2-7b3c-7def-8123-456789abcdef:5" ) <>
+        ~s(\(unexpected_schedule_event_version\).\n)
+
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+      send(test_pid, {:answered, received, response})
+      {:ok}
+    end)
+
+    expect(Bot.ButtonHandlerMock, :acknowledgement, 0, fn _interaction, _button_id ->
+      {:answer_later, %{}}
+    end)
+
+    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+    assert_received {:answered, ^interaction, ^expected_response}
+    assert log =~ expected_fragment
+  end
+
   # The bot never posts an event's button without the event's ID, so its
   # handler, which needs one, must not be handed a click with none.
   test "answers that a button no longer works when its action takes an event ID but it has none" do
