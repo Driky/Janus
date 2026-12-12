@@ -15,7 +15,8 @@ defmodule Server.DomainEvents.RetentionTest do
     OneTimeEffects,
     ParkedStreamMessages,
     Position,
-    Retention
+    Retention,
+    StreamCrashes
   }
 
   alias Server.DomainEventsFixture, as: Fixture
@@ -119,6 +120,29 @@ defmodule Server.DomainEvents.RetentionTest do
       _deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
 
       assert remaining_effect_event_ids(consumer) == [kept_event_id]
+    end
+
+    # A server older than the archiving job runs the consumer that archived
+    # at once until its container stops, so during a rolling deploy it
+    # writes its checkpoint, a crash record or a parked stream message back
+    # after the migration. No server reads them any more: left there, its
+    # checkpoint would hold back every row from it on for good.
+    @tag :capture_log
+    test "deletes the records of a retired consumer before it bounds the run, so they hold back nothing" do
+      retired_consumer = "server:archive_when_took_place"
+
+      [first, parked, crashed, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      :ok = ConsumerPositions.save(retired_consumer, Position.of(first))
+      _parked = ParkedStreamMessages.park(retired_consumer, Position.of(parked), @crash_error, 3)
+      {:ok, _report} = StreamCrashes.report(retired_consumer, Position.of(crashed), @crash_error)
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences(), records_of(retired_consumer)} ==
+               {3, [last.sequence], %{checkpoints: 0, crash_records: 0, parked: 0}}
     end
 
     # Dismissing deletes nothing: the row goes by normal retention.
@@ -609,6 +633,21 @@ defmodule Server.DomainEvents.RetentionTest do
       )
 
     Enum.map(rows, fn [event_id] -> event_id end)
+  end
+
+  defp records_of(consumer) do
+    count = fn table ->
+      %{rows: [[count]]} =
+        Repo.query!("SELECT count(*) FROM domain_events.#{table} WHERE consumer = $1", [consumer])
+
+      count
+    end
+
+    %{
+      checkpoints: count.("consumer_positions"),
+      crash_records: count.("stream_crashes"),
+      parked: count.("parked_stream_messages")
+    }
   end
 
   defp remaining_sequences do
