@@ -10,7 +10,7 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
 
   import ExUnit.CaptureLog
 
-  alias Server.DomainEvents.{FrozenEventRow, FrozenEvents, Outbox, Position}
+  alias Server.DomainEvents.{FailureLogThrottle, FrozenEventRow, FrozenEvents, Outbox, Position}
   alias Server.DomainEventsFixture.WireEvent
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
@@ -35,6 +35,26 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       log = capture_log(fn -> _requested = FrozenEvents.retry_due(frozen.next_retry_at) end)
 
       assert log =~ expected_line
+    end
+  end
+
+  describe "retry_due/3, a failure that repeats" do
+    # A failure that repeats (a write a constraint refuses on a row edited
+    # by hand) fails again at every run, 5 seconds apart: a full log each
+    # time would bury the Janus admin's alert.
+    test "logs nothing for the same failure of a frozen record's retry again within the interval" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = fail_write!(frozen, "raise_exception", "true")
+      first_run_at = frozen.next_retry_at
+      second_run_at = DateTime.add(first_run_at, 5, :second)
+      named = "frozen record #{frozen.id}"
+
+      {_requested, throttle} = FrozenEvents.retry_due(first_run_at, FailureLogThrottle.new(), [])
+      log = capture_log(fn -> FrozenEvents.retry_due(second_run_at, throttle, []) end)
+
+      refute log =~ named
     end
   end
 
