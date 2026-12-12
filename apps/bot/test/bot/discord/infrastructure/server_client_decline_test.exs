@@ -81,6 +81,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientDeclineTest do
            :no_longer_open},
           {"a participant who withdrew", 409,
            ~s({"errors":{"detail":"Withdrew.","reason":"withdrawn"}}), :withdrawn},
+          {"a Can't make it drawn for a date the event no longer has", 409,
+           ~s({"errors":{"detail":"Date changed.","reason":"date_changed"}}), :date_changed},
           {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
           {"a refusal of the bot's request", 422, ~s({"errors":{"detail":"x"}}), :rejected},
           {"a conflict it does not describe", 409, ~s({"errors":{"detail":"Conflict"}}),
