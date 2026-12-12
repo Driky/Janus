@@ -147,6 +147,30 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       assert full_log =~ expected_full_line
       assert short_log =~ expected_short_line
     end
+
+    # A check or not-null violation's detail carries the failing row, whose
+    # updated_at is the run's now: the same failure differs in its detail
+    # at every run.
+    test "logs nothing for a Postgres error again within the interval that differs only in its detail" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = fail_write!(frozen, "check_violation", @retry_writes)
+      first_run_at = frozen.next_retry_at
+      second_run_at = DateTime.add(first_run_at, 5, :second)
+      named = "frozen record #{frozen.id}"
+
+      :ok =
+        fail_writes_with!(
+          "RAISE EXCEPTION 'the frozen record breaks a check' USING ERRCODE = 'check_violation', " <>
+            "DETAIL = 'Failing row contains (' || NEW.updated_at::text || ')'"
+        )
+
+      {_requested, throttle} = FrozenEvents.retry_due(first_run_at, FailureLogThrottle.new(), [])
+      log = capture_log(fn -> FrozenEvents.retry_due(second_run_at, throttle, []) end)
+
+      refute log =~ named
+    end
   end
 
   describe "retry_due/2, warning of a retry" do
