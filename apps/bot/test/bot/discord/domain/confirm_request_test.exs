@@ -58,6 +58,30 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
              expected
   end
 
+  # After a reschedule, everyone Interested, those whose Going it
+  # cleared included, is asked again: the request says the date changed
+  # and gives the new one, with the same buttons and the marker of the
+  # reschedule's Event version.
+  test "asks those it names to confirm again once the date changed, giving the new date" do
+    user_ids = ["80351110224678913"]
+
+    [first_request] =
+      ConfirmRequest.messages(:date_set, @event_id, @schedule, @event_version, user_ids)
+
+    expected = [
+      %{
+        first_request
+        | content:
+            "The date changed. Are you still coming? Click Going, or Can't make it.\n" <>
+              "<@80351110224678913>",
+          embed: %{first_request.embed | title: "The date changed"}
+      }
+    ]
+
+    assert ConfirmRequest.messages(:rescheduled, @event_id, @schedule, @event_version, user_ids) ==
+             expected
+  end
+
   # Discord takes at most 2000 characters in a message's text: mentions
   # that do not fit one message go on in the next, each a whole request
   # with the date and the buttons, so whoever opens any of them can
