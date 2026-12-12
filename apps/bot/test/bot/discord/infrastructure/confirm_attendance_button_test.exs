@@ -7,6 +7,8 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
   import Mox
 
   alias Bot.Discord.Domain.AttendanceReply
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ButtonRouter
 
   setup :set_mox_private
@@ -92,6 +94,51 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
       assert_received {:edited, ^expected_edit}
       assert ended == {:refused, refusal}
     end
+  end
+
+  # A Going drawn for a date the event no longer has (a request or a card
+  # drawn before a reschedule): nothing is recorded, and the member is
+  # told the date the event has now, read as they may see it.
+  test "says privately the date changed and gives the date the event has now, and ends refused as date_changed" do
+    interaction = button_interaction("#{@custom_id}:5")
+
+    schedule = %EventSchedule{
+      starts_at: ~U[2026-12-19 18:00:00Z],
+      ends_at: ~U[2026-12-19 21:00:00Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 180,
+      tentative: false
+    }
+
+    expected_edit = %{content: AttendanceReply.date_changed(schedule)}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :confirm_attendance, fn @event_id, @person_id, 5 ->
+      {:error, :date_changed}
+    end)
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id ->
+      {:ok,
+       %Event{
+         event_id: @event_id,
+         title: "Picnic by the lake",
+         description: "",
+         status: "scheduled",
+         mode: :fixed_date,
+         schedule: schedule,
+         schedule_event_version: 9
+       }}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :date_changed}
   end
 
   # Going may or may not have been recorded, and a repeat confirmation
