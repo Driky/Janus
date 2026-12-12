@@ -249,4 +249,15 @@ defmodule Bot.Discord.Domain.DateForm do
   @spec card_not_redrawn() :: String.t()
   def card_not_redrawn,
     do: "The date is set, but the bot could not redraw this card. Refresh it to see the date."
+
+  @doc """
+  What the member is told, privately, when the event was rescheduled but
+  drawing the setup card again failed in the bot: it is rescheduled, and
+  Refresh shows the new date, so they need not reschedule it again.
+  """
+  @spec reschedule_card_not_redrawn() :: String.t()
+  def reschedule_card_not_redrawn,
+    do:
+      "The event is rescheduled, but the bot could not redraw this card. Refresh it to see " <>
+        "the new date."
 end

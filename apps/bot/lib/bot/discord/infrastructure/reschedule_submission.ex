@@ -61,7 +61,7 @@ defmodule Bot.Discord.Infrastructure.RescheduleSubmission do
     do: %{
       what: "date",
       failure: &DateForm.reschedule_failure/1,
-      card_not_redrawn: DateForm.card_not_redrawn()
+      card_not_redrawn: DateForm.reschedule_card_not_redrawn()
     }
 
   defp server, do: Application.fetch_env!(:bot, :server)
