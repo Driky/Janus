@@ -721,7 +721,7 @@ defmodule Server.DomainEvents.FrozenEvents do
                             parked.status == "replaying"
                     ))),
           order_by: frozen.id,
-          select: frozen.id
+          select: map(frozen, [:id, :event_id, :consumer])
       )
 
     # Each retry's warning is logged as soon as its own transaction
@@ -729,9 +729,9 @@ defmodule Server.DomainEvents.FrozenEvents do
     # database away cannot lose it. Outside isolated/3, so a warning that
     # raises is never reported as a retry that failed.
     retried =
-      Enum.map(due, fn frozen_id ->
-        frozen_id
-        |> isolated("retry", fn -> retry(frozen_id, now, stuck_before) end)
+      Enum.map(due, fn frozen ->
+        frozen
+        |> isolated("retry", fn -> retry(frozen.id, now, stuck_before) end)
         |> tap(&warn_retried/1)
       end)
 
@@ -747,15 +747,16 @@ defmodule Server.DomainEvents.FrozenEvents do
   # back the others, nor the alert, the safety net for it. The database
   # away fails every one of them, so that failure ends the run, which the
   # retry job reports once, as a warning, and runs again.
-  defp isolated(frozen_id, what, fun) do
+  defp isolated(frozen, what, fun) do
     fun.()
   rescue
     error ->
       if Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
 
       Logger.error(
-        "the #{what} of the frozen record #{frozen_id} failed; the retry job goes on with " <>
-          "the other frozen Events and tries it again at its next run: " <>
+        "the #{what} of the frozen record #{frozen.id} of Event #{frozen.event_id} for " <>
+          "consumer #{frozen.consumer} failed; the retry job goes on with the other frozen " <>
+          "Events and tries it again at its next run: " <>
           Exception.format(:error, error, __STACKTRACE__)
       )
 
@@ -774,15 +775,19 @@ defmodule Server.DomainEvents.FrozenEvents do
     alert_before = DateTime.add(now, -setting(:alert_after), :millisecond)
 
     due =
-      Repo.all(from frozen in alerts_due(alert_before), order_by: frozen.id, select: frozen.id)
+      Repo.all(
+        from frozen in alerts_due(alert_before),
+          order_by: frozen.id,
+          select: map(frozen, [:id, :event_id, :consumer])
+      )
 
     Enum.each(due, &alert_isolated(&1, alert_before, now))
   end
 
   # Only the transaction is isolated: once it committed, the alert is no
   # longer tried again, whatever its announcement does.
-  defp alert_isolated(frozen_id, alert_before, now) do
-    case isolated(frozen_id, "alert", fn -> alert(frozen_id, alert_before, now) end) do
+  defp alert_isolated(frozen, alert_before, now) do
+    case isolated(frozen, "alert", fn -> alert(frozen.id, alert_before, now) end) do
       :failed -> :ok
       alerted -> announce_committed(alerted)
     end
