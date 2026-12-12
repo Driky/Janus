@@ -95,17 +95,17 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   def run(events, participations, input, now) do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
-    with {:ok, schedule} <- StatedSchedule.parse(input.schedule, now),
+    with {:ok, schedule} <- StatedSchedule.parse_any_start(input.schedule),
          {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id) do
-      reschedule(events, participations, event, schedule, acting_person_id)
+      reschedule(events, participations, event, schedule, acting_person_id, now)
     end
   end
 
-  defp reschedule(events, participations, event, schedule, acting_person_id) do
-    decide(events, participations, event, schedule, acting_person_id, fn ->
-      as_stored(events, participations, event, schedule, acting_person_id)
+  defp reschedule(events, participations, event, schedule, acting_person_id, now) do
+    decide(events, participations, event, schedule, acting_person_id, now, fn ->
+      as_stored(events, participations, event, schedule, acting_person_id, now)
     end)
   end
 
@@ -117,15 +117,18 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   # that another reschedule overtook moves the event back to the date
   # asked for, the last write winning. Events are never deleted, so it is
   # found.
-  defp as_stored(events, participations, read, schedule, acting_person_id) do
+  defp as_stored(events, participations, read, schedule, acting_person_id, now) do
     with {:ok, event} <- events.fetch(read.id) do
-      decide(events, participations, event, schedule, acting_person_id, fn -> {:ok, event} end)
+      decide(events, participations, event, schedule, acting_person_id, now, fn ->
+        {:ok, event}
+      end)
     end
   end
 
   # The domain decides from `event` and those Going now: a change is
-  # stored, and nothing to change is answered by `unchanged`.
-  defp decide(events, participations, event, schedule, acting_person_id, unchanged) do
+  # stored, once its start is checked against `now`, and nothing to change
+  # is answered by `unchanged`, whenever the event starts.
+  defp decide(events, participations, event, schedule, acting_person_id, now, unchanged) do
     going = going(participations, event)
     going_ids = Enum.map(going, & &1.person_id)
 
@@ -136,12 +139,23 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
           unchanged.()
 
         _recorded ->
-          store(events, participations, event, rescheduled, going, recorded, acting_person_id)
+          with :ok <- StatedSchedule.not_past(schedule, now) do
+            store(
+              events,
+              participations,
+              event,
+              rescheduled,
+              going,
+              recorded,
+              acting_person_id,
+              now
+            )
+          end
       end
     end
   end
 
-  defp store(events, participations, read, rescheduled, going, recorded, acting_person_id) do
+  defp store(events, participations, read, rescheduled, going, recorded, acting_person_id, now) do
     going_ids = Enum.map(going, & &1.person_id)
 
     case events.reschedule(
@@ -161,7 +175,7 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
       {:error, :changed_since_read} ->
         case events.fetch(read.id) do
           {:ok, event} ->
-            reschedule(events, participations, event, rescheduled.schedule, acting_person_id)
+            reschedule(events, participations, event, rescheduled.schedule, acting_person_id, now)
 
           {:error, :not_found} ->
             {:error, :not_found}

@@ -28,7 +28,7 @@ defmodule Server.EventPlanning.Domain.Schedule do
   @doc """
   The schedule starting at `starts_at_local` on the wall clock of
   `time_zone`, lasting `duration`, given `now`, the current instant: the
-  start must not be before it.
+  start must not be before it (`not_past/2`).
   """
   @spec from_local(NaiveDateTime.t(), TimeZone.t(), EventDuration.t(), DateTime.t()) ::
           {:ok, t()} | {:error, DomainError.reason()}
@@ -38,10 +38,27 @@ defmodule Server.EventPlanning.Domain.Schedule do
         %EventDuration{} = duration,
         %DateTime{} = now
       ) do
-    with {:ok, starts_at} <- instant(starts_at_local, time_zone),
-         schedule = %__MODULE__{starts_at: starts_at, time_zone: time_zone, duration: duration},
+    with {:ok, schedule} <- from_local(starts_at_local, time_zone, duration),
          :ok <- not_past(schedule, now) do
       {:ok, schedule}
+    end
+  end
+
+  @doc """
+  The schedule starting at `starts_at_local` on the wall clock of
+  `time_zone`, lasting `duration`, whenever it starts: for a reschedule,
+  which refuses a start that has passed only when it moves the moment
+  (see `not_past/2`).
+  """
+  @spec from_local(NaiveDateTime.t(), TimeZone.t(), EventDuration.t()) ::
+          {:ok, t()} | {:error, DomainError.reason()}
+  def from_local(
+        %NaiveDateTime{} = starts_at_local,
+        %TimeZone{} = time_zone,
+        %EventDuration{} = duration
+      ) do
+    with {:ok, starts_at} <- instant(starts_at_local, time_zone) do
+      {:ok, %__MODULE__{starts_at: starts_at, time_zone: time_zone, duration: duration}}
     end
   end
 
@@ -80,7 +97,12 @@ defmodule Server.EventPlanning.Domain.Schedule do
   def end_passed?(%__MODULE__{} = schedule, %DateTime{} = now),
     do: DateTime.before?(ends_at(schedule), now)
 
-  defp not_past(schedule, now) do
+  @doc """
+  Refuses `schedule` when its start has passed at `now`, the current
+  instant (`start_passed?/2`): an event is planned for a start to come.
+  """
+  @spec not_past(t(), DateTime.t()) :: :ok | {:error, DomainError.reason()}
+  def not_past(%__MODULE__{} = schedule, %DateTime{} = now) do
     if start_passed?(schedule, now),
       do: {:error, {:invalid, "the start is in the past"}},
       else: :ok

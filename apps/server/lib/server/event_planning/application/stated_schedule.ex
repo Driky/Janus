@@ -34,14 +34,45 @@ defmodule Server.EventPlanning.Application.StatedSchedule do
           {:ok, Schedule.t()}
           | {:error, {:invalid, field_path :: [atom(), ...], message :: String.t()}}
   def parse(stated, now) do
+    with {:ok, schedule} <- parse_any_start(stated),
+         :ok <- not_past(schedule, now),
+         do: {:ok, schedule}
+  end
+
+  @doc """
+  The schedule `stated` asks for, whenever it starts, or the first field
+  that breaks a rule, in the order of `parse/2` but for the start against
+  the current instant, which a reschedule checks (`not_past/2`) only when
+  it moves the moment.
+  """
+  @spec parse_any_start(t()) ::
+          {:ok, Schedule.t()}
+          | {:error, {:invalid, field_path :: [atom(), ...], message :: String.t()}}
+  def parse_any_start(stated) do
     with {:ok, starts_at_local} <- starts_at_local(stated.starts_at_local),
          {:ok, time_zone} <- valid([:schedule, :time_zone], TimeZone.new(stated.time_zone)),
          {:ok, duration} <-
            valid([:schedule, :duration_minutes], EventDuration.new(stated.duration_minutes)) do
       valid(
         [:schedule, :starts_at_local],
-        Schedule.from_local(starts_at_local, time_zone, duration, now)
+        Schedule.from_local(starts_at_local, time_zone, duration)
       )
+    end
+  end
+
+  @doc """
+  Refuses `schedule` when its start is before `now`, the current instant,
+  naming the start's field.
+  """
+  @spec not_past(Schedule.t(), DateTime.t()) ::
+          :ok | {:error, {:invalid, field_path :: [atom(), ...], message :: String.t()}}
+  def not_past(schedule, now) do
+    case Schedule.not_past(schedule, now) do
+      :ok ->
+        :ok
+
+      {:error, {:invalid, message}} ->
+        {:error, {:invalid, [:schedule, :starts_at_local], message}}
     end
   end
 
