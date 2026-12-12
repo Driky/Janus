@@ -24,6 +24,8 @@ defmodule Server.DomainEvents.FrozenEventRetriesTest do
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
   @wait 2_000
+  # An interval the tests never wait for: they send :run themselves.
+  @never :timer.hours(1)
 
   describe "the retry job" do
     # It wakes the streams once it asked for a replay, so the test waits
@@ -65,6 +67,62 @@ defmodule Server.DomainEvents.FrozenEventRetriesTest do
 
       refute log =~ "terminating"
     end
+  end
+
+  describe "the retry job, a failure that repeats" do
+    # The job keeps what it logged between its runs, so a retry failing
+    # the same way at every run, 5 seconds apart, is not logged in full
+    # each time. Runs are driven by hand: the interval never passes.
+    test "logs a frozen record's retry failing the same way at two runs in a row in full once" do
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = make_due!(frozen)
+      :ok = fail_retries!(frozen)
+      full_line = "the retry of the frozen record #{frozen.id} of Event #{gathering_id} for "
+      retries = start_supervised!({FrozenEventRetries, interval: @never})
+
+      log =
+        capture_log(fn ->
+          :ok = run!(retries)
+          :ok = run!(retries)
+        end)
+
+      assert occurrences(log, full_line <> "consumer #{consumer} failed;") == 1
+    end
+  end
+
+  # Runs the retry job once, and waits for the run to end.
+  defp run!(retries) do
+    send(retries, :run)
+    _state = :sys.get_state(retries)
+    :ok
+  end
+
+  defp occurrences(log, line), do: length(String.split(log, line)) - 1
+
+  # Makes each write of a retry of `frozen` fail, from a trigger created in
+  # the test's transaction, which rolls back with it. Only the alert sets
+  # alerted_at, so its write goes through.
+  defp fail_retries!(%FrozenEventRow{id: id}) do
+    _created =
+      Repo.query!("""
+      CREATE FUNCTION domain_events.fail_write() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'the write of the frozen record failed';
+      END
+      $$
+      """)
+
+    _created =
+      Repo.query!(
+        "CREATE TRIGGER fail_write BEFORE UPDATE ON domain_events.frozen_events " <>
+          "FOR EACH ROW WHEN (OLD.id = #{id} AND " <>
+          "NEW.alerted_at IS NOT DISTINCT FROM OLD.alerted_at) " <>
+          "EXECUTE FUNCTION domain_events.fail_write()"
+      )
+
+    :ok
   end
 
   # Moves the frozen Event's next retry into the past.
