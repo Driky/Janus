@@ -145,6 +145,22 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
     assert {result, confirmed()} == {{:error, :date_changed}, []}
   end
 
+  # A reschedule commits between this confirmation's read of the event,
+  # at the date the button was drawn for, and its write: the write checks
+  # the date again under the event row's lock, so Going never lands on the
+  # new date.
+  test "refuses Going from a button drawn for the date read once a reschedule committed before the write, recording no AttendanceConfirmed" do
+    event_id = publish!()
+    declare!(event_id, @person_id)
+    published_version = 2
+
+    LateParticipationRepository.compete_before_update(fn -> reschedule!(event_id) end)
+
+    result = confirm_late(event_id, @person_id, published_version)
+
+    assert {result, confirmed()} == {{:error, :date_changed}, []}
+  end
+
   # The event is read, open, before the participation repository's
   # transaction opens; a cancel committed in between is caught by the
   # write, which checks the status again under a lock on the event's row.
@@ -254,6 +270,14 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
     ConfirmAttendance.run(EctoEventRepository, LateParticipationRepository, %{
       event_id: event_id,
       acting_person_id: person_id
+    })
+  end
+
+  defp confirm_late(event_id, person_id, expected_schedule_event_version) do
+    ConfirmAttendance.run(EctoEventRepository, LateParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id,
+      expected_schedule_event_version: expected_schedule_event_version
     })
   end
 
