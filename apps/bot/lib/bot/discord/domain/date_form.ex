@@ -16,6 +16,7 @@ defmodule Bot.Discord.Domain.DateForm do
   # actions are routed apart from a button's, so it shares the name of the
   # button that opens it.
   @action "set_date"
+  @reschedule_action "reschedule"
 
   @doc "The action of the Set date form, tied to the event. Never renamed."
   @spec action() :: String.t()
@@ -32,11 +33,29 @@ defmodule Bot.Discord.Domain.DateForm do
           optional(:time_zone) => String.t() | nil
         }
 
+  @doc """
+  The action of the Reschedule form, tied to the event, the name of the
+  setup card's Reschedule button that opens it. Never renamed.
+  """
+  @spec reschedule_action() :: String.t()
+  def reschedule_action, do: @reschedule_action
+
   @doc "The form that sets the date of the event `event_id`, prefilled with `prefill`."
   @spec form(String.t(), prefill()) :: DraftEventForm.t()
   def form(event_id, prefill) do
     {:ok, form_id} = ButtonId.new(@action, event_id)
     %{form_id: form_id, title: "Set date", fields: DraftEventForm.fixed_date_fields(prefill)}
+  end
+
+  @doc """
+  The form that moves the date of the scheduled event `event_id`,
+  prefilled with `prefill`: the Set date form's fields, under the
+  Reschedule form's own action, so its submission reschedules.
+  """
+  @spec reschedule_form(String.t(), prefill()) :: DraftEventForm.t()
+  def reschedule_form(event_id, prefill) do
+    {:ok, form_id} = ButtonId.new(@reschedule_action, event_id)
+    %{form(event_id, prefill) | form_id: form_id, title: "Reschedule"}
   end
 
   @doc """
