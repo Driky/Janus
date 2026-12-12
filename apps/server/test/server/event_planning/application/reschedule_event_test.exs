@@ -141,6 +141,28 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     end
   end
 
+  # A retried submission, or the date it has typed again, moves nothing:
+  # those Going stay Going, their confirmation being for that date.
+  test "answers a reschedule to the date the event has with the event as stored, recording nothing and keeping those Going" do
+    event = scheduled!()
+    event_id = event.id.value
+    interested!(event_id, [@going_id])
+    going!(event_id, [@going_id])
+
+    same_date = %{
+      starts_at_local: "2027-06-12T18:00",
+      time_zone: "Europe/Paris",
+      duration_minutes: 180
+    }
+
+    {:ok, stored} = EctoEventRepository.fetch(event.id)
+
+    result = reschedule(event_id, @organizer_id, same_date)
+
+    assert {result, roster(event), recorded("EventRescheduled")} ==
+             {{:ok, stored}, [{@going_id, :going}], []}
+  end
+
   defp reschedule(event_id, acting_person_id, schedule),
     do:
       RescheduleEvent.run(
