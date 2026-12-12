@@ -899,6 +899,9 @@ defmodule ServerWeb.EventController do
     responses: [
       ok: {"The event, scheduled with its new date", "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the schedule breaks a rule: a day the calendar does not have, a time the zone's clocks skip or a start before the current instant (/schedule/starts_at_local), a time zone the server does not know (/schedule/time_zone). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
          "application/json", ValidationErrorResponse}
@@ -922,7 +925,16 @@ defmodule ServerWeb.EventController do
       {:error, {:invalid, field_path, message}} ->
         pointer = "/" <> Enum.join(field_path, "/")
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        not_rescheduled(conn, reason)
     end
+  end
+
+  defp not_rescheduled(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
   end
 
   operation :record_forum_post,
