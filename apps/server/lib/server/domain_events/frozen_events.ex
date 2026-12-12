@@ -698,12 +698,33 @@ defmodule Server.DomainEvents.FrozenEvents do
           select: frozen.id
       )
 
-    retried = Enum.map(due, &retry(&1, now, stuck_before))
+    retried = Enum.map(due, &isolated(&1, "retry", fn -> retry(&1, now, stuck_before) end))
     requested = Enum.count(retried, &requested?/1)
     if requested > 0, do: :ok = ParkedStreamMessages.wake_streams(options)
     Enum.each(retried, &warn_retried/1)
     :ok = alert_due(now)
     requested
+  end
+
+  # One frozen Event's retry or alert that fails is logged, and the run
+  # goes on with the others: one that fails the same way at every run (a
+  # write a constraint refuses on a row edited by hand, say) never holds
+  # back the others, nor the alert, the safety net for it. The database
+  # away fails every one of them, so that failure ends the run, which the
+  # retry job reports once, as a warning, and runs again.
+  defp isolated(frozen_id, what, fun) do
+    fun.()
+  rescue
+    error ->
+      if Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+
+      Logger.error(
+        "the #{what} of the frozen record #{frozen_id} failed; the retry job goes on with " <>
+          "the other frozen Events and tries it again at its next run: " <>
+          Exception.format(:error, error, __STACKTRACE__)
+      )
+
+      :failed
   end
 
   # Alerts each frozen Event whose freeze has been a critical failure for
