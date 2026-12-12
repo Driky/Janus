@@ -5,9 +5,11 @@ defmodule Server.EventPlanning.Application.GetRosterTest do
 
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
+  alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetRoster
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
@@ -16,6 +18,8 @@ defmodule Server.EventPlanning.Application.GetRosterTest do
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
   @first_to_join_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
   @second_to_join_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+  @withdrawn_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+  @declined_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f"
 
   # The bot's domain event handlers act for no Person: they read the
   # roster of a published event, Interested and Going, in the order its
@@ -29,6 +33,35 @@ defmodule Server.EventPlanning.Application.GetRosterTest do
     result = GetRoster.run(EctoEventRepository, EctoParticipationRepository, published.id.value)
 
     assert result == {:ok, [first_to_join, second_to_join]}
+  end
+
+  # A Withdrawn participant comes back only on their own, as anyone joins:
+  # off the roster, the confirm request the bot reads it for never asks
+  # them, nor a Declined one.
+  test "gives a roster without the participants who withdrew or declined" do
+    published = publish!()
+    {:ok, interested} = declare(published.id.value, @first_to_join_id)
+    {:ok, _withdrawn_was_interested} = declare(published.id.value, @withdrawn_id)
+    {:ok, _withdrawn} = withdraw(published.id.value, @withdrawn_id)
+    {:ok, _declined} = decline(published.id.value, @declined_id)
+
+    result = GetRoster.run(EctoEventRepository, EctoParticipationRepository, published.id.value)
+
+    assert result == {:ok, [interested]}
+  end
+
+  defp withdraw(event_id, person_id) do
+    WithdrawParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id
+    })
+  end
+
+  defp decline(event_id, person_id) do
+    DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id
+    })
   end
 
   defp confirm(event_id, person_id) do
