@@ -11,6 +11,17 @@ defmodule Server.Repo.Migrations.AddTookPlaceAtToEventPlanningEvents do
   # have been marked. An event Took place gets its whole archiving delay
   # from there, and is archived once it has passed; a Done one stays Done.
   #
+  # The archiving job does the work of the outbox consumer that archived
+  # an event at once (server:archive_when_took_place): its checkpoint,
+  # crash record and parked stream messages go, so its checkpoint no
+  # longer holds back retention and nobody is asked to replay what it
+  # parked. An event it left Took place is archived once its delay has
+  # passed. Rolling back does not bring them back: the older server's
+  # consumer then reads the outbox from its start, as one with no
+  # checkpoint does, and archives at once every event Took place whose
+  # EventTookPlace the outbox still keeps (see the server README, Rolling
+  # back past the archiving delay).
+  #
   # The check holds what the marking guarantees: an event that took place,
   # and every status past it (settling up, done), has the instant, and an
   # event before it has none, whatever writes the row.
@@ -19,6 +30,10 @@ defmodule Server.Repo.Migrations.AddTookPlaceAtToEventPlanningEvents do
   # archiving job reads the ones whose archiving delay has passed, the one
   # marked first first, a batch at a time. The status is the literal of
   # the predicate, as the repository's query names it.
+  # The consumer of the outbox that archived an event at once, which the
+  # archiving job replaces.
+  @archiving_consumer "server:archive_when_took_place"
+
   def up do
     alter table(:events, prefix: "event_planning") do
       add :took_place_at, :timestamptz
@@ -35,6 +50,10 @@ defmodule Server.Repo.Migrations.AddTookPlaceAtToEventPlanningEvents do
     )
     WHERE event.status IN ('took_place', 'settling_up', 'done')
     """
+
+    for table <- ["parked_stream_messages", "stream_crashes", "consumer_positions"] do
+      execute "DELETE FROM domain_events.#{table} WHERE consumer = '#{@archiving_consumer}'"
+    end
 
     create constraint(:events, :took_place_at_once_took_place,
              prefix: "event_planning",
