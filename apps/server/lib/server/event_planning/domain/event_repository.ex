@@ -14,11 +14,14 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.EventRescheduled
   alias Server.EventPlanning.Domain.EventScheduled
   alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.PlaceSet
+  alias Server.EventPlanning.Domain.RosterChanged
+  alias Server.EventPlanning.Domain.Schedule
 
   @doc "A new, unused EventId, so an event has its ID before it is stored."
   @callback next_id() :: EventId.t()
@@ -77,6 +80,16 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   """
   @callback set_date(Event.t(), [EventScheduled.t()]) ::
               {:ok, Event.t()} | {:error, :date_not_settable}
+
+  @doc """
+  Stores the reschedule of an event, its new schedule, its participants
+  `going`, the PersonIds of those Going, turned back to Interested in
+  their place on the roster, and the domain events the reschedule
+  recorded, all or nothing, and answers the event as stored.
+  """
+  @callback reschedule(Event.t(), from :: Schedule.t(), going :: [PersonId.t()], [
+              EventRescheduled.t() | RosterChanged.t()
+            ]) :: {:ok, Event.t()} | {:error, :changed_since_read}
 
   @typedoc """
   Where a read of the ended scheduled events stopped: the end and the ID

@@ -39,6 +39,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.Title
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EventRecord
+  alias Server.EventPlanning.Infrastructure.ParticipationRecord
   alias Server.EventPlanning.Infrastructure.EventVersions
   alias Server.Repo
 
@@ -250,6 +251,38 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     case result do
       {:ok, stored, _published} -> {:ok, stored}
       {:error, :date_not_settable} -> {:error, :date_not_settable}
+    end
+  end
+
+  @impl true
+  @spec reschedule(Event.t(), Schedule.t(), [PersonId.t()], [struct()]) ::
+          {:ok, Event.t()} | {:error, :changed_since_read}
+  def reschedule(%Event{} = event, %Schedule{} = _from, going, events) do
+    result =
+      DomainEvents.transact(fn ->
+        query = from record in EventRecord, where: record.id == ^event.id.value, select: record
+
+        {1, [stored]} =
+          Repo.update_all(query,
+            set: [updated_at: DateTime.utc_now()] ++ schedule_columns(event.schedule),
+            inc: [version: EventVersions.advance_by(events)]
+          )
+
+        going_ids = Enum.map(going, & &1.value)
+
+        Repo.update_all(
+          from(participation in ParticipationRecord,
+            where:
+              participation.event_id == ^event.id.value and participation.person_id in ^going_ids
+          ),
+          set: [status: :interested, updated_at: DateTime.utc_now()]
+        )
+
+        {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
+      end)
+
+    case result do
+      {:ok, stored, _published} -> {:ok, stored}
     end
   end
 
