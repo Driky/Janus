@@ -5,6 +5,7 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
@@ -91,6 +92,55 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     end
   end
 
+  # Every reader sees a published event, but only its organizers move its
+  # date, whatever their role in its Discord server.
+  test "refuses to reschedule a published event for a Person who does not organize it, recording nothing" do
+    event = scheduled!()
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    result = reschedule(event.id.value, other_person_id, @stated_schedule)
+
+    assert {result, starts_at(event), recorded("EventRescheduled")} ==
+             {{:error, :not_an_organizer}, ~U[2027-06-12 16:00:00Z], []}
+  end
+
+  # Only a scheduled event has a date to move: its organizer's draft gets
+  # its date by being drafted with it, a call for interest by Set date,
+  # and a cancelled event is off.
+  for {label, kind, refusal} <- [
+        {"its organizer's draft", :draft, :not_published},
+        {"a call for interest gauging interest", :gauging_interest, :not_scheduled},
+        {"a cancelled event", :cancelled, :already_cancelled}
+      ] do
+    test "refuses to reschedule #{label}, recording nothing" do
+      event = event!(unquote(kind))
+
+      result = reschedule(event.id.value, @organizer_id, @stated_schedule)
+
+      assert {result, recorded("EventRescheduled")} == {{:error, unquote(refusal)}, []}
+    end
+  end
+
+  # The schedule follows the rules of a draft's, field by field, named as
+  # the request names them, whatever the event: checked first.
+  for {label, schedule, field_path} <- [
+        {"a start before the current instant",
+         %{starts_at_local: "2026-12-06T11:00", time_zone: "Etc/UTC", duration_minutes: 60},
+         [:schedule, :starts_at_local]},
+        {"a time zone the server does not know",
+         %{starts_at_local: "2027-07-03T19:30", time_zone: "Mars/Olympus", duration_minutes: 60},
+         [:schedule, :time_zone]}
+      ] do
+    test "refuses #{label}, naming the field, and reschedules nothing" do
+      event = scheduled!()
+
+      {:error, {:invalid, field_path, _message}} =
+        reschedule(event.id.value, @organizer_id, unquote(Macro.escape(schedule)))
+
+      assert {field_path, recorded("EventRescheduled")} == {unquote(field_path), []}
+    end
+  end
+
   defp reschedule(event_id, acting_person_id, schedule),
     do:
       RescheduleEvent.run(
@@ -145,13 +195,31 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     end
   end
 
+  defp event!(:draft), do: draft!("fixed_date")
+
+  defp event!(:gauging_interest), do: publish!(draft!("call_for_interest"))
+
+  defp event!(:cancelled) do
+    event = scheduled!()
+
+    {:ok, cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id
+      })
+
+    cancelled
+  end
+
   # A fixed date, published: scheduled.
-  defp scheduled! do
+  defp scheduled!, do: publish!(draft!("fixed_date"))
+
+  defp publish!(draft) do
     {:ok, published} =
       PublishEvent.run(
         EctoEventRepository,
         ForumChannelsStubs.WithForum,
-        %{event_id: draft!("fixed_date").id.value, acting_person_id: @organizer_id},
+        %{event_id: draft.id.value, acting_person_id: @organizer_id},
         @now
       )
 
