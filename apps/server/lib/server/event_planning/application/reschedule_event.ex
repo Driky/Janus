@@ -141,24 +141,23 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
     going_ids = Enum.map(going, & &1.person_id)
 
     with {:ok, rescheduled, recorded} <-
-           Event.reschedule(event, schedule, acting_person_id, going_ids) do
+           Event.reschedule(event, schedule, acting_person_id, going_ids),
+         :ok <- not_past_once_moved(event.schedule, schedule, now) do
       case recorded do
         [] ->
           unchanged.()
 
         _recorded ->
-          with :ok <- not_past_once_moved(event.schedule, schedule, now) do
-            store(
-              events,
-              participations,
-              event,
-              rescheduled,
-              going,
-              recorded,
-              acting_person_id,
-              now
-            )
-          end
+          store(
+            events,
+            participations,
+            event,
+            rescheduled,
+            going,
+            recorded,
+            acting_person_id,
+            now
+          )
       end
     end
   end
@@ -192,8 +191,8 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   end
 
   # A start that has passed is refused only for a reschedule that moves the
-  # moment: a change of time zone alone keeps it, and the event is still
-  # Scheduled until its end.
+  # moment: the date the event has, or a change of time zone alone, keeps
+  # it, and the event is still Scheduled until its end.
   defp not_past_once_moved(current, schedule, now) do
     if Schedule.same_moment?(current, schedule),
       do: :ok,
