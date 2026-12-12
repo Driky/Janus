@@ -1332,26 +1332,37 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert Repo.get!(FrozenEventRow, frozen.id).critical_failure_at == frozen.frozen_at
     end
 
-    # A cause that lasts, such as Discord away for hours, is retried once
-    # an hour at most, without a limit on the count.
-    test "caps the delay to the next retry at an hour" do
-      consumer = unique_consumer()
-      gathering_id = Ecto.UUID.generate()
-      head = record!(gathering_id)
-      many_retries = 40
-      max_retry_delay = 3_600_000
-      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
-      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+    # 30 seconds after the freeze, then 1, 2, 4 and 8 minutes, then every
+    # 10 minutes for as long as the Event stays frozen: no gap between two
+    # retries is longer than 10 minutes and the job's interval, under the
+    # 15 minutes within which the Janus admin hears of a lasting freeze.
+    for {failed_retry, delay} <- [
+          {1, 60_000},
+          {2, 120_000},
+          {3, 240_000},
+          {4, 480_000},
+          {5, 600_000},
+          {40, 600_000}
+        ] do
+      test "sets the next retry #{delay} ms after the failure of automatic retry #{failed_retry}" do
+        consumer = unique_consumer()
+        gathering_id = Ecto.UUID.generate()
+        head = record!(gathering_id)
+        {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+        1 = FrozenEvents.retry_due(frozen.next_retry_at)
 
-      {1, _rows} =
-        Repo.update_all(where(FrozenEventRow, id: ^frozen.id), set: [retries: many_retries])
+        {1, _rows} =
+          Repo.update_all(where(FrozenEventRow, id: ^frozen.id),
+            set: [retries: unquote(failed_retry)]
+          )
 
-      :ok = ParkedStreamMessages.report_replay(consumer, head, 1, {:failed, @error})
+        :ok = ParkedStreamMessages.report_replay(consumer, head, 1, {:failed, @error})
 
-      failed = Repo.get!(FrozenEventRow, frozen.id)
+        failed = Repo.get!(FrozenEventRow, frozen.id)
 
-      assert DateTime.diff(failed.next_retry_at, failed.updated_at, :millisecond) ==
-               max_retry_delay
+        assert DateTime.diff(failed.next_retry_at, failed.updated_at, :millisecond) ==
+                 unquote(delay)
+      end
     end
   end
 
