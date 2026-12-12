@@ -1341,6 +1341,12 @@ defmodule Server.DomainEvents.FrozenEvents do
         set: [
           updated_at: ^now,
           cause: ^@critical_failure,
+          critical_failure_at:
+            fragment(
+              "COALESCE(?, ?)",
+              frozen.critical_failure_at,
+              type(^now, :utc_datetime_usec)
+            ),
           next_retry_at:
             fragment(
               "CASE WHEN ? = ? AND ? IS NOT NULL THEN ? ELSE ? END",
