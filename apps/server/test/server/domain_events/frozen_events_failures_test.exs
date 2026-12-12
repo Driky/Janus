@@ -263,6 +263,33 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       assert FailureLogThrottle.failing(throttle) == [frozen.id]
       assert FailureLogThrottle.failing(throttle_after) == []
     end
+
+    # A frozen record whose next retry moved past the run (another server
+    # node retried it, and its replay is in flight) is not retried, so it
+    # does not fail in that run.
+    test "drops the failure of a frozen record that is no longer due" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = fail_write!(frozen, "raise_exception", @retry_writes)
+      failed_at = frozen.next_retry_at
+      next_run_at = DateTime.add(failed_at, 5, :second)
+      later_retry_at = DateTime.add(next_run_at, 1, :minute)
+
+      {_requested, throttle} = FrozenEvents.retry_due(failed_at, FailureLogThrottle.new(), [])
+      :ok = stop_failing_writes!()
+
+      {1, _rows} =
+        Repo.update_all(from(row in FrozenEventRow, where: row.id == ^frozen.id),
+          set: [next_retry_at: later_retry_at]
+        )
+
+      :ok = fail_write!(frozen, "raise_exception", @retry_writes)
+      {_requested, throttle_after} = FrozenEvents.retry_due(next_run_at, throttle, [])
+
+      assert FailureLogThrottle.failing(throttle) == [frozen.id]
+      assert FailureLogThrottle.failing(throttle_after) == []
+    end
   end
 
   describe "retry_due/2, warning of a retry" do
