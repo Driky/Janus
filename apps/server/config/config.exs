@@ -118,7 +118,7 @@ config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 #   seconds; the 5 minutes left to the bound absorb a run delayed by the
 #   database away for a moment and the latency of the log or metrics
 #   pipeline, and a failure that passes within minutes (the retries at
-#   30 s, 1, 2 and 4 minutes, the fifth 7.5 minutes in) alerts nobody;
+#   30 s, 1, 2 and 4 minutes, the fourth 7.5 minutes in) alerts nobody;
 # - stuck_replay_timeout: how long a head's replay sent may go without an
 #   outcome (the consumer stopped while it handled it) before the retry job
 #   asks for it again; 10 minutes, also a gap under the bound.
