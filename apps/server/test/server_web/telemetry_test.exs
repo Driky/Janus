@@ -48,13 +48,14 @@ defmodule ServerWeb.TelemetryTest do
     end
   end
 
-  # Summed: how many events that took place with no expenses the policy
-  # archived as done.
-  test "sums the events the archiving policy archived" do
+  # Summed over runs: how many events that took place the archiving job
+  # archived as done, once their archiving delay had passed.
+  test "sums the events the archiving job archived" do
     metric_name = [:server, :event_planning, :archiving, :archived, :count]
 
     expected_description =
-      "Events that took place with no expenses the archiving policy archived as done"
+      "Events that took place the archiving job archived as done, their archiving " <>
+        "delay having passed"
 
     assert %Telemetry.Metrics.Sum{description: ^expected_description} =
              Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))

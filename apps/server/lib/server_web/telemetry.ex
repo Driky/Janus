@@ -126,7 +126,7 @@ defmodule ServerWeb.Telemetry do
       ),
       sum("server.event_planning.archiving.archived.count",
         description:
-          "Events that took place with no expenses the archiving policy archived as done"
+          "Events that took place the archiving job archived as done, their archiving delay having passed"
       ),
       sum("server.event_planning.took_place.marked.count",
         description:
