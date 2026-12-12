@@ -187,10 +187,6 @@ defmodule Server.DomainEvents.FrozenEvents do
   # The longest delay between two retries, in ms.
   @default_max_retry_delay 3_600_000
 
-  # The failed automatic retries of one head after which the Janus admin
-  # is alerted.
-  @default_alert_after_retries 5
-
   # How long a freeze has been a critical failure when the Janus admin is
   # alerted, in ms.
   @default_alert_after 600_000
@@ -1370,9 +1366,6 @@ defmodule Server.DomainEvents.FrozenEvents do
     do: setting(:stuck_replay_timeout, @default_stuck_replay_timeout)
 
   defp setting(:alert_after), do: setting(:alert_after, @default_alert_after)
-
-  defp setting(:alert_after_retries),
-    do: setting(:alert_after_retries, @default_alert_after_retries)
 
   defp setting(key, default) do
     :janus_server
