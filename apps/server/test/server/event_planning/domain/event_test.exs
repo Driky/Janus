@@ -740,6 +740,22 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # A button with no number was drawn by a bot that drew none, for the
+  # date publishing set: once a date set or a reschedule changed it, the
+  # bot that drew the post again numbered its buttons, so a button with
+  # none was drawn for an older date.
+  test "refuses an answer from a button with no number once the date changed since publishing" do
+    rescheduled_version = 5
+
+    event = %{
+      event_of_kind(:fixed_date_published)
+      | schedule_event_version: rescheduled_version,
+        date_changed_since_publishing: true
+    }
+
+    assert Event.answers_current_date(event, nil) == {:error, :date_changed}
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do

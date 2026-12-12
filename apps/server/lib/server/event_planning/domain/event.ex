@@ -82,7 +82,13 @@ defmodule Server.EventPlanning.Domain.Event do
     :organizer_ids
   ]
   defstruct @enforce_keys ++
-              [place: nil, forum_post: nil, date_set: false, schedule_event_version: nil]
+              [
+                place: nil,
+                forum_post: nil,
+                date_set: false,
+                schedule_event_version: nil,
+                date_changed_since_publishing: false
+              ]
 
   @typedoc """
   How an event starts, chosen when it is drafted: a fixed date, or a call
@@ -102,7 +108,8 @@ defmodule Server.EventPlanning.Domain.Event do
           organizer_ids: [PersonId.t(), ...],
           forum_post: ForumPostReference.t() | nil,
           date_set: boolean(),
-          schedule_event_version: pos_integer() | nil
+          schedule_event_version: pos_integer() | nil,
+          date_changed_since_publishing: boolean()
         }
 
   @doc """
