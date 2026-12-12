@@ -29,6 +29,13 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   def end_run(%__MODULE__{} = throttle), do: %{throttle | earlier: %{}}
 
   @doc """
+  What the throttle holds a failure of, in order: the retries and alerts
+  that failed in the run it ends.
+  """
+  @spec failing(t()) :: [term()]
+  def failing(%__MODULE__{entries: entries}), do: entries |> Map.keys() |> Enum.sort()
+
+  @doc """
   Records that `error` failed what `key` names at `now`, and says how to
   log it: `:full` for a failure not logged yet; `{:repeated,
   logged_in_full_at, failures_since}` for the same failure again once
