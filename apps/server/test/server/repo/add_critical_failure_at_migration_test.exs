@@ -12,6 +12,8 @@ defmodule Server.Repo.AddCriticalFailureAtMigrationTest do
   # The last migration before a frozen record kept when its freeze became a
   # critical failure.
   @before_critical_failure_at 20_261_212_054_330
+  # The migration that adds it.
+  @critical_failure_at 20_261_212_070_821
 
   @critical_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @for_order_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
@@ -101,6 +103,76 @@ defmodule Server.Repo.AddCriticalFailureAtMigrationTest do
       end)
 
     assert error.postgres.constraint == expected_constraint
+  end
+
+  # During the forward deploy an older server still freezes Events, and
+  # writes no instant: the freeze is still recorded, its clock started at
+  # its frozen_at.
+  test "fills the instant of a freeze an older server writes without one with its frozen_at" do
+    frozen_at = ~U[2026-12-12 06:00:00.123456Z]
+    expected = [[frozen_at]]
+
+    {:ok, critical_failure_at, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+        insert_frozen!(repo, @critical_id, "frozen", "critical_failure", frozen_at)
+        repo.query!("SELECT critical_failure_at FROM domain_events.frozen_events").rows
+      end)
+
+    assert critical_failure_at == expected
+  end
+
+  # An older server's failed replay turns a record frozen for order into
+  # one frozen for a critical failure, writing no instant: the clock starts
+  # at the transaction that turned it.
+  test "fills the instant of a record frozen for order an older server turns with the instant it turned" do
+    frozen_at = ~U[2026-12-12 06:00:00.000000Z]
+
+    {:ok, [[critical_failure_at, turned_at]], _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+        insert_frozen!(repo, @for_order_id, "frozen", "out_of_order", frozen_at)
+
+        repo.query!(
+          "UPDATE domain_events.frozen_events SET cause = 'critical_failure' " <>
+            "RETURNING critical_failure_at, now()"
+        ).rows
+      end)
+
+    assert critical_failure_at == turned_at
+  end
+
+  # An older server neither writes nor reads the instant: rolled back, the
+  # table loses the column, its check and the trigger that fills it.
+  test "takes the instant, its check and its trigger away when rolled back" do
+    expected = %{columns: [], constraints: [], triggers: [], functions: []}
+
+    {:ok, rolled_back, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+        _versions =
+          Ecto.Migrator.run(repo, @migrations, :down, to: @critical_failure_at, log: false)
+
+        %{
+          columns:
+            repo.query!("""
+            SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'domain_events' AND column_name = 'critical_failure_at'
+            """).rows,
+          constraints:
+            repo.query!(
+              "SELECT conname FROM pg_constraint " <>
+                "WHERE conname = 'critical_failure_at_once_critical_failure'"
+            ).rows,
+          triggers:
+            repo.query!("SELECT tgname FROM pg_trigger WHERE tgname = 'fill_critical_failure_at'").rows,
+          functions:
+            repo.query!("SELECT proname FROM pg_proc WHERE proname = 'fill_critical_failure_at'").rows
+        }
+      end)
+
+    assert rolled_back == expected
   end
 
   # A resumed record has the instant it resumed, as the table requires.
