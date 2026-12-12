@@ -25,7 +25,14 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   cancelled event (`:already_cancelled`). The date the event already has
   (the same start, zone and duration) stores nothing and records
   nothing, those Going staying Going, so a retried submission is
-  harmless, and is answered with the event as stored, read again.
+  harmless, and is answered with the event as stored, read again and
+  decided again from it: a cancel committed since refuses it, and another
+  reschedule committed since is moved back to the date asked for, the
+  last write winning, so another date is never answered as success. A
+  change of time zone alone, at the same instant for as long, records
+  `EventRescheduled` and stores the zone, but clears nobody Going and
+  records no `RosterChanged`: the moment they confirmed for did not
+  change.
 
   Only an organizer of the event reschedules it, so this context asks the
   Identity and Access context nothing, not even whether the acting Person
@@ -97,30 +104,40 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   end
 
   defp reschedule(events, participations, event, schedule, acting_person_id) do
-    going = going(participations, event)
-
-    with {:ok, rescheduled, recorded} <-
-           Event.reschedule(event, schedule, acting_person_id, Enum.map(going, & &1.person_id)) do
-      store(events, participations, event, rescheduled, going, recorded, acting_person_id)
-    end
+    decide(events, participations, event, schedule, acting_person_id, fn ->
+      as_stored(events, participations, event, schedule, acting_person_id)
+    end)
   end
 
   # The date it already has records nothing, and nothing changes, those
-  # Going included. A write may have committed since the read above, such
-  # as the forum post's record: read again, so the answer is never older
-  # than the store, and ask the domain again, so a reschedule that a
-  # cancel or the marking as took place overtook is refused as one made
-  # after it would be. Events are never deleted, so it is found.
-  defp store(events, _participations, _read, as_it_is, going, [], acting_person_id) do
-    with {:ok, event} <- events.fetch(as_it_is.id),
-         {:ok, _rescheduled, _recorded} <-
-           Event.reschedule(
-             event,
-             as_it_is.schedule,
-             acting_person_id,
-             Enum.map(going, & &1.person_id)
-           ) do
-      {:ok, event}
+  # Going included. A write may have committed since the read above: read
+  # again, so the answer is never older than the store, and decided again
+  # from what is stored, so a reschedule that a cancel or the marking as
+  # took place overtook is refused as one made after it would be, and one
+  # that another reschedule overtook moves the event back to the date
+  # asked for, the last write winning. Events are never deleted, so it is
+  # found.
+  defp as_stored(events, participations, read, schedule, acting_person_id) do
+    with {:ok, event} <- events.fetch(read.id) do
+      decide(events, participations, event, schedule, acting_person_id, fn -> {:ok, event} end)
+    end
+  end
+
+  # The domain decides from `event` and those Going now: a change is
+  # stored, and nothing to change is answered by `unchanged`.
+  defp decide(events, participations, event, schedule, acting_person_id, unchanged) do
+    going = going(participations, event)
+    going_ids = Enum.map(going, & &1.person_id)
+
+    with {:ok, rescheduled, recorded} <-
+           Event.reschedule(event, schedule, acting_person_id, going_ids) do
+      case recorded do
+        [] ->
+          unchanged.()
+
+        _recorded ->
+          store(events, participations, event, rescheduled, going, recorded, acting_person_id)
+      end
     end
   end
 
