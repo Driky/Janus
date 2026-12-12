@@ -38,6 +38,9 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   whose last failure, logged or not, is an interval old or more are
   forgotten, so it holds at most the distinct errors that failed within
   one interval, and one of those coming back is logged in full again.
+  The one exception is a wall clock stepped back: an error whose last
+  failure is after `now` is kept until the clock reaches that last
+  failure plus the interval.
   Two errors alternating at every run keep failing within the interval,
   so neither is forgotten. Each run starts from the failures
   of the run before (`start_run/1`) and keeps only those that fail again
@@ -163,7 +166,9 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   # failure is an interval old or more, so a key holds at most the errors
   # that failed within one interval. One that failed since, though quiet,
   # is kept: two errors alternating at every run are never forgotten. A
-  # now before its last failure (the wall clock stepped back) keeps it.
+  # now before its last failure (the wall clock stepped back) keeps it,
+  # beyond that bound, until the clock reaches that last failure plus the
+  # interval.
   defp forgotten?(entry, now, interval), do: interval_past?(entry.last_failed_at, now, interval)
 
   # At or after the interval past since, the bound inclusive.
