@@ -93,7 +93,8 @@ defmodule Server.EventPlanning.Domain.Event do
                 forum_post: nil,
                 date_set: false,
                 schedule_event_version: nil,
-                date_changed_since_publishing: false
+                date_changed_since_publishing: false,
+                took_place_at: nil
               ]
 
   @typedoc """
@@ -115,7 +116,8 @@ defmodule Server.EventPlanning.Domain.Event do
           forum_post: ForumPostReference.t() | nil,
           date_set: boolean(),
           schedule_event_version: pos_integer() | nil,
-          date_changed_since_publishing: boolean()
+          date_changed_since_publishing: boolean(),
+          took_place_at: DateTime.t() | nil
         }
 
   @doc """
@@ -522,7 +524,10 @@ defmodule Server.EventPlanning.Domain.Event do
   @doc """
   Marks `event` as took place at `now`, the current instant, and the
   `EventTookPlace` it records: it is over, so the follow-ups it unlocks,
-  such as remaining expenses, can start. The scheduler marks it; no
+  such as remaining expenses, can start. It keeps `now` as the instant it
+  took place, `took_place_at`, which its archiving delay runs from (see
+  `archive/3`): an event marked late, its end having passed while the
+  server was down, still gets the whole delay. The scheduler marks it; no
   Person acts. Refused, recording nothing, in this order: unless it is
   scheduled (`:not_scheduled`), since only a scheduled event has a date
   fixed for good (a draft, an event gauging interest, a tentative date
@@ -539,7 +544,9 @@ defmodule Server.EventPlanning.Domain.Event do
         %DateTime{} = now
       ) do
     if Schedule.end_passed?(schedule, now),
-      do: {:ok, %{event | status: :took_place}, [%EventTookPlace{event_id: event.id}]},
+      do:
+        {:ok, %{event | status: :took_place, took_place_at: now},
+         [%EventTookPlace{event_id: event.id}]},
       else: {:error, :not_ended}
   end
 
