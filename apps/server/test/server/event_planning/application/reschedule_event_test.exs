@@ -178,6 +178,31 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     assert {result, recorded("EventRescheduled")} == {{:ok, stored}, []}
   end
 
+  # A correction of the time zone alone once the event started: the
+  # moment people confirmed for does not move, and the event is still
+  # Scheduled until its end, so the start having passed refuses nothing.
+  test "stores a reschedule to another time zone alone once the start has passed, keeping those Going" do
+    event = scheduled!()
+    event_id = event.id.value
+    interested!(event_id, [@going_id])
+    going!(event_id, [@going_id])
+    # The event starts at 16:00 UTC for 180 minutes.
+    during_the_event = ~U[2027-06-12 17:00:00Z]
+
+    same_moment_in_berlin = %{
+      starts_at_local: "2027-06-12T18:00",
+      time_zone: "Europe/Berlin",
+      duration_minutes: 180
+    }
+
+    {:ok, rescheduled} =
+      reschedule(event_id, @organizer_id, same_moment_in_berlin, during_the_event)
+
+    assert {rescheduled.schedule.time_zone.name, roster(event),
+            length(recorded("EventRescheduled"))} ==
+             {"Europe/Berlin", [{@going_id, :going}], 1}
+  end
+
   # The same moment stated in another zone (18:00 in Berlin is 18:00 in
   # Paris on June 12, 2027): the zone is stored and the change recorded
   # with the schedule it replaced, but those Going confirmed for that
