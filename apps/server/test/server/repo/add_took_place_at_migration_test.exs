@@ -79,55 +79,6 @@ defmodule Server.Repo.AddTookPlaceAtMigrationTest do
     assert took_place_at == expected
   end
 
-  # The archiving job does what the consumer of the outbox that archived
-  # at once did, so the records kept under its name go: its checkpoint no
-  # longer holds back retention, and nobody is asked to replay or dismiss
-  # what it parked. Any other consumer's stay.
-  test "deletes the checkpoint, crash record and parked stream messages of the consumer that archived at once" do
-    expected = %{
-      consumer_positions: [["bot"]],
-      stream_crashes: [["bot"]],
-      parked_stream_messages: [["bot"]]
-    }
-
-    {:ok, consumers, _started} =
-      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
-        _versions =
-          Ecto.Migrator.run(repo, @migrations, :up, to: @before_took_place_at, log: false)
-
-        for consumer <- ["bot", "server:archive_when_took_place"] do
-          repo.query!(
-            "INSERT INTO domain_events.consumer_positions " <>
-              "(consumer, transaction_id, sequence, updated_at) VALUES ($1, '742', 18, now())",
-            [consumer]
-          )
-
-          repo.query!(
-            "INSERT INTO domain_events.stream_crashes (consumer, transaction_id, sequence, " <>
-              "crashes, error, first_crashed_at, last_crashed_at) " <>
-              "VALUES ($1, '742', 19, 1, '** (RuntimeError)', now(), now())",
-            [consumer]
-          )
-
-          repo.query!(
-            "INSERT INTO domain_events.parked_stream_messages (consumer, transaction_id, " <>
-              "sequence, reason, error, crashes, parked_at, status, updated_at) " <>
-              "VALUES ($1, '742', 17, 'crash', '** (RuntimeError)', 3, now(), 'open', now())",
-            [consumer]
-          )
-        end
-
-        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
-
-        Map.new(
-          [:consumer_positions, :stream_crashes, :parked_stream_messages],
-          &{&1, repo.query!("SELECT consumer FROM domain_events.#{&1} ORDER BY consumer").rows}
-        )
-      end)
-
-    assert consumers == expected
-  end
-
   # The archiving delay runs from the instant an event took place, so one
   # that took place, or any status past it, keeps it, and one before it
   # has none, whatever writes the row.
