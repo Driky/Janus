@@ -534,6 +534,25 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert Repo.get!(FrozenEventRow, frozen.id).cause == "critical_failure"
     end
+
+    # An Event frozen for order is out of the alert until a replay of it
+    # fails: the alert's clock starts at that failure, not at the freeze.
+    test "starts the alert's clock at the failure" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
+      [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
+      1 = FrozenEvents.retry_due(frozen.frozen_at)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, awaited, 1, {:failed, @error})
+
+      failed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {frozen.critical_failure_at, failed.critical_failure_at} == {nil, failed.updated_at}
+    end
   end
 
   describe "frozen?/1" do
