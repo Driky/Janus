@@ -67,6 +67,7 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   alias Server.EventPlanning.Domain.EventRescheduled
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Schedule
 
   @typedoc "The event, the acting Person and the schedule they state."
   @type input :: %{
@@ -139,7 +140,7 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
           unchanged.()
 
         _recorded ->
-          with :ok <- StatedSchedule.not_past(schedule, now) do
+          with :ok <- not_past_once_moved(event.schedule, schedule, now) do
             store(
               events,
               participations,
@@ -181,6 +182,15 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
             {:error, :not_found}
         end
     end
+  end
+
+  # A start that has passed is refused only for a reschedule that moves the
+  # moment: a change of time zone alone keeps it, and the event is still
+  # Scheduled until its end.
+  defp not_past_once_moved(current, schedule, now) do
+    if Schedule.same_moment?(current, schedule),
+      do: :ok,
+      else: StatedSchedule.not_past(schedule, now)
   end
 
   # A draft the Person does not organize answers as a missing event would:
