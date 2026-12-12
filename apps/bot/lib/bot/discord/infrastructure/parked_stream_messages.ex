@@ -19,8 +19,12 @@ defmodule Bot.Discord.Infrastructure.ParkedStreamMessages do
 
   alias Janus.Client.Error
 
-  @typedoc "The stream's `:base_url` and `:api_token`."
-  @type connection :: [base_url: String.t(), api_token: String.t()]
+  @typedoc """
+  The stream's `:base_url` and `:api_token`, and optionally the `:timeout`
+  of each call in ms (the stream's own carries none, so its calls take
+  `Bot.Discord.Infrastructure.ServerClient.stream_call_timeout/0`).
+  """
+  @type connection :: [base_url: String.t(), api_token: String.t(), timeout: pos_integer()]
 
   @typedoc "What the server made of a crash: the crashes in a row it counted, and whether it parked."
   @type crash_report :: %{crashes: pos_integer(), parked: boolean()}

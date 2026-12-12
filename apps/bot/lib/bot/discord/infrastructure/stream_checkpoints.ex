@@ -15,8 +15,12 @@ defmodule Bot.Discord.Infrastructure.StreamCheckpoints do
 
   alias Janus.Client.Error
 
-  @typedoc "The stream's `:base_url` and `:api_token`."
-  @type connection :: [base_url: String.t(), api_token: String.t()]
+  @typedoc """
+  The stream's `:base_url` and `:api_token`, and optionally the `:timeout`
+  of each call in ms (the stream's own carries none, so its calls take
+  `Bot.Discord.Infrastructure.ServerClient.stream_call_timeout/0`).
+  """
+  @type connection :: [base_url: String.t(), api_token: String.t(), timeout: pos_integer()]
 
   @doc "The checkpoint `consumer` saved, or `nil` when it saved none, or it was cleared."
   @callback load_stream_checkpoint(consumer :: String.t(), connection()) ::

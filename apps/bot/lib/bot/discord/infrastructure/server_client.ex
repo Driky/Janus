@@ -1216,7 +1216,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "serves no stream checkpoints"
         }
 
-        Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.warning(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
     end
   end
@@ -1317,7 +1317,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "serves no stream checkpoints"
         }
 
-        log_save_failure(reason, failure_line(call, options[:base_url], error, @timeout_ms))
+        log_save_failure(reason, failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
     end
   end
@@ -1336,7 +1336,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "serves no stream checkpoints"
         }
 
-        Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.warning(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
 
       _no_content ->
@@ -1346,8 +1346,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @doc """
   How long each call of the domain event stream (loading, saving or
-  clearing its checkpoint, reporting a crash or a replay) may take, in ms,
-  before it gives up.
+  clearing its checkpoint, reporting a crash or a replay, freezing an
+  Event or holding back a stream message) may take, in ms, before it gives
+  up, unless its connection carries a `:timeout` of its own.
   """
   # Its value is a module attribute, which the spec does not pin.
   @dialyzer {:no_underspecs, stream_call_timeout: 0}
@@ -1372,7 +1373,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "parks no stream messages"
         }
 
-        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.error(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
     end
   end
@@ -1408,7 +1409,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           response: "empty answer"
         }
 
-        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.error(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
 
       _no_content ->
@@ -1437,7 +1438,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "freezes no Events"
         }
 
-        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.error(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
     end
   end
@@ -1463,7 +1464,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           serves: "holds back no stream messages"
         }
 
-        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        Logger.error(failure_line(call, options[:base_url], error, options[:timeout]))
         {:error, reason}
     end
   end
@@ -1501,12 +1502,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   # The options of a call the domain event stream makes: its own base URL
-  # and API token, which it got when it started, and the timeout.
+  # and API token, which it got when it started, and the timeout its
+  # connection carries, `stream_call_timeout/0` when it carries none, as
+  # the stream's own does (a test whose server answers gives a long one).
   defp stream_options(connection) do
     [
       base_url: Keyword.fetch!(connection, :base_url),
       api_token: Keyword.fetch!(connection, :api_token),
-      timeout: @timeout_ms
+      timeout: Keyword.get(connection, :timeout, @timeout_ms)
     ]
   end
 
