@@ -26,6 +26,24 @@ defmodule ServerWeb.OneTimeEffectControllerTest do
       assert_operation_response(conn, "claimOneTimeEffect")
     end
 
+    # The run that resumes looks for what was done from the first claim on,
+    # the earliest any of the effect can have been done.
+    test "answers resumed, with when the effect was first claimed, to a run claiming it again, as the API spec describes",
+         %{conn: conn} do
+      event_id = Ecto.UUID.generate()
+      claimant = Ecto.UUID.generate()
+      first_claimed_at = ~U[2026-12-10 08:00:00.000000Z]
+      expected_body = %{"claim" => "resumed", "first_claimed_at" => "2026-12-10T08:00:00.000000Z"}
+
+      %{"claim" => "first"} = conn |> claim(@consumer, event_id, claimant) |> json_response(200)
+      set_first_claimed_at!(event_id, first_claimed_at)
+
+      conn = claim(conn, @consumer, event_id, claimant)
+
+      assert json_response(conn, 200) == expected_body
+      assert_operation_response(conn, "claimOneTimeEffect")
+    end
+
     # The same rule as every consumer operation: a client claims its own
     # effects only, so the web app cannot hold off the bot's.
     test "answers the 403 the API spec describes to the web app acting for the bot, claiming nothing",
@@ -117,6 +135,14 @@ defmodule ServerWeb.OneTimeEffectControllerTest do
       assert fields |> Enum.map(& &1["pointer"]) |> Enum.sort() == expected_pointers
       assert_operation_response(conn, "completeOneTimeEffect")
     end
+  end
+
+  defp set_first_claimed_at!(event_id, first_claimed_at) do
+    Server.Repo.query!(
+      "UPDATE domain_events.one_time_effects SET first_claimed_at = $3 " <>
+        "WHERE consumer = $1 AND event_id = $2::uuid",
+      [@consumer, Ecto.UUID.dump!(event_id), first_claimed_at]
+    )
   end
 
   defp claim(conn, consumer, event_id, claimant),
