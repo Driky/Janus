@@ -25,6 +25,7 @@ defmodule ServerWeb.EventControllerRescheduleTest do
   end
 
   @reschedule_operation_id "rescheduleEvent"
+  @not_found_body %{"errors" => %{"detail" => "Not Found"}}
   # 19:30 in Lisbon on July 3, 2099, is 18:30 UTC (summer time).
   @new_schedule %{
     "starts_at_local" => "2099-07-03T19:30",
@@ -64,6 +65,24 @@ defmodule ServerWeb.EventControllerRescheduleTest do
 
       assert_operation_response(conn, @reschedule_operation_id)
     end
+  end
+
+  # A draft is private to its organizers; telling it apart from a missing
+  # event would reveal it.
+  test "POST /api/events/:event_id/reschedule answers the 404 the API spec describes to a Person who does not organize the draft, rescheduling nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id, "fixed_date")
+    other_person_id = register_person!()
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/reschedule",
+        reschedule_request(other_person_id, @new_schedule)
+      )
+
+    assert {json_response(conn, 404), rescheduled_count()} == {@not_found_body, 0}
+    assert_operation_response(conn, @reschedule_operation_id)
   end
 
   # As the clients send it: a JSON body, said to be one.
