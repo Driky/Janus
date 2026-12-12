@@ -68,6 +68,17 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
               expected_recorded}
   end
 
+  # A draft is private to its organizers: telling it apart from a missing
+  # event would reveal it, as for setting the date.
+  test "finds no event for a Person who does not organize the draft, and reschedules nothing" do
+    draft = draft!("fixed_date")
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    result = reschedule(draft.id.value, other_person_id, @stated_schedule)
+
+    assert {result, recorded("EventRescheduled")} == {{:error, :not_found}, []}
+  end
+
   defp reschedule(event_id, acting_person_id, schedule),
     do:
       RescheduleEvent.run(
@@ -86,6 +97,9 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     for participation <- EctoParticipationRepository.roster(event.id),
         do: {participation.person_id.value, participation.status}
   end
+
+  defp recorded(type),
+    do: Repo.all(from row in OutboxRow, where: row.type == ^type, select: row.payload)
 
   # The domain events about the event, in the order they were recorded,
   # from the last `count`.
