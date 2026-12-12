@@ -279,11 +279,25 @@ jobs:
       # only listed paths into the context and the Dockerfile copies each one
       # by name, so a new build input (a file the bot or packages/client_ex
       # compiles from) passes every check above on the full checkout and
-      # would otherwise first fail in Coolify's build. Docker on this runner
-      # builds with BuildKit, which the image needs. It runs after the gate,
-      # which fails sooner on most mistakes.
+      # would otherwise first fail in Coolify's build. Buildx builds it with
+      # BuildKit, which the image needs, and keeps its layers in the GitHub
+      # Actions cache under the image's own scope, so a change that leaves
+      # the dependencies alone reuses their layers instead of fetching and
+      # compiling them again. `load` hands the image to the runner's Docker
+      # for the next step. It runs after the gate, which fails sooner on most
+      # mistakes.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Build the production image
-        run: docker build -t janus-bot -f apps/bot/Dockerfile .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/bot/Dockerfile
+          tags: janus-bot
+          load: true
+          cache-from: type=gha,scope=janus-bot
+          cache-to: type=gha,scope=janus-bot,mode=max
 
       # Starts the image without a Discord token, which CI has none of, and
       # checks that the release refuses to start for that reason: it must
@@ -370,10 +384,25 @@ jobs:
       # paths into the context and the Dockerfile copies each one by name, so a
       # new build input (a config file, a workspace package) passes every check
       # above on the full checkout and would otherwise first fail in Coolify's
-      # build. Docker on this runner builds with BuildKit, which the image
-      # needs. It runs after the gate, which fails sooner on most mistakes.
+      # build. Buildx builds it with
+      # BuildKit, which the image needs, and keeps its layers in the GitHub
+      # Actions cache under the image's own scope, so a change that leaves
+      # the dependencies alone reuses their layers instead of fetching and
+      # compiling them again. `load` hands the image to the runner's Docker
+      # for the next step. It runs after the gate, which fails sooner on most
+      # mistakes.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Build the production image
-        run: docker build -t janus-web -f apps/web/Dockerfile .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          tags: janus-web
+          load: true
+          cache-from: type=gha,scope=janus-web
+          cache-to: type=gha,scope=janus-web,mode=max
 
       # Starts the image and checks the two answers that need the built app
       # and its production dependencies, which only the image has. /health
