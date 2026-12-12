@@ -146,13 +146,13 @@ defmodule Server.EventPlanning.LateEventRepository do
   end
 
   @impl true
-  def reschedule(event, from, turned_back, events) do
+  def reschedule(event, from, going, turned_back, events) do
     case Process.delete(:competing_reschedule_write) do
       nil -> :ok
       write -> write.()
     end
 
-    EctoEventRepository.reschedule(event, from, turned_back, events)
+    EctoEventRepository.reschedule(event, from, going, turned_back, events)
   end
 
   @impl true

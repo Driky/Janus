@@ -387,6 +387,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       EctoEventRepository.reschedule(
         rescheduled,
         scheduled.schedule,
+        [first, third],
         turned_back(scheduled, [first, third]),
         recorded
       )
@@ -410,6 +411,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       EctoEventRepository.reschedule(
         rescheduled,
         scheduled.schedule,
+        [going],
         turned_back(scheduled, [going]),
         recorded
       )
@@ -444,6 +446,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
         EctoEventRepository.reschedule(
           rescheduled,
           scheduled.schedule,
+          [going],
           turned_back(scheduled, [going]),
           recorded
         )
@@ -1244,6 +1247,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       EctoEventRepository.reschedule(
         rescheduled,
         event.schedule,
+        [going],
         turned_back(event, [going]),
         recorded
       )

@@ -91,16 +91,18 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   (`Server.EventPlanning.Domain.Participation.back_to_interested/1`), in
   its place on the roster, and the domain events the reschedule recorded,
   all or nothing, provided the stored event is still scheduled with the
-  schedule `from` the caller read, and its participants Going are exactly
-  those of `turned_back`, and answers the event as stored. Refused when it
-  is not, which happens when a cancel, the marking as took place, another
-  reschedule or a change of a participant's Going committed since the
-  caller read them (`:changed_since_read`): nothing is stored then, and
-  the caller decides again from what is stored.
+  schedule `from` the caller read, and its participants Going are still
+  exactly `going`, the PersonIds the caller read and decided from, and
+  answers the event as stored. Refused when it is not, which happens when
+  a cancel, the marking as took place, another reschedule or a change of a
+  participant's Going committed since the caller read them
+  (`:changed_since_read`): nothing is stored then, and the caller decides
+  again from what is stored.
   """
   @callback reschedule(
               Event.t(),
               from :: Schedule.t(),
+              going :: [PersonId.t()],
               turned_back :: [Participation.t()],
               [EventRescheduled.t() | RosterChanged.t()]
             ) :: {:ok, Event.t()} | {:error, :changed_since_read}

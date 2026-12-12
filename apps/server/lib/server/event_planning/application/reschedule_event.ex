@@ -125,7 +125,15 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
   end
 
   defp store(events, participations, read, rescheduled, going, recorded, acting_person_id) do
-    case events.reschedule(rescheduled, read.schedule, turned_back(going, recorded), recorded) do
+    going_ids = Enum.map(going, & &1.person_id)
+
+    case events.reschedule(
+           rescheduled,
+           read.schedule,
+           going_ids,
+           turned_back(going, recorded),
+           recorded
+         ) do
       {:ok, stored} ->
         {:ok, stored}
 
