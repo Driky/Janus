@@ -54,6 +54,7 @@ defmodule Server.EventPlanning.Domain.Event do
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.Domain.PlaceSet
+  alias Server.EventPlanning.Domain.RosterChanged
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.Title
 
@@ -371,7 +372,7 @@ defmodule Server.EventPlanning.Domain.Event do
   records.
   """
   @spec reschedule(t(), Schedule.t(), PersonId.t(), [PersonId.t()]) ::
-          {:ok, t(), [EventRescheduled.t()]}
+          {:ok, t(), [EventRescheduled.t() | RosterChanged.t()]}
   def reschedule(
         %__MODULE__{} = event,
         %Schedule{} = schedule,
@@ -386,8 +387,12 @@ defmodule Server.EventPlanning.Domain.Event do
       going_cleared_person_ids: going
     }
 
-    {:ok, %{event | schedule: schedule}, [rescheduled]}
+    {:ok, %{event | schedule: schedule}, [rescheduled | roster_changed(event.id, going)]}
   end
+
+  # Nobody Going leaves the roster as it was.
+  defp roster_changed(_event_id, []), do: []
+  defp roster_changed(event_id, _going), do: [%RosterChanged{event_id: event_id}]
 
   @doc """
   Whether the date of `event` is tentative: a call for interest's date,
