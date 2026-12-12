@@ -207,6 +207,17 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, :date_moved}
   end
 
+  # The request was left unfinished (a frozen Event, a bot down, a
+  # replay) while the date moved away and back: a later domain event set
+  # the date the event has, the same one, and asks for itself, so this
+  # request asks nobody, lest everyone Interested be mentioned twice for
+  # one date.
+  test "asks nobody, reading no roster, once a later domain event set the event's date, the same one included" do
+    stub_draw(event(%{schedule_event_version: @event_version + 2}))
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, :superseded}
+  end
+
   # A replay of the same domain event (at least once delivery, the retry
   # of a frozen Event, a Janus admin's replay) never asks twice: the
   # bot's own request of this Event version is found in the post, read
