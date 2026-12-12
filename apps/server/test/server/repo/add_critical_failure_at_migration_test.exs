@@ -142,6 +142,27 @@ defmodule Server.Repo.AddCriticalFailureAtMigrationTest do
     assert critical_failure_at == turned_at
   end
 
+  # Once set, the instant never moves: the trigger fills only an instant
+  # never set, so a write that sets it to none keeps the one it had,
+  # rather than start the clock again at that write.
+  test "keeps the instant of a record when a write sets it to none" do
+    frozen_at = ~U[2026-12-12 06:00:00.123456Z]
+    expected = [[frozen_at]]
+
+    {:ok, critical_failure_at, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+        insert_frozen!(repo, @critical_id, "frozen", "critical_failure", frozen_at)
+
+        repo.query!(
+          "UPDATE domain_events.frozen_events SET critical_failure_at = NULL " <>
+            "RETURNING critical_failure_at"
+        ).rows
+      end)
+
+    assert critical_failure_at == expected
+  end
+
   # An older server neither writes nor reads the instant: rolled back, the
   # table loses the column, its check and the trigger that fills it.
   test "takes the instant, its check and its trigger away when rolled back" do
