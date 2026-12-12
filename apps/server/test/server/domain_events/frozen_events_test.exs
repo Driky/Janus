@@ -99,6 +99,20 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert Repo.get!(FrozenEventRow, frozen.id).critical_failure_at == frozen.frozen_at
     end
 
+    # A second critical failure of an Event frozen already after one (the
+    # other bot of a deploy) leaves the alert's clock where it started.
+    test "keeps the instant its freeze became a critical failure when the Event is frozen again" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      first = record!(gathering_id)
+      second = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, first, gathering_id, @error)
+
+      {:ok, again} = FrozenEvents.freeze(consumer, second, gathering_id, @error)
+
+      assert {again.id, again.critical_failure_at} == {frozen.id, frozen.critical_failure_at}
+    end
+
     # During a deploy the old and the new bot both handle the stream: the
     # second freeze of one Event reuses the record the first created.
     test "reuses the frozen record of an Event frozen already for the consumer, holding both stream messages" do
@@ -1416,6 +1430,139 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                 expected_metadata}
              ]
     end
+
+    # Failed retries neither bring the alert forward nor repeat it: it
+    # comes at alert_after, once, and the retries go on.
+    test "alerts once at alert_after however many retries failed, and no later run alerts again" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      alert_after = 600_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries(consumer, head, frozen, 4)
+      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+      just_before = DateTime.add(alert_at, -1, :microsecond)
+
+      _requested = FrozenEvents.retry_due(just_before)
+      alerted_before = Repo.get!(FrozenEventRow, frozen.id).alerted_at
+      _requested = FrozenEvents.retry_due(alert_at)
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, @error})
+      :ok = fail_retries(consumer, head, frozen, 3, 6)
+
+      assert {alerted_before, Repo.get!(FrozenEventRow, frozen.id).alerted_at,
+              length(alerts(telemetry_ref, consumer))} == {nil, alert_at, 1}
+    end
+
+    # An organizer's Refresh asks for a retry now each time: those retries,
+    # failed or not, never bring the alert forward.
+    test "leaves the alert at alert_after however often a retry is asked for now" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      alert_after = 600_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries_asked_for(consumer, gathering_id, head, 3)
+      alert_at = DateTime.add(frozen.critical_failure_at, alert_after, :millisecond)
+      just_before = DateTime.add(alert_at, -1, :microsecond)
+
+      _requested = FrozenEvents.retry_due(just_before)
+      alerted_before = Repo.get!(FrozenEventRow, frozen.id).alerted_at
+      _requested = FrozenEvents.retry_due(alert_at)
+
+      assert {alerted_before, Repo.get!(FrozenEventRow, frozen.id).alerted_at,
+              length(alerts(telemetry_ref, consumer))} == {nil, alert_at, 1}
+    end
+
+    # Held back for order, nothing failed: however long the consumer takes
+    # to reach the lower versions, nobody is alerted.
+    test "never alerts an Event frozen for order" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      _awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
+      a_day_later = DateTime.add(frozen.frozen_at, 1, :day)
+
+      _requested = FrozenEvents.retry_due(a_day_later)
+
+      assert {alerts(telemetry_ref, consumer), Repo.get!(FrozenEventRow, frozen.id).alerted_at} ==
+               {[], nil}
+    end
+
+    # Its clock starts once a replay of it fails, not at the freeze for
+    # order: just before alert_after past the failure, which is past
+    # alert_after since the freeze, nobody is alerted yet.
+    test "alerts an Event frozen for order alert_after once its replay failed" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      awaited = record_version!(gathering_id, 1)
+      alert_after = 600_000
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
+      [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
+      1 = FrozenEvents.retry_due(frozen.frozen_at)
+      :ok = ParkedStreamMessages.report_replay(consumer, awaited, 1, {:failed, @error})
+      failed_at = Repo.get!(FrozenEventRow, frozen.id).critical_failure_at
+      alert_at = DateTime.add(failed_at, alert_after, :millisecond)
+      just_before = DateTime.add(alert_at, -1, :microsecond)
+
+      _requested = FrozenEvents.retry_due(just_before)
+      alerted_before = Repo.get!(FrozenEventRow, frozen.id).alerted_at
+      _requested = FrozenEvents.retry_due(alert_at)
+
+      assert {DateTime.compare(
+                just_before,
+                DateTime.add(frozen.frozen_at, alert_after, :millisecond)
+              ), alerted_before, Repo.get!(FrozenEventRow, frozen.id).alerted_at,
+              length(alerts(telemetry_ref, consumer))} == {:gt, nil, alert_at, 1}
+    end
+
+    # Its last held stream message dismissed, the Event resumed: the record
+    # stays for the audit trail, and is never alerted.
+    test "never alerts a resumed Event" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, head, @janus_admin, @reason)
+      a_day_later = DateTime.add(frozen.frozen_at, 1, :day)
+
+      _requested = FrozenEvents.retry_due(a_day_later)
+
+      assert {alerts(telemetry_ref, consumer), Repo.get!(FrozenEventRow, frozen.id).alerted_at} ==
+               {[], nil}
+    end
+
+    # Frozen again once it resumed, the Event has a new frozen record, with
+    # its own clock and its own alert.
+    test "alerts an Event frozen again after it resumed on its new frozen record" do
+      telemetry_ref = attach_alerts()
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      first_head = record!(gathering_id)
+      second_head = record!(gathering_id)
+      alert_after = 600_000
+      {:ok, first} = FrozenEvents.freeze(consumer, first_head, gathering_id, @error)
+
+      {:ok, _dismissed} =
+        ParkedStreamMessages.dismiss(consumer, first_head, @janus_admin, @reason)
+
+      {:ok, second} = FrozenEvents.freeze(consumer, second_head, gathering_id, @error)
+      alert_at = DateTime.add(second.critical_failure_at, alert_after, :millisecond)
+
+      _requested = FrozenEvents.retry_due(alert_at)
+
+      assert {second.id != first.id, Repo.get!(FrozenEventRow, first.id).alerted_at,
+              Repo.get!(FrozenEventRow, second.id).alerted_at,
+              length(alerts(telemetry_ref, consumer))} == {true, nil, alert_at, 1}
+    end
   end
 
   describe "retry_due/2, alerting the Janus admin, in the log" do
@@ -1772,10 +1919,23 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
   # Asks for `count` retries of the head at `head` of `frozen`, each due
   # when asked, and reports each failed.
-  defp fail_retries(consumer, head, frozen, count) do
-    for replay <- 1..count do
+  defp fail_retries(consumer, head, frozen, count, first_replay \\ 1) do
+    for replay <- first_replay..(first_replay + count - 1) do
       due_at = Repo.get!(FrozenEventRow, frozen.id).next_retry_at
       1 = FrozenEvents.retry_due(due_at)
+      :ok = ParkedStreamMessages.report_replay(consumer, head, replay, {:failed, @error})
+    end
+
+    :ok
+  end
+
+  # Asks for `count` retries of the head at `head` now, as an organizer's
+  # Refresh does, each replayed at once and reported failed.
+  defp fail_retries_asked_for(consumer, gathering_id, head, count) do
+    for replay <- 1..count do
+      now = DateTime.utc_now()
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+      1 = FrozenEvents.retry_due(now)
       :ok = ParkedStreamMessages.report_replay(consumer, head, replay, {:failed, @error})
     end
 
