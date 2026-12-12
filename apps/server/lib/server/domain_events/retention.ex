@@ -22,6 +22,14 @@ defmodule Server.DomainEvents.Retention do
     cleared, holds nothing back: it reads from the start of what is
     retained, as any new consumer does.
 
+  Before that, a run deletes the checkpoint, crash record and parked
+  stream messages of each retired consumer, one no server runs any more,
+  in one transaction. A server older than the
+  change that retired one still runs it until its container stops, and
+  may write them back after the migration that deleted them; deleted at
+  every run, such a checkpoint holds back nothing from the first run after
+  that server stopped.
+
   Each batch is one statement that computes the bound and deletes at most
   `:batch_size` rows along the `(transaction_id, sequence)` index, so a
   checkpoint saved between two batches is seen by the next one, and no
@@ -69,6 +77,32 @@ defmodule Server.DomainEvents.Retention do
 
   alias Server.DomainEvents.{Feed, Position}
   alias Server.Repo
+
+  # The consumers no server runs any more. A server older than the change
+  # that retired one still runs it until its container stops, so during a
+  # rolling deploy it can write its checkpoint, a crash record or a parked
+  # stream message back after the migration of that change: a run deletes
+  # them before it bounds what it deletes, so such a checkpoint holds back
+  # nothing once the older server has stopped.
+  #
+  # - server:archive_when_took_place archived an Event as soon as it was
+  #   marked Took place; the archiving job
+  #   (Server.EventPlanning.Infrastructure.ArchivingScheduler) archives it
+  #   once its archiving delay has passed instead.
+  #
+  # An entry can go once no server older than the change that retired it
+  # can run against this database, a rollback included.
+  @retired_consumers ["server:archive_when_took_place"]
+
+  # The records of the retired consumers, in the one order every write of
+  # a consumer's checkpoint, crash record and parked records locks them
+  # (see Server.DomainEvents.StreamCrashes), so the deletes never wait in a
+  # circle with a write of an older server's consumer.
+  @forget_retired_consumers [
+    "DELETE FROM domain_events.consumer_positions WHERE consumer = ANY($1)",
+    "DELETE FROM domain_events.stream_crashes WHERE consumer = ANY($1)",
+    "DELETE FROM domain_events.parked_stream_messages WHERE consumer = ANY($1)"
+  ]
 
   # Emitted once per run that deleted rows; ServerWeb.Telemetry sums it.
   @deleted_event [:server, :domain_events, :retention, :deleted]
@@ -244,6 +278,7 @@ defmodule Server.DomainEvents.Retention do
     now = Keyword.fetch!(options, :now)
     cutoff = DateTime.add(now, -window, :millisecond)
 
+    :ok = forget_retired_consumers()
     deleted = delete_batches(cutoff, batch_size, 0)
     if deleted > 0, do: report_deleted(deleted, cutoff)
     effects_deleted = delete_batches(@prune_one_time_effects, [], batch_size, 0)
@@ -251,6 +286,19 @@ defmodule Server.DomainEvents.Retention do
     report_held_back(cutoff)
     report_parked_held_back(cutoff)
     deleted
+  end
+
+  # In one transaction, so the records of a consumer go together.
+  defp forget_retired_consumers do
+    {:ok, :ok} =
+      Repo.transact(fn ->
+        for statement <- @forget_retired_consumers,
+            do: Repo.query!(statement, [@retired_consumers])
+
+        {:ok, :ok}
+      end)
+
+    :ok
   end
 
   defp report_parked_held_back(cutoff) do
