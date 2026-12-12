@@ -249,8 +249,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
         case Repo.update_all(query,
                set:
-                 [status: event.status, date_set: event.date_set, updated_at: DateTime.utc_now()] ++
-                   schedule_columns(event.schedule),
+                 [
+                   status: event.status,
+                   date_set: event.date_set,
+                   date_changed_since_publishing: true,
+                   updated_at: DateTime.utc_now()
+                 ] ++ schedule_columns(event.schedule),
                inc: [version: EventVersions.advance_by(events)]
              ) do
           {1, [stored]} -> {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
@@ -702,7 +706,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1),
       forum_post: forum_post(record),
       date_set: record.date_set,
-      schedule_event_version: record.schedule_event_version
+      schedule_event_version: record.schedule_event_version,
+      date_changed_since_publishing: record.date_changed_since_publishing
     }
   end
 

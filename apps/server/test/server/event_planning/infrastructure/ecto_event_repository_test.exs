@@ -322,7 +322,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {:ok, _stored} = EctoEventRepository.set_date(scheduled, event_scheduled)
 
     assert EctoEventRepository.fetch(scheduled.id) ==
-             {:ok, %{scheduled | schedule_event_version: 3}}
+             {:ok, %{scheduled | schedule_event_version: 3, date_changed_since_publishing: true}}
   end
 
   # A set date that read the event gauging interest, while another set

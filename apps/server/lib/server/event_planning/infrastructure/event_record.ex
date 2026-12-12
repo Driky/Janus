@@ -5,7 +5,9 @@ defmodule Server.EventPlanning.Infrastructure.EventRecord do
   them. `version` is the Event version, which the domain's Event does not
   hold (see `Server.EventPlanning.Infrastructure.EventVersions`), and
   `schedule_event_version` the Event version of the domain event that set
-  the moment it is scheduled for, which it does.
+  the moment it is scheduled for, which it does, as it does
+  `date_changed_since_publishing`, whether a change after publishing set
+  that moment.
   """
 
   use Ecto.Schema
@@ -32,6 +34,7 @@ defmodule Server.EventPlanning.Infrastructure.EventRecord do
     field :forum_post_id, :string
     field :version, :integer, default: 0
     field :schedule_event_version, :integer
+    field :date_changed_since_publishing, :boolean, default: false
 
     timestamps()
   end
