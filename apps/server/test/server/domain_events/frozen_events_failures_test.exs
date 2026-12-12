@@ -171,6 +171,34 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
 
       refute log =~ named
     end
+
+    # The server's primary message is what tells one Postgres failure from
+    # another of the same code.
+    test "logs a Postgres error in full again when its primary message differs" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      :ok = fail_write!(frozen, "check_violation", @retry_writes)
+      first_run_at = frozen.next_retry_at
+      second_run_at = DateTime.add(first_run_at, 5, :second)
+
+      expected_full_line =
+        "[error] the retry of the frozen record #{frozen.id} of Event #{gathering_id} for " <>
+          "consumer #{consumer} failed; the retry job goes on with the other frozen Events " <>
+          "and tries it again at its next run: ** (Postgrex.Error) ERROR 23514 " <>
+          "(check_violation) the frozen record breaks a check at "
+
+      :ok =
+        fail_writes_with!(
+          "RAISE EXCEPTION 'the frozen record breaks a check at %', NEW.updated_at " <>
+            "USING ERRCODE = 'check_violation'"
+        )
+
+      {_requested, throttle} = FrozenEvents.retry_due(first_run_at, FailureLogThrottle.new(), [])
+      log = capture_log(fn -> FrozenEvents.retry_due(second_run_at, throttle, []) end)
+
+      assert log =~ expected_full_line
+    end
   end
 
   describe "retry_due/2, warning of a retry" do
