@@ -23,8 +23,10 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
   @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
-  # How often a failure that repeats is logged again, by default.
-  @log_interval :timer.minutes(10)
+  @log_interval Application.compile_env!(:janus_server, [
+                  FrozenEvents,
+                  :repeated_failure_log_interval
+                ])
   # A trigger condition that fails the writes of a retry, at any time, and
   # lets the alert's write through: only the alert sets alerted_at.
   @retry_writes "NEW.alerted_at IS NOT DISTINCT FROM OLD.alerted_at"
@@ -265,8 +267,8 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
     end
 
     # A frozen record whose next retry moved past the run (another server
-    # node retried it, and its replay is in flight) is not retried, so it
-    # does not fail in that run.
+    # node's retry went through and its replay failed, setting the next
+    # retry later) is not retried, so it does not fail in that run.
     test "drops the failure of a frozen record that is no longer due" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
