@@ -1895,6 +1895,21 @@ export interface components {
       position: string;
     };
     /**
+     * RescheduleEventConflict
+     * @description Why the event could not be rescheduled, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    RescheduleEventConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft, which gets its date by being drafted with it. not_scheduled: the event gauges interest or picks a date: its date is set with setDate, not moved. already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. Only a scheduled event is rescheduled.
+         * @enum {string}
+         */
+        reason: "not_published" | "not_scheduled" | "already_took_place" | "already_cancelled";
+      };
+    };
+    /**
      * RescheduleEventRequest
      * @description The Person rescheduling an event, and the new date they state. It states no Discord server: only the event's organizers reschedule it, whatever their role in its Discord server.
      */
@@ -4170,6 +4185,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event cannot be rescheduled, and nothing is recorded: it is a draft (reason not_published), it gauges interest or picks a date, its date not set yet (reason not_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RescheduleEventConflict"];
         };
       };
       /** @description The request body is larger than the server reads */

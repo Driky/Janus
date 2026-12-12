@@ -23,6 +23,7 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
   alias ServerWeb.Schemas.RecordEventForumPostRequest
+  alias ServerWeb.Schemas.RescheduleEventConflict
   alias ServerWeb.Schemas.RescheduleEventRequest
   alias ServerWeb.Schemas.SetDateConflict
   alias ServerWeb.Schemas.SetDateRequest
@@ -905,6 +906,9 @@ defmodule ServerWeb.EventController do
       not_found:
         {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
+      conflict:
+        {"The event cannot be rescheduled, and nothing is recorded: it is a draft (reason not_published), it gauges interest or picks a date, its date not set yet (reason not_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
+         "application/json", RescheduleEventConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the schedule breaks a rule: a day the calendar does not have, a time the zone's clocks skip or a start before the current instant (/schedule/starts_at_local), a time zone the server does not know (/schedule/time_zone). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
          "application/json", ValidationErrorResponse}
@@ -945,6 +949,28 @@ defmodule ServerWeb.EventController do
     |> put_status(:forbidden)
     |> json(%{errors: %{detail: "Only the event's organizers may reschedule it."}})
   end
+
+  defp not_rescheduled(conn, reason)
+       when reason in [:not_published, :not_scheduled, :already_took_place, :already_cancelled] do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{detail: reschedule_conflict_detail(reason), reason: Atom.to_string(reason)}
+    })
+  end
+
+  defp reschedule_conflict_detail(:not_published),
+    do:
+      "The event is a draft: it gets its date by being drafted with it, and is published with it."
+
+  defp reschedule_conflict_detail(:not_scheduled),
+    do: "The event is not scheduled yet: its date is set with Set date, not moved."
+
+  defp reschedule_conflict_detail(:already_took_place),
+    do: "The event already took place: its date can no longer be moved."
+
+  defp reschedule_conflict_detail(:already_cancelled),
+    do: "The event is cancelled: its date can no longer be moved."
 
   operation :record_forum_post,
     operation_id: "recordEventForumPost",
