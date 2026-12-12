@@ -51,13 +51,26 @@ defmodule Bot.Discord.Infrastructure.EventRescheduledHandlerTest do
     test_pid = self()
     stub_draw()
 
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:drawn, message.embed.fields |> hd() |> Map.fetch!(:value)})
+      :ok
+    end)
+
     expect(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
       send(test_pid, {:asked, message.embed.title, message.mentions})
       :ok
     end)
 
+    expected_when =
+      "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
+        "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
+
     assert EventRescheduledHandler.handle_event(event_rescheduled()) == :ok
-    assert_received {:asked, "The date changed", [@interested_user_id, @was_going_user_id]}
+
+    assert received_in_order(2) == [
+             {:drawn, expected_when},
+             {:asked, "The date changed", [@interested_user_id, @was_going_user_id]}
+           ]
   end
 
   # A change of time zone alone keeps the moment those Going confirmed
