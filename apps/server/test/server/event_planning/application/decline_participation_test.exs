@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.Participation
@@ -129,6 +130,20 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
 
       assert {result, declined()} == {{:error, expected_reason}, []}
     end
+  end
+
+  # A Can't make it button drawn for the date publishing fixed, clicked
+  # once the event was rescheduled: the member answered for a date the
+  # event no longer has, so nothing is recorded for the new one.
+  test "refuses a decline from a button drawn for a date the event no longer has as date changed, recording no ParticipationDeclined" do
+    event_id = publish!()
+    answer!([DeclareInterest], event_id, @person_id)
+    published_version = 2
+    reschedule!(event_id)
+
+    result = decline(event_id, @person_id, published_version)
+
+    assert {result, declined()} == {{:error, :date_changed}, []}
   end
 
   # The event is read, open, before the participation repository's
@@ -338,6 +353,33 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
       event_id: event_id,
       acting_person_id: person_id
     })
+  end
+
+  defp decline(event_id, person_id, expected_schedule_event_version) do
+    DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id,
+      expected_schedule_event_version: expected_schedule_event_version
+    })
+  end
+
+  # The organizer moves the event a week later.
+  defp reschedule!(event_id) do
+    {:ok, _rescheduled} =
+      RescheduleEvent.run(
+        EctoEventRepository,
+        EctoParticipationRepository,
+        %{
+          event_id: event_id,
+          acting_person_id: @organizer_id,
+          schedule: %{
+            starts_at_local: "2027-06-19T18:00",
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          }
+        },
+        @now
+      )
   end
 
   # A decline whose write is preceded by the competing write given to
