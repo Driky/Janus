@@ -25,6 +25,10 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
   @took_place_at ~U[2027-06-12 19:00:01Z]
   # A second after their archiving delay has passed.
   @after_their_delay ~U[2027-06-14 19:00:02Z]
+  # The day after @now, so drafting takes it, long gone when a test runs,
+  # and an instant it took place whose archiving delay has long passed.
+  @ended_long_ago "2026-12-07T18:00"
+  @took_place_long_ago ~U[2026-12-07 22:00:00Z]
 
   describe "archive/1" do
     test "emits a telemetry event with how many events it archived" do
@@ -106,6 +110,26 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
     end
   end
 
+  describe "the scheduler's process" do
+    # The process archives at the current instant: an event that took place
+    # the day after @now has been due for a long time when the test runs.
+    test "archives once the first run is due, then again at every interval" do
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [@archived_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      wait = 2_000
+      _first = took_place_long_ago!()
+
+      start_supervised!(
+        {ArchivingScheduler,
+         interval: 50, first_run: 0, batch_size: @batch_size, archive_after: @archiving_delay}
+      )
+
+      assert_receive {@archived_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+      _second = took_place_long_ago!()
+      assert_receive {@archived_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+    end
+  end
+
   defp archive(now, options \\ []) do
     ArchivingScheduler.archive(
       [now: now, batch_size: @batch_size, archive_after: @archiving_delay] ++ options
@@ -138,6 +162,15 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
       )
 
     :ok
+  end
+
+  defp took_place_long_ago! do
+    event = publish!(@ended_long_ago)
+
+    %{marked: 1} =
+      MarkEventsTookPlace.run(EctoEventRepository, @took_place_long_ago, @batch_size)
+
+    event
   end
 
   defp took_place!(events) do
