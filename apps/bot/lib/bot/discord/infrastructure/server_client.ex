@@ -1058,6 +1058,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp attendance_conflict("not_published"), do: :not_published
   defp attendance_conflict("no_longer_open"), do: :no_longer_open
   defp attendance_conflict("not_scheduled"), do: :not_scheduled
+  defp attendance_conflict("date_changed"), do: :date_changed
   defp attendance_conflict("not_on_roster"), do: :not_on_roster
 
   @impl true
