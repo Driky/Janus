@@ -136,7 +136,8 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
 
   # Past the lookup's bound a resumed request asks everyone it did not
   # find asked: only the log can say that some may be mentioned twice,
-  # so it warns, naming the event and the Event version, never a member.
+  # so it warns, in a date set's words, naming the event and the Event
+  # version, never a member.
   test "succeeds, warning that some may be mentioned twice, when the lookup for its request was cut" do
     stub_draw()
     stub_claim({:resumed, @first_claimed_at})
@@ -158,7 +159,10 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
 
     expected_line =
       "[warning] Asked 1 Interested in event #{@event_id} to confirm its date (Event version 7) " <>
-        "without telling whom a stopped run of its request asked already"
+        "without telling whom a stopped run of its request asked already: the first 500 " <>
+        "messages posted in its post since its request was first claimed, after the date was " <>
+        "set, hold no end of them, so some may be mentioned twice, rather than the request be " <>
+        "lost."
 
     {result, log} = with_log(fn -> EventScheduledHandler.handle_event(event_scheduled()) end)
 

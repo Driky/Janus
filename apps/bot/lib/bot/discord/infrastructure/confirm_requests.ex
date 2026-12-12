@@ -82,8 +82,9 @@ defmodule Bot.Discord.Infrastructure.ConfirmRequests do
     Logger.warning(
       "Asked #{count} Interested in event #{request.event_id} to confirm its date (Event " <>
         "version #{request.event_version}) without telling whom a stopped run of its request " <>
-        "asked already: the first 500 messages posted in its post since the date was set hold " <>
-        "no end of them, so some may be mentioned twice, rather than the request be lost."
+        "asked already: the first 500 messages posted in its post since its request was " <>
+        "first claimed, #{after_what(request.why)}, hold no end of them, so some may be " <>
+        "mentioned twice, rather than the request be lost."
     )
   end
 
@@ -106,6 +107,10 @@ defmodule Bot.Discord.Infrastructure.ConfirmRequests do
         "#{why_nobody(nothing_to_ask)}."
     )
   end
+
+  # What the request asks after, in its kind's words.
+  defp after_what(:date_set), do: "after the date was set"
+  defp after_what(:rescheduled), do: "after the date changed"
 
   defp why_nobody(:nobody_to_ask), do: "nobody Interested has a Discord account"
   defp why_nobody(:asked_already), do: "its request asked everyone Interested already"
