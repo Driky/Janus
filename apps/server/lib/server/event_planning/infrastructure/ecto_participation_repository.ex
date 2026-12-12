@@ -210,19 +210,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   # read FOR SHARE followed by this update would deadlock two changes of
   # one event, each waiting for the other's share lock to upgrade. The
   # statement also returns the number of the event's date as the lock
-  # holds it, so a change decided for another date is refused before
-  # anything else is written, the transaction rolling the version back.
+  # holds it, and whether that date changed since publishing, so a change
+  # decided for another date, or from a button with no number once a date
+  # set or a reschedule changed it, is refused before anything else is
+  # written, the transaction rolling the version back.
   defp advance_if_open(%EventId{value: event_id}, participation_status, events, options) do
     query =
       from event in EventRecord,
         where: event.id == ^event_id and event.status in ^taking(participation_status),
-        select: {event.version, event.schedule_event_version}
+        select: {event.version, event.schedule_event_version, event.date_changed_since_publishing}
 
     seen = Keyword.get(options, :seen_schedule_event_version)
 
     case Repo.update_all(query, inc: [version: EventVersions.advance_by(events)]) do
-      {1, [{event_version, schedule_event_version}]} ->
-        if seen in [nil, schedule_event_version],
+      {1, [{event_version, schedule_event_version, date_changed_since_publishing}]} ->
+        if answers_current_date?(seen, schedule_event_version, date_changed_since_publishing),
           do: {:ok, event_version},
           else: {:error, :date_changed}
 
@@ -230,6 +232,14 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
         {:error, :no_longer_open}
     end
   end
+
+  # The rule of `Event.answers_current_date/2`, on the row as the lock
+  # holds it: a button with no number answers only the date publishing
+  # set.
+  defp answers_current_date?(nil = _seen, _schedule_event_version, changed?), do: not changed?
+
+  defp answers_current_date?(seen, schedule_event_version, _changed?),
+    do: seen == schedule_event_version
 
   defp taking(:interested), do: EventStatus.taking_interest()
   defp taking(:going), do: EventStatus.taking_going()
