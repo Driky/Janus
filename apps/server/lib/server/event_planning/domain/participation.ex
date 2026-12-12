@@ -141,16 +141,23 @@ defmodule Server.EventPlanning.Domain.Participation do
   records nothing, so a repeat click is answered as the first one was.
   Refused, recording nothing, in this order: what
   `Server.EventPlanning.Domain.Event.takes_going/1` refuses (a draft, an
-  event no longer open, one not scheduled yet), then a Person who is not
-  on the roster (`:not_on_roster`), with no participation, Declined or
-  Withdrawn: anyone joins it as Interested first, one who declined or
-  withdrew included.
+  event no longer open, one not scheduled yet), then, given
+  `seen_schedule_event_version:`, the number of the date the member's
+  button was drawn for, a date that changed since (`:date_changed`, see
+  `Server.EventPlanning.Domain.Event.answers_current_date/2`), then a
+  Person who is not on the roster (`:not_on_roster`), with no
+  participation, Declined or Withdrawn: anyone joins it as Interested
+  first, one who declined or withdrew included.
   """
-  @spec confirm_attendance(Event.t(), PersonId.t(), t() | nil) ::
+  @spec confirm_attendance(Event.t(), PersonId.t(), t() | nil,
+          seen_schedule_event_version: pos_integer() | nil
+        ) ::
           {:ok, t(), [AttendanceConfirmed.t() | RosterChanged.t()]}
-          | {:error, :not_published | :no_longer_open | :not_scheduled | :not_on_roster}
-  def confirm_attendance(%Event{} = event, %PersonId{} = person_id, participation) do
+          | {:error,
+             :not_published | :no_longer_open | :not_scheduled | :date_changed | :not_on_roster}
+  def confirm_attendance(%Event{} = event, %PersonId{} = person_id, participation, options \\ []) do
     with :ok <- Event.takes_going(event),
+         :ok <- Event.answers_current_date(event, options[:seen_schedule_event_version]),
          do: going(event.id, person_id, participation)
   end
 

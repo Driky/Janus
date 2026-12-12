@@ -232,6 +232,19 @@ defmodule Server.EventPlanning.Domain.Event do
   end
 
   @doc """
+  Whether an answer from a button drawn for the date set by the domain
+  event of Event version `seen`, the schedule's number when the button
+  was drawn (see the moduledoc), answers the date `event` has: refused
+  (`:date_changed`) once another change set its date since, since the
+  member never saw that one. `nil`, a button drawn with no number (before
+  the store kept it, or for an event not scheduled), is taken as it is.
+  """
+  @spec answers_current_date(t(), pos_integer() | nil) :: :ok | {:error, :date_changed}
+  def answers_current_date(%__MODULE__{}, nil = _seen), do: :ok
+  def answers_current_date(%__MODULE__{schedule_event_version: seen}, seen), do: :ok
+  def answers_current_date(%__MODULE__{}, _seen), do: {:error, :date_changed}
+
+  @doc """
   Whether `event` takes a decline, Can't make it, as far as the event
   itself says: one gauging interest, picking a date or scheduled does; a
   draft does not, since it is not published (`:not_published`), nor one

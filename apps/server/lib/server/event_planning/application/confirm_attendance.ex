@@ -14,7 +14,12 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
   organizers; a draft its organizer sees is not published
   (`:not_published`); an event that took place, is settling up, done or
   cancelled is no longer open (`:no_longer_open`); one gauging interest
-  or picking a date is not scheduled yet (`:not_scheduled`); and a Person
+  or picking a date is not scheduled yet (`:not_scheduled`); from a
+  button drawn for a date the event no longer has, its number
+  (`expected_schedule_event_version`) not the event's
+  (`Server.EventPlanning.Domain.Event.answers_current_date/2`), the date
+  changed (`:date_changed`): the member never saw the date they would
+  confirm; and a Person
   with no participation, or one who declined, is not on the roster
   (`:not_on_roster`): anyone joins as Interested first. A participant already Going is answered with
   their participation, and nothing is recorded, so a repeat click reads as
@@ -52,11 +57,25 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
 
-  @typedoc "The event to confirm attendance at, and the acting Person."
-  @type input :: %{event_id: String.t(), acting_person_id: String.t()}
+  @typedoc """
+  The event to confirm attendance at, the acting Person and, from a button
+  drawn for a scheduled event, the number of the date it was drawn for
+  (`Server.EventPlanning.Domain.Event.answers_current_date/2`).
+  """
+  @type input :: %{
+          required(:event_id) => String.t(),
+          required(:acting_person_id) => String.t(),
+          optional(:expected_schedule_event_version) => pos_integer() | nil
+        }
 
   @typedoc "Why a confirmation of attendance was refused, nothing being recorded."
-  @type error :: :not_found | :not_published | :no_longer_open | :not_scheduled | :not_on_roster
+  @type error ::
+          :not_found
+          | :not_published
+          | :no_longer_open
+          | :not_scheduled
+          | :date_changed
+          | :not_on_roster
 
   @doc """
   Runs the use case with `events`, an implementation of
@@ -70,21 +89,26 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
-         do: confirm(participations, event, acting_person_id)
+         do: confirm(participations, event, acting_person_id, seen(input))
   end
 
-  defp confirm(participations, event, person_id) do
+  defp confirm(participations, event, person_id, seen) do
     current = current(participations, event.id, person_id)
 
     with {:ok, participation, recorded} <-
-           Participation.confirm_attendance(event, person_id, current),
-         do: store(participations, event, current, participation, recorded)
+           Participation.confirm_attendance(event, person_id, current,
+             seen_schedule_event_version: seen
+           ),
+         do: store(participations, event, current, participation, recorded, seen)
   end
 
-  # A participant already Going records nothing, and nothing changes.
-  defp store(_participations, _event, _current, participation, []), do: {:ok, participation}
+  defp seen(input), do: Map.get(input, :expected_schedule_event_version)
 
-  defp store(participations, event, current, participation, recorded) do
+  # A participant already Going records nothing, and nothing changes.
+  defp store(_participations, _event, _current, participation, [], _seen),
+    do: {:ok, participation}
+
+  defp store(participations, event, current, participation, recorded, seen) do
     case participations.update(participation, current.status, recorded) do
       :ok ->
         {:ok, participation}
@@ -94,7 +118,7 @@ defmodule Server.EventPlanning.Application.ConfirmAttendance do
       # confirmation is decided again from the participation stored (see
       # the moduledoc for why this ends).
       {:error, :status_changed} ->
-        confirm(participations, event, participation.person_id)
+        confirm(participations, event, participation.person_id, seen)
 
       # The event was cancelled, or took place, since it was read.
       {:error, :no_longer_open} ->
