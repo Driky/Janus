@@ -66,26 +66,34 @@ defmodule Bot.Discord.Infrastructure.SetDateButtonTest do
 
   # Each read gives up at its own short timeout in the server client, but
   # one can hang past it (a connect, a pool checkout): the two reads then
-  # share one wait, which the test shortens, so the form goes out once it
-  # is over, within Discord's 3 seconds, not after one wait for each read.
-  # A wait for each would take twice the wait at least.
-  test "opens the form once one wait shared by both reads is over when both hang" do
+  # share one wait, so the form goes out once it is over, within Discord's
+  # 3 seconds, not after one wait for each read. The waiting is the
+  # button's port: one call given both reads and the configured wait is
+  # the shared wait, and a wait it says is over gives both reads up.
+  test "waits for both reads in one wait, and opens the form once it is over when both hang" do
     interaction = button_interaction("set_date:#{@event_id}")
-    read_wait = 1_000
+    read_wait = 2_000
+    reads = 2
+    test_pid = self()
+
+    yield_many = fn tasks, timeout ->
+      send(test_pid, {:yielded, length(tasks), timeout})
+      Enum.map(tasks, &{&1, nil})
+    end
+
     previous = Application.get_env(:bot, :set_date_form)
-    Application.put_env(:bot, :set_date_form, read_wait: read_wait)
+    Application.put_env(:bot, :set_date_form, read_wait: read_wait, yield_many: yield_many)
     on_exit(fn -> restore_env(:set_date_form, previous) end)
     stub(Bot.ServerMock, :get_event_briefly, fn @event_id -> hang() end)
     stub(Bot.ServerMock, :new_event_defaults, fn @user_id, @guild_id -> hang() end)
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
 
-    started = System.monotonic_time(:millisecond)
-
     {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
-    waited = System.monotonic_time(:millisecond) - started
-    assert {ended, waited < 2 * read_wait} == {:done, true}
+    assert_received {:yielded, ^reads, ^read_wait}
+    refute_received {:yielded, _reads, _timeout}
+    assert ended == :done
   end
 
   # An event with no date opens the form as the Call for interest form

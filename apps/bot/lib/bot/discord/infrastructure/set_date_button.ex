@@ -97,11 +97,15 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
   # both is over (`:read_wait` under `:set_date_form` in
   # `config/config.exs`), longer than either read's own timeout, which the
   # server client gives up at: a read still running then is given up too,
-  # and reads as nothing.
+  # and reads as nothing. The waiting is a port, `:yield_many` there,
+  # `Task.yield_many/2` unless a test gives its own, called once with
+  # both reads and the wait, which is what makes the wait shared.
   defp awaited(tasks) do
-    read_wait = Keyword.fetch!(Application.fetch_env!(:bot, :set_date_form), :read_wait)
+    form = Application.fetch_env!(:bot, :set_date_form)
+    read_wait = Keyword.fetch!(form, :read_wait)
+    yield_many = Keyword.get(form, :yield_many, &Task.yield_many/2)
 
-    for {task, result} <- Task.yield_many(tasks, read_wait) do
+    for {task, result} <- yield_many.(tasks, read_wait) do
       case result || Task.shutdown(task, :brutal_kill) do
         {:ok, value} -> value
         _not_in_time -> nil

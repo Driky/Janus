@@ -133,7 +133,9 @@ end
 # waits for its two reads, the event and the server's defaults, which run
 # at once and share this one wait: longer than either read's own timeout,
 # which the server client gives up at, and short enough that the form,
-# the click's first answer, goes out within Discord's 3 seconds.
+# the click's first answer, goes out within Discord's 3 seconds. The
+# waiting itself is Task.yield_many/2, which a test replaces with
+# :yield_many to see both reads share one wait.
 config :bot, :set_date_form, read_wait: :timer.seconds(2)
 
 # How long the claim of a confirm request holds it, once the server
