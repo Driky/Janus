@@ -45,7 +45,7 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   Event, it asks the server to retry the Event now
   (`Bot.Discord.Infrastructure.SetupCardEvent`), so the Event's held
   stream messages, such as the roster changes that move the post's
-  counts, need not wait for the next scheduled retry, up to an hour.
+  counts, need not wait for the next scheduled retry, up to 10 minutes.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

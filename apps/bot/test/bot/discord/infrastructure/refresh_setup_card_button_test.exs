@@ -302,7 +302,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
   end
 
   # The draw repaired what the frozen Event's head failed on, so the
-  # server need not wait for its next scheduled retry, up to an hour,
+  # server need not wait for its next scheduled retry, up to 10 minutes,
   # while the post's counts stay paused: the bot asks for it now.
   test "asks the server for the next retry of a frozen Event now once its post is drawn" do
     interaction = button_interaction(@custom_id)

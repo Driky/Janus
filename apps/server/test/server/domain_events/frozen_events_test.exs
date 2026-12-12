@@ -749,9 +749,9 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {"open", why, 2, why, third_retry_delay}
     end
 
-    # Counted, the retries that cannot ask for the head's replay reach the
-    # alert threshold as failed ones do, so the Janus admin hears of a head
-    # nobody can replay.
+    # Counted, the retries that cannot ask for the head's replay grow the
+    # delay as failed ones do; the Janus admin hears of a head nobody can
+    # replay by the alert, which comes by time.
     test "counts a retry that cannot ask for the replay of an open head as a failed one" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
@@ -883,7 +883,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   describe "retry_now/3" do
     # The organizer's Refresh drew the post the head failed to draw: the
     # retry job asks for the head's replay at its next tick, rather than
-    # wait up to an hour for the next scheduled retry, while the counts
+    # wait up to 10 minutes for the next scheduled retry, while the counts
     # on the post stay paused.
     test "makes the next retry of a frozen Event whose head is open due now" do
       consumer = unique_consumer()
@@ -963,11 +963,10 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {awaited, FrozenEvents.retry_asked_for()}
     end
 
-    # A retry asked for now is no automatic retry: the alert threshold
-    # counts the failed automatic retries of the head, and the delay
-    # doubles from them, so an organizer's repeated Refresh clicks never
-    # escalate either. The replay's marker tells it apart in the audit
-    # trail.
+    # A retry asked for now is no automatic retry: the delay doubles from
+    # the automatic retries of the head, so an organizer's repeated Refresh
+    # clicks never escalate it. The replay's marker tells it apart in the
+    # audit trail.
     test "has the retry job ask for the head's replay as a retry asked for, keeping the retry count" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
