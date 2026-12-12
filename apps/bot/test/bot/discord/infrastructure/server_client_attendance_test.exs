@@ -84,6 +84,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientAttendanceTest do
           {"a Person not on the roster", 409,
            ~s({"errors":{"detail":"Not on the roster.","reason":"not_on_roster"}}),
            :not_on_roster},
+          {"a Going drawn for a date the event no longer has", 409,
+           ~s({"errors":{"detail":"Date changed.","reason":"date_changed"}}), :date_changed},
           {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
           {"a refusal of the bot's request", 422, ~s({"errors":{"detail":"x"}}), :rejected},
           {"a conflict it does not describe", 409, ~s({"errors":{"detail":"Conflict"}}),
