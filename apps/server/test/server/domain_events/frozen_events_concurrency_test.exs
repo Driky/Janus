@@ -157,9 +157,10 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
              {{:ok, %{crashes: park_after_crashes, parked: true}}, :frozen}
   end
 
-  # Two server nodes run the retry job at once: the one that found the
-  # Event due before the other alerted it locks its frozen record, finds
-  # it alerted, and alerts nothing more.
+  # Two server nodes run the retry job at once: the first locks the
+  # frozen record to alert it, and the second, which found it not alerted
+  # either, waits for that lock, then finds it alerted, and alerts nothing
+  # more.
   test "two retry jobs at once alert the Janus admin once" do
     alert_event = [:server, :domain_events, :frozen_event, :alert]
     telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
@@ -173,14 +174,16 @@ defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
 
     first =
       Task.async(fn ->
-        pause_once_after(~r/"frozen_events".*"critical_failure_at"(?!.*FOR UPDATE)/s)
+        pause_once_after(~r/"alerted_at" IS NULL.*"id" = \$/s)
         FrozenEvents.retry_due(alert_at)
       end)
 
     assert_receive {:locked, first_pid}, 5_000
-    _requested = FrozenEvents.retry_due(alert_at)
+    second = Task.async(fn -> FrozenEvents.retry_due(alert_at) end)
+    :ok = wait_until_a_lock_is_waited_for()
     send(first_pid, :go)
     _requested = Task.await(first)
+    _requested = Task.await(second)
 
     assert alerts(telemetry_ref, consumer) == 1
   end
