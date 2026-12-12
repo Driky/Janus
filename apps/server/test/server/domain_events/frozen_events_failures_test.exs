@@ -74,8 +74,8 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
       refute log =~ named
     end
 
-    # One short line per interval says the failure persists, for an
-    # operator filtering on errors, without burying the alert; the module
+    # One short line per interval says the failure persists, for a
+    # Janus admin filtering on errors, without burying the alert; the module
     # leads to the full log, which has the message and the stack trace.
     test "logs one short line without a stack trace once the same failure repeats for the interval" do
       consumer = unique_consumer()
