@@ -1,14 +1,68 @@
 defmodule Server.DomainEvents.FailureLogThrottle do
   @moduledoc """
-  What the retry job of the frozen Events remembers of the failures it
-  logged, so that a failure repeating at every run is not logged in full
-  each time. A pure value, kept in memory by the job between its runs.
+  What the retry job of the frozen Events
+  (`Server.DomainEvents.FrozenEventRetries`) remembers of the failures of
+  the retries and alerts it logged, so that one failing the same way at
+  every run, 5 seconds apart, is not logged with its stack trace each
+  time: about 120 of those would surround the Janus admin's alert at 10
+  minutes and could bury it. A pure value, which the job keeps in its own
+  state between its runs and hands to
+  `Server.DomainEvents.FrozenEvents.retry_due/3`; nothing of it is
+  written to the database, since the failure is often a write to that
+  very frozen record.
+
+  A failure is that of a frozen record's retry, or of its alert, each
+  throttled apart (`t:key/0`), so an alert's failure is never hidden
+  behind its retry's, nor the other way round. The first failure, and one
+  whose error differs from the last one logged for it in full, is logged
+  in full (`:full`). The same error again is logged as one short line at
+  its first failure at or after the interval past the last line, full or
+  short (`{:repeated, logged_in_full_at, failures_since}`), and not at
+  all in between (`:quiet`). The count runs from the full log, the
+  current failure included, and a short line does not restart it.
+
+  **The same error** is the exception's module and message, except for a
+  `Postgrex.Error` the server raised: its message ends with the server's
+  detail, which for a check or not-null violation is the failing row,
+  `updated_at` among its values, the run's `now`, so it changes at every
+  run. Its identity is its message without the detail: severity, codes,
+  the server's primary message, the query and the metadata (table,
+  column, constraint, hint). The stack trace is never part of it.
+
+  **Bounded:** each run starts from the failures of the run before
+  (`start_run/1`) and keeps only those that fail again (`end_run/1`). A
+  retry or alert that went through, a frozen record no longer due or no
+  longer frozen, and one another server node dealt with are dropped by
+  construction, so a later failure of it is logged in full again. A
+  failed retry or alert rolled back, so it is due again at the next run,
+  where its entry is read.
   """
 
   @enforce_keys [:earlier, :entries]
   defstruct @enforce_keys
 
-  @opaque t :: %__MODULE__{earlier: %{term() => term()}, entries: %{term() => term()}}
+  @typedoc "What failed: the retry, or the alert, of a frozen record, by its ID."
+  @type key :: {pos_integer(), :retry | :alert}
+
+  @typedoc """
+  How a failure is logged: in full, as one short line saying when it was
+  logged in full and how many times it failed since, or not at all.
+  """
+  @type verdict :: :full | {:repeated, DateTime.t(), pos_integer()} | :quiet
+
+  # The failure last logged in full for a key: its identity, when it was
+  # logged in full, when its last line (full or short) was, and how many
+  # times it failed after its full log.
+  @typep entry :: %{
+           identity: {module(), String.t()},
+           logged_in_full_at: DateTime.t(),
+           last_logged_at: DateTime.t(),
+           failures_since: non_neg_integer()
+         }
+
+  # earlier: the failures of the run before, read during a run; entries:
+  # those of the current run, the only ones kept once it ends.
+  @opaque t :: %__MODULE__{earlier: %{key() => entry()}, entries: %{key() => entry()}}
 
   @doc "A throttle that remembers no failure: the next one is logged in full."
   @spec new() :: t()
@@ -29,27 +83,26 @@ defmodule Server.DomainEvents.FailureLogThrottle do
   def end_run(%__MODULE__{} = throttle), do: %{throttle | earlier: %{}}
 
   @doc """
-  What the throttle holds a failure of, in order: the retries and alerts
-  that failed in the run it ends.
+  The retries and alerts the throttle holds a failure of, in order: once
+  a run ended, those that failed in it.
   """
-  @spec failing(t()) :: [term()]
+  @spec failing(t()) :: [key()]
   def failing(%__MODULE__{entries: entries}), do: entries |> Map.keys() |> Enum.sort()
 
   @doc """
-  Records that `error` failed what `key` names at `now`, and says how to
-  log it: `:full` for a failure not logged yet; `{:repeated,
-  logged_in_full_at, failures_since}` for the same failure again once
-  `interval` (in ms) passed since its last line, with when it was logged
-  in full and how many times it failed since; `:quiet` for the same
-  failure again within the interval.
+  Records that `error` failed what `key` names at `now`, in the current
+  run, and says how to log it (`t:verdict/0`): `:full` for a failure not
+  logged yet, or with another error than the last one logged for `key`;
+  `{:repeated, logged_in_full_at, failures_since}` for the same error
+  again at or after `interval` (in ms) past its last line; `:quiet` for
+  the same error again within the interval.
   """
-  @spec failed(t(), term(), Exception.t(), DateTime.t(), pos_integer()) ::
-          {:full | {:repeated, DateTime.t(), pos_integer()} | :quiet, t()}
+  @spec failed(t(), key(), Exception.t(), DateTime.t(), pos_integer()) :: {verdict(), t()}
   def failed(
         %__MODULE__{earlier: earlier, entries: entries} = throttle,
         key,
         error,
-        now,
+        %DateTime{} = now,
         interval
       ) do
     identity = identity(error)
@@ -67,6 +120,8 @@ defmodule Server.DomainEvents.FailureLogThrottle do
     {verdict, %{throttle | entries: Map.put(entries, key, entry)}}
   end
 
+  # The bound is inclusive: a failure right at the interval past the last
+  # line is logged.
   defp repeated(entry, now, interval) do
     entry = %{entry | failures_since: entry.failures_since + 1}
     due_at = DateTime.add(entry.last_logged_at, interval, :millisecond)

@@ -59,7 +59,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   the position is about is refused (`t:other_event/0`), so a stream
   message is never tied to another Event's frozen record; when the row is
   gone, the consumer's word is taken.
-  - **Retry** (`retry_due/2`, run by `Server.DomainEvents.FrozenEventRetries`):
+  - **Retry** (`retry_due/3`, run by `Server.DomainEvents.FrozenEventRetries`):
     the head of each frozen Event whose next retry is due is replayed, as a
     parked stream message is, asked for by `automatic_retry/0`; the
     consumer's stream claims the replay once, so overlapping consumers
@@ -111,7 +111,7 @@ defmodule Server.DomainEvents.FrozenEvents do
     became a critical failure (`critical_failure_at`, never moved once
     set), so its retry schedule and alert are those of a critical failure
     from then on. An outcome alerts nobody.
-  - **Alert** (`retry_due/2`, in the same run, at the same `now`): once a
+  - **Alert** (`retry_due/3`, in the same run, at the same `now`): once a
     freeze has been a critical failure for `:alert_after` (10 minutes),
     counted from `critical_failure_at` (the freeze for a critical failure
     itself, or the failure that turned a freeze for order), whatever the
@@ -139,6 +139,19 @@ defmodule Server.DomainEvents.FrozenEvents do
     alert lands within `:alert_after` and 5 seconds of the critical
     failure, under the 15 minutes within which the Janus admin hears of
     a lasting freeze.
+  - **Failures of a retry or an alert** (`retry_due/3`): one frozen
+    record's retry or alert that fails (a write a constraint refuses on a
+    record edited by hand, say), other than with the database away, is
+    logged as an error and the run goes on with the others; it rolled
+    back, so it is due again at the next run, 5 seconds later. The first
+    failure, and one with another error than the last logged in full, is
+    logged in full with its stack trace; the same error repeating is
+    logged as one short line at most once per
+    `:repeated_failure_log_interval`, counting the failures since the
+    full log, so it never buries the alert. The retry job keeps what it
+    logged in memory (`Server.DomainEvents.FailureLogThrottle`), the
+    retries and alerts apart, and drops a record's once its retry or
+    alert went through or it is no longer due or frozen.
   - **Frozen, for its organizers** (`frozen?/1`): only an Event frozen
     after a critical failure; one frozen for order only resumes as soon as
     the consumer reached its lower versions, and nothing failed.
@@ -174,7 +187,9 @@ defmodule Server.DomainEvents.FrozenEvents do
   no two retries are more than 10 minutes and the job's interval apart;
   `:alert_after`, 10 minutes; and `:stuck_replay_timeout`, 10 minutes.
   Each, plus the job's interval, stays under 15 minutes; nothing checks
-  it at boot.
+  it at boot. `:repeated_failure_log_interval`, 10 minutes as
+  `:max_retry_delay`, is how often a retry or alert failing the same way
+  is logged again, as a short line; it bounds nothing.
   """
 
   import Ecto.Query
@@ -248,8 +263,8 @@ defmodule Server.DomainEvents.FrozenEvents do
   # record is held for changes while it reads it.
   @lock_attempts 3
 
-  # How often a failure that repeats, for one frozen record's retry or
-  # alert, is logged again as a short line, in ms.
+  # How often the same failure of one frozen record's retry or alert,
+  # repeating, is logged again as a short line, in ms.
   @default_repeated_failure_log_interval 600_000
 
   # Enough doublings for a delay of 1 ms to pass any cap a timestamp holds.
@@ -690,12 +705,17 @@ defmodule Server.DomainEvents.FrozenEvents do
   soon as its own transaction commits; an announcement that fails then
   is logged as an error saying the alert committed but was not
   announced, since no later run finds it due again. A frozen Event whose retry or
-  alert fails is logged as an error and tried again at the next run,
+  alert fails is logged as an error, naming its frozen record, Event and
+  consumer, with the stack trace, and tried again at the next run,
   while the run goes on with the others; a lock one of them waits for
   more than 3 seconds (another transaction holding its frozen record)
   is such a failure. The database away
   (`Server.DomainEvents.Feed.retryable?/1`) fails them all, so it raises
   at once. Returns how many replays it asked for.
+
+  It is a single run with no memory of earlier runs: every failure is
+  logged in full. The retry job runs `retry_due/3`, which throttles the
+  log of a failure that repeats.
 
   Options: `:pubsub`, as `Server.DomainEvents.ParkedStreamMessages.replay/4`
   takes it.
@@ -709,8 +729,23 @@ defmodule Server.DomainEvents.FrozenEvents do
   @doc """
   Runs the retry job once, at `now`, as `retry_due/2` does, with
   `throttle`, what the job remembers of the failures it logged at its
-  earlier runs. Returns how many replays it asked for, and the throttle
-  for its next run.
+  earlier runs (`Server.DomainEvents.FailureLogThrottle`), and returns
+  how many replays it asked for, with the throttle for its next run.
+
+  A frozen record's retry or alert that fails is logged in full, with
+  its stack trace, the first time, and whenever its error differs from
+  the last one logged in full for it. While the same error repeats, it
+  is logged as one short line at most once per
+  `:repeated_failure_log_interval` (10 minutes), at its first failure at
+  or after that interval past its last line: it names the retry or the
+  alert, the frozen record, its Event and consumer, the exception's
+  module, when it was logged in full and how many times it failed since,
+  and has no stack trace. Retries and alerts are throttled apart. The
+  throttle returned holds only the retries and alerts that failed in
+  this run: one that went through, or is no longer due or no longer
+  frozen, is dropped, and its next failure is logged in full. A run
+  that raises returns no throttle: the caller keeps the one it had.
+  The instants are the run's `now`.
   """
   @spec retry_due(DateTime.t(), FailureLogThrottle.t(), keyword()) ::
           {non_neg_integer(), FailureLogThrottle.t()}
@@ -745,7 +780,7 @@ defmodule Server.DomainEvents.FrozenEvents do
 
     # Each retry's warning is logged as soon as its own transaction
     # commits, as each alert is announced: a later one that fails with the
-    # database away cannot lose it. Outside isolated/3, so a warning that
+    # database away cannot lose it. Outside isolated/5, so a warning that
     # raises is never reported as a retry that failed.
     {retried, throttle} =
       Enum.map_reduce(due, throttle, fn frozen, throttle ->
@@ -763,9 +798,12 @@ defmodule Server.DomainEvents.FrozenEvents do
   # One frozen Event's retry or alert that fails is logged, and the run
   # goes on with the others: one that fails the same way at every run (a
   # write a constraint refuses on a row edited by hand, say) never holds
-  # back the others, nor the alert, the safety net for it. The database
-  # away fails every one of them, so that failure ends the run, which the
-  # retry job reports once, as a warning, and runs again.
+  # back the others, nor the alert, the safety net for it. Its rollback
+  # leaves it due at the next run, so the throttle keeps that repeated
+  # failure from logging a stack trace every 5 seconds, which would bury
+  # the alert. The database away fails every one of them, so that failure
+  # ends the run, which the retry job reports once, as a warning, and
+  # runs again; it never reaches the throttle.
   defp isolated(frozen, kind, now, throttle, fun) do
     {fun.(), throttle}
   rescue
@@ -1456,7 +1494,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   asked for now, which counts none); a failed replay makes the cause
   `"critical_failure"`, that of an Event frozen for order included,
   starting the alert's clock (`critical_failure_at`) when it had none.
-  It alerts nobody: the retry job does, by time (`retry_due/2`).
+  It alerts nobody: the retry job does, by time (`retry_due/3`).
   Returns what to announce with `announce_followup/2` once the
   transaction committed. A record whose Event is not frozen (`frozen` nil)
   follows nothing.
