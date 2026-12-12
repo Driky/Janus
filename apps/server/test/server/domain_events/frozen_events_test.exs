@@ -344,6 +344,21 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert {frozen.cause, DateTime.diff(frozen.next_retry_at, frozen.updated_at, :millisecond)} ==
                {"critical_failure", first_retry_delay}
     end
+
+    # The alert's clock starts at the critical failure, not at the freeze
+    # for order before it.
+    test "starts the alert's clock at the critical failure" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      _awaited = record_version!(gathering_id, 1)
+      failed = record_version!(gathering_id, 3)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+
+      {:ok, frozen} = FrozenEvents.freeze(consumer, failed, gathering_id, @error)
+
+      assert frozen.critical_failure_at == frozen.updated_at
+    end
   end
 
   describe "the head of a frozen Event" do
