@@ -1738,6 +1738,35 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # The status card or a confirm request drew Can't make it for the date
+  # the publishing fixed; the organizer moved the date since.
+  test "POST /api/events/:event_id/decline-participation answers the 409 the API spec describes to a Can't make it drawn for a date the event no longer has, saying date_changed, recording nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
+    person_id = register_person!()
+    declare_interest!(conn, published["event_id"], person_id)
+    reschedule!(conn, published)
+    published_version = 2
+
+    expected_body = %{
+      "errors" => %{
+        "detail" =>
+          "The event's date changed since the button was drawn: the Person never saw the date they would answer for.",
+        "reason" => "date_changed"
+      }
+    }
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/decline-participation",
+        decline_participation_request(person_id, published_version)
+      )
+
+    assert {json_response(conn, 409), declined_count()} == {expected_body, 0}
+    assert_operation_response(conn, @decline_participation_operation_id)
+  end
+
   for {label, acting_person_id} <- [
         {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
         {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
@@ -2564,6 +2593,14 @@ defmodule ServerWeb.EventControllerTest do
 
   defp decline_participation_request(acting_person_id),
     do: %{"acting_person_id" => acting_person_id}
+
+  # From a button drawn for a scheduled event: the number of the date it
+  # was drawn for.
+  defp decline_participation_request(acting_person_id, expected_schedule_event_version),
+    do: %{
+      "acting_person_id" => acting_person_id,
+      "expected_schedule_event_version" => expected_schedule_event_version
+    }
 
   defp withdraw_participation_request(acting_person_id),
     do: %{"acting_person_id" => acting_person_id}
