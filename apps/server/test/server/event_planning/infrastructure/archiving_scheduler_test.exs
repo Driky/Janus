@@ -35,6 +35,21 @@ defmodule Server.EventPlanning.Infrastructure.ArchivingSchedulerTest do
 
       assert_received {@archived_event, ^telemetry_ref, %{count: 2}, _metadata}
     end
+
+    test "logs at info how many events it archived, and at what instant" do
+      previous_level = Logger.level()
+      Logger.configure(level: :info)
+      on_exit(fn -> Logger.configure(level: previous_level) end)
+      _events = took_place!([publish!(), publish!()])
+
+      expected_line =
+        "[info] archived 2 events that took place, their archiving delay having passed at " <>
+          DateTime.to_iso8601(@after_their_delay)
+
+      log = capture_log([level: :info], fn -> archive(@after_their_delay) end)
+
+      assert log =~ expected_line
+    end
   end
 
   defp archive(now, options \\ []) do
