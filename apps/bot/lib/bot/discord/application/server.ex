@@ -537,8 +537,10 @@ defmodule Bot.Discord.Application.Server do
   Why the server did not record the Person Declined: no event the Person
   may see (`:not_found`); the event is a draft its organizer sees
   (`:not_published`); it took place, is settling up, done or cancelled
-  (`:no_longer_open`); the Person withdrew from it, and comes back with
-  Interested rather than Can't make it (`:withdrawn`); the server could
+  (`:no_longer_open`); the Can't make it was drawn for a date the event
+  no longer has (`:date_changed`); the Person withdrew from it, and comes
+  back with Interested rather than Can't make it (`:withdrawn`); the
+  server could
   not be reached, timed out, failed, gave up waiting for the request or
   limited the bot's rate (`:unavailable`); or it refused the request
   otherwise (`:rejected`).
@@ -547,6 +549,7 @@ defmodule Bot.Discord.Application.Server do
           :not_found
           | :not_published
           | :no_longer_open
+          | :date_changed
           | :withdrawn
           | :unavailable
           | :rejected

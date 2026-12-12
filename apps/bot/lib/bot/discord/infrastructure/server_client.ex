@@ -1118,6 +1118,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp decline_conflict("not_published"), do: :not_published
   defp decline_conflict("no_longer_open"), do: :no_longer_open
+  defp decline_conflict("date_changed"), do: :date_changed
   defp decline_conflict("withdrawn"), do: :withdrawn
 
   @impl true
