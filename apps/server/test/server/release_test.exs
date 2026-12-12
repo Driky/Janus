@@ -14,7 +14,8 @@ defmodule Server.ReleaseTest do
     FrozenEvents,
     Outbox,
     ParkedStreamMessages,
-    Position
+    Position,
+    VersionedDomainEvent
   }
 
   alias Server.DomainEventsFixture.WireEvent
@@ -565,7 +566,7 @@ defmodule Server.ReleaseTest do
   # version `event_version`, whatever versions the outbox holds.
   defp record_version!(gathering_id, event_version) do
     event =
-      Server.DomainEvents.VersionedDomainEvent.new(
+      VersionedDomainEvent.new(
         WireEvent.new("RosterChanged", %{"event_id" => gathering_id}),
         event_version
       )
