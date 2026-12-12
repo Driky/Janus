@@ -17,18 +17,20 @@ defmodule Server.DomainEvents.FrozenEventsFailuresTest do
   @alert_after Application.compile_env!(:janus_server, [FrozenEvents, :alert_after])
 
   describe "retry_due/2" do
-    # The failure that is skipped is logged, naming the frozen record, so
-    # a Janus admin can find out why it fails at every run.
-    test "logs an error naming the frozen record whose retry fails" do
+    # The failure that is skipped is logged, naming the frozen record, its
+    # Event and consumer, so a Janus admin can find out why it fails at
+    # every run.
+    test "logs an error naming the frozen record whose retry fails, its Event and consumer" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
       :ok = fail_write!(frozen, "raise_exception", "true")
 
       expected_line =
-        "[error] the retry of the frozen record #{frozen.id} failed; the retry job goes on " <>
-          "with the other frozen Events and tries it again at its next run: " <>
-          "** (Postgrex.Error) ERROR P0001 (raise_exception) the write of the frozen record failed"
+        "[error] the retry of the frozen record #{frozen.id} of Event #{gathering_id} for " <>
+          "consumer #{consumer} failed; the retry job goes on with the other frozen Events " <>
+          "and tries it again at its next run: ** (Postgrex.Error) ERROR P0001 " <>
+          "(raise_exception) the write of the frozen record failed"
 
       log = capture_log(fn -> _requested = FrozenEvents.retry_due(frozen.next_retry_at) end)
 
