@@ -14,6 +14,7 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+  alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -163,12 +164,40 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
              {{:ok, stored}, [{@going_id, :going}], []}
   end
 
+  # A cancel commits between this reschedule's read of the event, still
+  # scheduled, and its write, which the repository then refuses: the
+  # event read again is refused as a reschedule made after it would be,
+  # and the cancel is never overwritten.
+  test "refuses a reschedule that a cancel overtook, recording no EventRescheduled" do
+    event = scheduled!()
+
+    LateEventRepository.compete_before_reschedule(fn ->
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id
+      })
+    end)
+
+    result = late_reschedule(event.id.value, @stated_schedule)
+
+    assert {result, recorded("EventRescheduled")} == {{:error, :already_cancelled}, []}
+  end
+
   defp reschedule(event_id, acting_person_id, schedule),
     do:
       RescheduleEvent.run(
         EctoEventRepository,
         EctoParticipationRepository,
         %{event_id: event_id, acting_person_id: acting_person_id, schedule: schedule},
+        @now
+      )
+
+  defp late_reschedule(event_id, schedule),
+    do:
+      RescheduleEvent.run(
+        LateEventRepository,
+        EctoParticipationRepository,
+        %{event_id: event_id, acting_person_id: @organizer_id, schedule: schedule},
         @now
       )
 
