@@ -655,6 +655,27 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # The read and the domain agree on which events are due: an event whose
+  # archiving delay ends at the current instant is not due yet, and an
+  # event done already, or one that has not taken place, is never read.
+  # The one marked first has waited longest.
+  test "reads the events that took place whose archiving delay has passed, the one marked first first" do
+    archiving_delay = :timer.hours(48)
+    limit = 100
+    now = ~U[2027-06-20 12:00:00Z]
+    due_now = DateTime.add(now, -archiving_delay, :millisecond)
+    later = took_place!(Uniq.UUID.uuid7(), DateTime.add(due_now, -1, :second))
+    earlier = took_place!(Uniq.UUID.uuid7(), DateTime.add(due_now, -2, :second))
+    _not_due = took_place!(Uniq.UUID.uuid7(), due_now)
+    _done = done!(Uniq.UUID.uuid7(), DateTime.add(due_now, -3, :second), now, archiving_delay)
+    {_scheduled, _event_published} = published!(Uniq.UUID.uuid7())
+    expected_read = [{:ok, earlier.id}, {:ok, later.id}]
+
+    {read, _cursor} = EctoEventRepository.due_for_archiving(now, archiving_delay, nil, limit)
+
+    assert Enum.map(read, fn {:ok, event} -> {:ok, event.id} end) == expected_read
+  end
+
   # The ends are computed in UTC with no time zone: the wall time of an
   # instant in another zone would move the cutoff by its offset.
   test "refuses to read the ended scheduled events at an instant outside UTC" do
@@ -1387,13 +1408,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   # A published event, stored as published, then marked as took place
   # once its end passed, as the scheduler stores it.
-  defp took_place!(event_id) do
+  defp took_place!(event_id, marked_at \\ nil) do
     {published, event_published} = published!(event_id)
     {:ok, _published} = EctoEventRepository.publish(published, [event_published])
-    after_its_end = DateTime.add(Schedule.ends_at(published.schedule), 1, :second)
+    after_its_end = marked_at || DateTime.add(Schedule.ends_at(published.schedule), 1, :second)
     {:ok, took_place, recorded} = Event.mark_took_place(published, after_its_end)
     :ok = EctoEventRepository.mark_took_place(took_place, recorded)
     took_place
+  end
+
+  defp done!(event_id, marked_at, now, archiving_delay) do
+    took_place = took_place!(event_id, marked_at)
+    {:ok, done, recorded} = Event.archive(took_place, now, archiving_delay)
+    :ok = EctoEventRepository.archive(done, recorded)
+    done
   end
 
   # The request that drafted `event`, as the use case keeps it: by default
