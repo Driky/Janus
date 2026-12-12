@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.ForumChannelsStubs
@@ -183,6 +184,72 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     assert {result, recorded("EventRescheduled")} == {{:error, :already_cancelled}, []}
   end
 
+  # The scheduler marks the event took place between this reschedule's
+  # read and its write: refused as one made after it would be.
+  test "refuses a reschedule that the marking as took place overtook, recording no EventRescheduled" do
+    event = scheduled!()
+    after_its_end = ~U[2027-06-12 19:00:01Z]
+
+    LateEventRepository.compete_before_reschedule(fn ->
+      %{marked: 1} = MarkEventsTookPlace.run(EctoEventRepository, after_its_end, 10)
+    end)
+
+    result = late_reschedule(event.id.value, @stated_schedule)
+
+    assert {result, recorded("EventRescheduled")} == {{:error, :already_took_place}, []}
+  end
+
+  # A participant confirms Going between this reschedule's read of those
+  # Going and its write: decided again, the reschedule turns them back
+  # too, since their confirmation was for the old date.
+  test "turns back a participant who confirmed Going after the reschedule read those Going" do
+    event = scheduled!()
+    event_id = event.id.value
+    interested!(event_id, [@going_id, @interested_id])
+    going!(event_id, [@going_id])
+    LateEventRepository.compete_before_reschedule(fn -> going!(event_id, [@interested_id]) end)
+
+    {:ok, _rescheduled} = late_reschedule(event_id, @stated_schedule)
+
+    assert {roster(event), cleared(recorded("EventRescheduled"))} ==
+             {[{@going_id, :interested}, {@interested_id, :interested}],
+              [[@going_id, @interested_id]]}
+  end
+
+  # A participant Going clicks Interested between this reschedule's read
+  # and its write: decided again, the reschedule names only those it
+  # turned back.
+  test "names only those still Going once a participant went back to Interested after the reschedule read them" do
+    event = scheduled!()
+    event_id = event.id.value
+    interested!(event_id, [@going_id, @interested_id])
+    going!(event_id, [@going_id, @interested_id])
+    LateEventRepository.compete_before_reschedule(fn -> interested!(event_id, [@going_id]) end)
+
+    {:ok, _rescheduled} = late_reschedule(event_id, @stated_schedule)
+
+    assert cleared(recorded("EventRescheduled")) == [[@interested_id]]
+  end
+
+  # Two reschedules at once to different dates both store, the last one
+  # to commit winning, each recording its EventRescheduled from the date
+  # the one before it left.
+  test "stores a reschedule that another reschedule overtook after it, from the date that one set" do
+    event = scheduled!()
+    event_id = event.id.value
+    other_schedule = %{@stated_schedule | starts_at_local: "2027-07-10T19:30"}
+
+    LateEventRepository.compete_before_reschedule(fn ->
+      reschedule(event_id, @organizer_id, other_schedule)
+    end)
+
+    {:ok, rescheduled} = late_reschedule(event_id, @stated_schedule)
+
+    assert {rescheduled.schedule.starts_at, starts_at(event),
+            Enum.map(recorded("EventRescheduled"), & &1["previous_schedule"]["starts_at"])} ==
+             {@starts_at, @starts_at, ["2027-06-12T16:00:00Z", "2027-07-10T18:30:00Z"]}
+  end
+
   defp reschedule(event_id, acting_person_id, schedule),
     do:
       RescheduleEvent.run(
@@ -212,7 +279,15 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
   end
 
   defp recorded(type),
-    do: Repo.all(from row in OutboxRow, where: row.type == ^type, select: row.payload)
+    do:
+      Repo.all(
+        from row in OutboxRow,
+          where: row.type == ^type,
+          order_by: [row.transaction_id, row.sequence],
+          select: row.payload
+      )
+
+  defp cleared(payloads), do: Enum.map(payloads, & &1["going_cleared_person_ids"])
 
   # The domain events about the event, in the order they were recorded,
   # from the last `count`.
