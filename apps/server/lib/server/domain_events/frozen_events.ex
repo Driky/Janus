@@ -715,10 +715,19 @@ defmodule Server.DomainEvents.FrozenEvents do
           select: frozen.id
       )
 
-    retried = Enum.map(due, &isolated(&1, "retry", fn -> retry(&1, now, stuck_before) end))
+    # Each retry's warning is logged as soon as its own transaction
+    # commits, as each alert is announced: a later one that fails with the
+    # database away cannot lose it. Outside isolated/3, so a warning that
+    # raises is never reported as a retry that failed.
+    retried =
+      Enum.map(due, fn frozen_id ->
+        frozen_id
+        |> isolated("retry", fn -> retry(frozen_id, now, stuck_before) end)
+        |> tap(&warn_retried/1)
+      end)
+
     requested = Enum.count(retried, &requested?/1)
     if requested > 0, do: :ok = ParkedStreamMessages.wake_streams(options)
-    Enum.each(retried, &warn_retried/1)
     :ok = alert_due(now)
     requested
   end
