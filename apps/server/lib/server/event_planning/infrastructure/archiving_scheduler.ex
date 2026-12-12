@@ -1,8 +1,49 @@
 defmodule Server.EventPlanning.Infrastructure.ArchivingScheduler do
   @moduledoc """
   The scheduler's job that archives the events that took place whose
-  archiving delay has passed, through
-  `Server.EventPlanning.Application.ArchiveDueEvents`.
+  archiving delay (`:archive_after`, 48 hours in `config/config.exs`) has
+  passed since they were marked as took place, through
+  `Server.EventPlanning.Application.ArchiveDueEvents`, which records
+  `EventArchived` for each, in the transaction that stores it Done. The
+  delay leaves room to record remaining expenses once the event is over;
+  it runs from the marking (`took_place_at`), not from the end, so an
+  event marked late still gets all of it. No expense is recorded yet, so
+  every event that took place is archived once its delay has passed; the
+  stories of expenses add the condition.
+
+  A run reads the events that took place whose delay has passed at the
+  current instant, the one marked first first, at most `:batch_size` at
+  a time along the partial index of the events that took place by the
+  instant they did, and archives each in a transaction of its own, so one
+  that fails does not stop the others. The state lives in the event row:
+  an event a run could not archive, or that a server stopping or crashing
+  left took place, is archived at the first run after, and one whose delay
+  passed while the server was down is archived once it is back.
+
+  Two servers side by side, as Coolify's rolling deploy runs the old and
+  the new one together, may both read an event: the repository stores an
+  archiving only while the stored event still took place, in one
+  conditional statement under the row's lock that raises its Event
+  version, so the second waits for the first one's lock, finds it done
+  and records nothing. An event done already is never read again.
+
+  A run emits `[:server, :event_planning, :archiving, :archived]` with the
+  `count` it archived, 0 included, which `ServerWeb.Telemetry` sums, and
+  logs at info how many it archived when it archived any, a run that
+  stopped early included. Its failures are logged as the took place
+  scheduler's are (see `SchedulerRuns`): an event it could not archive is
+  an error naming it, and the run goes on; the database away stops the
+  run at the event that met it, with one warning; a read that fails stops
+  it too, with a warning when the database is away and an error
+  otherwise.
+
+  The process runs once `:first_run` after it starts (10 seconds in
+  `config/config.exs`), then every `:interval` (a minute), so an event is
+  archived within a minute of its delay passing. Since the run itself
+  stops on every failure and reports it, the process lives on and runs
+  again at the next interval. The tests turn the process off
+  (`enabled: false` in `config/test.exs`) and call `archive/1`
+  themselves.
   """
 
   use GenServer
