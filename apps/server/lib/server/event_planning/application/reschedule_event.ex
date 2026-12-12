@@ -48,9 +48,26 @@ defmodule Server.EventPlanning.Application.RescheduleEvent do
 
       with {:ok, rescheduled, recorded} <-
              Event.reschedule(event, schedule, acting_person_id, going),
-           do: events.reschedule(rescheduled, event.schedule, going, recorded)
+           do: store(events, event, rescheduled, going, recorded, acting_person_id)
     end
   end
+
+  # The date it already has records nothing, and nothing changes, those
+  # Going included. A write may have committed since the read above, such
+  # as the forum post's record: read again, so the answer is never older
+  # than the store, and ask the domain again, so a reschedule that a
+  # cancel or the marking as took place overtook is refused as one made
+  # after it would be. Events are never deleted, so it is found.
+  defp store(events, _read, as_it_is, going, [], acting_person_id) do
+    with {:ok, event} <- events.fetch(as_it_is.id),
+         {:ok, _rescheduled, _recorded} <-
+           Event.reschedule(event, as_it_is.schedule, acting_person_id, going) do
+      {:ok, event}
+    end
+  end
+
+  defp store(events, read, rescheduled, going, recorded, _acting_person_id),
+    do: events.reschedule(rescheduled, read.schedule, going, recorded)
 
   # A draft the Person does not organize answers as a missing event would:
   # telling them apart would reveal it.
