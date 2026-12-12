@@ -62,6 +62,15 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
       {:error, :withdrawn} ->
         edit_reply(interaction, DeclineReply.withdrawn(), {:refused, :withdrawn})
 
+      {:error, :date_changed} ->
+        {:ok, event} = server().get_event(ButtonId.event_id(button_id), person.person_id)
+
+        edit_reply(
+          interaction,
+          DeclineReply.date_changed(event.schedule),
+          {:refused, :date_changed}
+        )
+
       {:error, :rejected} ->
         edit_reply(interaction, DeclineReply.not_recorded(), {:refused, :rejected})
 
