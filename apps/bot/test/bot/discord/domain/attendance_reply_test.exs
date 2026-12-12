@@ -2,6 +2,7 @@ defmodule Bot.Discord.Domain.AttendanceReplyTest do
   use ExUnit.Case, async: true
 
   alias Bot.Discord.Domain.AttendanceReply
+  alias Bot.Discord.Domain.EventSchedule
 
   # Going is for a participant on the roster, and anyone joins it with
   # Interested, which the card offers beside Going.
@@ -35,5 +36,28 @@ defmodule Bot.Discord.Domain.AttendanceReplyTest do
       "Janus could not record your attendance. Ask whoever runs the bot to check its log."
 
     assert AttendanceReply.not_recorded() == expected
+  end
+
+  # A Going drawn for a date the event no longer has records nothing: the
+  # member is given the date the event has now, in its zone and in
+  # theirs, and sent to the buttons drawn for it. 19:00 in Paris is 18:00
+  # UTC in December.
+  test "says the date changed since the button was drawn, gives the date the event has now, and where to answer again" do
+    schedule = %EventSchedule{
+      starts_at: ~U[2026-12-12 18:00:00Z],
+      ends_at: ~U[2026-12-12 21:00:00Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 180,
+      tentative: false
+    }
+
+    expected =
+      "The date changed since this button was drawn: the event is now on " <>
+        "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris, which in your time zone is " <>
+        "<t:1797098400:F> (<t:1797098400:R>). Nothing was recorded. If you can make it, " <>
+        "click Going again on the latest request or on the status card; if not, click " <>
+        "Can't make it there."
+
+    assert AttendanceReply.date_changed(schedule) == expected
   end
 end
