@@ -2,7 +2,7 @@
 
 Before working on an issue, read `docs/design.md`, starting with the section its "Design ref" names; `docs/slicing.md` explains how the issues were cut.
 
-Use the vocabulary of `docs/ubiquitous-language.md`, in the meanings it gives, in code, docs and conversation.
+Use the vocabulary of `GLOSSARY.md`, in the meanings it gives, in code, docs and conversation.
 
 ## Working together
 

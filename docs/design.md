@@ -2,7 +2,7 @@
 
 Dec 3, 2026 · @Driky
 
-The project's vocabulary, term by term, is in [Ubiquitous language](ubiquitous-language.md).
+The project's vocabulary, term by term, is in [Ubiquitous language](../GLOSSARY.md).
 
 ## Overview
 
@@ -110,7 +110,7 @@ A member is Discord server admin of a Discord server when they hold the Administ
 - **Personal event view:** the private card one person sees for one event, with the tabs their role allows. So far its Overview tab only, opened by Details on the status card or by `/event view` and redrawn in place by its own Refresh, each from the server's read of the view for that Person (the event, their participation status and the roster); the other tabs come with their stories.
 - **Event list:** events in the Discord server with the viewer's status in each, each an event list entry (the event's ID, title, status, mode, schedule and the viewer's participation status). `/events` shows it a page at a time (`listEvents`, by the viewer's PersonId: at most 25, newest drafted first, by EventId, the first page or the 25 older or newer than an event, with whether events lie beyond the page on either side), and `/event view` reads it to suggest events as a member types a name (`findEventsByName`, at most 25, newest drafted first, by name). Both apply one rule, the event's visibility (every published event, whatever its status, and the viewer's own drafts, cancelled ones included), through one query.
 - **Action list:** per person, everything waiting on them. Feeds `/me`, digests, direct messages and emails.
-- **Balance sheet:** per event, who is up or down and by how much. Visible to the roster, to the organizers, and to every participant off the roster who owes or is owed money in the event (who holds a share, paid an expense, or has an open transfer). What a participant off the roster who neither owes nor is owed money sees is an open question (see [Open](ubiquitous-language.md#open)).
+- **Balance sheet:** per event, who is up or down and by how much. Visible to the roster, to the organizers, and to every participant off the roster who owes or is owed money in the event (who holds a share, paid an expense, or has an open transfer). What a participant off the roster who neither owes nor is owed money sees is an open question (see [Open](../GLOSSARY.md#open)).
 - **Audit view:** per event, the ordered list of expense and roster changes, visible to the same people as the balance sheet.
 
 ## Bounded contexts
