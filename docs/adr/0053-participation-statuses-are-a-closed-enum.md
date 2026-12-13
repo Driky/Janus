@@ -8,7 +8,7 @@ The server deploys before its clients ([ADR 0024](0024-deploy-the-server-before-
 
 ## Decision
 
-The personal event view (`getPersonalEventView`) lists the participation statuses it gives, the acting Person's own and each roster participant's, as an enum of the statuses that exist, and `EventListEntry`, in `findEventsByName` and `listEvents`, gives the member's own status as the same closed enum (#69, #82). A new participation status in these reads is a contract change the bot must decode, made by the story that adds the status.
+The personal event view (`getPersonalEventView`) lists the participation statuses it gives, the acting Person's own and each roster participant's, as an enum of the statuses that exist, and `EventListEntry`, in `findEventsByName` and `listEvents`, gives the member's own status as the same closed enum (#69, #82). A roster participant's status is only ever `interested` or `going`, since a Declined or Withdrawn participant is off the roster. A new participation status in these reads is a contract change the bot must decode, made by the story that adds the status.
 
 ## Consequences
 

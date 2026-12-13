@@ -25,5 +25,5 @@ Rejected, decided with the user (#169):
 - The commands on one event take turns, a few milliseconds each.
 - A test guard checks every event's version equals its highest outbox row's, with no gap; the outbox refuses a row about an Event without its version. The guard misses a command tested only with mocks; a command that adds 1 without the row's lock fails loudly on the unique index rather than misorder (#169).
 - The bot detects late domain events by version and still dispatches them, with a warning, since their successors ran and skipping them would lose their effect (#169).
-- An Event frozen for order does not show as paused, which would be wrong for a reorder of a few seconds; it does once a replay fails (#169).
+- An Event frozen for order does not show as paused, which would be wrong for a reorder of a few seconds; it does once a replay fails (#169). It is held back only for as long as the consumer takes to reach its lower versions, as a rule milliseconds, and nothing failed.
 - During the deploy overlap an older server cannot record domain events about an Event, which members see as a failure reply and click again; accepting them would leave that Event's numbering wrong for good (#169).

@@ -16,5 +16,5 @@ Rejected: treating `held` as success, which would lose the request if the holdin
 
 - The cost of the overlap is a freeze of about 30 seconds, with the paused line on the Event's cards (#89).
 - A resumed effect looks in Discord for what it already did and does only the rest: the confirm request looks in the post from one minute before the first claim, at most 5 pages of 100 messages, and past that bound posts anyway with a warning, since a double mention beats a lost request (#89). The lookup relies on Read Message History ([ADR 0042](0042-bot-install-permissions.md)).
-- Retention deletes a record once its domain event's outbox row is gone, since no consumer can be handed that domain event again.
+- Retention deletes a record once its domain event's outbox row is gone, since no consumer can be handed that domain event again: a replay, a retry and a read from the start all need the row.
 - A rollback past its migration, or a database restore, forgets completed requests, so a later replay would mention everyone again (#89).

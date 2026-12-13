@@ -19,4 +19,6 @@ Rejected: a version prefix such as `v1:` in the custom ID. Compatibility comes f
 - Buttons on old messages keep working after a restart and across deploys.
 - Old actions accumulate handlers until retired on purpose; a retired action answers that the control no longer works rather than disappearing (#44).
 - Without that private answer Discord would show "This interaction failed" (#44).
+- The Overview tab's Refresh is an action of its own, `refresh_event_view`, rather than `open_event_view` again, since Details answers a public card with a new private reply where Refresh edits the private card it sits on.
+- The confirm request reuses the status card's `confirm_attendance` and `decline_participation`, so the existing handlers answer them.
 - Forms and dropdowns follow the same format, routed apart from buttons, so a form's action may share the name of the button that opens it.

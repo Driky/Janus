@@ -22,8 +22,10 @@ The first schedule doubled up to 1 hour and alerted at the fifth failed retry, a
 
 ## Consequences
 
-- A cause that passes, such as Discord away for an hour, needs nobody; a lasting one reaches the Janus admin within 15 minutes, and a failure that passes within a few minutes alerts nobody.
+- A cause that passes, such as Discord away for an hour, needs nobody; a lasting one reaches the Janus admin within 15 minutes, and a failure that passes within a few minutes alerts nobody. Of those 15 minutes, the 5 left after the alert's 10 absorb a run delayed by the database away for a moment and the latency of the log or metrics pipeline.
+- The `InterestDeclared` handler is critical by the first rule: following the post is a one-time effect no redraw of the status card repeats ([ADR 0036](0036-follow-a-post-by-mention-edit.md)), and later handlers depend on it, since the post's milestones, digests and poll bumps are posted in it to reach those who follow it, and the "Someone leaves the event post" policy presumes they followed.
 - Later stories classify each new handler by the same rule.
 - The organizer's Refresh can ask for a retry now (`retryFrozenEvent`), which neither counts nor grows the delay; the status card and setup card say updates are paused while a problem is fixed and nothing anyone does is lost, as settled with the user (#153).
 - A lost tag or permission heals at the next retry once `/setup` runs again; a deleted forum or a bot removed from the Discord server does not, and the Event stays frozen until a Janus admin dismisses its head (#153).
+- A bot that does not know `event: held` skips it and keeps its position. That was safe while only a bot that knows it froze an Event, and no longer is once the stream also sends early rows that way ([ADR 0056](0056-event-version.md)), which such a bot would never handle: every bot since the Event version knows it, and requires `event_version`.
 - Two overlapping bots can still reorder duplicates of an Event's stream messages in a narrow window, which is documented and accepted (#153).

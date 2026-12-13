@@ -19,5 +19,6 @@ Rejected (#44):
 ## Consequences
 
 - The build checks every handler in the bot's tables implements its behaviour (in `@after_verify`, so the consumer and router do not recompile whenever a handler's dependencies change, #44); a test traces the order, and a test over the compiled code fails when any module but the runner resolves the Person, when any but the runner and the custom ID routing sends an interaction response, or when any module calls a table handler's callbacks by name. That test reads compiled code because xref cannot see the bot's dynamic Discord API calls; its blind spot is a callback called through a variable module with a function name computed at runtime (#44).
+- Discord opens a form only as an interaction's first answer, so a mode button's acknowledgement is its form, prefilled with the time zone the server suggests. The choice of mode reads `getNewEventDefaults` so a member in a Discord server with no forum channel is turned away before choosing, and the mode button reads it too, since a Try again or an old message reaches it without the choice, and it reads the zone anyway.
 - The runner catches a handler's crash and logs it without call arguments, which slash commands gained too (#44).
 - Autocomplete goes through the same runner but is a stated exception ([ADR 0055](0055-autocomplete-resolves-no-person.md)).

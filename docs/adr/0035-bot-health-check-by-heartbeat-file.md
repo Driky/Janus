@@ -18,6 +18,7 @@ Rejected (#34):
 
 ## Consequences
 
+- The health check sets no start interval, which an older builder refuses.
 - A rolling deploy waits for the new bot to connect (about 70 seconds on a first boot), and a resume costs one or two failed probes (#34).
 - During a rolling deploy the old and new bots overlap for up to about 70 seconds; stop-then-start was rejected, since it means downtime and leaves no bot running if the new container fails (#34).
 - Unhealthy is a signal only, since neither Docker nor Coolify restarts an unhealthy container (see `apps/bot/README.md`, Health check); recovery from an unhealthy bot was left as a follow-up (#34).

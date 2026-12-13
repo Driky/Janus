@@ -23,6 +23,6 @@ Rejected: the bot storing its position itself, a table or a file, which breaks t
 
 - A restart resumes where it stopped; at most the stream message in flight is handed on again.
 - A checkpoint holds back every row past it, however old, with a warning and a telemetry event naming the consumer.
-- After a restore, the Janus admin stops the bot, restores, lets the server start, clears every checkpoint and starts the bot right after: a reader without a checkpoint holds nothing back, so a gap lets retention delete rows the bot was meant to replay (#151). Rolling the server back past the checkpoints rolls the bot back first.
+- After a restore, the Janus admin stops the bot first, since a running bot would save its position in memory again, restores, lets the server start, clears every checkpoint and starts the bot right after: a reader without a checkpoint holds nothing back, so a gap lets retention delete rows the bot was meant to replay (#151). Rolling the server back past the checkpoints rolls the bot back first.
 - The checkpoint does not stop two live bots during a deploy overlap from both acting: both save the one checkpoint, last write wins, so the old bot can move it back a few stream messages (#151).
 - With the position saved after every stream message, a stream message that crashes the stream process is met again at every restart, which [ADR 0050](0050-park-a-stream-message-after-three-crashes.md) answers (#151).

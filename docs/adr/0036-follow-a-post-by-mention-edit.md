@@ -19,6 +19,7 @@ Rejected ([finding](../spikes/forum-follow-system-line.md)):
 ## Consequences
 
 - No message is added, the post is not bumped, and an edit notifies nobody.
+- The handlers read the Person's Discord account (`getPersonDiscordAccount`), since the domain event names the Person by PersonId alone.
 - Following is a one-time effect no redraw repeats, so its handlers are critical ([ADR 0054](0054-critical-handlers-freeze-their-event.md)).
 - Every other edit of the card and every post the bot creates resolves no mention and sends an empty text, which clears a mention the second edit could not remove and never pulls back someone who left.
 - A post Discord closed for quiet refuses the edit, so the bot reopens it, keeping its lock, and edits once more.
