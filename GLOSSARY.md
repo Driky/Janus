@@ -1,6 +1,6 @@
 # Event planner: ubiquitous language
 
-The words the project uses for its domain, one meaning each. Source of truth for the rules behind them: [Event planner: Discord bot and web app design](design.md).
+The words the project uses for its domain, one meaning each. Source of truth for the rules behind them: [Event planner: Discord bot and web app design](docs/design.md).
 
 ## How to use this file
 
@@ -31,15 +31,15 @@ The words the project uses for its domain, one meaning each. Source of truth for
 
 ## Shared kernel
 
-The value types every context shares. [Design: Domain model](design.md#domain-model)
+The value types every context shares. [Design: Domain model](docs/design.md#domain-model)
 
 - **EventId:** the internal ID of an **Event**, a UUIDv7. In the API: `event_id` (the `Event` schema, `/api/events/{event_id}`). Not the envelope ID of a domain event.
-- **Money:** an amount and its currency. No code yet. One currency per event is the suggested default of an open question ([Hotspots and open questions](design.md#hotspots-and-open-questions)).
+- **Money:** an amount and its currency. No code yet. One currency per event is the suggested default of an open question ([Hotspots and open questions](docs/design.md#hotspots-and-open-questions)).
 - **PersonId:** the internal ID of a **Person**, a UUIDv7, never a Discord ID. Code: `Server.Identity.Domain.PersonId`; in the API `acting_person_id` and `organizer_ids`.
 
 ## Event Planning
 
-[Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline), [Event lifecycle](design.md#event-lifecycle)
+[Design: Aggregates](docs/design.md#aggregates), [Event timeline](docs/design.md#event-timeline), [Event lifecycle](docs/design.md#event-lifecycle)
 
 - **Accepting new attendees:** an Event setting the organizers set: on by default, and they can turn it off, and on again. An Event accepts new attendees while it is on and its **headcount** is below its **maximum headcount**, if it has one. A participant who withdrew comes back on their own only while the Event accepts new attendees. Once it does not, a Person who is not a participant, or one who declined, may still click Interested, but cannot become Going until it accepts new attendees again.
 - **Accepting new plus-ones:** an Event setting: whether plus-ones can be added. It follows **accepting new attendees** until the organizers open or close it themselves, so by default no plus-one can be added while the Event does not accept new attendees, its **maximum headcount** reached included; from then on it is independent of accepting new attendees. Adding a plus-one is refused while the Event does not accept new plus-ones, and in any case past the maximum headcount; plus-ones already held are not affected, and their host confirms Going with them, within the maximum headcount.
@@ -99,7 +99,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 
 ## Preparation
 
-[Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline)
+[Design: Aggregates](docs/design.md#aggregates), [Event timeline](docs/design.md#event-timeline)
 
 - **Assignee:** the Person a task is assigned to or who claimed it.
 - **Claim:** a participant on the **roster** taking an open task; only people Interested or Going can. `TaskClaimed`. An organizer assigns instead (`TaskAssigned`).
@@ -109,7 +109,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 
 ## Expenses and Settlement
 
-A core subdomain, modeled by the Expenses and Settlement bounded context. [Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline)
+A core subdomain, modeled by the Expenses and Settlement bounded context. [Design: Aggregates](docs/design.md#aggregates), [Event timeline](docs/design.md#event-timeline)
 
 - **Amendment:** a change to an expense, recorded with who, when, before and after. Expenses are never edited in place. Who may make one: see **Expense**. `ExpenseAmended`.
 - **Audit log:** the append-only record of an Event's expense changes, held by its ledger. The audit view shows it with the roster changes.
@@ -132,7 +132,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 
 ## People, identities and roles
 
-[Design: Aggregates](design.md#aggregates), [Roles](design.md#roles), [Bot and server communication](design.md#bot-and-server-communication) (Acting Person)
+[Design: Aggregates](docs/design.md#aggregates), [Roles](docs/design.md#roles), [Bot and server communication](docs/design.md#bot-and-server-communication) (Acting Person)
 
 - **Acting Person:** the Person a request acts for, named by PersonId (`acting_person_id`). The bot sends the Person its interaction runner resolved, the web app the Person of its signed-in session. A request may act for no Person (the bot's domain event handlers); it then sees published events only. Code: `Server.Identity.Domain.Actor` is the acting Person with the Discord server they act in and their admin rights, built per request and never stored; the bot resolves it with `Bot.Discord.Application.ResolveActingPerson`.
 - **Admin rights:** the fact that a Discord member holds the Administrator permission in the Discord server they act in (the owner always does). Read by the bot from each interaction, never stored; only the bot's API token may state it. Code: `DiscordServerContext.administrator`, `Actor.administrator?`, `DiscordMember.discord_server_admin?`.
@@ -154,7 +154,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 
 ## Bounded contexts and layers
 
-[Design: Bounded contexts](design.md#bounded-contexts), [Architecture](design.md#architecture), [Code quality](design.md#code-quality)
+[Design: Bounded contexts](docs/design.md#bounded-contexts), [Architecture](docs/design.md#architecture), [Code quality](docs/design.md#code-quality)
 
 - **Action Inbox and Notifications** (supporting): action list, digest schedule, notification preferences, delivery. Consumes domain events; decides nothing. No code yet.
 - **Bounded context:** one of the six contexts below; each is one module of the server, with one Postgres schema named after it.
@@ -170,7 +170,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 
 ## Applications
 
-[Design: Tech stack and quality](design.md#tech-stack-and-quality), [Deployment](design.md#deployment)
+[Design: Tech stack and quality](docs/design.md#tech-stack-and-quality), [Deployment](docs/design.md#deployment)
 
 - **API token:** the secret each client sends to the server; the bot and the web app each have their own. Only the bot's may state a Discord server context.
 - **Bot:** the Discord bot process (`apps/bot`, release `bot`). The only part that talks to Discord; holds no state of its own; reaches the server only over HTTP through the generated client.
@@ -181,7 +181,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 
 ## Discord side
 
-[Design: Forum layout](design.md#forum-layout), [Commands](design.md#commands), [Cards and controls](design.md#cards-and-controls), [Architecture](design.md#architecture) (Button IDs, Interactions)
+[Design: Forum layout](docs/design.md#forum-layout), [Commands](docs/design.md#commands), [Cards and controls](docs/design.md#cards-and-controls), [Architecture](docs/design.md#architecture) (Button IDs, Interactions)
 
 - **Action** (of a button, a form or a dropdown): the lowercase snake case name a button, a form or a dropdown carries, such as `new_event`, `draft_event` or `draft_call_for_interest`. Once posted, never renamed, removed or given another meaning. A form's actions and a button's are routed apart, so a form's action may share the name of the button action that opens it, as the New event form's `draft_event`, the Call for interest form's `draft_call_for_interest` and the Draft again form's `draft_again` do: one name, two actions, neither a second meaning of the other.
 - **Autocomplete:** what Discord sends on each keystroke as a member types in a slash command's option marked for it, so far the name of `/event view`, and the bot's one answer to it, the choices it suggests, at most 25, each a name the member sees and a value the command gets once one is picked. An **interaction** of its own, answered with its choices only, for which no Person is resolved. Code: `Bot.Discord.Infrastructure.CommandHandler`'s `autocomplete/1`, run by `InteractionHandling.run_autocomplete/3`; `/event view`'s choices are `Bot.Discord.Domain.EventChoice`.
@@ -213,14 +213,14 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 - **Snowflake:** Discord's 64-bit ID, carried as its decimal string with no leading zero.
 - **Start here post:** the forum post the bot pins in the forum channel, tagged Start here, with the New event and My to-do list buttons. A rerun of `/setup` leaves one per forum. Code: `Bot.Discord.Domain.StartHere`. Also called the pinned post.
 - **Status card:** the first message of an event post, public, edited in place: date or poll state, counts, open tasks, organizers, and the **post marker** as its footer. Never shows money. So far it shows the title, description, when, duration (both marked tentative for a **tentative date**), the **place** (Where, or that no place is set yet), the Going count (the **headcount** while plus-ones do not exist), the Interested count, the Declined count and organizers, with the Interested button (`declare_interest:<event_id>`), the Going button (`confirm_attendance:<event_id>`) while the Event is Scheduled only, the Can't make it button (`decline_participation:<event_id>`), and the Details button (`open_event_view:<event_id>`, which opens the clicker's **personal event view**) on every status the post is drawn for but Cancelled and Done, whose card leads with `Cancelled: this event is off.` or `Done: this event took place.` and offers Details alone, and it is redrawn after each `RosterChanged`, each `ParticipationDeclined` and each `PlaceSet`, batched: at once after a quiet spell, then at most once every 2 seconds, within a budget of 20 Discord requests a second for the whole bot, shared in turns across Discord servers, and with the whole post on the organizer's Refresh of the setup card, outside that budget; open tasks come with tasks. Code: `Bot.Discord.Domain.StatusCard`, drawn by `Bot.Discord.Application.DrawEventPost`, updated alone after a change to its counts (a change to the roster, or a decline) or the place by `Bot.Discord.Application.UpdateStatusCard`, marked as changed by `Bot.Discord.Infrastructure.RosterChangedHandler` and `Bot.Discord.Infrastructure.ParticipationDeclinedHandler`, `PlaceSetHandler` and redrawn by the status card edits, `Bot.Discord.Infrastructure.StatusCardEdits`; a cancelled or done Event's whole post is drawn instead, so its post stays closed and locked.
-- **Status card edits:** the bot's one process that batches the redraws of status cards so busy events stay within Discord's rate limits: a change marks the card, which is redrawn at once after a quiet spell, then at most once every 2 seconds (its window), one redraw in flight per card, and for the whole bot a budget of 20 Discord requests a second (a redraw is charged one as it starts, and the requests it made beyond it as it ends), which, when short, the Discord servers with a card due take in turns, the oldest change first within each; a card whose Discord server the edits do not know yet takes the turns of a lane of its own. See [Architecture](design.md#architecture). Code: `Bot.Discord.Infrastructure.StatusCardEdits`.
+- **Status card edits:** the bot's one process that batches the redraws of status cards so busy events stay within Discord's rate limits: a change marks the card, which is redrawn at once after a quiet spell, then at most once every 2 seconds (its window), one redraw in flight per card, and for the whole bot a budget of 20 Discord requests a second (a redraw is charged one as it starts, and the requests it made beyond it as it ends), which, when short, the Discord servers with a card due take in turns, the oldest change first within each; a card whose Discord server the edits do not know yet takes the turns of a lane of its own. See [Architecture](docs/design.md#architecture). Code: `Bot.Discord.Infrastructure.StatusCardEdits`.
 - **Tabs:** the parts of the personal event view: Overview, Dates, Tasks, Money, and Organizer (organizers only). So far the Overview tab only: the event's title, when it takes place (or that it has no date yet), its duration (both marked tentative for a **tentative date**), its **place** (or that none is set yet), the roster grouped by participation status (so far Going, then Interested, each saying when nobody is yet) and the viewer's own status (that they can't make it once they declined, that they withdrew and that Interested on the status card brings them back once they withdrew, or that they are not on the roster yet), with a Withdraw button (`withdraw:<event_id>`), in the danger style, for a viewer Interested or Going while the Event takes a withdrawal (see **Participation**, Withdrawn), and a Refresh button (`refresh_event_view:<event_id>`) on every status, a cancelled event's included, which reads the view again and redraws the tab in place. Each group is named with how many it lists, counted from the roster, which leaves out a participant whose Person is gone, not from the participation counts the status card shows, which are read apart, so the two can briefly disagree. Code: `Bot.Discord.Domain.OverviewTab`, rendered by `Bot.Discord.Infrastructure.OverviewTabMessage`, refreshed by `Bot.Discord.Infrastructure.RefreshEventViewButton`.
 - **Tags:** the labels on forum posts: Gauging interest, Picking a date, Scheduled, Settling up, Done, Cancelled, and Start here for the pinned post. All are moderated, so only the bot and moderators set them.
 - **Withdrawal notice:** the message the bot posts in an event post when a participant withdrew, so the organizers know: its text mentions each organizer with a Discord account but the participant, resolving those mentions alone, and its embed says the participant withdrew, naming them by a mention or, with no Discord account, their display name; its footer, the notice marker `Withdrawal <envelope_id>`, names the domain event, so a replay finds it rather than post it twice; two bots of an overlapping deploy may both post one, and the sweep after posting deletes all but the oldest, so one is left. With no organizer left to mention, none is posted. Posted by a **critical handler**, on `ParticipantWithdrew`, only while the Event is open and the participant still Withdrawn. Code: `Bot.Discord.Domain.WithdrawalNotice`, `Bot.Discord.Application.NotifyWithdrawal`, `Bot.Discord.Infrastructure.ParticipantWithdrewHandler`; the participant's display name is read with `getPersonDiscordAccount`.
 
 ## Notifications and read models
 
-[Design: Read models](design.md#read-models), [Notifications](design.md#notifications)
+[Design: Read models](docs/design.md#read-models), [Notifications](docs/design.md#notifications)
 
 - **Action list:** per Person, everything waiting on them (pending votes, answers, tasks, transfers). Opened with `/me` or the My to-do list button; feeds digests, direct messages and emails. Say "action list" in prose; "My to-do list" is the button's label.
 - **Audit view:** per Event, the ordered list of expense and roster changes, visible to the same people as the **balance sheet**.
@@ -236,7 +236,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 
 ## Domain events and the stream
 
-[Design: Architecture](design.md#architecture) (Domain events), [Bot and server communication](design.md#bot-and-server-communication) (Envelope, Delivery, At-least-once, Handler failures)
+[Design: Architecture](docs/design.md#architecture) (Domain events), [Bot and server communication](docs/design.md#bot-and-server-communication) (Envelope, Delivery, At-least-once, Handler failures)
 
 - **At-least-once:** the stream's guarantee: the bot may see a domain event twice, so every handler is idempotent.
 - **Checkpoint:** a consumer's saved position, the position of the last stream message it dealt with, kept by the server so the consumer resumes after it on restart. Code: `Server.DomainEvents.ConsumerPositions`, table `domain_events.consumer_positions`, `/api/domain-events/consumers/{consumer}/position`; in the bot `StreamCheckpoints`. Also called the consumer position.
@@ -245,7 +245,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 - **Crash record:** the server's count of a consumer's crashes in a row at one position, with the last crash's error: at most one per consumer, started over by a crash at another position, cleared by a checkpoint saved at or past it or by clearing that consumer's checkpoint or every checkpoint (a reset, the fold), and deleted when it parks. Code: `Server.DomainEvents.StreamCrashes`, table `domain_events.stream_crashes`, `reportStreamCrash`; in the bot the `ParkedStreamMessages` port's `report_stream_crash`.
 - **Dismiss:** a Janus admin's closing of a **parked stream message** they will not replay, with their name and a reason: the consumer never gets it again, nothing is deleted, the record stays for the audit trail. Status `dismissed`. Of a **held stream message**, only the **head** is dismissed, and the **frozen Event** then goes on resuming, as after a handled replay. Code: `ParkedStreamMessages.dismiss/5`, `Server.Release.dismiss_parked_stream_message/4`.
 - **Domain command:** a request to change the domain's state, sent to the server over HTTP. Discord Integration turns interactions into domain commands.
-- **Domain event:** a recorded fact about the domain, such as `EventDrafted`, `EventPublished`, `InterestDeclared`. Always written in full, never shortened to "event". The [Event timeline](design.md#event-timeline) lists them.
+- **Domain event:** a recorded fact about the domain, such as `EventDrafted`, `EventPublished`, `InterestDeclared`. Always written in full, never shortened to "event". The [Event timeline](docs/design.md#event-timeline) lists them.
 - **Domain event handler:** code that reacts to a domain event: in the server, an in-process handler (`Server.DomainEvents.Handler`), best effort; in the bot, a `DomainEventHandler` run for each stream message.
 - **Domain event stream:** `GET /api/domain-events`, the server-sent events stream the bot reads, fed by the outbox. Code: `ServerWeb.DomainEventStream` in the server, `Bot.Discord.Infrastructure.DomainEventStream` in the bot. "The stream" for short.
 - **Envelope:** the `DomainEvent` schema, a `oneOf` keyed by `type`, wrapping each domain event on the wire with `type`, `id`, `occurred_at` and `data`, and, for a domain event about an Event (every one so far), `event_id`, the Event's ID, so a consumer groups the stream messages of one Event, and `event_version`, its **Event version**, so a consumer tells their order.
