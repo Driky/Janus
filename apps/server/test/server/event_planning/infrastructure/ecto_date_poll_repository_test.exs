@@ -54,6 +54,53 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepositoryTest do
              {{:ok, poll}, {:ok, poll}, {:ok, picking}, expected_recorded, {3, [1, 2, 3]}}
   end
 
+  # An opening that read the event gauging interest, while another
+  # opening, a set date or a cancel committed since: its poll and its
+  # DatePollOpened may not stay behind, and the other write is not
+  # overwritten. An event has one open poll at most.
+  for {label, competing} <- [
+        {"opened a poll first", :open},
+        {"set its date", :set_date},
+        {"cancelled it", :cancel}
+      ] do
+    test "refuses to open a poll on an event once another write #{label}, storing nothing of it" do
+      gauging_interest = gauging_interest!()
+      poll = poll(gauging_interest)
+      {:ok, picking, recorded} = Event.open_date_poll(gauging_interest, poll, @drafter, nil)
+      {competed, current} = compete!(unquote(competing), gauging_interest)
+      outbox_count = Repo.aggregate(OutboxRow, :count)
+
+      result = EctoDatePollRepository.open(picking, poll, recorded)
+
+      assert {result, Repo.aggregate(OutboxRow, :count),
+              EctoEventRepository.fetch(gauging_interest.id),
+              EctoDatePollRepository.current(gauging_interest.id)} ==
+               {{:error, :not_openable}, outbox_count, {:ok, competed}, current}
+    end
+  end
+
+  # The write that commits between an opening's read of `event` and its
+  # store: the event as it then stands, and its current poll.
+  defp compete!(:open, event) do
+    other = poll(event)
+    {:ok, picking, recorded} = Event.open_date_poll(event, other, @drafter, nil)
+    {:ok, ^other} = EctoDatePollRepository.open(picking, other, recorded)
+    {picking, {:ok, other}}
+  end
+
+  defp compete!(:set_date, event) do
+    schedule = %{event.schedule | starts_at: @sunday}
+    {:ok, scheduled, recorded} = Event.set_date(event, schedule, @drafter)
+    {:ok, stored} = EctoEventRepository.set_date(scheduled, recorded)
+    {stored, {:error, :not_found}}
+  end
+
+  defp compete!(:cancel, event) do
+    {:ok, cancelled, recorded} = Event.cancel(event, @drafter)
+    {:ok, stored} = EctoEventRepository.cancel(cancelled, recorded, only_while_draft: false)
+    {stored, {:error, :not_found}}
+  end
+
   defp recorded(type),
     do:
       Repo.all(
