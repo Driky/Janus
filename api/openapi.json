@@ -502,11 +502,24 @@
             "description": "The event whose date was chosen.",
             "format": "uuid",
             "type": "string"
+          },
+          "option_id": {
+            "description": "The date option chosen, one of the poll's: the event is scheduled with its start and the poll's duration and time zone.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the organizer who picked the date, or null when no Person acted: auto-accept chose the clear leader at the poll deadline.",
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
           "date_poll_id",
-          "event_id"
+          "event_id",
+          "option_id",
+          "person_id"
         ],
         "title": "DateChosenData",
         "type": "object"

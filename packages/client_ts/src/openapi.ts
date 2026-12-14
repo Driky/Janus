@@ -931,6 +931,16 @@ export interface components {
        * @description The event whose date was chosen.
        */
       event_id: string;
+      /**
+       * Format: uuid
+       * @description The date option chosen, one of the poll's: the event is scheduled with its start and the poll's duration and time zone.
+       */
+      option_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the organizer who picked the date, or null when no Person acted: auto-accept chose the clear leader at the poll deadline.
+       */
+      person_id: string | null;
     };
     /**
      * DatePollBumpDue
