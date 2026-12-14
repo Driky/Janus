@@ -39,6 +39,8 @@ defmodule Bot.Test.Interactions do
   @subcommand_group 2
   @action_row 1
   @text_input 4
+  @label 18
+  @checkbox_group 22
 
   @guild_id 1_100_000_000_000_000_001
   @user_id 80_351_110_224_678_912
@@ -139,6 +141,33 @@ defmodule Bot.Test.Interactions do
 
     page |> EventList.card(:paged) |> EventListMessage.edit()
   end
+
+  @doc """
+  A submission of a form of Labels whose custom ID is `custom_id`: a
+  modal submit interaction (type 5) by the member Ada, with what she
+  typed in each of its text inputs, `typed` by their custom IDs, and the
+  values of the boxes she checked in each of its checkbox groups,
+  `picked` by theirs, each component in a Label of its own (component
+  type 18), as Discord hands them back.
+  """
+  def label_modal_submit_interaction(custom_id, typed, picked) do
+    text_inputs =
+      for {field_id, value} <- typed,
+          do: %Component{type: @text_input, custom_id: field_id, value: value}
+
+    checkbox_groups =
+      for {field_id, values} <- picked,
+          do: %Component{type: @checkbox_group, custom_id: field_id, values: values}
+
+    labels =
+      for component <- text_inputs ++ checkbox_groups,
+          do: %Component{type: @label, component: component}
+
+    %{modal_submit_interaction(custom_id) | data: labelled_data(custom_id, labels)}
+  end
+
+  defp labelled_data(custom_id, labels),
+    do: %ApplicationCommandInteractionData{custom_id: custom_id, components: labels}
 
   @doc """
   A form's submission whose custom ID is `custom_id`: a modal submit
