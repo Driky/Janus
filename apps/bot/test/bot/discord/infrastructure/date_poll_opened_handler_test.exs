@@ -10,8 +10,8 @@ defmodule Bot.Discord.Infrastructure.DatePollOpenedHandlerTest do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.StatusCard
-  alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.DatePollOpenedHandler
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Janus.Client.DatePollOpened
   alias Janus.Client.DatePollOpenedData
 

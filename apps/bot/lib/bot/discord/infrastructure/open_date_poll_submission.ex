@@ -67,10 +67,8 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmission do
 
       with {:ok, poll} <- DatePollForm.read(typed, picked),
            {:ok, _opened} <-
-             server().open_date_poll(event_id, %{person_id: person_id, poll: poll}) do
-        with {:error, _logged} <- server().get_event(event_id, person_id),
-             do: :made_event_unread
-      end
+             server().open_date_poll(event_id, %{person_id: person_id, poll: poll}),
+           do: event_read_again(event_id, person_id)
     end
 
     SetupCardChange.make(interaction, person.person_id, Map.put(change(event_id), :make, make))
@@ -84,6 +82,13 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmission do
 
   def handle(interaction, form_id, :error),
     do: SetupCardChange.not_made(interaction, change(form_id), :crashed)
+
+  # The poll is open whatever this read answers: an event not read, which
+  # the server client logged, is no reason to say it is not.
+  defp event_read_again(event_id, person_id) do
+    with {:error, _logged} <- server().get_event(event_id, person_id),
+         do: :made_event_unread
+  end
 
   # What opening the poll says, apart from how it is done.
   defp change(%ButtonId{} = form_id), do: form_id |> ButtonId.event_id() |> change()
