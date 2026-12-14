@@ -323,6 +323,80 @@ defmodule ServerWeb.DatePollControllerTest do
     end
   end
 
+  describe "pickDate" do
+    @operation_id "pickDate"
+    @option_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a02"
+    @pick_request %{"acting_person_id" => @person_id, "option_id" => @option_id}
+
+    for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+      test "POST /api/events/:event_id/date-poll/pick, not built yet, answers #{label} the 501 the API spec describes",
+           %{conn: conn} do
+        conn =
+          conn
+          |> put_api_token(unquote(client))
+          |> post_json(~p"/api/events/#{@event_id}/date-poll/pick", @pick_request)
+
+        assert json_response(conn, 501) == @not_built_body
+        assert_operation_response(conn, @operation_id)
+      end
+    end
+
+    # A pick names one of the poll's date options by its ID: a date stated
+    # freely is a set date, another operation.
+    for {label, request, pointer} <- [
+          {"a request that names no date option", Map.delete(@pick_request, "option_id"),
+           "/option_id"},
+          {"a request that names no acting Person", Map.delete(@pick_request, "acting_person_id"),
+           "/acting_person_id"},
+          {"a date option named by anything but its ID",
+           Map.put(@pick_request, "option_id", "2099-06-13T18:00"), "/option_id"},
+          {"a request that states a date, as a set date does",
+           Map.put(@pick_request, "schedule", %{"starts_at_local" => "2099-06-13T18:00"}),
+           "/schedule"}
+        ] do
+      test "POST /api/events/:event_id/date-poll/pick answers the 422 the API spec describes, naming #{pointer}, to #{label}",
+           %{conn: conn} do
+        expected_pointers = [unquote(pointer)]
+
+        conn =
+          post_json(
+            conn,
+            ~p"/api/events/#{@event_id}/date-poll/pick",
+            unquote(Macro.escape(request))
+          )
+
+        assert pointers(json_response(conn, 422)) == expected_pointers
+        assert_operation_response(conn, @operation_id)
+      end
+    end
+
+    # The pick schedules the event, so it answers what a set date answers.
+    test "answers the event, scheduled, as setDate answers it" do
+      assert response_schema_ref(@operation_id, 200) == response_schema_ref("setDate", 200)
+    end
+
+    test "names in a 409 of its own why no date is picked" do
+      expected_reasons = [
+        "not_published",
+        "no_poll",
+        "already_scheduled",
+        "already_took_place",
+        "already_cancelled",
+        "option_passed"
+      ]
+
+      assert {response_schema_ref(@operation_id, 409), error_reasons(@operation_id, 409)} ==
+               {"#/components/schemas/PickDateConflict", expected_reasons}
+    end
+
+    test "answers a Person who may not see the event, and one who does not organize it, as setDate does" do
+      statuses = [403, 404]
+
+      assert Map.take(response_schema_refs(@operation_id), statuses) ==
+               Map.take(response_schema_refs("setDate"), statuses)
+    end
+  end
+
   # The reference of the schema the spec gives the JSON body of `status` in
   # the operation.
   defp response_schema_ref(operation_id, status) do
