@@ -70,6 +70,154 @@
         "title": "AttendanceConfirmedData",
         "type": "object"
       },
+      "AvailabilityChanged": {
+        "additionalProperties": false,
+        "description": "A participant on the roster voted again on the event's open date poll with different answers, replacing their ballot whole; the same answers again record nothing.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AvailabilityChangedData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always AvailabilityChanged for this one.",
+            "enum": [
+              "AvailabilityChanged"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "event_version",
+          "occurred_at",
+          "data"
+        ],
+        "title": "AvailabilityChanged",
+        "type": "object"
+      },
+      "AvailabilityChangedData": {
+        "additionalProperties": false,
+        "description": "The payload of an AvailabilityChanged domain event.",
+        "properties": {
+          "date_poll_id": {
+            "description": "The date poll whose ballot changed.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "The event whose date poll was voted on.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the participant whose ballot changed.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date_poll_id",
+          "event_id",
+          "person_id"
+        ],
+        "title": "AvailabilityChangedData",
+        "type": "object"
+      },
+      "AvailabilitySubmitted": {
+        "additionalProperties": false,
+        "description": "A participant on the roster voted on the event's open date poll for the first time: the poll holds their ballot.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AvailabilitySubmittedData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always AvailabilitySubmitted for this one.",
+            "enum": [
+              "AvailabilitySubmitted"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "event_version",
+          "occurred_at",
+          "data"
+        ],
+        "title": "AvailabilitySubmitted",
+        "type": "object"
+      },
+      "AvailabilitySubmittedData": {
+        "additionalProperties": false,
+        "description": "The payload of an AvailabilitySubmitted domain event.",
+        "properties": {
+          "date_poll_id": {
+            "description": "The date poll the ballot was cast in.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "The event whose date poll was voted on.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the participant who voted.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date_poll_id",
+          "event_id",
+          "person_id"
+        ],
+        "title": "AvailabilitySubmittedData",
+        "type": "object"
+      },
       "CancelEventConflict": {
         "additionalProperties": false,
         "description": "Why the event could not be cancelled, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
@@ -295,6 +443,284 @@
         "title": "ConsumerPositionResponse",
         "type": "object"
       },
+      "DateChosen": {
+        "additionalProperties": false,
+        "description": "One date option of the event's current date poll was chosen as the event's date, by an organizer who picked it or by auto-accept at the poll deadline; the EventScheduled that follows schedules the event with it.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DateChosenData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always DateChosen for this one.",
+            "enum": [
+              "DateChosen"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "event_version",
+          "occurred_at",
+          "data"
+        ],
+        "title": "DateChosen",
+        "type": "object"
+      },
+      "DateChosenData": {
+        "additionalProperties": false,
+        "description": "The payload of a DateChosen domain event.",
+        "properties": {
+          "date_poll_id": {
+            "description": "The date poll the chosen date option belongs to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "The event whose date was chosen.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date_poll_id",
+          "event_id"
+        ],
+        "title": "DateChosenData",
+        "type": "object"
+      },
+      "DatePollBumpDue": {
+        "additionalProperties": false,
+        "description": "A bump of the event's open date poll is due: the bot posts it in the event post, mentioning the participants on the roster who have no ballot yet. Recorded at whole days before the poll deadline, by the poll's bump setting.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DatePollBumpDueData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always DatePollBumpDue for this one.",
+            "enum": [
+              "DatePollBumpDue"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "event_version",
+          "occurred_at",
+          "data"
+        ],
+        "title": "DatePollBumpDue",
+        "type": "object"
+      },
+      "DatePollBumpDueData": {
+        "additionalProperties": false,
+        "description": "The payload of a DatePollBumpDue domain event.",
+        "properties": {
+          "date_poll_id": {
+            "description": "The date poll the bump is for: no bump is posted once it is closed.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "The event whose date poll a bump is due for.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date_poll_id",
+          "event_id"
+        ],
+        "title": "DatePollBumpDueData",
+        "type": "object"
+      },
+      "DatePollClosed": {
+        "additionalProperties": false,
+        "description": "The event's date poll was closed, once and for good: no vote is taken afterwards. Recorded once per poll, in the transaction of what closed it and before that change's own domain events.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DatePollClosedData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always DatePollClosed for this one.",
+            "enum": [
+              "DatePollClosed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "event_version",
+          "occurred_at",
+          "data"
+        ],
+        "title": "DatePollClosed",
+        "type": "object"
+      },
+      "DatePollClosedData": {
+        "additionalProperties": false,
+        "description": "The payload of a DatePollClosed domain event.",
+        "properties": {
+          "date_poll_id": {
+            "description": "The date poll closed.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "The event whose date poll was closed.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date_poll_id",
+          "event_id"
+        ],
+        "title": "DatePollClosedData",
+        "type": "object"
+      },
+      "DatePollOpened": {
+        "additionalProperties": false,
+        "description": "An organizer opened a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date, has no schedule, and the poll opened is its current poll.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DatePollOpenedData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always DatePollOpened for this one.",
+            "enum": [
+              "DatePollOpened"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "event_version",
+          "occurred_at",
+          "data"
+        ],
+        "title": "DatePollOpened",
+        "type": "object"
+      },
+      "DatePollOpenedData": {
+        "additionalProperties": false,
+        "description": "The payload of a DatePollOpened domain event.",
+        "properties": {
+          "date_poll_id": {
+            "description": "The date poll opened, the event's current poll from now on: a consumer reads it with getDatePoll, and tells by this ID whether a later poll replaced it since.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "The event the date poll was opened on.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the organizer who opened the poll.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date_poll_id",
+          "event_id",
+          "person_id"
+        ],
+        "title": "DatePollOpenedData",
+        "type": "object"
+      },
       "DeclareInterestConflict": {
         "additionalProperties": false,
         "description": "Why the event takes no interest, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
@@ -455,6 +881,12 @@
         "discriminator": {
           "mapping": {
             "AttendanceConfirmed": "#/components/schemas/AttendanceConfirmed",
+            "AvailabilityChanged": "#/components/schemas/AvailabilityChanged",
+            "AvailabilitySubmitted": "#/components/schemas/AvailabilitySubmitted",
+            "DateChosen": "#/components/schemas/DateChosen",
+            "DatePollBumpDue": "#/components/schemas/DatePollBumpDue",
+            "DatePollClosed": "#/components/schemas/DatePollClosed",
+            "DatePollOpened": "#/components/schemas/DatePollOpened",
             "EventArchived": "#/components/schemas/EventArchived",
             "EventCancelled": "#/components/schemas/EventCancelled",
             "EventDrafted": "#/components/schemas/EventDrafted",
@@ -509,6 +941,24 @@
           },
           {
             "$ref": "#/components/schemas/EventRescheduled"
+          },
+          {
+            "$ref": "#/components/schemas/DatePollOpened"
+          },
+          {
+            "$ref": "#/components/schemas/AvailabilitySubmitted"
+          },
+          {
+            "$ref": "#/components/schemas/AvailabilityChanged"
+          },
+          {
+            "$ref": "#/components/schemas/DatePollClosed"
+          },
+          {
+            "$ref": "#/components/schemas/DateChosen"
+          },
+          {
+            "$ref": "#/components/schemas/DatePollBumpDue"
           }
         ],
         "title": "DomainEvent",

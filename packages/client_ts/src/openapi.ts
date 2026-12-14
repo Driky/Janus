@@ -667,6 +667,106 @@ export interface components {
       person_id: string;
     };
     /**
+     * AvailabilityChanged
+     * @description A participant on the roster voted again on the event's open date poll with different answers, replacing their ballot whole; the same answers again record nothing.
+     */
+    AvailabilityChanged: {
+      data: components["schemas"]["AvailabilityChangedData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always AvailabilityChanged for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "AvailabilityChanged";
+    };
+    /**
+     * AvailabilityChangedData
+     * @description The payload of an AvailabilityChanged domain event.
+     */
+    AvailabilityChangedData: {
+      /**
+       * Format: uuid
+       * @description The date poll whose ballot changed.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event whose date poll was voted on.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the participant whose ballot changed.
+       */
+      person_id: string;
+    };
+    /**
+     * AvailabilitySubmitted
+     * @description A participant on the roster voted on the event's open date poll for the first time: the poll holds their ballot.
+     */
+    AvailabilitySubmitted: {
+      data: components["schemas"]["AvailabilitySubmittedData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always AvailabilitySubmitted for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "AvailabilitySubmitted";
+    };
+    /**
+     * AvailabilitySubmittedData
+     * @description The payload of an AvailabilitySubmitted domain event.
+     */
+    AvailabilitySubmittedData: {
+      /**
+       * Format: uuid
+       * @description The date poll the ballot was cast in.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event whose date poll was voted on.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the participant who voted.
+       */
+      person_id: string;
+    };
+    /**
      * CancelEventConflict
      * @description Why the event could not be cancelled, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
      */
@@ -788,6 +888,191 @@ export interface components {
       position?: string;
     };
     /**
+     * DateChosen
+     * @description One date option of the event's current date poll was chosen as the event's date, by an organizer who picked it or by auto-accept at the poll deadline; the EventScheduled that follows schedules the event with it.
+     */
+    DateChosen: {
+      data: components["schemas"]["DateChosenData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always DateChosen for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "DateChosen";
+    };
+    /**
+     * DateChosenData
+     * @description The payload of a DateChosen domain event.
+     */
+    DateChosenData: {
+      /**
+       * Format: uuid
+       * @description The date poll the chosen date option belongs to.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event whose date was chosen.
+       */
+      event_id: string;
+    };
+    /**
+     * DatePollBumpDue
+     * @description A bump of the event's open date poll is due: the bot posts it in the event post, mentioning the participants on the roster who have no ballot yet. Recorded at whole days before the poll deadline, by the poll's bump setting.
+     */
+    DatePollBumpDue: {
+      data: components["schemas"]["DatePollBumpDueData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always DatePollBumpDue for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "DatePollBumpDue";
+    };
+    /**
+     * DatePollBumpDueData
+     * @description The payload of a DatePollBumpDue domain event.
+     */
+    DatePollBumpDueData: {
+      /**
+       * Format: uuid
+       * @description The date poll the bump is for: no bump is posted once it is closed.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event whose date poll a bump is due for.
+       */
+      event_id: string;
+    };
+    /**
+     * DatePollClosed
+     * @description The event's date poll was closed, once and for good: no vote is taken afterwards. Recorded once per poll, in the transaction of what closed it and before that change's own domain events.
+     */
+    DatePollClosed: {
+      data: components["schemas"]["DatePollClosedData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always DatePollClosed for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "DatePollClosed";
+    };
+    /**
+     * DatePollClosedData
+     * @description The payload of a DatePollClosed domain event.
+     */
+    DatePollClosedData: {
+      /**
+       * Format: uuid
+       * @description The date poll closed.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event whose date poll was closed.
+       */
+      event_id: string;
+    };
+    /**
+     * DatePollOpened
+     * @description An organizer opened a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date, has no schedule, and the poll opened is its current poll.
+     */
+    DatePollOpened: {
+      data: components["schemas"]["DatePollOpenedData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always DatePollOpened for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "DatePollOpened";
+    };
+    /**
+     * DatePollOpenedData
+     * @description The payload of a DatePollOpened domain event.
+     */
+    DatePollOpenedData: {
+      /**
+       * Format: uuid
+       * @description The date poll opened, the event's current poll from now on: a consumer reads it with getDatePoll, and tells by this ID whether a later poll replaced it since.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event the date poll was opened on.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the organizer who opened the poll.
+       */
+      person_id: string;
+    };
+    /**
      * DeclareInterestConflict
      * @description Why the event takes no interest, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
      */
@@ -883,7 +1168,13 @@ export interface components {
       | components["schemas"]["EventArchived"]
       | components["schemas"]["EventScheduled"]
       | components["schemas"]["ParticipantWithdrew"]
-      | components["schemas"]["EventRescheduled"];
+      | components["schemas"]["EventRescheduled"]
+      | components["schemas"]["DatePollOpened"]
+      | components["schemas"]["AvailabilitySubmitted"]
+      | components["schemas"]["AvailabilityChanged"]
+      | components["schemas"]["DatePollClosed"]
+      | components["schemas"]["DateChosen"]
+      | components["schemas"]["DatePollBumpDue"];
     /**
      * DraftAgainDefaults
      * @description What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, mode, duration and time zone. The mode says which form to open, a fixed date's or a call for interest's, so the new draft keeps the draft's mode. There is no start: the draft's has passed, and the organizer types a new one.
