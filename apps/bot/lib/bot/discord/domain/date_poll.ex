@@ -24,6 +24,21 @@ defmodule Bot.Discord.Domain.DatePoll do
   @typedoc "A date option: its ID and the instant the event would start."
   @type option :: %{option_id: String.t(), starts_at: DateTime.t()}
 
+  @typedoc """
+  A date poll as its organizer states it, to open it: the starts of its
+  date options, each on the wall clock of `time_zone` to the minute
+  (`YYYY-MM-DDTHH:MM`), in the order stated, the duration and the IANA
+  time zone they share, its deadline on the same wall clock, and its
+  bump setting.
+  """
+  @type stated :: %{
+          options: [String.t()],
+          duration_minutes: integer(),
+          time_zone: String.t(),
+          deadline_at_local: String.t(),
+          bump_every_day: boolean()
+        }
+
   @type t :: %__MODULE__{
           date_poll_id: String.t(),
           status: String.t(),
