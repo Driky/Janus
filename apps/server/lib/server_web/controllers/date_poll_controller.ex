@@ -1,0 +1,196 @@
+defmodule ServerWeb.DatePollController do
+  @moduledoc """
+  The date poll's operations, in the contract before they are built: each
+  action answers 501 until the story that builds it replaces it, so both
+  clients are generated from the operation's shape meanwhile. The
+  cast runs already, so a request the spec refuses gets its 422.
+  """
+
+  use ServerWeb, :controller
+  use OpenApiSpex.ControllerSpecs
+
+  alias OpenApiSpex.Schema
+  alias ServerWeb.Schemas.CloseDatePollConflict
+  alias ServerWeb.Schemas.CloseDatePollRequest
+  alias ServerWeb.Schemas.DatePoll
+  alias ServerWeb.Schemas.DatePollNotFound
+  alias ServerWeb.Schemas.ErrorResponse
+  alias ServerWeb.Schemas.Event
+  alias ServerWeb.Schemas.OpenDatePollConflict
+  alias ServerWeb.Schemas.OpenDatePollRequest
+  alias ServerWeb.Schemas.PickDateConflict
+  alias ServerWeb.Schemas.PickDateRequest
+  alias ServerWeb.Schemas.ValidationErrorResponse
+  alias ServerWeb.Schemas.VoteOnDatePollConflict
+  alias ServerWeb.Schemas.VoteOnDatePollRequest
+
+  plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
+
+  @event_id_parameter [
+    in: :path,
+    required: true,
+    description: "The event's internal ID (EventId), a UUIDv7.",
+    schema: %Schema{type: :string, format: :uuid}
+  ]
+
+  # Every operation's 501, until its story builds it and removes this
+  # response from its operation.
+  @not_built {"The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing",
+              "application/json", ErrorResponse}
+
+  operation :show,
+    operation_id: "getDatePoll",
+    summary:
+      "Read an event's current date poll as the acting Person may see it, or as a reader acting for no Person",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved (the Dates tab, the Pick date dropdown), or for no Person from its domain event handlers, which draw the status card's tally with no actor; the web app for the Person of its signed-in session. It answers the event's current poll, the one opened last, open or closed, whatever the event's status since: a scheduled or cancelled event still answers the poll it had. Ballots are public to everyone who may see the event.",
+    parameters: [
+      event_id: @event_id_parameter,
+      acting_person_id: [
+        in: :query,
+        required: false,
+        description:
+          "The internal ID of the Person reading the poll (PersonId, never a Discord ID), whose ballot own_ballot answers: a draft is private to its organizers. Absent for a reader acting for no Person, such as the bot's domain event handlers, who sees published events only and has no ballot.",
+        schema: %Schema{type: :string, format: :uuid}
+      ]
+    ],
+    responses: [
+      ok:
+        {"The event's current date poll, with the reader's own ballot", "application/json",
+         DatePoll},
+      not_found:
+        {"No event has this ID, or it is a draft the reader may not see (reason event_not_found), or no date poll was ever opened on the event (reason no_poll)",
+         "application/json", DatePollNotFound},
+      unprocessable_entity:
+        {"The event ID or the acting Person ID is not a UUID, or the acting Person does not exist (/acting_person_id)",
+         "application/json", ValidationErrorResponse},
+      not_implemented: @not_built
+    ]
+
+  def show(conn, _params), do: not_built(conn)
+
+  operation :open,
+    operation_id: "openDatePoll",
+    summary:
+      "Open a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may open a poll: being Discord server admin of its Discord server makes nobody an organizer. The poll opened is the event's current poll from then on: one closed with no date chosen is replaced, its ballots kept and counting for nothing. Opening clears the event's tentative date, the event having no schedule while it picks a date, and makes it picking a date. It records DatePollOpened, from which the bot draws the event's post with the date options, the deadline and the Vote button.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person opening the poll, and the poll as they state it", "application/json",
+       OpenDatePollRequest, required: true},
+    responses: [
+      created: {"The poll opened, the event's current poll", "application/json", DatePoll},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers open a date poll, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), its current poll is still open (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
+         "application/json", OpenDatePollConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the poll breaks a rule: fewer than 2 or more than 25 date options (/options); a date option that repeats an earlier one, is before the current instant, falls on a day the calendar does not have or at a time the zone's clocks skip (/options/{index}/starts_at_local); a time zone the server does not know (/time_zone); a deadline before the current instant, not before the earliest date option, on a day the calendar does not have or at a time the zone's clocks skip (/deadline_at_local). Nothing is recorded",
+         "application/json", ValidationErrorResponse},
+      not_implemented: @not_built
+    ]
+
+  def open(conn, _params), do: not_built(conn)
+
+  operation :vote,
+    operation_id: "voteOnDatePoll",
+    summary:
+      "Cast the acting Person's ballot in an event's open date poll, replacing the one they cast before",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, whose dropdown gives yes or no per date option, the web app for the Person of its signed-in session, whose grid gives yes, if needed or no. Only a participant on the event's roster votes, and only while the poll is open. A poll holds one ballot per Person, replaced whole by each vote: the first records AvailabilitySubmitted, a different one AvailabilityChanged, and the same answers again nothing, answering the poll as it is. From either the bot redraws the tally on the status card.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person voting, and their whole ballot", "application/json", VoteOnDatePollRequest,
+       required: true},
+    responses: [
+      ok:
+        {"The poll with the ballot cast, as getDatePoll answers it to the acting Person",
+         "application/json", DatePoll},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The vote is not taken, and nothing is recorded, for the first of these that holds: the event is a draft (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); no date poll was ever opened on it, such as one gauging interest (reason no_poll); its current poll is closed (reason poll_closed); the acting Person is not on its roster (reason not_on_roster)",
+         "application/json", VoteOnDatePollConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the ballot is not one answer for every date option of the current poll, each exactly once: a date option that is not the poll's, or one answered twice (/answers/{index}/option_id), or a date option of the poll left out (/answers). The ballot is checked against the poll last, once every conflict is ruled out. Nothing is recorded",
+         "application/json", ValidationErrorResponse},
+      not_implemented: @not_built
+    ]
+
+  def vote(conn, _params), do: not_built(conn)
+
+  operation :close,
+    operation_id: "closeDatePoll",
+    summary: "Close an event's open date poll early, once and for good, without picking a date",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person closing the poll", "application/json", CloseDatePollRequest, required: true},
+    responses: [
+      ok:
+        {"The event's current poll, closed, as getDatePoll answers it to the acting Person",
+         "application/json", DatePoll},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers close its date poll, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"No poll is closed, and nothing is recorded: the event is a draft (reason not_published), or no date poll was ever opened on it (reason no_poll)",
+         "application/json", CloseDatePollConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A date option (option_id) is a field described nowhere here, refused like any other: closing picks no date. Nothing is recorded",
+         "application/json", ValidationErrorResponse},
+      not_implemented: @not_built
+    ]
+
+  def close(conn, _params), do: not_built(conn)
+
+  operation :pick,
+    operation_id: "pickDate",
+    summary:
+      "Pick one date option of an event's current date poll as its date, fixing it for good: the event is scheduled",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may pick its date: being Discord server admin of its Discord server makes nobody an organizer. Any date option of the current poll may be picked, whatever the tally says and whether or not anyone voted, while the poll is open, which closes it, or once it is closed. The event becomes scheduled with the date option's start and the poll's duration and time zone. It records DatePollClosed with the reason pick when the poll was open, then DateChosen, then EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm, as after a set date. A second pick of the same event is refused as already scheduled.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person picking the date, and the date option they pick", "application/json",
+       PickDateRequest, required: true},
+    responses: [
+      ok: {"The event, scheduled with the date option picked", "application/json", Event},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers pick its date, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"No date is picked, and nothing is recorded: the event is a draft (reason not_published), it is gauging interest with no poll ever opened (reason no_poll), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), it is cancelled (reason already_cancelled), or the start of the date option picked has passed (reason option_passed)",
+         "application/json", PickDateConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the date option is not one of the event's current poll's (/option_id). A date stated freely (schedule) is a field described nowhere here, refused like any other: any date is set with setDate. Nothing is recorded",
+         "application/json", ValidationErrorResponse},
+      not_implemented: @not_built
+    ]
+
+  def pick(conn, _params), do: not_built(conn)
+
+  defp not_built(conn) do
+    conn
+    |> put_status(:not_implemented)
+    |> json(%{errors: %{detail: "This operation is not built yet."}})
+  end
+end

@@ -85,6 +85,48 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Close an event's open date poll early, once and for good, without picking a date
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person closing the poll
+  """
+  @spec close_date_poll(
+          event_id :: String.t(),
+          body :: Janus.Client.CloseDatePollRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.DatePoll.t()} | {:error, Janus.Client.Error.t()}
+  def close_date_poll(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :close_date_poll},
+      url: "/api/events/#{event_id}/date-poll/close",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.CloseDatePollRequest, :t}}],
+      response: [
+        {200, {Janus.Client.DatePoll, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.CloseDatePollConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Record a claimed one-time effect of a domain event as done whole
 
   The run that claimed the effect did all of it: every later claim of it answers completed, so no run does any of it again, however late. A run completes an effect only after it claimed it; when the effect has no claim, or is completed already, nothing changes.
@@ -379,6 +421,40 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Read an event's current date poll as the acting Person may see it, or as a reader acting for no Person
+
+  Both clients may call it: the bot for the Person its interaction resolved (the Dates tab, the Pick date dropdown), or for no Person from its domain event handlers, which draw the status card's tally with no actor; the web app for the Person of its signed-in session. It answers the event's current poll, the one opened last, open or closed, whatever the event's status since: a scheduled or cancelled event still answers the poll it had. Ballots are public to everyone who may see the event.
+
+  ## Options
+
+    * `acting_person_id`: The internal ID of the Person reading the poll (PersonId, never a Discord ID), whose ballot own_ballot answers: a draft is private to its organizers. Absent for a reader acting for no Person, such as the bot's domain event handlers, who sees published events only and has no ballot.
+
+  """
+  @spec get_date_poll(event_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.DatePoll.t()} | {:error, Janus.Client.Error.t()}
+  def get_date_poll(event_id, opts \\ []) do
+    client = opts[:client] || @default_client
+    query = Keyword.take(opts, [:acting_person_id])
+
+    client.request(%{
+      args: [event_id: event_id],
+      call: {Janus.Client.Operations, :get_date_poll},
+      url: "/api/events/#{event_id}/date-poll",
+      method: :get,
+      query: query,
+      response: [
+        {200, {Janus.Client.DatePoll, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.DatePollNotFound, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Read what the form of a new event is prefilled with when a Discord member drafts again from a draft
 
   Only the bot may call it: it names Discord IDs. A draft whose start has passed cannot be published, and its start cannot be changed yet, so its organizer drafts a new event from it. The bot reads this before it opens the form, which is the first answer to a click and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody.
@@ -629,6 +705,90 @@ defmodule Janus.Client.Operations do
         {401, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Open a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may open a poll: being Discord server admin of its Discord server makes nobody an organizer. The poll opened is the event's current poll from then on: one closed with no date chosen is replaced, its ballots kept and counting for nothing. Opening clears the event's tentative date, the event having no schedule while it picks a date, and makes it picking a date. It records DatePollOpened, from which the bot draws the event's post with the date options, the deadline and the Vote button.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person opening the poll, and the poll as they state it
+  """
+  @spec open_date_poll(
+          event_id :: String.t(),
+          body :: Janus.Client.OpenDatePollRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.DatePoll.t()} | {:error, Janus.Client.Error.t()}
+  def open_date_poll(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :open_date_poll},
+      url: "/api/events/#{event_id}/date-polls",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.OpenDatePollRequest, :t}}],
+      response: [
+        {201, {Janus.Client.DatePoll, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.OpenDatePollConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Pick one date option of an event's current date poll as its date, fixing it for good: the event is scheduled
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may pick its date: being Discord server admin of its Discord server makes nobody an organizer. Any date option of the current poll may be picked, whatever the tally says and whether or not anyone voted, while the poll is open, which closes it, or once it is closed. The event becomes scheduled with the date option's start and the poll's duration and time zone. It records DatePollClosed with the reason pick when the poll was open, then DateChosen, then EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm, as after a set date. A second pick of the same event is refused as already scheduled.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person picking the date, and the date option they pick
+  """
+  @spec pick_date(
+          event_id :: String.t(),
+          body :: Janus.Client.PickDateRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def pick_date(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :pick_date},
+      url: "/api/events/#{event_id}/date-poll/pick",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.PickDateRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Event, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.PickDateConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
       ],
       opts: opts
     })
@@ -1097,6 +1257,47 @@ defmodule Janus.Client.Operations do
         {409, {Janus.Client.SetPlaceConflict, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Cast the acting Person's ballot in an event's open date poll, replacing the one they cast before
+
+  Both clients may call it: the bot for the Person its interaction resolved, whose dropdown gives yes or no per date option, the web app for the Person of its signed-in session, whose grid gives yes, if needed or no. Only a participant on the event's roster votes, and only while the poll is open. A poll holds one ballot per Person, replaced whole by each vote: the first records AvailabilitySubmitted, a different one AvailabilityChanged, and the same answers again nothing, answering the poll as it is. From either the bot redraws the tally on the status card.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person voting, and their whole ballot
+  """
+  @spec vote_on_date_poll(
+          event_id :: String.t(),
+          body :: Janus.Client.VoteOnDatePollRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.DatePoll.t()} | {:error, Janus.Client.Error.t()}
+  def vote_on_date_poll(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :vote_on_date_poll},
+      url: "/api/events/#{event_id}/date-poll/ballot",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.VoteOnDatePollRequest, :t}}],
+      response: [
+        {200, {Janus.Client.DatePoll, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.VoteOnDatePollConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
       ],
       opts: opts
     })

@@ -15,6 +15,12 @@ defmodule ServerWeb.Schemas.DomainEvent do
 
   alias ServerWeb.Schemas.{
     AttendanceConfirmed,
+    AvailabilityChanged,
+    AvailabilitySubmitted,
+    DateChosen,
+    DatePollBumpDue,
+    DatePollClosed,
+    DatePollOpened,
     EventArchived,
     EventCancelled,
     EventDrafted,
@@ -44,7 +50,13 @@ defmodule ServerWeb.Schemas.DomainEvent do
     EventArchived,
     EventScheduled,
     ParticipantWithdrew,
-    EventRescheduled
+    EventRescheduled,
+    DatePollOpened,
+    AvailabilitySubmitted,
+    AvailabilityChanged,
+    DatePollClosed,
+    DateChosen,
+    DatePollBumpDue
   ]
 
   # Built at runtime rather than with OpenApiSpex.schema/2: the variants'

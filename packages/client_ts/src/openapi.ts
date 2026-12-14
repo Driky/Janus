@@ -323,6 +323,106 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/date-poll": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read an event's current date poll as the acting Person may see it, or as a reader acting for no Person
+     * @description Both clients may call it: the bot for the Person its interaction resolved (the Dates tab, the Pick date dropdown), or for no Person from its domain event handlers, which draw the status card's tally with no actor; the web app for the Person of its signed-in session. It answers the event's current poll, the one opened last, open or closed, whatever the event's status since: a scheduled or cancelled event still answers the poll it had. Ballots are public to everyone who may see the event.
+     */
+    get: operations["getDatePoll"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/events/{event_id}/date-poll/ballot": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Cast the acting Person's ballot in an event's open date poll, replacing the one they cast before
+     * @description Both clients may call it: the bot for the Person its interaction resolved, whose dropdown gives yes or no per date option, the web app for the Person of its signed-in session, whose grid gives yes, if needed or no. Only a participant on the event's roster votes, and only while the poll is open. A poll holds one ballot per Person, replaced whole by each vote: the first records AvailabilitySubmitted, a different one AvailabilityChanged, and the same answers again nothing, answering the poll as it is. From either the bot redraws the tally on the status card.
+     */
+    put: operations["voteOnDatePoll"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/events/{event_id}/date-poll/close": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Close an event's open date poll early, once and for good, without picking a date
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless.
+     */
+    post: operations["closeDatePoll"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/events/{event_id}/date-poll/pick": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Pick one date option of an event's current date poll as its date, fixing it for good: the event is scheduled
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may pick its date: being Discord server admin of its Discord server makes nobody an organizer. Any date option of the current poll may be picked, whatever the tally says and whether or not anyone voted, while the poll is open, which closes it, or once it is closed. The event becomes scheduled with the date option's start and the poll's duration and time zone. It records DatePollClosed with the reason pick when the poll was open, then DateChosen, then EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm, as after a set date. A second pick of the same event is refused as already scheduled.
+     */
+    post: operations["pickDate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/events/{event_id}/date-polls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Open a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may open a poll: being Discord server admin of its Discord server makes nobody an organizer. The poll opened is the event's current poll from then on: one closed with no date chosen is replaced, its ballots kept and counting for nothing. Opening clears the event's tentative date, the event having no schedule while it picks a date, and makes it picking a date. It records DatePollOpened, from which the bot draws the event's post with the date options, the deadline and the Vote button.
+     */
+    post: operations["openDatePoll"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/declare-interest": {
     parameters: {
       query?: never;
@@ -667,6 +767,106 @@ export interface components {
       person_id: string;
     };
     /**
+     * AvailabilityChanged
+     * @description A participant on the roster voted again on the event's open date poll with different answers, replacing their ballot whole; the same answers again record nothing.
+     */
+    AvailabilityChanged: {
+      data: components["schemas"]["AvailabilityChangedData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always AvailabilityChanged for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "AvailabilityChanged";
+    };
+    /**
+     * AvailabilityChangedData
+     * @description The payload of an AvailabilityChanged domain event.
+     */
+    AvailabilityChangedData: {
+      /**
+       * Format: uuid
+       * @description The date poll whose ballot changed.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event whose date poll was voted on.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the participant whose ballot changed.
+       */
+      person_id: string;
+    };
+    /**
+     * AvailabilitySubmitted
+     * @description A participant on the roster voted on the event's open date poll for the first time: the poll holds their ballot.
+     */
+    AvailabilitySubmitted: {
+      data: components["schemas"]["AvailabilitySubmittedData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always AvailabilitySubmitted for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "AvailabilitySubmitted";
+    };
+    /**
+     * AvailabilitySubmittedData
+     * @description The payload of an AvailabilitySubmitted domain event.
+     */
+    AvailabilitySubmittedData: {
+      /**
+       * Format: uuid
+       * @description The date poll the ballot was cast in.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event whose date poll was voted on.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the participant who voted.
+       */
+      person_id: string;
+    };
+    /**
      * CancelEventConflict
      * @description Why the event could not be cancelled, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
      */
@@ -730,6 +930,32 @@ export interface components {
       first_claimed_at?: string;
     };
     /**
+     * CloseDatePollConflict
+     * @description Why the event's date poll could not be closed, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    CloseDatePollConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft. no_poll: no date poll was ever opened on the event. A poll closed already is no conflict: it answers 200 with the poll as it is, and records nothing.
+         * @enum {string}
+         */
+        reason: "not_published" | "no_poll";
+      };
+    };
+    /**
+     * CloseDatePollRequest
+     * @description The Person closing an event's current date poll early, without picking a date. It states no Discord server: only the event's organizers close its poll, whatever their role in its Discord server.
+     */
+    CloseDatePollRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person closing the poll (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+    };
+    /**
      * CompleteOneTimeEffectRequest
      * @description A one-time effect of a domain event about an Event that a run of the consumer claimed and has done whole.
      */
@@ -786,6 +1012,369 @@ export interface components {
       consumer: string;
       /** @description The opaque position token the consumer saved, as the stream sent it as a message's id, to send back as Last-Event-ID. Absent when the consumer saved none, or its checkpoint was reset: it then reads the stream from the start. */
       position?: string;
+    };
+    /**
+     * DateChosen
+     * @description One date option of the event's current date poll was chosen as the event's date, by an organizer who picked it or by auto-accept at the poll deadline; the EventScheduled that follows schedules the event with it.
+     */
+    DateChosen: {
+      data: components["schemas"]["DateChosenData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always DateChosen for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "DateChosen";
+    };
+    /**
+     * DateChosenData
+     * @description The payload of a DateChosen domain event.
+     */
+    DateChosenData: {
+      /**
+       * Format: uuid
+       * @description The date poll the chosen date option belongs to.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event whose date was chosen.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The date option chosen, one of the poll's: the event is scheduled with its start and the poll's duration and time zone.
+       */
+      option_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the organizer who picked the date, or null when no Person acted: auto-accept chose the clear leader at the poll deadline.
+       */
+      person_id: string | null;
+    };
+    /**
+     * DatePoll
+     * @description A date poll, as everyone who may see its event reads it: its date options with their tally, what leads it, every ballot, and the reader's own. An event's current poll is the one opened last; a poll closed with no date chosen is replaced by the next one opened. Its options, deadline and settings are never changed.
+     */
+    DatePoll: {
+      /** @description Every ballot cast in the poll, counted or not, one per Person who voted, in the order they first voted. Discord shows the tally and the viewer's own answers only; the web grid shows the names. */
+      ballots: components["schemas"]["DatePollBallot"][];
+      /** @description The poll's bump setting. false: a bump is posted on each of the last 3 days before the deadline. true: on every day of the poll. */
+      bump_every_day: boolean;
+      /**
+       * Format: uuid
+       * @description The date option chosen as the event's date, one of options, or null while none is: an organizer picked it, or auto-accept did at the deadline. A poll closed by a set date or a cancel has none.
+       */
+      chosen_option_id: string | null;
+      /**
+       * @description Why the poll closed, whichever came first, or null while it is open. deadline: its deadline passed, auto-accept choosing a date then or not (chosen_option_id). organizer: an organizer closed it early, without picking. pick: an organizer picked the date while it was open. set_date: an organizer set the event's date directly while it was open. cancel: the event was cancelled while it was open.
+       * @enum {string|null}
+       */
+      closed_reason: "deadline" | "organizer" | "pick" | "set_date" | "cancel" | null;
+      /**
+       * Format: date-time
+       * @description The poll deadline, the instant the poll closes by itself, in UTC (RFC 3339, with Z): before its earliest date option. A poll closed earlier keeps the deadline it was opened with.
+       */
+      deadline_at: string;
+      /** @description How long the event lasts, in minutes, whichever date option is chosen. */
+      duration_minutes: number;
+      /**
+       * Format: uuid
+       * @description The poll's ID, the date_poll_id of its domain events: a client tells by it whether another poll replaced the one it drew.
+       */
+      id: string;
+      leader: components["schemas"]["DatePollLeader"];
+      /**
+       * Format: date-time
+       * @description The instant the poll was opened, in UTC (RFC 3339, with Z).
+       */
+      opened_at: string;
+      /** @description The poll's date options, earliest start first, each with its tally. */
+      options: components["schemas"]["DatePollOption"][];
+      /** @description The ballot of the Person reading the poll, the one in ballots under their PersonId, or null for a reader acting for no Person and for a Person who has not voted in this poll. */
+      own_ballot: components["schemas"]["DatePollBallot"] | null;
+      /**
+       * @description open: votes are taken. closed: once and for good, no vote is taken; why is closed_reason.
+       * @enum {string}
+       */
+      status: "open" | "closed";
+      /** @description The IANA time zone its organizer stated the date options and the deadline in, such as Europe/Paris. */
+      time_zone: string;
+    };
+    /**
+     * DatePollBallot
+     * @description One Person's ballot in a date poll, their availability: one answer for every date option of the poll. A poll holds one per Person who voted, replaced whole by each vote. Ballots are public to everyone who may see the event.
+     */
+    DatePollBallot: {
+      /** @description The Person's answer to every date option of the poll, each exactly once, in the order of the poll's options. */
+      answers: components["schemas"]["DatePollBallotAnswer"][];
+      /** @description Whether the tally counts the ballot: true while its Person is on the event's roster (Interested or Going). One who declined or withdrew keeps their ballot, uncounted, and it is counted again if they come back while the poll is open. Closing the poll freezes it: a closed poll answers what was counted when it closed, whatever the roster became since. */
+      counted: boolean;
+      /**
+       * Format: uuid
+       * @description The PersonId of the Person whose ballot this is.
+       */
+      person_id: string;
+    };
+    /**
+     * DatePollBallotAnswer
+     * @description One Person's answer to one date option of a date poll: part of their ballot, as read (DatePoll) and as cast (voteOnDatePoll).
+     */
+    DatePollBallotAnswer: {
+      /**
+       * @description yes: the Person can make it. if_needed: they would rather not, but can; given in the web grid only. no: they cannot. A Person who answered yes or if_needed is available for the date option.
+       * @enum {string}
+       */
+      answer: "yes" | "if_needed" | "no";
+      /**
+       * Format: uuid
+       * @description The date option answered, one of the poll's.
+       */
+      option_id: string;
+    };
+    /**
+     * DatePollBumpDue
+     * @description A bump of the event's open date poll is due: the bot posts it in the event post, mentioning the participants on the roster who have no ballot yet. Recorded at whole days before the poll deadline, by the poll's bump setting.
+     */
+    DatePollBumpDue: {
+      data: components["schemas"]["DatePollBumpDueData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always DatePollBumpDue for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "DatePollBumpDue";
+    };
+    /**
+     * DatePollBumpDueData
+     * @description The payload of a DatePollBumpDue domain event.
+     */
+    DatePollBumpDueData: {
+      /**
+       * Format: uuid
+       * @description The date poll the bump is for: no bump is posted once it is closed.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event whose date poll a bump is due for.
+       */
+      event_id: string;
+    };
+    /**
+     * DatePollClearLeader
+     * @description One date option leads the tally alone: the most participants available (yes or if needed) among the counted ballots, and, between date options equal on that, the most yes.
+     */
+    DatePollClearLeader: {
+      /**
+       * @description Always clear_leader for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      kind: "clear_leader";
+      /**
+       * Format: uuid
+       * @description The date option that leads, one of the poll's.
+       */
+      option_id: string;
+    };
+    /**
+     * DatePollClosed
+     * @description The event's date poll was closed, once and for good: no vote is taken afterwards. Recorded once per poll, in the transaction of what closed it and before that change's own domain events.
+     */
+    DatePollClosed: {
+      data: components["schemas"]["DatePollClosedData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always DatePollClosed for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "DatePollClosed";
+    };
+    /**
+     * DatePollClosedData
+     * @description The payload of a DatePollClosed domain event.
+     */
+    DatePollClosedData: {
+      /**
+       * Format: uuid
+       * @description The date poll closed.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event whose date poll was closed.
+       */
+      event_id: string;
+      /**
+       * @description Why the poll closed, whichever came first. deadline: the poll deadline passed, and the scheduler closed it; when no date was chosen then, the organizers are sent the poll-closed notice. organizer: an organizer closed it early, without picking. pick: an organizer picked the date while it was open. set_date: an organizer set the event's date directly while it was open. cancel: the event was cancelled while it was open.
+       * @enum {string}
+       */
+      reason: "deadline" | "organizer" | "pick" | "set_date" | "cancel";
+    };
+    /**
+     * DatePollLeader
+     * @description What leads the poll's tally, by its counted ballots, told apart by `kind`: one date option ahead (clear_leader), several equal (tie), or none while nobody is available (none). A date option's rank is how many participants are available for it (yes or if needed), then how many answered yes. A closed poll's tally is final, frozen when it closed.
+     */
+    DatePollLeader:
+      | components["schemas"]["DatePollClearLeader"]
+      | components["schemas"]["DatePollNoLeader"]
+      | components["schemas"]["DatePollTie"];
+    /**
+     * DatePollNoLeader
+     * @description No date option leads the tally: no counted ballot is available for any, a poll with no ballot included. Never auto-accepted: it goes to the organizers.
+     */
+    DatePollNoLeader: {
+      /**
+       * @description Always none for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      kind: "none";
+    };
+    /**
+     * DatePollNotFound
+     * @description Why no date poll is answered: the ErrorResponse's shape, with a machine-readable reason. A 404 without it, such as one from a server older than this operation, says neither.
+     */
+    DatePollNotFound: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description event_not_found: no event has this ID, or it is a draft the reader may not see. no_poll: the reader may see the event, and no date poll was ever opened on it.
+         * @enum {string}
+         */
+        reason: "event_not_found" | "no_poll";
+      };
+    };
+    /**
+     * DatePollOpened
+     * @description An organizer opened a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date, has no schedule, and the poll opened is its current poll.
+     */
+    DatePollOpened: {
+      data: components["schemas"]["DatePollOpenedData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /** @description The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart. */
+      event_version: number;
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always DatePollOpened for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "DatePollOpened";
+    };
+    /**
+     * DatePollOpenedData
+     * @description The payload of a DatePollOpened domain event.
+     */
+    DatePollOpenedData: {
+      /**
+       * Format: uuid
+       * @description The date poll opened, the event's current poll from now on: a consumer reads it with getDatePoll, and tells by this ID whether a later poll replaced it since.
+       */
+      date_poll_id: string;
+      /**
+       * Format: uuid
+       * @description The event the date poll was opened on.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the organizer who opened the poll.
+       */
+      person_id: string;
+    };
+    /**
+     * DatePollOption
+     * @description One date option of a date poll, a candidate start for the event, with its tally: what the counted ballots add up to for it, final once the poll is closed. Its duration and time zone are the poll's.
+     */
+    DatePollOption: {
+      /**
+       * Format: uuid
+       * @description The date option's ID, by which a ballot answers it (voteOnDatePoll) and an organizer picks it (pickDate).
+       */
+      id: string;
+      /** @description How many counted ballots answer if_needed to this date option. With yes_count, how many participants on the roster are available for it. */
+      if_needed_count: number;
+      /**
+       * Format: date-time
+       * @description The instant the event would start, in UTC (RFC 3339, with Z): the start its organizer stated on the wall clock of the poll's time zone.
+       */
+      starts_at: string;
+      /** @description How many counted ballots answer yes to this date option. */
+      yes_count: number;
+    };
+    /**
+     * DatePollTie
+     * @description Two or more date options lead the tally, equal on both counts: as many participants available, and as many yes. A tie is never auto-accepted: it goes to the organizers.
+     */
+    DatePollTie: {
+      /**
+       * @description Always tie for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      kind: "tie";
+      /** @description The date options tied, in the order of the poll's options. */
+      option_ids: string[];
     };
     /**
      * DeclareInterestConflict
@@ -883,7 +1472,13 @@ export interface components {
       | components["schemas"]["EventArchived"]
       | components["schemas"]["EventScheduled"]
       | components["schemas"]["ParticipantWithdrew"]
-      | components["schemas"]["EventRescheduled"];
+      | components["schemas"]["EventRescheduled"]
+      | components["schemas"]["DatePollOpened"]
+      | components["schemas"]["AvailabilitySubmitted"]
+      | components["schemas"]["AvailabilityChanged"]
+      | components["schemas"]["DatePollClosed"]
+      | components["schemas"]["DateChosen"]
+      | components["schemas"]["DatePollBumpDue"];
     /**
      * DraftAgainDefaults
      * @description What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, mode, duration and time zone. The mode says which form to open, a fixed date's or a call for interest's, so the new draft keeps the draft's mode. There is no start: the draft's has passed, and the organizer types a new one.
@@ -1628,6 +2223,50 @@ export interface components {
       time_zone: string | null;
     };
     /**
+     * OpenDatePollConflict
+     * @description Why no date poll could be opened on the event, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    OpenDatePollConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft, which takes no poll until it is published. poll_already_open: the event is picking a date and its current poll is still open; the organizers close it before they open another. already_scheduled: the event's date is fixed already. already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A poll is opened only on an event gauging interest, or picking a date with its poll closed.
+         * @enum {string}
+         */
+        reason:
+          | "not_published"
+          | "poll_already_open"
+          | "already_scheduled"
+          | "already_took_place"
+          | "already_cancelled";
+      };
+    };
+    /**
+     * OpenDatePollRequest
+     * @description The Person opening a date poll on an event, and the poll as they state it: its date options, the one duration and the one time zone they share, its deadline and its bump setting. None of it is changed afterwards: the organizers close the poll and open a new one. It states no Discord server: only the event's organizers open a poll, whatever their role in its Discord server.
+     */
+    OpenDatePollRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person opening the poll (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      /** @description The poll's bump setting. false: a bump is posted on each of the last 3 days before the deadline. true: on every day of the poll. */
+      bump_every_day: boolean;
+      /** @description The poll deadline, when the poll closes by itself, on the wall clock of time_zone, as a date option's start is stated: YYYY-MM-DDTHH:MM. After the current instant and before the earliest date option, so every date option is still ahead when the poll closes; otherwise refused with a 422 naming /deadline_at_local, as a day the calendar does not have or a time the zone's clocks skip is. */
+      deadline_at_local: string;
+      /** @description How long the event lasts, in minutes, whichever date option is chosen: at least 1, at most 30 days. */
+      duration_minutes: number;
+      /** @description The poll's date options, 2 to 25 candidate starts, all distinct and after the current instant; several may fall on the same day. Fewer than 2 or more than 25 is refused with a 422 naming /options; a start that repeats an earlier one, one before the current instant, a day the calendar does not have or a time the zone's clocks skip, with a 422 naming its /options/{index}/starts_at_local. */
+      options: {
+        /** @description The start on the wall clock of time_zone, to the minute, with no offset: YYYY-MM-DDTHH:MM, such as 2027-03-14T19:30. The server converts it to a UTC instant with the zone's rules, once, as a draft's start is: a start the zone's clocks read twice takes the earlier instant. */
+        starts_at_local: string;
+      }[];
+      /** @description The IANA time zone the date options and the deadline are stated in, such as Europe/Paris, spelled as the IANA database spells it, letter case included. A name the server's time zone database does not know is refused with a 422 naming /time_zone. */
+      time_zone: string;
+    };
+    /**
      * ParkedStreamMessageReplay
      * @description The data of an `event: replay` message of the domain event stream (`streamDomainEvents`): a parked stream message a Janus admin asked to replay, sent to its consumer once, out of the stream's order. The message has no `id`, so it moves no `Last-Event-ID`; the consumer keeps its position, dispatches the domain event (even one it handled before) and reports the outcome with `reportParkedStreamMessageReplay`.
      */
@@ -1787,6 +2426,43 @@ export interface components {
       participation_status: "interested" | "going" | "declined" | "withdrawn" | null;
       /** @description The participants on the event's roster, those Interested and those Going, in the order they joined the roster, a participant who declined or withdrew and came back counting from their return, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it. */
       roster: components["schemas"]["RosterParticipant"][];
+    };
+    /**
+     * PickDateConflict
+     * @description Why the date could not be picked, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    PickDateConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft. no_poll: the event is gauging interest, no date poll ever opened on it: its date is set with setDate. already_scheduled: the event's date is fixed already, by a pick, auto-accept or a set date; it moves by a reschedule (rescheduleEvent). already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. option_passed: the start of the date option picked has passed, so the event cannot be scheduled with it, as a set date in the past is refused; the organizers pick another, set a date directly or open a new poll.
+         * @enum {string}
+         */
+        reason:
+          | "not_published"
+          | "no_poll"
+          | "already_scheduled"
+          | "already_took_place"
+          | "already_cancelled"
+          | "option_passed";
+      };
+    };
+    /**
+     * PickDateRequest
+     * @description The Person picking the date of an event from its current date poll, and the date option they pick. It states no Discord server: only the event's organizers pick its date, whatever their role in its Discord server.
+     */
+    PickDateRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person picking the date (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      /**
+       * Format: uuid
+       * @description The date option picked, by its ID in the event's current poll (DatePoll's options): any of them, whatever the tally says and whether or not anyone voted. One that is not the current poll's, such as an option of a poll it replaced, is refused with a 422 naming /option_id.
+       */
+      option_id: string;
     };
     /**
      * PingResponse
@@ -2109,6 +2785,34 @@ export interface components {
           pointer: string;
         }[];
       };
+    };
+    /**
+     * VoteOnDatePollConflict
+     * @description Why the vote was not taken, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    VoteOnDatePollConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft. no_longer_open: the event took place, is settling up, done or cancelled. no_poll: no date poll was ever opened on the event, such as one gauging interest. poll_closed: the event's current poll is closed, the event still picking a date or scheduled since. not_on_roster: the acting Person is not on the event's roster (no participation, Declined or Withdrawn): only a participant Interested or Going votes, so they declare interest first (declareInterest).
+         * @enum {string}
+         */
+        reason: "not_published" | "no_longer_open" | "no_poll" | "poll_closed" | "not_on_roster";
+      };
+    };
+    /**
+     * VoteOnDatePollRequest
+     * @description The Person voting on an event's current date poll, and their whole ballot: one answer for every date option of the poll. It replaces the ballot they cast before, if any, whole.
+     */
+    VoteOnDatePollRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person voting (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      /** @description One answer, yes, if_needed or no, for every date option of the poll, each exactly once, in any order. Discord's dropdown gives yes for a date option selected and no for the others, none selected being no to every one, which counts as having voted. A date option that is not one of the current poll's, or one answered twice, is refused with a 422 naming its /answers/{index}/option_id; a ballot that leaves out a date option of the poll, with a 422 naming /answers. */
+      answers: components["schemas"]["DatePollBallotAnswer"][];
     };
     /**
      * WithdrawParticipationConflict
@@ -3574,6 +4278,514 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  getDatePoll: {
+    parameters: {
+      query?: {
+        /** @description The internal ID of the Person reading the poll (PersonId, never a Discord ID), whose ballot own_ballot answers: a draft is private to its organizers. Absent for a reader acting for no Person, such as the bot's domain event handlers, who sees published events only and has no ballot. */
+        acting_person_id?: string;
+      };
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The event's current date poll, with the reader's own ballot */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatePoll"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft the reader may not see (reason event_not_found), or no date poll was ever opened on the event (reason no_poll) */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatePollNotFound"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID or the acting Person ID is not a UUID, or the acting Person does not exist (/acting_person_id) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  voteOnDatePoll: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person voting, and their whole ballot */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["VoteOnDatePollRequest"];
+      };
+    };
+    responses: {
+      /** @description The poll with the ballot cast, as getDatePoll answers it to the acting Person */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatePoll"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The vote is not taken, and nothing is recorded, for the first of these that holds: the event is a draft (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); no date poll was ever opened on it, such as one gauging interest (reason no_poll); its current poll is closed (reason poll_closed); the acting Person is not on its roster (reason not_on_roster) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoteOnDatePollConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the ballot is not one answer for every date option of the current poll, each exactly once: a date option that is not the poll's, or one answered twice (/answers/{index}/option_id), or a date option of the poll left out (/answers). The ballot is checked against the poll last, once every conflict is ruled out. Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  closeDatePoll: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person closing the poll */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CloseDatePollRequest"];
+      };
+    };
+    responses: {
+      /** @description The event's current poll, closed, as getDatePoll answers it to the acting Person */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatePoll"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The acting Person does not organize the event, which they may see since it is published: only its organizers close its date poll, whatever their role in its Discord server. Nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No poll is closed, and nothing is recorded: the event is a draft (reason not_published), or no date poll was ever opened on it (reason no_poll) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CloseDatePollConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A date option (option_id) is a field described nowhere here, refused like any other: closing picks no date. Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  pickDate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person picking the date, and the date option they pick */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PickDateRequest"];
+      };
+    };
+    responses: {
+      /** @description The event, scheduled with the date option picked */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The acting Person does not organize the event, which they may see since it is published: only its organizers pick its date, whatever their role in its Discord server. Nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No date is picked, and nothing is recorded: the event is a draft (reason not_published), it is gauging interest with no poll ever opened (reason no_poll), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), it is cancelled (reason already_cancelled), or the start of the date option picked has passed (reason option_passed) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PickDateConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the date option is not one of the event's current poll's (/option_id). A date stated freely (schedule) is a field described nowhere here, refused like any other: any date is set with setDate. Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  openDatePoll: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person opening the poll, and the poll as they state it */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpenDatePollRequest"];
+      };
+    };
+    responses: {
+      /** @description The poll opened, the event's current poll */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatePoll"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The acting Person does not organize the event, which they may see since it is published: only its organizers open a date poll, whatever their role in its Discord server. Nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), its current poll is still open (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenDatePollConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the poll breaks a rule: fewer than 2 or more than 25 date options (/options); a date option that repeats an earlier one, is before the current instant, falls on a day the calendar does not have or at a time the zone's clocks skip (/options/{index}/starts_at_local); a time zone the server does not know (/time_zone); a deadline before the current instant, not before the earliest date option, on a day the calendar does not have or at a time the zone's clocks skip (/deadline_at_local). Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };
