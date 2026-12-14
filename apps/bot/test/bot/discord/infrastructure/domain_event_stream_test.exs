@@ -173,7 +173,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
           {"a domain event of a type it does not know",
            [
              "id: 7421-21\ndata: " <>
-               ~s({"type":"DatePollOpened","id":"0193f1a2-0000-7000-8000-000000001701",) <>
+               ~s({"type":"GuestTeleported","id":"0193f1a2-0000-7000-8000-000000001701",) <>
                ~s("occurred_at":"2026-12-01T18:30:00Z","data":{}}\n\n)
            ]},
           {"a message whose data is not an envelope", ["id: 7421-21\ndata: {not json\n\n"]},
@@ -1297,9 +1297,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     # replay once the bot knows the type, or to dismiss.
     for {label, envelope_json, expected_error} <- [
           {"of a type it does not know",
-           ~s({"type":"DatePollOpened","id":"0193f1a2-0000-7000-8000-000000003601",) <>
+           ~s({"type":"GuestTeleported","id":"0193f1a2-0000-7000-8000-000000003601",) <>
              ~s("occurred_at":"2026-12-01T18:30:00Z","data":{}}),
-           "the replay is of type DatePollOpened, which this bot does not know yet"},
+           "the replay is of type GuestTeleported, which this bot does not know yet"},
           {"that is not a DomainEvent envelope", ~s({"type":"RosterChanged"}),
            "the replay is not a DomainEvent envelope: invalid_body at"}
         ] do
@@ -2077,11 +2077,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # The server deploys before the bot, so it can publish a type this bot's
   # client does not know yet.
+  # The type here is one the design never names, so no later story brings
+  # it into the contract and makes it known.
   test "skips a domain event of a type it does not know and moves its position past it",
        context do
     event_id = "0193f1a2-0000-7000-8000-000000000501"
     position = "7421-11"
-    unknown_type = "DatePollOpened"
+    unknown_type = "GuestTeleported"
 
     data =
       JSON.encode!(%{

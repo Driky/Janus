@@ -3,7 +3,7 @@ defmodule ServerWeb.Schemas.AvailabilitySubmitted do
 
   require OpenApiSpex
 
-  alias ServerWeb.Schemas.{DomainEvent, AvailabilitySubmittedData}
+  alias ServerWeb.Schemas.{AvailabilitySubmittedData, DomainEvent}
 
   # A struct, so that casting an envelope shows which variant it resolved to.
   OpenApiSpex.schema(

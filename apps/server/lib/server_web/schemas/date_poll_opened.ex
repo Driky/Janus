@@ -3,7 +3,7 @@ defmodule ServerWeb.Schemas.DatePollOpened do
 
   require OpenApiSpex
 
-  alias ServerWeb.Schemas.{DomainEvent, DatePollOpenedData}
+  alias ServerWeb.Schemas.{DatePollOpenedData, DomainEvent}
 
   # A struct, so that casting an envelope shows which variant it resolved to.
   OpenApiSpex.schema(

@@ -3,7 +3,7 @@ defmodule ServerWeb.Schemas.DateChosen do
 
   require OpenApiSpex
 
-  alias ServerWeb.Schemas.{DomainEvent, DateChosenData}
+  alias ServerWeb.Schemas.{DateChosenData, DomainEvent}
 
   # A struct, so that casting an envelope shows which variant it resolved to.
   OpenApiSpex.schema(
