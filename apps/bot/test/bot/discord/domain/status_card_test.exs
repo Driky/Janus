@@ -2,6 +2,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   use ExUnit.Case, async: true
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
@@ -418,6 +419,31 @@ defmodule Bot.Discord.Domain.StatusCardTest do
              expected_fields
   end
 
+  # An event picking a date has no schedule: its card shows its date
+  # poll where it showed the date. Paris is on UTC+2 in June.
+  test "shows the open date poll of an event picking a date where it showed the date: each date option in the poll's zone and the viewer's, the deadline and the duration" do
+    expected_fields = [
+      %{
+        name: "Date options (Europe/Paris, then your time zone)",
+        value:
+          "Sat 13 Jun 2099, 12:00 · <t:4085028000:f>\n" <>
+            "Sat 13 Jun 2099, 18:00 · <t:4085049600:f>\n" <>
+            "Sun 14 Jun 2099, 18:00 · <t:4085136000:f>"
+      },
+      %{
+        name: "Vote by",
+        value:
+          "Wed 10 Jun 2099, 18:00, Europe/Paris\n" <>
+            "In your time zone: <t:4084790400:F> (<t:4084790400:R>)"
+      },
+      %{name: "Duration", value: "3 hours"}
+    ]
+
+    card = StatusCard.card(picking_a_date(date_poll()))
+
+    assert Enum.take(card.fields, 3) == expected_fields
+  end
+
   # The server leaves out an organizer whose Person is gone (a merge of two
   # Persons will leave one gone), so it can name none, and Discord refuses
   # a field with an empty value.
@@ -515,6 +541,47 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     test "tags the post of an event that is #{status} with its status's tag" do
       assert StatusCard.tag(event(%{status: unquote(status)})) == unquote(expected)
     end
+  end
+
+  # An event picking a date with `poll` as its current date poll: it has
+  # no schedule while it picks one.
+  defp picking_a_date(poll),
+    do:
+      event(%{
+        status: "picking_a_date",
+        mode: :call_for_interest,
+        schedule: nil,
+        date_poll: poll
+      })
+
+  # A lunch and two evenings by the lake, voted on until the Wednesday
+  # before, as the server gives the poll: its date options earliest first.
+  defp date_poll(changes \\ %{}) do
+    struct!(
+      %DatePoll{
+        date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+        status: "open",
+        deadline_at: ~U[2099-06-10 16:00:00Z],
+        duration_minutes: 180,
+        time_zone: "Europe/Paris",
+        bump_every_day: false,
+        options: [
+          %{
+            option_id: "0193f1a2-7b3c-7def-8123-456789abcd11",
+            starts_at: ~U[2099-06-13 10:00:00Z]
+          },
+          %{
+            option_id: "0193f1a2-7b3c-7def-8123-456789abcd12",
+            starts_at: ~U[2099-06-13 16:00:00Z]
+          },
+          %{
+            option_id: "0193f1a2-7b3c-7def-8123-456789abcd13",
+            starts_at: ~U[2099-06-14 16:00:00Z]
+          }
+        ]
+      },
+      changes
+    )
   end
 
   defp event(changes \\ %{}) do
