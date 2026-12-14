@@ -15,6 +15,7 @@ defmodule Server.EventPlanning.Application do
       DeclineParticipation,
       DraftEvent,
       FindEventsByName,
+      GetDatePoll,
       GetDraftToDraftAgain,
       GetEvent,
       GetPersonalEventView,
