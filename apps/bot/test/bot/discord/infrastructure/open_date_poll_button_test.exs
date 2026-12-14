@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
   import Bot.Test.Interactions
   import Mox
 
+  alias Bot.Discord.Domain.DatePollForm
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ButtonRouter
@@ -99,6 +100,71 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
 
     assert_received {:answered, %{type: 9, data: form}}
     assert {input_values(form), ended} == {%{}, :done}
+  end
+
+  # Try again, under a refused submission, opens the form with what the
+  # refusal shows was entered, read from the message the button is on:
+  # nothing is read from the server, and nothing typed is lost.
+  test "opens the form from Try again with what the refusal shows was entered, reading nothing from the server" do
+    typed = %{
+      "options" => "2027-07-03 19:30\n2027-07-04 14:00",
+      "duration" => "a while",
+      "time_zone" => "Europe/Lisbon",
+      "deadline" => "2027-06-26 20:00"
+    }
+
+    refusal =
+      as_handed_back(%{
+        content: DatePollForm.failure(:invalid_duration),
+        embeds: [
+          DatePollForm.entered(:invalid_duration, typed, %{"settings" => ["bump_every_day"]})
+        ]
+      })
+
+    interaction = %{
+      button_interaction("open_date_poll_again:#{@event_id}")
+      | message: refusal
+    }
+
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:answered,
+                     %{type: 9, data: %{custom_id: "open_date_poll:" <> @event_id} = form}}
+
+    assert {input_values(form), List.last(form.components).component.options, ended} ==
+             {typed, [%{value: "bump_every_day", label: "Bump every day", default: true}], :done}
+  end
+
+  # A refusal that shows nothing entered, as one of a form the bot could
+  # not read, opens the form as Open date poll does.
+  test "opens the form from Try again as Open date poll does when the refusal shows nothing entered" do
+    refusal = as_handed_back(%{content: DatePollForm.failure(:crashed), embeds: []})
+
+    interaction = %{
+      button_interaction("open_date_poll_again:#{@event_id}")
+      | message: refusal
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event_briefly, fn @event_id -> {:ok, event(tentative())} end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {_ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:answered, %{type: 9, data: form}}
+    assert input_values(form)["options"] == "2026-12-12 19:00"
   end
 
   # 19:00 in Paris is 18:00 UTC in December.

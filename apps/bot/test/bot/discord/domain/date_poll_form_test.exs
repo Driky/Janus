@@ -140,11 +140,11 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
       ] do
     test "names #{field} when the poll was not opened for #{inspect(reason)}, with Try again opening the form anew" do
       reason = unquote(Macro.escape(reason))
-      {:ok, open_date_poll} = ButtonId.new("open_date_poll", @event_id)
+      {:ok, try_again} = ButtonId.new("open_date_poll_again", @event_id)
 
       assert {DatePollForm.failure(reason) =~ "Could not open the date poll: #{unquote(field)}:",
               DatePollForm.failure_controls(reason, @event_id)} ==
-               {true, [%{label: "Try again", button_id: open_date_poll}]}
+               {true, [%{label: "Try again", button_id: try_again}]}
     end
   end
 
@@ -184,6 +184,76 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
     test "offers Try again when the poll was not opened for #{inspect(reason)}" do
       assert [%{label: "Try again"}] = DatePollForm.failure_controls(unquote(reason), @event_id)
     end
+  end
+
+  # Discord cannot open a form in answer to a form, and a custom ID cannot
+  # carry what was typed: the refusal shows it, and Try again reads it
+  # back from there, so nothing typed is lost.
+  test "shows what was entered under a refusal that offers Try again, each field as typed, the box as checked or not" do
+    picked = %{"settings" => ["bump_every_day"]}
+
+    assert DatePollForm.entered(:invalid_duration, @typed, picked) == %{
+             title: "What you entered",
+             fields: [
+               %{name: "Options", value: "```\n2027-07-03 19:30\n2027-07-04 14:00\n```"},
+               %{name: "Duration", value: "```\n4h\n```"},
+               %{name: "Time zone", value: "```\nEurope/Lisbon\n```"},
+               %{name: "Deadline", value: "```\n2027-06-26 20:00\n```"},
+               %{name: "Poll settings", value: "Bump every day: checked"}
+             ]
+           }
+  end
+
+  # Discord refuses an embed field with no value.
+  test "leaves a field left empty out of what was entered" do
+    typed = %{@typed | "deadline" => "  "}
+
+    %{fields: fields} = DatePollForm.entered(:invalid_deadline, typed, @nothing_picked)
+
+    assert Enum.map(fields, & &1.name) == ["Options", "Duration", "Time zone", "Poll settings"]
+  end
+
+  test "shows nothing entered under a refusal that offers no Try again" do
+    assert DatePollForm.entered(:not_an_organizer, @typed, @nothing_picked) == nil
+  end
+
+  test "opens the form again with what was entered, read back from the refusal" do
+    picked = %{"settings" => ["bump_every_day"]}
+    %{fields: fields} = DatePollForm.entered(:invalid_duration, @typed, picked)
+
+    form = DatePollForm.form_again(@event_id, fields)
+
+    assert {form.form_id == DatePollForm.form(@event_id, %{}).form_id, values(form),
+            List.last(form.fields).boxes} ==
+             {true,
+              %{
+                "options" => "2027-07-03 19:30\n2027-07-04 14:00",
+                "duration" => "4h",
+                "time_zone" => "Europe/Lisbon",
+                "deadline" => "2027-06-26 20:00"
+              }, [%{value: "bump_every_day", label: "Bump every day", checked?: true}]}
+  end
+
+  # A field the refusal does not show, or shows in a shape the bot did
+  # not write, opens empty: the member types it again.
+  test "opens the form again with a field empty when the refusal does not hold it" do
+    fields = [%{name: "Duration", value: "4h"}, %{name: "Time zone", value: "```\nUTC\n```"}]
+
+    form = DatePollForm.form_again(@event_id, fields)
+
+    assert {values(form), List.last(form.fields).boxes} ==
+             {%{"options" => nil, "duration" => nil, "time_zone" => "UTC", "deadline" => nil},
+              [%{value: "bump_every_day", label: "Bump every day", checked?: false}]}
+  end
+
+  # What was typed comes back whatever it holds, a code fence included.
+  test "reads back a field that holds a code fence as typed" do
+    typed = %{@typed | "options" => "```\n2027-07-03 19:30"}
+    %{fields: fields} = DatePollForm.entered(:invalid_duration, typed, @nothing_picked)
+
+    form = DatePollForm.form_again(@event_id, fields)
+
+    assert values(form)["options"] == "```\n2027-07-03 19:30"
   end
 
   defp values(form) do

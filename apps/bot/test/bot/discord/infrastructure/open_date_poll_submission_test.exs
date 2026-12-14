@@ -34,7 +34,9 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
   @try_again [
     %{
       type: 1,
-      components: [%{type: 2, style: 2, label: "Try again", custom_id: @custom_id}]
+      components: [
+        %{type: 2, style: 2, label: "Try again", custom_id: "open_date_poll_again:#{@event_id}"}
+      ]
     }
   ]
 
@@ -141,7 +143,8 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
       expected_message = %{
         content: DatePollForm.failure(reason),
         flags: 64,
-        components: @try_again
+        components: @try_again,
+        embeds: [DatePollForm.entered(reason, typed, @unchecked)]
       }
 
       test_pid = self()
@@ -177,7 +180,8 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
       expected_message = %{
         content: DatePollForm.failure(reason),
         flags: 64,
-        components: @try_again
+        components: @try_again,
+        embeds: [DatePollForm.entered(reason, @typed, @unchecked)]
       }
 
       test_pid = self()
@@ -246,10 +250,12 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
 
     {ended, log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
-    assert_received {:followed_up, %{content: content}}
+    assert_received {:followed_up, message}
 
-    assert {content, ended, log =~ typed_zone} ==
-             {DatePollForm.failure(:crashed), {:refused, :crashed}, false}
+    # A form the bot cannot read shows nothing entered.
+    assert {message, ended, log =~ typed_zone} ==
+             {%{content: DatePollForm.failure(:crashed), flags: 64, components: @try_again},
+              {:refused, :crashed}, false}
   end
 
   # Without the Person, no poll can be opened for them: an unresolved
@@ -274,8 +280,11 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
 
       {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
-      assert_received {:followed_up, %{content: content, components: @try_again}}
-      assert {content, ended} == {DatePollForm.failure(reason), {:refused, reason}}
+      assert_received {:followed_up, %{content: content, components: @try_again} = message}
+
+      assert {content, message.embeds, ended} ==
+               {DatePollForm.failure(reason), [DatePollForm.entered(reason, @typed, @unchecked)],
+                {:refused, reason}}
     end
   end
 
