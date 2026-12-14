@@ -67,3 +67,4 @@
 | 0064 | [A date poll closes once, and its event keeps Picking a date until a date is set](0064-a-date-poll-closes-once.md) | 2026-12-14 |
 | 0065 | [The tally counts the roster's ballots, ranks by who is available, and ballots are public](0065-the-tally-counts-the-roster-available-first.md) | 2026-12-14 |
 | 0066 | [The organizers learn a poll closed by a direct message, sent without opt-in](0066-poll-closed-notice-by-direct-message.md) | 2026-12-14 |
+| 0067 | [The bot depends on a fork of Nostrum's master that keeps a form's Label and its values](0067-nostrum-from-a-fork-on-master.md) | 2026-12-14 |
