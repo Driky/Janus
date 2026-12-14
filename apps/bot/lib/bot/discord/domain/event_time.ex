@@ -52,8 +52,41 @@ defmodule Bot.Discord.Domain.EventTime do
   fields' values, not in titles, labels or form fields.
   """
   @spec start_for_viewer(EventSchedule.t()) :: String.t()
-  def start_for_viewer(%EventSchedule{starts_at: starts_at}) do
-    unix = DateTime.to_unix(starts_at)
+  def start_for_viewer(%EventSchedule{starts_at: starts_at}), do: instant_for_viewer(starts_at)
+
+  @doc """
+  The moments `instants`, in order, on the wall clock of `time_zone`,
+  each to the minute, such as `Sat 13 Jun 2099, 18:00`, with the name of
+  the zone they are written in: `time_zone`, or `UTC` for a zone the
+  bot's database does not know, whose moments are written in UTC.
+  """
+  @spec local_moments([DateTime.t()], String.t()) :: {zone_label :: String.t(), [String.t()]}
+  def local_moments(instants, time_zone) do
+    shifted = Enum.map(instants, &DateTime.shift_zone(&1, time_zone))
+
+    {zone_label, on_wall_clock} =
+      if Enum.all?(shifted, &match?({:ok, _moment}, &1)),
+        do: {time_zone, Enum.map(shifted, fn {:ok, moment} -> moment end)},
+        else: {"UTC", instants}
+
+    {zone_label, Enum.map(on_wall_clock, &Calendar.strftime(&1, @day_and_time))}
+  end
+
+  @doc """
+  The moment `instant` as Discord timestamp markup, compactly, for a line
+  of a list: the date and time in the viewer's own zone and language,
+  such as `<t:4085049600:f>`.
+  """
+  @spec moment_for_viewer(DateTime.t()) :: String.t()
+  def moment_for_viewer(instant), do: "<t:#{DateTime.to_unix(instant)}:f>"
+
+  @doc """
+  The moment `instant` as Discord timestamp markup, as `start_for_viewer/1`
+  writes a start: the full date and time, then how long from now.
+  """
+  @spec instant_for_viewer(DateTime.t()) :: String.t()
+  def instant_for_viewer(instant) do
+    unix = DateTime.to_unix(instant)
     "<t:#{unix}:F> (<t:#{unix}:R>)"
   end
 

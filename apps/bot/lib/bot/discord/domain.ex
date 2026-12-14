@@ -13,6 +13,7 @@ defmodule Bot.Discord.Domain do
       ButtonId,
       ConfirmRequest,
       DateForm,
+      DatePoll,
       DeclineReply,
       DiscordMember,
       DraftEventForm,

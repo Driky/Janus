@@ -6,8 +6,11 @@ defmodule Bot.Discord.Domain.StatusCard do
 
   In this version the card shows the event's title, its description, when
   it takes place in its own time zone and in each viewer's (Discord
-  timestamp markup), how long it lasts, where it takes place (or that no
-  place is set yet), how many participants are Going, then how many are
+  timestamp markup), how long it lasts (or, while the event picks a date,
+  its current date poll in their place: its date options, each in the
+  poll's zone and the viewer's, its deadline, or that it is closed and the
+  organizers pick the date, and its duration), where it takes place (or
+  that no place is set yet), how many participants are Going, then how many are
   Interested, then how many are Declined, as the server's participation
   counts give them (every participant, so they can briefly disagree with
   the Overview tab's counts, taken from the roster), and its organizers.
@@ -49,7 +52,6 @@ defmodule Bot.Discord.Domain.StatusCard do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventOrganizer
-  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.ForumLock
 
   @typedoc "A button under the card: its label and the ID it carries."
@@ -110,7 +112,7 @@ defmodule Bot.Discord.Domain.StatusCard do
     footer = post_marker(event.event_id)
 
     fields =
-      schedule_fields(event.schedule) ++
+      date_fields(event) ++
         [
           EventCard.field("Where", EventCard.place(event.place)),
           EventCard.field("Going", Integer.to_string(event.going_count)),
@@ -209,10 +211,13 @@ defmodule Bot.Discord.Domain.StatusCard do
     %{label: label, button_id: button_id}
   end
 
-  defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
-
-  defp schedule_fields(%EventSchedule{} = schedule),
-    do: EventCard.schedule_fields(schedule)
+  # An event with no schedule and no date poll has no date yet.
+  defp date_fields(%Event{} = event) do
+    case EventCard.date_fields(event) do
+      [] -> [EventCard.field("When", "No date yet.")]
+      fields -> fields
+    end
+  end
 
   # The server leaves out an organizer whose Person is gone, so it can name
   # none, and Discord refuses a field with an empty value.
