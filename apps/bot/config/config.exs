@@ -234,7 +234,9 @@ config :bot, :status_card_edits,
 # when nobody was Going no RosterChanged follows it, so no later domain
 # event would draw the new date. The ParticipantWithdrew handler is
 # critical as well: its notice to the organizers is a one-time message no
-# later domain event repeats. The RosterChanged, ParticipationDeclined and
+# later domain event repeats. The DatePollOpened handler is critical too:
+# its drawing gives the post the Picking a date tag, which no later
+# domain event redraws. The RosterChanged, ParticipationDeclined and
 # PlaceSet handlers are not: the next change, a Refresh or a cancel
 # redraws the counts and the place, so their failure is logged and moved
 # past.
@@ -250,7 +252,8 @@ config :bot,
     Bot.Discord.Infrastructure.EventArchivedHandler,
     Bot.Discord.Infrastructure.EventScheduledHandler,
     Bot.Discord.Infrastructure.ParticipantWithdrewHandler,
-    Bot.Discord.Infrastructure.EventRescheduledHandler
+    Bot.Discord.Infrastructure.EventRescheduledHandler,
+    Bot.Discord.Infrastructure.DatePollOpenedHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the

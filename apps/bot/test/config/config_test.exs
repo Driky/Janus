@@ -12,10 +12,11 @@ defmodule Bot.ConfigTest do
   # everyone Interested asked to confirm, a participant who withdrew
   # is told to the organizers in the post, and an event rescheduled has
   # its post drawn with the new date and everyone Interested asked to
-  # confirm again. The RosterChanged that follows
+  # confirm again, and an event whose date poll was opened has its post
+  # drawn with the poll and the Picking a date tag. The RosterChanged that follows
   # AttendanceConfirmed in its transaction redraws the post, once per
   # click.
-  test "hands the domain events the server streams to the EventPublished, InterestDeclared, AttendanceConfirmed, RosterChanged, ParticipationDeclined, EventCancelled, PlaceSet, EventArchived, EventScheduled, ParticipantWithdrew and EventRescheduled handlers" do
+  test "hands the domain events the server streams to the EventPublished, InterestDeclared, AttendanceConfirmed, RosterChanged, ParticipationDeclined, EventCancelled, PlaceSet, EventArchived, EventScheduled, ParticipantWithdrew, EventRescheduled and DatePollOpened handlers" do
     expected_handlers = [
       Bot.Discord.Infrastructure.EventPublishedHandler,
       Bot.Discord.Infrastructure.InterestDeclaredHandler,
@@ -27,7 +28,8 @@ defmodule Bot.ConfigTest do
       Bot.Discord.Infrastructure.EventArchivedHandler,
       Bot.Discord.Infrastructure.EventScheduledHandler,
       Bot.Discord.Infrastructure.ParticipantWithdrewHandler,
-      Bot.Discord.Infrastructure.EventRescheduledHandler
+      Bot.Discord.Infrastructure.EventRescheduledHandler,
+      Bot.Discord.Infrastructure.DatePollOpenedHandler
     ]
 
     assert Application.fetch_env!(:bot, :domain_event_handlers) == expected_handlers
