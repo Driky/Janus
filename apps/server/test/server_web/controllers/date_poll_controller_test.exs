@@ -391,11 +391,6 @@ defmodule ServerWeb.DatePollControllerTest do
     end
   end
 
-  # `count` date options a minute apart, as a request states them.
-  defp options(count) do
-    for minute <- 10..(9 + count), do: %{"starts_at_local" => "2099-07-01T18:#{minute}"}
-  end
-
   defp pointers(%{"errors" => %{"fields" => fields}}), do: Enum.map(fields, & &1["pointer"])
 
   defp put_json(conn, path, request) do
