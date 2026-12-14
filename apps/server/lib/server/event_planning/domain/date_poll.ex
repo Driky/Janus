@@ -149,8 +149,9 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   defp earliest(starts), do: Enum.min(starts, DateTime)
 
   @doc """
-  Opens the poll `opening` describes at `now`, the current instant: open,
-  with its date options earliest start first. What `openable/3` refuses is
+  Opens the poll `opening` describes at `now`, the current instant, kept
+  in whole seconds as the instant it was opened: open, with its date
+  options earliest start first. What `openable/3` refuses is
   refused, naming the date option by its index in the order stated.
   """
   @spec open(opening(), DateTime.t()) :: {:ok, t()} | {:error, {broken(), String.t()}}
@@ -173,7 +174,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
          id: id,
          event_id: event_id,
          status: :open,
-         opened_at: now,
+         opened_at: DateTime.truncate(now, :second),
          deadline_at: deadline_at,
          duration: duration,
          time_zone: time_zone,
