@@ -78,10 +78,16 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmission do
   # and ActingPerson logged why. An unresolved Person is the server's
   # failure, and `:error` a crash of the resolution in the bot.
   def handle(interaction, form_id, {:unresolved, _member}),
-    do: SetupCardChange.not_made(interaction, change(form_id), :unavailable)
+    do:
+      SetupCardChange.not_made(
+        interaction,
+        form_id |> ButtonId.event_id() |> change(),
+        :unavailable
+      )
 
   def handle(interaction, form_id, :error),
-    do: SetupCardChange.not_made(interaction, change(form_id), :crashed)
+    do:
+      SetupCardChange.not_made(interaction, form_id |> ButtonId.event_id() |> change(), :crashed)
 
   # The poll is open whatever this read answers: an event not read, which
   # the server client logged, is no reason to say it is not.
@@ -91,8 +97,6 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmission do
   end
 
   # What opening the poll says, apart from how it is done.
-  defp change(%ButtonId{} = form_id), do: form_id |> ButtonId.event_id() |> change()
-
   defp change(event_id),
     do: %{
       what: "date poll",
