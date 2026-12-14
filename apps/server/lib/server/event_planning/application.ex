@@ -22,6 +22,7 @@ defmodule Server.EventPlanning.Application do
       LatestTimeZone,
       ListEvents,
       MarkEventsTookPlace,
+      OpenDatePoll,
       PublishEvent,
       RecordForumPost,
       RescheduleEvent,

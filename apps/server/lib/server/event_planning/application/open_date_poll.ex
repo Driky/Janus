@@ -1,0 +1,157 @@
+defmodule Server.EventPlanning.Application.OpenDatePoll do
+  @moduledoc """
+  Opens a date poll on an event, for one of its organizers: the poll they
+  state (see `Server.EventPlanning.Application.StatedDatePoll`) is the
+  event's current poll from then on, and the event picks a date, with no
+  schedule any more, whatever tentative date it had. It records
+  `DatePollOpened` in the same transaction, which the bot reads from the
+  domain event stream to draw the event's post with the date options and
+  the deadline.
+
+  A poll that breaks a rule is refused first, naming the field
+  (`{:invalid, field_path, message}`), whatever the event: a time zone
+  the server does not know, a duration out of bounds, a date option or a
+  deadline the calendar does not have or the zone's clocks skip, fewer
+  than 2 or more than 25 date options, a date option before `now`, the
+  instant of the command, or repeating an earlier one, a deadline before
+  `now` or not before the earliest date option. Then the opening is
+  refused, recording nothing, in this order: an event the acting Person
+  may not see is not found (`:not_found`), a draft being private to its
+  organizers; a Person who does not organize the event is refused
+  (`:not_an_organizer`), whatever their role in its Discord server; then
+  a draft (`:not_published`); a scheduled event (`:already_scheduled`);
+  an event that took place, is settling up or done
+  (`:already_took_place`); a cancelled event (`:already_cancelled`); and
+  an event whose current poll is still open (`:poll_already_open`).
+
+  Only an organizer of the event opens a poll, so this context asks the
+  Identity and Access context nothing, not even whether the acting Person
+  exists, which the web layer checks.
+
+  The repository stores the poll only while the stored event still takes
+  one, gauging interest or picking a date with no poll open, under the
+  event row's lock: another opening, a set date, a cancel or any other
+  write that moved the event on between the read of the event and the
+  write refuses the opening, as one made after it would be
+  (`:poll_already_open`, `:already_scheduled`, ...), rather than
+  overwriting what it changed. So two openings at once record one
+  `DatePollOpened`.
+  """
+
+  alias Server.EventPlanning.Application.StatedDatePoll
+  alias Server.EventPlanning.Domain.DateOption
+  alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
+
+  @typedoc "The event, the acting Person and the poll they state."
+  @type input :: %{
+          event_id: String.t(),
+          acting_person_id: String.t(),
+          poll: StatedDatePoll.t()
+        }
+
+  @typedoc "Why no poll was opened."
+  @type error ::
+          :not_found
+          | :not_an_organizer
+          | :not_published
+          | :already_scheduled
+          | :already_took_place
+          | :already_cancelled
+          | :poll_already_open
+          | StatedDatePoll.invalid()
+
+  @doc """
+  Runs the use case with `events`, an implementation of
+  `Server.EventPlanning.Domain.EventRepository`, and `polls`, one of
+  `Server.EventPlanning.Domain.DatePollRepository`, at `now`, the current
+  instant.
+  """
+  @spec run(module(), module(), input(), DateTime.t()) ::
+          {:ok, DatePoll.t()} | {:error, error()}
+  def run(events, polls, input, now) do
+    acting_person_id = PersonId.new!(input.acting_person_id)
+
+    with {:ok, stated} <- StatedDatePoll.parse(input.poll, now),
+         {:ok, event_id} <- event_id(input.event_id),
+         {:ok, event} <- events.fetch(event_id),
+         :ok <- may_see(event, acting_person_id),
+         poll = poll(polls, event_id, stated, now),
+         {:ok, picking, recorded} <-
+           Event.open_date_poll(event, poll, acting_person_id, current(polls, event_id)) do
+      store(events, polls, picking, poll, recorded, acting_person_id)
+    end
+  end
+
+  # The poll was checked as stated, so the domain opens it.
+  defp poll(polls, event_id, stated, now) do
+    {:ok, poll} =
+      DatePoll.open(
+        %{
+          id: polls.next_id(),
+          event_id: event_id,
+          options:
+            Enum.map(stated.starts, &%DateOption{id: polls.next_option_id(), starts_at: &1}),
+          duration: stated.duration,
+          time_zone: stated.time_zone,
+          deadline_at: stated.deadline_at,
+          bump_every_day: stated.bump_every_day
+        },
+        now
+      )
+
+    poll
+  end
+
+  # The event's current poll, nil while none was ever opened on it.
+  defp current(polls, event_id) do
+    case polls.current(event_id) do
+      {:ok, current} -> current
+      {:error, :not_found} -> nil
+    end
+  end
+
+  defp store(events, polls, picking, poll, recorded, acting_person_id) do
+    case polls.open(picking, poll, recorded) do
+      {:ok, stored} -> {:ok, stored}
+      {:error, :not_openable} -> as_it_is(events, polls, poll, acting_person_id)
+    end
+  end
+
+  # Another opening, a set date, a cancel or any other write that moved
+  # the event on committed between the read above and the write: read
+  # again, the opening is refused as the event and its current poll now
+  # say. An event never goes back to gauging interest, and a poll opened
+  # since is its current poll, so the domain refuses it. Events are never
+  # deleted, so it is found; a repository that answered it missing would
+  # find no event to open a poll on either.
+  defp as_it_is(events, polls, poll, acting_person_id) do
+    case events.fetch(poll.event_id) do
+      {:ok, event} ->
+        current = current(polls, poll.event_id)
+
+        case Event.open_date_poll(event, poll, acting_person_id, current) do
+          {:error, reason} -> {:error, reason}
+        end
+
+      {:error, :not_found} ->
+        {:error, :not_found}
+    end
+  end
+
+  # A draft the Person does not organize answers as a missing event would:
+  # telling them apart would reveal it.
+  defp may_see(event, acting_person_id) do
+    if Event.visible_to?(event, acting_person_id), do: :ok, else: {:error, :not_found}
+  end
+
+  # No event has an ID that is no EventId.
+  defp event_id(event_id) do
+    case EventId.new(event_id) do
+      {:ok, event_id} -> {:ok, event_id}
+      {:error, {:invalid, _message}} -> {:error, :not_found}
+    end
+  end
+end
