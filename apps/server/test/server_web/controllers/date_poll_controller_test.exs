@@ -44,6 +44,116 @@ defmodule ServerWeb.DatePollControllerTest do
     end
   end
 
+  describe "openDatePoll" do
+    @operation_id "openDatePoll"
+    # Two evenings by the lake, voted on until the Wednesday before.
+    @open_request %{
+      "acting_person_id" => @person_id,
+      "options" => [
+        %{"starts_at_local" => "2099-06-13T18:00"},
+        %{"starts_at_local" => "2099-06-14T18:00"}
+      ],
+      "duration_minutes" => 180,
+      "time_zone" => "Europe/Paris",
+      "deadline_at_local" => "2099-06-10T18:00",
+      "bump_every_day" => false
+    }
+
+    for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+      test "POST /api/events/:event_id/date-polls, not built yet, answers #{label} the 501 the API spec describes",
+           %{conn: conn} do
+        conn =
+          conn
+          |> put_api_token(unquote(client))
+          |> post_json(~p"/api/events/#{@event_id}/date-polls", @open_request)
+
+        assert json_response(conn, 501) == @not_built_body
+        assert_operation_response(conn, @operation_id)
+      end
+    end
+
+    # A poll holds 2 to 25 date options, a form line each.
+    for {label, option_count} <- [{"the fewest, 2", 2}, {"the most, 25", 25}] do
+      test "takes #{label} date options", %{conn: conn} do
+        request = Map.put(@open_request, "options", options(unquote(option_count)))
+
+        conn = post_json(conn, ~p"/api/events/#{@event_id}/date-polls", request)
+
+        assert json_response(conn, 501) == @not_built_body
+      end
+    end
+
+    for {label, field, value, pointer} <- [
+          {"a single date option", "options", [%{"starts_at_local" => "2099-06-13T18:00"}],
+           "/options"},
+          {"26 date options", "options",
+           for(minute <- 10..35, do: %{"starts_at_local" => "2099-07-01T18:#{minute}"}),
+           "/options"},
+          {"a date option that is not a time on the wall clock", "options",
+           [%{"starts_at_local" => "2099-06-13T18:00"}, %{"starts_at_local" => "Sunday at six"}],
+           "/options/1/starts_at_local"},
+          {"a deadline that is not a time on the wall clock", "deadline_at_local",
+           "2099-06-10T18:00:00Z", "/deadline_at_local"},
+          {"a duration of no minute", "duration_minutes", 0, "/duration_minutes"},
+          {"a bump setting that is not a flag", "bump_every_day", "daily", "/bump_every_day"},
+          {"a field the spec does not describe, such as auto-accept before its story",
+           "auto_accept", true, "/auto_accept"}
+        ] do
+      test "POST /api/events/:event_id/date-polls answers the 422 the API spec describes, naming #{pointer}, to #{label}",
+           %{conn: conn} do
+        expected_pointers = [unquote(pointer)]
+        request = Map.put(@open_request, unquote(field), unquote(Macro.escape(value)))
+
+        conn = post_json(conn, ~p"/api/events/#{@event_id}/date-polls", request)
+
+        assert pointers(json_response(conn, 422)) == expected_pointers
+        assert_operation_response(conn, @operation_id)
+      end
+    end
+
+    for field <- Map.keys(@open_request) do
+      test "POST /api/events/:event_id/date-polls answers a 422 naming /#{field} to a request without it",
+           %{conn: conn} do
+        expected_pointers = ["/" <> unquote(field)]
+        request = Map.delete(@open_request, unquote(field))
+
+        conn = post_json(conn, ~p"/api/events/#{@event_id}/date-polls", request)
+
+        assert pointers(json_response(conn, 422)) == expected_pointers
+      end
+    end
+
+    test "answers the poll opened, created, as getDatePoll answers it" do
+      expected_ref = "#/components/schemas/DatePoll"
+
+      assert response_schema_ref(@operation_id, 201) == expected_ref
+    end
+
+    # A poll is opened on an event gauging interest, or picking a date with
+    # its poll closed.
+    test "names in a 409 of its own why no poll can be opened" do
+      expected_reasons = [
+        "not_published",
+        "poll_already_open",
+        "already_scheduled",
+        "already_took_place",
+        "already_cancelled"
+      ]
+
+      assert {response_schema_ref(@operation_id, 409), error_reasons(@operation_id, 409)} ==
+               {"#/components/schemas/OpenDatePollConflict", expected_reasons}
+    end
+
+    # As setDate: an event the acting Person may not see is not found, and
+    # only its organizers open a poll.
+    test "answers a Person who may not see the event, and one who does not organize it, as setDate does" do
+      statuses = [403, 404]
+
+      assert Map.take(response_schema_refs(@operation_id), statuses) ==
+               Map.take(response_schema_refs("setDate"), statuses)
+    end
+  end
+
   # The reference of the schema the spec gives the JSON body of `status` in
   # the operation.
   defp response_schema_ref(operation_id, status) do
@@ -59,6 +169,30 @@ defmodule ServerWeb.DatePollControllerTest do
     "#/components/schemas/" <> title = response_schema_ref(operation_id, status)
 
     spec.components.schemas[title].properties.errors.properties.reason.enum
+  end
+
+  # The reference of the schema of every JSON answer of the operation, by
+  # status.
+  defp response_schema_refs(operation_id) do
+    for {status, %OpenApiSpex.Response{content: %{"application/json" => media_type}}} <-
+          operation(operation_id).responses,
+        into: %{} do
+      %Reference{"$ref": ref} = media_type.schema
+      {status, ref}
+    end
+  end
+
+  # `count` date options a minute apart, as a request states them.
+  defp options(count) do
+    for minute <- 10..(9 + count), do: %{"starts_at_local" => "2099-07-01T18:#{minute}"}
+  end
+
+  defp pointers(%{"errors" => %{"fields" => fields}}), do: Enum.map(fields, & &1["pointer"])
+
+  defp post_json(conn, path, request) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> post(path, Jason.encode!(request))
   end
 
   defp operation(operation_id) do
