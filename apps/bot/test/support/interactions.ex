@@ -17,12 +17,12 @@ defmodule Bot.Test.Interactions do
   alias Bot.Discord.Infrastructure.EventListMessage
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
-  alias Nostrum.Struct.Message.Component
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.Member
   alias Nostrum.Struct.Guild.Role
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.Message
+  alias Nostrum.Struct.Message.Component
   alias Nostrum.Struct.User
 
   # Discord's interaction types for a slash command and for a click on a
