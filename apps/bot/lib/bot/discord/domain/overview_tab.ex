@@ -32,7 +32,6 @@ defmodule Bot.Discord.Domain.OverviewTab do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
-  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.RosterParticipant
 
@@ -91,16 +90,19 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # the Going and Interested groups 1024 each (cut on a whole entry), Your
   # status 72 (a Withdrawn viewer's), the field names about 70 and the
   # footer 8: about 3,700 in
-  # all. Every field value at its 1024 would pass 6000 (7 fields), but
-  # When, Duration and Your status are short by construction; a story that
-  # adds a group or a long field must check this budget again.
+  # all. An event picking a date shows its date poll in place of When:
+  # at most 25 date options of 41 characters a line, about 1,050 over two
+  # fields, and its deadline, about 150, so about 4,800 in all. Every
+  # field value at its 1024 would pass 6000 (7 fields), but When, Duration
+  # and Your status are short by construction; a story that adds a group
+  # or a long field must check this budget again.
   @doc "The Overview tab of `view`, as the server gives it."
   @spec card(PersonalEventView.t()) :: t()
   def card(%PersonalEventView{event: event} = view) do
     %{
       title: EventCard.title(event.title),
       fields:
-        schedule_fields(event.schedule) ++
+        date_fields(event) ++
           [EventCard.field("Place", EventCard.place(event.place))] ++
           roster_fields(view.roster) ++
           [EventCard.field("Your status", your_status(view.participation_status))],
@@ -164,13 +166,15 @@ defmodule Bot.Discord.Domain.OverviewTab do
       "Could not refresh this tab: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
 
-  # An event with no start yet, such as a call for interest, has nothing
-  # to show in either zone, nor a duration. The date poll, which will have
-  # no start either until its date is chosen, must revisit this.
-  defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
-
-  defp schedule_fields(%EventSchedule{} = schedule),
-    do: EventCard.schedule_fields(schedule)
+  # An event with no start yet and no date poll, such as a call for
+  # interest, has nothing to show in either zone, nor a duration. One
+  # picking a date shows its date poll.
+  defp date_fields(%Event{} = event) do
+    case EventCard.date_fields(event) do
+      [] -> [EventCard.field("When", "No date yet.")]
+      fields -> fields
+    end
+  end
 
   # One group per status on the roster, Going then Interested, each shown
   # even while nobody is in it. The generated client refuses a status the
