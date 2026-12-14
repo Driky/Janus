@@ -26,6 +26,12 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     event_scheduled_ref = "#/components/schemas/EventScheduled"
     participant_withdrew_ref = "#/components/schemas/ParticipantWithdrew"
     event_rescheduled_ref = "#/components/schemas/EventRescheduled"
+    date_poll_opened_ref = "#/components/schemas/DatePollOpened"
+    availability_submitted_ref = "#/components/schemas/AvailabilitySubmitted"
+    availability_changed_ref = "#/components/schemas/AvailabilityChanged"
+    date_poll_closed_ref = "#/components/schemas/DatePollClosed"
+    date_chosen_ref = "#/components/schemas/DateChosen"
+    date_poll_bump_due_ref = "#/components/schemas/DatePollBumpDue"
 
     expected_discriminator = %Discriminator{
       propertyName: "type",
@@ -42,7 +48,13 @@ defmodule ServerWeb.Schemas.DomainEventTest do
         "EventArchived" => event_archived_ref,
         "EventScheduled" => event_scheduled_ref,
         "ParticipantWithdrew" => participant_withdrew_ref,
-        "EventRescheduled" => event_rescheduled_ref
+        "EventRescheduled" => event_rescheduled_ref,
+        "DatePollOpened" => date_poll_opened_ref,
+        "AvailabilitySubmitted" => availability_submitted_ref,
+        "AvailabilityChanged" => availability_changed_ref,
+        "DatePollClosed" => date_poll_closed_ref,
+        "DateChosen" => date_chosen_ref,
+        "DatePollBumpDue" => date_poll_bump_due_ref
       }
     }
 
@@ -63,7 +75,13 @@ defmodule ServerWeb.Schemas.DomainEventTest do
              event_archived_ref,
              event_scheduled_ref,
              participant_withdrew_ref,
-             event_rescheduled_ref
+             event_rescheduled_ref,
+             date_poll_opened_ref,
+             availability_submitted_ref,
+             availability_changed_ref,
+             date_poll_closed_ref,
+             date_chosen_ref,
+             date_poll_bump_due_ref
            ]
 
     assert envelope.discriminator == expected_discriminator
