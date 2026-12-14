@@ -137,7 +137,10 @@ defmodule ServerWeb.Schemas.DatePollTest do
       expected_reason = unquote(expected_reason)
       poll = put_in(@open_poll, access(unquote(path)), unquote(Macro.escape(value)))
 
-      assert {:error, [%Cast.Error{reason: ^expected_reason} | _]} = cast(poll)
+      # A nullable reference is a oneOf, whose refusal comes with the
+      # reasons of what it wraps.
+      assert {:error, errors} = cast(poll)
+      assert expected_reason in Enum.map(errors, & &1.reason)
     end
   end
 

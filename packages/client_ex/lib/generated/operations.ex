@@ -379,6 +379,40 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Read an event's current date poll as the acting Person may see it, or as a reader acting for no Person
+
+  Both clients may call it: the bot for the Person its interaction resolved (the Dates tab, the Pick date dropdown), or for no Person from its domain event handlers, which draw the status card's tally with no actor; the web app for the Person of its signed-in session. It answers the event's current poll, the one opened last, open or closed, whatever the event's status since: a scheduled or cancelled event still answers the poll it had. Ballots are public to everyone who may see the event.
+
+  ## Options
+
+    * `acting_person_id`: The internal ID of the Person reading the poll (PersonId, never a Discord ID), whose ballot own_ballot answers: a draft is private to its organizers. Absent for a reader acting for no Person, such as the bot's domain event handlers, who sees published events only and has no ballot.
+
+  """
+  @spec get_date_poll(event_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.DatePoll.t()} | {:error, Janus.Client.Error.t()}
+  def get_date_poll(event_id, opts \\ []) do
+    client = opts[:client] || @default_client
+    query = Keyword.take(opts, [:acting_person_id])
+
+    client.request(%{
+      args: [event_id: event_id],
+      call: {Janus.Client.Operations, :get_date_poll},
+      url: "/api/events/#{event_id}/date-poll",
+      method: :get,
+      query: query,
+      response: [
+        {200, {Janus.Client.DatePoll, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.DatePollNotFound, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Read what the form of a new event is prefilled with when a Discord member drafts again from a draft
 
   Only the bot may call it: it names Discord IDs. A draft whose start has passed cannot be published, and its start cannot be changed yet, so its organizer drafts a new event from it. The bot reads this before it opens the form, which is the first answer to a click and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody.

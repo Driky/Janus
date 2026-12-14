@@ -524,6 +524,170 @@
         "title": "DateChosenData",
         "type": "object"
       },
+      "DatePoll": {
+        "additionalProperties": false,
+        "description": "A date poll, as everyone who may see its event reads it: its date options with their tally, what leads it, every ballot, and the reader's own. An event's current poll is the one opened last; a poll closed with no date chosen is replaced by the next one opened. Its options, deadline and settings are never changed.",
+        "properties": {
+          "ballots": {
+            "description": "Every ballot cast in the poll, counted or not, one per Person who voted, in the order they first voted. Discord shows the tally and the viewer's own answers only; the web grid shows the names.",
+            "items": {
+              "$ref": "#/components/schemas/DatePollBallot"
+            },
+            "type": "array"
+          },
+          "bump_every_day": {
+            "description": "The poll's bump setting. false: a bump is posted on each of the last 3 days before the deadline. true: on every day of the poll.",
+            "type": "boolean"
+          },
+          "chosen_option_id": {
+            "description": "The date option chosen as the event's date, one of options, or null while none is: an organizer picked it, or auto-accept did at the deadline. A poll closed by a set date or a cancel has none.",
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "closed_reason": {
+            "description": "Why the poll closed, whichever came first, or null while it is open. deadline: its deadline passed. organizer: an organizer closed it early, without picking. pick: an organizer picked the date while it was open. set_date: an organizer set the event's date directly while it was open. cancel: the event was cancelled while it was open.",
+            "enum": [
+              "deadline",
+              "organizer",
+              "pick",
+              "set_date",
+              "cancel",
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "deadline_at": {
+            "description": "The poll deadline, the instant the poll closes by itself, in UTC (RFC 3339, with Z): before its earliest date option. A poll closed earlier keeps the deadline it was opened with.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "duration_minutes": {
+            "description": "How long the event lasts, in minutes, whichever date option is chosen.",
+            "maximum": 43200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "The poll's ID, the date_poll_id of its domain events: a client tells by it whether another poll replaced the one it drew.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "leader": {
+            "$ref": "#/components/schemas/DatePollLeader"
+          },
+          "opened_at": {
+            "description": "The instant the poll was opened, in UTC (RFC 3339, with Z).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "options": {
+            "description": "The poll's date options, earliest start first, each with its tally.",
+            "items": {
+              "$ref": "#/components/schemas/DatePollOption"
+            },
+            "maxItems": 25,
+            "minItems": 2,
+            "type": "array"
+          },
+          "own_ballot": {
+            "description": "The ballot of the Person reading the poll, the one in ballots under their PersonId, or null for a reader acting for no Person and for a Person who has not voted in this poll.",
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DatePollBallot"
+              }
+            ]
+          },
+          "status": {
+            "description": "open: votes are taken. closed: once and for good, no vote is taken; why is closed_reason.",
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "type": "string"
+          },
+          "time_zone": {
+            "description": "The IANA time zone its organizer stated the date options and the deadline in, such as Europe/Paris.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "closed_reason",
+          "opened_at",
+          "deadline_at",
+          "duration_minutes",
+          "time_zone",
+          "bump_every_day",
+          "chosen_option_id",
+          "options",
+          "leader",
+          "ballots",
+          "own_ballot"
+        ],
+        "title": "DatePoll",
+        "type": "object"
+      },
+      "DatePollBallot": {
+        "additionalProperties": false,
+        "description": "One Person's ballot in a date poll, their availability: one answer for every date option of the poll. A poll holds one per Person who voted, replaced whole by each vote. Ballots are public to everyone who may see the event.",
+        "properties": {
+          "answers": {
+            "description": "The Person's answer to every date option of the poll, each exactly once, in the order of the poll's options.",
+            "items": {
+              "$ref": "#/components/schemas/DatePollBallotAnswer"
+            },
+            "maxItems": 25,
+            "minItems": 2,
+            "type": "array"
+          },
+          "counted": {
+            "description": "Whether the tally counts the ballot: true while its Person is on the event's roster (Interested or Going). One who declined or withdrew keeps their ballot, uncounted, and it is counted again if they come back while the poll is open.",
+            "type": "boolean"
+          },
+          "person_id": {
+            "description": "The PersonId of the Person whose ballot this is.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "counted",
+          "answers"
+        ],
+        "title": "DatePollBallot",
+        "type": "object"
+      },
+      "DatePollBallotAnswer": {
+        "additionalProperties": false,
+        "description": "One Person's answer to one date option of a date poll: part of their ballot, as read (DatePoll) and as cast (voteOnDatePoll).",
+        "properties": {
+          "answer": {
+            "description": "yes: the Person can make it. if_needed: they would rather not, but can; given in the web grid only. no: they cannot. A Person who answered yes or if_needed is available for the date option.",
+            "enum": [
+              "yes",
+              "if_needed",
+              "no"
+            ],
+            "type": "string"
+          },
+          "option_id": {
+            "description": "The date option answered, one of the poll's.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option_id",
+          "answer"
+        ],
+        "title": "DatePollBallotAnswer",
+        "type": "object"
+      },
       "DatePollBumpDue": {
         "additionalProperties": false,
         "description": "A bump of the event's open date poll is due: the bot posts it in the event post, mentioning the participants on the roster who have no ballot yet. Recorded at whole days before the poll deadline, by the poll's bump setting.",
@@ -590,6 +754,30 @@
           "event_id"
         ],
         "title": "DatePollBumpDueData",
+        "type": "object"
+      },
+      "DatePollClearLeader": {
+        "additionalProperties": false,
+        "description": "One date option leads the tally alone: the most participants available (yes or if needed) among the counted ballots, and, between date options equal on that, the most yes.",
+        "properties": {
+          "kind": {
+            "description": "Always clear_leader for this one.",
+            "enum": [
+              "clear_leader"
+            ],
+            "type": "string"
+          },
+          "option_id": {
+            "description": "The date option that leads, one of the poll's.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "option_id"
+        ],
+        "title": "DatePollClearLeader",
         "type": "object"
       },
       "DatePollClosed": {
@@ -672,6 +860,81 @@
         "title": "DatePollClosedData",
         "type": "object"
       },
+      "DatePollLeader": {
+        "description": "What leads the poll's tally, by its counted ballots, told apart by `kind`: one date option ahead (clear_leader), several equal (tie), or none while nobody is available (none). A date option's rank is how many participants are available for it (yes or if needed), then how many answered yes.",
+        "discriminator": {
+          "mapping": {
+            "clear_leader": "#/components/schemas/DatePollClearLeader",
+            "none": "#/components/schemas/DatePollNoLeader",
+            "tie": "#/components/schemas/DatePollTie"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DatePollClearLeader"
+          },
+          {
+            "$ref": "#/components/schemas/DatePollNoLeader"
+          },
+          {
+            "$ref": "#/components/schemas/DatePollTie"
+          }
+        ],
+        "title": "DatePollLeader",
+        "type": "object"
+      },
+      "DatePollNoLeader": {
+        "additionalProperties": false,
+        "description": "No date option leads the tally: no counted ballot is available for any, a poll with no ballot included. Never auto-accepted: it goes to the organizers.",
+        "properties": {
+          "kind": {
+            "description": "Always none for this one.",
+            "enum": [
+              "none"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "DatePollNoLeader",
+        "type": "object"
+      },
+      "DatePollNotFound": {
+        "additionalProperties": false,
+        "description": "Why no date poll is answered: the ErrorResponse's shape, with a machine-readable reason. A 404 without it, such as one from a server older than this operation, says neither.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "event_not_found: no event has this ID, or it is a draft the reader may not see. no_poll: the reader may see the event, and no date poll was ever opened on it.",
+                "enum": [
+                  "event_not_found",
+                  "no_poll"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "DatePollNotFound",
+        "type": "object"
+      },
       "DatePollOpened": {
         "additionalProperties": false,
         "description": "An organizer opened a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date, has no schedule, and the poll opened is its current poll.",
@@ -744,6 +1007,69 @@
           "person_id"
         ],
         "title": "DatePollOpenedData",
+        "type": "object"
+      },
+      "DatePollOption": {
+        "additionalProperties": false,
+        "description": "One date option of a date poll, a candidate start for the event, with its tally: what the counted ballots add up to for it. Its duration and time zone are the poll's.",
+        "properties": {
+          "id": {
+            "description": "The date option's ID, by which a ballot answers it (voteOnDatePoll) and an organizer picks it (pickDate).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "if_needed_count": {
+            "description": "How many counted ballots answer if_needed to this date option. With yes_count, how many participants on the roster are available for it.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "starts_at": {
+            "description": "The instant the event would start, in UTC (RFC 3339, with Z): the start its organizer stated on the wall clock of the poll's time zone.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "yes_count": {
+            "description": "How many counted ballots answer yes to this date option.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "starts_at",
+          "yes_count",
+          "if_needed_count"
+        ],
+        "title": "DatePollOption",
+        "type": "object"
+      },
+      "DatePollTie": {
+        "additionalProperties": false,
+        "description": "Two or more date options lead the tally, equal on both counts: as many participants available, and as many yes. A tie is never auto-accepted: it goes to the organizers.",
+        "properties": {
+          "kind": {
+            "description": "Always tie for this one.",
+            "enum": [
+              "tie"
+            ],
+            "type": "string"
+          },
+          "option_ids": {
+            "description": "The date options tied, in the order of the poll's options.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 25,
+            "minItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "option_ids"
+        ],
+        "title": "DatePollTie",
         "type": "object"
       },
       "DeclareInterestConflict": {
@@ -5237,6 +5563,108 @@
           }
         },
         "summary": "Set the date of an event gauging interest or picking a date, fixing it for good: the event is scheduled",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/date-poll": {
+      "get": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the Dates tab, the Pick date dropdown), or for no Person from its domain event handlers, which draw the status card's tally with no actor; the web app for the Person of its signed-in session. It answers the event's current poll, the one opened last, open or closed, whatever the event's status since: a scheduled or cancelled event still answers the poll it had. Ballots are public to everyone who may see the event.",
+        "operationId": "getDatePoll",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The internal ID of the Person reading the poll (PersonId, never a Discord ID), whose ballot own_ballot answers: a draft is private to its organizers. Absent for a reader acting for no Person, such as the bot's domain event handlers, who sees published events only and has no ballot.",
+            "in": "query",
+            "name": "acting_person_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatePoll"
+                }
+              }
+            },
+            "description": "The event's current date poll, with the reader's own ballot"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatePollNotFound"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft the reader may not see (reason event_not_found), or no date poll was ever opened on the event (reason no_poll)"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID or the acting Person ID is not a UUID, or the acting Person does not exist (/acting_person_id)"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation"
+          }
+        },
+        "summary": "Read an event's current date poll as the acting Person may see it, or as a reader acting for no Person",
         "tags": []
       }
     },
