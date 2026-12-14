@@ -9,7 +9,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   event the server answered, or, when the change was not made, the card is
   left as it was, still true as of its last draw, and a private message
   beside it says why, with the buttons the change offers under it, if
-  any, the interaction ending refused with the reason. A change the
+  any, the interaction ending refused with the reason, by its name alone
+  when it carries more, such as the server's words. A change the
   server made without answering the event, after which the event could
   not be read, is made all the same: the member is told so, and to
   refresh the card, the interaction ending done.
@@ -23,6 +24,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   the member typed.
   """
 
+  alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRow
   alias Bot.Discord.Infrastructure.Crash
@@ -56,7 +58,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
           required(:doing) => String.t(),
           required(:done) => String.t(),
           required(:make) => (String.t() ->
-                                {:ok, Bot.Discord.Domain.Event.t()}
+                                {:ok, Event.t()}
                                 | :made_event_unread
                                 | {:error, term()}),
           required(:failure) => (term() -> String.t()),
@@ -118,9 +120,16 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
       {change.failure.(reason), controls},
       change,
       "was not #{change.done}",
-      {:refused, reason}
+      {:refused, reason_atom(reason)}
     )
   end
+
+  # An interaction ends with an atom the bot chose
+  # (`t:Bot.Discord.Infrastructure.InteractionOutcome.reason/0`): a reason
+  # that carries more, the server's words or a line's number, ends with
+  # its name alone, and the member is told the rest.
+  defp reason_atom(reason) when is_atom(reason), do: reason
+  defp reason_atom(reason) when is_tuple(reason), do: elem(reason, 0)
 
   defp made(interaction, person_id, change) do
     change.make.(person_id)
@@ -220,6 +229,22 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   end
 
   @doc """
+  The event a change answered, with its date poll when it picks a date:
+  the server answers a change with the event alone, and a card shows the
+  poll of an event picking a date where its date was, so such an event is
+  read again, as the Person `person_id` may see it (the port's
+  `get_event`). One that cannot be read, which the server client logged,
+  is `:made_event_unread`: the change is made all the same.
+  """
+  @spec with_date_poll(Event.t(), String.t()) :: {:ok, Event.t()} | :made_event_unread
+  def with_date_poll(%Event{status: "picking_a_date", event_id: event_id}, person_id) do
+    with {:error, _logged} <- server().get_event(event_id, person_id),
+         do: :made_event_unread
+  end
+
+  def with_date_poll(%Event{} = event, _person_id), do: {:ok, event}
+
+  @doc """
   What the member typed in the form of `interaction`, by each text input's
   custom ID: Discord hands a form back as it was opened, as action rows
   of one text input each, or as Labels each wrapping one component, of
@@ -255,4 +280,5 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   end
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+  defp server, do: Application.fetch_env!(:bot, :server)
 end

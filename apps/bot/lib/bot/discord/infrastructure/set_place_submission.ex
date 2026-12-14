@@ -10,7 +10,10 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
   server trims, or none, which clears it, for a field left empty. Only
   the event's organizers set it, whatever their role in its Discord
   server, so no Discord server context goes with it. It then redraws the
-  setup card from the event the server answered, which shows the place.
+  setup card from the event the server answered, which shows the place;
+  an event picking a date, answered without its date poll, is read again
+  for the card first (`SetupCardChange.with_date_poll/2`), and when that
+  read fails the member is told the place is set and to refresh the card.
   The server records `PlaceSet`, from which the bot redraws the status
   card (`Bot.Discord.Infrastructure.PlaceSetHandler`).
 
@@ -48,7 +51,11 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
     # reading it is answered and logged without what the member typed.
     make = fn person_id ->
       place = PlaceForm.read(SetupCardChange.submitted(interaction))
-      server().set_place(event_id, %{person_id: person_id, place: place})
+
+      # An event picking a date is answered without its date poll, which
+      # its card shows: it is read again for the card.
+      with {:ok, event} <- server().set_place(event_id, %{person_id: person_id, place: place}),
+           do: SetupCardChange.with_date_poll(event, person_id)
     end
 
     SetupCardChange.make(interaction, person.person_id, Map.put(change(), :make, make))

@@ -30,5 +30,5 @@ defmodule Server.EventPlanning.Domain.DateOptionId do
     end
   end
 
-  defp invalid, do: {:error, {:invalid, "an DateOptionId is a UUIDv7"}}
+  defp invalid, do: {:error, {:invalid, "a DateOptionId is a UUIDv7"}}
 end

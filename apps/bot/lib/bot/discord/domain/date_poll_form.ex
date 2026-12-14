@@ -18,6 +18,7 @@ defmodule Bot.Discord.Domain.DatePollForm do
   alias Bot.Discord.Domain.DateForm
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DraftEventForm
+  alias Bot.Discord.Domain.SetupCard
 
   # Never renamed: a form a member has open carries it, and Discord hands
   # it back with the submission (see the README's "Buttons"). A form's
@@ -342,7 +343,7 @@ defmodule Bot.Discord.Domain.DatePollForm do
       do: []
 
   def failure_controls(_reason, event_id) do
-    {:ok, button_id} = ButtonId.new(@action, event_id)
+    {:ok, button_id} = ButtonId.new(SetupCard.open_date_poll_action(), event_id)
     [%{label: "Try again", button_id: button_id}]
   end
 

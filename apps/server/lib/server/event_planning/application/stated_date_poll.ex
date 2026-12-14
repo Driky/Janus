@@ -90,12 +90,22 @@ defmodule Server.EventPlanning.Application.StatedDatePoll do
   defp instant(field_path, what, local, time_zone) do
     case NaiveDateTime.from_iso8601(local <> ":00") do
       {:ok, naive} ->
-        valid(field_path, Schedule.instant(naive, time_zone))
+        existing(field_path, what, Schedule.instant(naive, time_zone), time_zone)
 
       {:error, _reason} ->
         {:error,
          {:invalid, field_path, "#{what} is a day and time of the calendar, YYYY-MM-DDTHH:MM"}}
     end
+  end
+
+  # The one way a wall clock reads no instant is a time its zone's clocks
+  # skip, which a schedule says of its start: here it is said of `what`.
+  defp existing(_field_path, _what, {:ok, instant}, _time_zone), do: {:ok, instant}
+
+  defp existing(field_path, what, {:error, {:invalid, _of_a_start}}, time_zone) do
+    {:error,
+     {:invalid, field_path,
+      "#{what} does not exist in #{time_zone.name}: its clocks skip that time that day"}}
   end
 
   defp openable(starts, deadline_at, now) do
