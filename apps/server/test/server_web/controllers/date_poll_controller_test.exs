@@ -154,6 +154,113 @@ defmodule ServerWeb.DatePollControllerTest do
     end
   end
 
+  describe "voteOnDatePoll" do
+    @operation_id "voteOnDatePoll"
+    @saturday_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a02"
+    @sunday_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a03"
+    # A whole ballot: one answer for every date option of the poll.
+    @vote_request %{
+      "acting_person_id" => @person_id,
+      "answers" => [
+        %{"option_id" => @saturday_id, "answer" => "yes"},
+        %{"option_id" => @sunday_id, "answer" => "if_needed"}
+      ]
+    }
+
+    for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+      test "PUT /api/events/:event_id/date-poll/ballot, not built yet, answers #{label} the 501 the API spec describes",
+           %{conn: conn} do
+        conn =
+          conn
+          |> put_api_token(unquote(client))
+          |> put_json(~p"/api/events/#{@event_id}/date-poll/ballot", @vote_request)
+
+        assert json_response(conn, 501) == @not_built_body
+        assert_operation_response(conn, @operation_id)
+      end
+    end
+
+    # Discord's dropdown gives yes or no; the web grid, if needed too.
+    for answer <- ["yes", "if_needed", "no"] do
+      test "takes the answer #{answer}", %{conn: conn} do
+        request = put_in(@vote_request, ["answers", Access.at(0), "answer"], unquote(answer))
+
+        conn = put_json(conn, ~p"/api/events/#{@event_id}/date-poll/ballot", request)
+
+        assert json_response(conn, 501) == @not_built_body
+      end
+    end
+
+    for {label, answers, pointer} <- [
+          {"an answer other than yes, if_needed or no",
+           [
+             %{"option_id" => @saturday_id, "answer" => "maybe"},
+             %{"option_id" => @sunday_id, "answer" => "no"}
+           ], "/answers/0/answer"},
+          {"an answer that names no date option",
+           [%{"option_id" => @saturday_id, "answer" => "yes"}, %{"answer" => "no"}],
+           "/answers/1/option_id"},
+          {"a date option with no answer",
+           [%{"option_id" => @saturday_id, "answer" => "yes"}, %{"option_id" => @sunday_id}],
+           "/answers/1/answer"},
+          {"a ballot of one answer, fewer than any poll's date options",
+           [%{"option_id" => @saturday_id, "answer" => "yes"}], "/answers"}
+        ] do
+      test "PUT /api/events/:event_id/date-poll/ballot answers the 422 the API spec describes, naming #{pointer}, to #{label}",
+           %{conn: conn} do
+        expected_pointers = [unquote(pointer)]
+        request = Map.put(@vote_request, "answers", unquote(Macro.escape(answers)))
+
+        conn = put_json(conn, ~p"/api/events/#{@event_id}/date-poll/ballot", request)
+
+        assert pointers(json_response(conn, 422)) == expected_pointers
+        assert_operation_response(conn, @operation_id)
+      end
+    end
+
+    for field <- Map.keys(@vote_request) do
+      test "PUT /api/events/:event_id/date-poll/ballot answers a 422 naming /#{field} to a request without it",
+           %{conn: conn} do
+        expected_pointers = ["/" <> unquote(field)]
+        request = Map.delete(@vote_request, unquote(field))
+
+        conn = put_json(conn, ~p"/api/events/#{@event_id}/date-poll/ballot", request)
+
+        assert pointers(json_response(conn, 422)) == expected_pointers
+      end
+    end
+
+    test "answers the poll voted on as getDatePoll answers it" do
+      assert response_schema_ref(@operation_id, 200) ==
+               response_schema_ref("getDatePoll", 200)
+    end
+
+    # Refused in this order; a Person off the roster is told to click
+    # Interested first.
+    test "names in a 409 of its own why the vote is not taken" do
+      expected_reasons = [
+        "not_published",
+        "no_longer_open",
+        "no_poll",
+        "poll_closed",
+        "not_on_roster"
+      ]
+
+      assert {response_schema_ref(@operation_id, 409), error_reasons(@operation_id, 409)} ==
+               {"#/components/schemas/VoteOnDatePollConflict", expected_reasons}
+    end
+
+    # Anyone who may see the event may try to vote: a Person off the roster
+    # is refused by a 409 that says so, never by a 403.
+    test "answers a Person who may not see the event as setDate does, and forbids nobody" do
+      expected_not_found_ref = response_schema_ref("setDate", 404)
+
+      refs = response_schema_refs(@operation_id)
+
+      assert {refs[404], refs[403]} == {expected_not_found_ref, nil}
+    end
+  end
+
   # The reference of the schema the spec gives the JSON body of `status` in
   # the operation.
   defp response_schema_ref(operation_id, status) do
@@ -188,6 +295,12 @@ defmodule ServerWeb.DatePollControllerTest do
   end
 
   defp pointers(%{"errors" => %{"fields" => fields}}), do: Enum.map(fields, & &1["pointer"])
+
+  defp put_json(conn, path, request) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> put(path, Jason.encode!(request))
+  end
 
   defp post_json(conn, path, request) do
     conn
