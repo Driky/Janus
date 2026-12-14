@@ -1,7 +1,13 @@
 defmodule Server.EventPlanning.Domain.DatePollTest do
   use ExUnit.Case, async: true
 
+  alias Server.EventPlanning.Domain.DateOption
+  alias Server.EventPlanning.Domain.DateOptionId
   alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.DatePollId
+  alias Server.EventPlanning.Domain.EventDuration
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.TimeZone
 
   @now ~U[2026-12-06 12:00:00Z]
   @saturday ~U[2027-06-12 16:00:00Z]
@@ -40,4 +46,49 @@ defmodule Server.EventPlanning.Domain.DatePollTest do
       assert broken == unquote(Macro.escape(broken))
     end
   end
+
+  # A poll is open from the moment it is opened, and lists its date
+  # options earliest start first, whatever order their organizer typed
+  # them in, each keeping the ID it was given.
+  test "opens a poll, open, with its date options earliest start first" do
+    poll_id = DatePollId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a01")
+    event_id = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    sunday_option = option("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a03", @sunday)
+    saturday_option = option("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a02", @saturday)
+    duration = EventDuration.new!(180)
+    time_zone = TimeZone.new!("Europe/Paris")
+
+    expected = %DatePoll{
+      id: poll_id,
+      event_id: event_id,
+      status: :open,
+      closed_reason: nil,
+      opened_at: @now,
+      deadline_at: @deadline,
+      duration: duration,
+      time_zone: time_zone,
+      bump_every_day: true,
+      chosen_option_id: nil,
+      options: [saturday_option, sunday_option]
+    }
+
+    opened =
+      DatePoll.open(
+        %{
+          id: poll_id,
+          event_id: event_id,
+          options: [sunday_option, saturday_option],
+          duration: duration,
+          time_zone: time_zone,
+          deadline_at: @deadline,
+          bump_every_day: true
+        },
+        @now
+      )
+
+    assert opened == {:ok, expected}
+  end
+
+  defp option(id, starts_at),
+    do: %DateOption{id: DateOptionId.new!(id), starts_at: starts_at}
 end
