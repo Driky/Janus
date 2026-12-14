@@ -10,7 +10,7 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.PlaceForm
   alias Bot.Discord.Infrastructure.ModalRouter
-  alias Nostrum.Struct.Component
+  alias Nostrum.Struct.Message.Component
 
   setup :set_mox_private
   setup :verify_on_exit!

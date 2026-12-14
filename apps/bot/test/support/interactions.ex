@@ -17,7 +17,7 @@ defmodule Bot.Test.Interactions do
   alias Bot.Discord.Infrastructure.EventListMessage
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
-  alias Nostrum.Struct.Component
+  alias Nostrum.Struct.Message.Component
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.Member
   alias Nostrum.Struct.Guild.Role
@@ -148,26 +148,31 @@ defmodule Bot.Test.Interactions do
   typed in each of its text inputs, `typed` by their custom IDs, and the
   values of the boxes she checked in each of its checkbox groups,
   `picked` by theirs, each component in a Label of its own (component
-  type 18), as Discord hands them back.
+  type 18), as Discord hands them back and Nostrum decodes them.
   """
   def label_modal_submit_interaction(custom_id, typed, picked) do
     text_inputs =
       for {field_id, value} <- typed,
-          do: %Component{type: @text_input, custom_id: field_id, value: value}
+          do: %{"type" => @text_input, "custom_id" => field_id, "value" => value}
 
     checkbox_groups =
       for {field_id, values} <- picked,
-          do: %Component{type: @checkbox_group, custom_id: field_id, values: values}
+          do: %{"type" => @checkbox_group, "custom_id" => field_id, "values" => values}
 
     labels =
       for component <- text_inputs ++ checkbox_groups,
-          do: %Component{type: @label, component: component}
+          do: %{"type" => @label, "component" => component}
 
-    %{modal_submit_interaction(custom_id) | data: labelled_data(custom_id, labels)}
+    # Decoded by Nostrum from what Discord sends, so the components are
+    # the structs a consumer gets, whatever Nostrum makes of a Label.
+    data =
+      ApplicationCommandInteractionData.to_struct(%{
+        "custom_id" => custom_id,
+        "components" => labels
+      })
+
+    %{modal_submit_interaction(custom_id) | data: data}
   end
-
-  defp labelled_data(custom_id, labels),
-    do: %ApplicationCommandInteractionData{custom_id: custom_id, components: labels}
 
   @doc """
   A form's submission whose custom ID is `custom_id`: a modal submit
