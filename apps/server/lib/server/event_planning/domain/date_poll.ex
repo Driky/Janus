@@ -8,8 +8,70 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   still ahead when it is opened; several may fall on the same day. Its
   deadline, the instant it closes by itself, is ahead too, and before its
   earliest date option, so every option is still ahead when it closes
-  (`openable/3`).
+  (`openable/3`). Its date options share one duration and one time zone,
+  the poll's, and it keeps its bump setting, whether a bump is posted on
+  every day of the poll rather than on the last 3 only.
+
+  It is open from the moment it is opened (`open/2`) until it is closed,
+  once and for good; why it closed and the date option chosen, if any,
+  come with the stories that close it and pick from it. Its options,
+  deadline and settings are never changed.
   """
+
+  alias Server.EventPlanning.Domain.DateOption
+  alias Server.EventPlanning.Domain.DateOptionId
+  alias Server.EventPlanning.Domain.DatePollId
+  alias Server.EventPlanning.Domain.EventDuration
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.TimeZone
+
+  @enforce_keys [
+    :id,
+    :event_id,
+    :status,
+    :opened_at,
+    :deadline_at,
+    :duration,
+    :time_zone,
+    :bump_every_day,
+    :options
+  ]
+  defstruct @enforce_keys ++ [closed_reason: nil, chosen_option_id: nil]
+
+  @typedoc """
+  Why a poll closed, whichever came first: its deadline, an organizer
+  closing it early, a pick, a set date or the event's cancel.
+  """
+  @type closed_reason :: :deadline | :organizer | :pick | :set_date | :cancel
+
+  @type t :: %__MODULE__{
+          id: DatePollId.t(),
+          event_id: EventId.t(),
+          status: :open | :closed,
+          closed_reason: closed_reason() | nil,
+          opened_at: DateTime.t(),
+          deadline_at: DateTime.t(),
+          duration: EventDuration.t(),
+          time_zone: TimeZone.t(),
+          bump_every_day: boolean(),
+          chosen_option_id: DateOptionId.t() | nil,
+          options: [DateOption.t(), ...]
+        }
+
+  @typedoc """
+  A poll as its organizer opens it: its ID, the event it is opened on, its
+  date options in the order stated, the duration and the time zone they
+  share, its deadline and its bump setting.
+  """
+  @type opening :: %{
+          id: DatePollId.t(),
+          event_id: EventId.t(),
+          options: [DateOption.t()],
+          duration: EventDuration.t(),
+          time_zone: TimeZone.t(),
+          deadline_at: DateTime.t(),
+          bump_every_day: boolean()
+        }
 
   @min_options 2
   @max_options 25
@@ -85,4 +147,43 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   end
 
   defp earliest(starts), do: Enum.min(starts, DateTime)
+
+  @doc """
+  Opens the poll `opening` describes at `now`, the current instant: open,
+  with its date options earliest start first. What `openable/3` refuses is
+  refused, naming the date option by its index in the order stated.
+  """
+  @spec open(opening(), DateTime.t()) :: {:ok, t()} | {:error, {broken(), String.t()}}
+  def open(
+        %{
+          id: %DatePollId{} = id,
+          event_id: %EventId{} = event_id,
+          options: options,
+          duration: %EventDuration{} = duration,
+          time_zone: %TimeZone{} = time_zone,
+          deadline_at: %DateTime{} = deadline_at,
+          bump_every_day: bump_every_day
+        },
+        %DateTime{} = now
+      )
+      when is_boolean(bump_every_day) do
+    with :ok <- openable(Enum.map(options, & &1.starts_at), deadline_at, now) do
+      {:ok,
+       %__MODULE__{
+         id: id,
+         event_id: event_id,
+         status: :open,
+         opened_at: now,
+         deadline_at: deadline_at,
+         duration: duration,
+         time_zone: time_zone,
+         bump_every_day: bump_every_day,
+         options: Enum.sort_by(options, & &1.starts_at, DateTime)
+       }}
+    end
+  end
+
+  @doc "Whether `poll` is open: votes are taken until it is closed."
+  @spec open?(t()) :: boolean()
+  def open?(%__MODULE__{status: status}), do: status == :open
 end
