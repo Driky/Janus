@@ -3,15 +3,15 @@ defmodule Bot.Application do
 
   # The composition root: it starts the Discord context, so it sits beside
   # it as a boundary of its own. It names the context's supervised processes
-  # (the guild fetch supervisor, the consumer, the health file process, the
+  # (the guild fetch supervisor, Nostrum's bot, the health file process, the
   # status card edits with the task supervisor of their redraws, and the
   # domain event stream's supervisor) without the context exporting
   # them, which only the composition root may do (see Bot.Discord).
   #
   # The adapters the consumer uses (the server port and Discord's REST API)
-  # are wired in config/config.exs instead: Nostrum starts the consumer
-  # without arguments and calls it in a new process for each gateway event,
-  # so the application environment is the only way to hand them over.
+  # are wired in config/config.exs instead: Nostrum calls the consumer
+  # without arguments, in a new process for each gateway event, so the
+  # application environment is the only way to hand them over.
   use Boundary, deps: [Bot.Discord]
 
   use Application
@@ -27,9 +27,10 @@ defmodule Bot.Application do
     Supervisor.start_link(children, strategy: :one_for_one, name: Bot.Supervisor)
   end
 
-  # Nostrum itself is not started in tests (see mix.exs), so neither is the
-  # consumer that receives its gateway events, nor the health file process
-  # that reads its shard sessions.
+  # Nostrum itself is not started in tests (see mix.exs), so neither is
+  # its bot (Bot.Discord.Infrastructure.NostrumBot), which connects to
+  # Discord and hands the consumer its gateway events, nor the health file
+  # process that reads its shard sessions.
   defp discord_children(true = _connect_to_discord) do
     health_file_options =
       :bot
@@ -37,7 +38,7 @@ defmodule Bot.Application do
       |> Keyword.put(:gateway_sessions, Application.fetch_env!(:bot, :gateway_sessions))
 
     [
-      Bot.Discord.Infrastructure.Consumer,
+      Bot.Discord.Infrastructure.NostrumBot,
       {Bot.Discord.Infrastructure.HealthFile, health_file_options},
       {Bot.Discord.Infrastructure.StatusCardEditsSupervisor, status_card_edits_options()},
       {Bot.Discord.Infrastructure.DomainEventStreamSupervisor, domain_event_stream_options()}

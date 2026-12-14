@@ -4,7 +4,7 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   `Bot.Discord.Domain.DiscordMember`.
 
   Discord sends the user under `member` in a guild and on its own in a DM;
-  Nostrum 0.10.4 copies the guild one to the interaction's `user` too (its
+  Nostrum copies the guild one to the interaction's `user` too (its
   `Guild.Member` keeps only the user's ID), so `user` holds it either way.
 
   In a guild, the member acts in that Discord server, and it reads whether
@@ -87,7 +87,7 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   defp server_id(nil), do: nil
   defp server_id(guild_id), do: Integer.to_string(guild_id)
 
-  # Nostrum 0.10.4 drops the permissions Discord sends with the
+  # Nostrum drops the permissions Discord sends with the
   # interaction's member, so they are worked out again from the member's
   # roles, which the interaction carries, and the guild's roles and owner.
   # Member.guild_permissions/2 counts the owner and the @everyone role, and

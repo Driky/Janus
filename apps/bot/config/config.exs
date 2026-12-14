@@ -1,8 +1,8 @@
 import Config
 
+# The gateway intents and the token are the bot's own options since
+# Nostrum 0.11 (see Bot.Discord.Infrastructure.NostrumBot).
 config :nostrum,
-  # READY and the guild events need only the guilds intent.
-  gateway_intents: [:guilds],
   # The bot does not use voice, so Nostrum need not look for its executables.
   ffmpeg: nil,
   youtubedl: nil,
