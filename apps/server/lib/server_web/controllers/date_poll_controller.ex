@@ -10,6 +10,7 @@ defmodule ServerWeb.DatePollController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
+  alias ServerWeb.EventResponses
   alias ServerWeb.Schemas.CloseDatePollConflict
   alias ServerWeb.Schemas.CloseDatePollRequest
   alias ServerWeb.Schemas.DatePoll
@@ -82,12 +83,8 @@ defmodule ServerWeb.DatePollController do
     responses: [
       created: {"The poll opened, the event's current poll", "application/json", DatePoll},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      forbidden:
-        {"The acting Person does not organize the event, which they may see since it is published: only its organizers open a date poll, whatever their role in its Discord server. Nothing is recorded",
-         "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      forbidden: EventResponses.not_an_organizer("open a date poll"),
+      not_found: EventResponses.hidden_event(),
       conflict:
         {"No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), its current poll is still open (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
          "application/json", OpenDatePollConflict},
@@ -114,9 +111,7 @@ defmodule ServerWeb.DatePollController do
         {"The poll with the ballot cast, as getDatePoll answers it to the acting Person",
          "application/json", DatePoll},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      not_found: EventResponses.hidden_event(),
       conflict:
         {"The vote is not taken, and nothing is recorded, for the first of these that holds: the event is a draft (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); no date poll was ever opened on it, such as one gauging interest (reason no_poll); its current poll is closed (reason poll_closed); the acting Person is not on its roster (reason not_on_roster)",
          "application/json", VoteOnDatePollConflict},
@@ -141,12 +136,8 @@ defmodule ServerWeb.DatePollController do
         {"The event's current poll, closed, as getDatePoll answers it to the acting Person",
          "application/json", DatePoll},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      forbidden:
-        {"The acting Person does not organize the event, which they may see since it is published: only its organizers close its date poll, whatever their role in its Discord server. Nothing is recorded",
-         "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      forbidden: EventResponses.not_an_organizer("close its date poll"),
+      not_found: EventResponses.hidden_event(),
       conflict:
         {"No poll is closed, and nothing is recorded: the event is a draft (reason not_published), or no date poll was ever opened on it (reason no_poll)",
          "application/json", CloseDatePollConflict},
@@ -171,12 +162,8 @@ defmodule ServerWeb.DatePollController do
     responses: [
       ok: {"The event, scheduled with the date option picked", "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      forbidden:
-        {"The acting Person does not organize the event, which they may see since it is published: only its organizers pick its date, whatever their role in its Discord server. Nothing is recorded",
-         "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      forbidden: EventResponses.not_an_organizer("pick its date"),
+      not_found: EventResponses.hidden_event(),
       conflict:
         {"No date is picked, and nothing is recorded: the event is a draft (reason not_published), it is gauging interest with no poll ever opened (reason no_poll), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), it is cancelled (reason already_cancelled), or the start of the date option picked has passed (reason option_passed)",
          "application/json", PickDateConflict},
