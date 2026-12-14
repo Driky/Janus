@@ -6,7 +6,7 @@ defmodule Bot.Discord.Infrastructure.DatesTabButton do
   tab's place, and the Dates tab's own Refresh
   (`refresh_dates_tab:<event_id>`), which redraws it. A click reads the
   event and its current date poll again, for the Person who clicked
-  (`Bot.Discord.Application.ReadDatesTab`), and edits the message the
+  (`Bot.Discord.Infrastructure.DatesTabDrawing`), and edits the message the
   button sits on: the click is acknowledged with a deferred update (type
   6) of it. It only reads.
 
@@ -23,11 +23,9 @@ defmodule Bot.Discord.Infrastructure.DatesTabButton do
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
-  alias Bot.Discord.Application.ReadDatesTab
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DatesTab
-  alias Bot.Discord.Infrastructure.Crash
-  alias Bot.Discord.Infrastructure.DatesTabMessage
+  alias Bot.Discord.Infrastructure.DatesTabDrawing
   alias Bot.Discord.Infrastructure.DiscordCall
 
   require Logger
@@ -37,7 +35,7 @@ defmodule Bot.Discord.Infrastructure.DatesTabButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case drawn(interaction, ButtonId.event_id(button_id), person) do
+    case DatesTabDrawing.edit(interaction, ButtonId.event_id(button_id), person) do
       {:ok, edit} ->
         edit_tab(interaction, edit, :done)
 
@@ -62,27 +60,6 @@ defmodule Bot.Discord.Infrastructure.DatesTabButton do
     do: say_not_drawn(interaction, button_id, :unavailable)
 
   def handle(interaction, button_id, :error), do: say_not_drawn(interaction, button_id, :crashed)
-
-  @doc """
-  The edit that draws the Dates tab of the event `event_id` for `person`,
-  read again, or why it cannot be drawn. A crash reading the poll or
-  drawing the tab is logged without its arguments, naming `interaction`.
-  A vote (`Bot.Discord.Infrastructure.VoteOnDatesSelect`) redraws the
-  tab through it too.
-  """
-  @spec drawn(Nostrum.Struct.Interaction.t(), String.t(), map()) ::
-          {:ok, map()} | {:error, :not_found | :unavailable | :rejected | :crashed}
-  def drawn(interaction, event_id, person) do
-    with {:ok, {event, poll}} <- ReadDatesTab.run(server(), event_id, person),
-         do: {:ok, event |> DatesTab.card(poll) |> DatesTabMessage.edit()}
-  catch
-    kind, reason ->
-      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
-
-      Logger.error("Drawing the dates tab of the interaction #{interaction.id} crashed: #{crash}")
-
-      {:error, :crashed}
-  end
 
   # The tab clicked on stays as it was: a private message beside it says
   # why. Editing it instead would drop what it shows for an error.
@@ -146,8 +123,6 @@ defmodule Bot.Discord.Infrastructure.DatesTabButton do
         {:answer_unknown, answer}
     end
   end
-
-  defp server, do: Application.fetch_env!(:bot, :server)
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end

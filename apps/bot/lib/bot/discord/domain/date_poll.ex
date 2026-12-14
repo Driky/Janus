@@ -31,8 +31,8 @@ defmodule Bot.Discord.Domain.DatePoll do
   @type option :: %{
           required(:option_id) => String.t(),
           required(:starts_at) => DateTime.t(),
-          optional(:yes_count) => non_neg_integer(),
-          optional(:if_needed_count) => non_neg_integer()
+          required(:yes_count) => non_neg_integer(),
+          required(:if_needed_count) => non_neg_integer()
         }
 
   @typedoc """

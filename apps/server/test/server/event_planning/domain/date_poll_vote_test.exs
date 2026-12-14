@@ -127,10 +127,13 @@ defmodule Server.EventPlanning.Domain.DatePollVoteTest do
           {"a Declined one", :declined},
           {"a Withdrawn one", :withdrawn}
         ] do
+      # The ballot names a date option of another poll too: being on the
+      # roster is checked first.
       test "refuses a Person with #{label} as not on the roster" do
         participation = participation(@voter, unquote(participation))
+        answers = [answer(@saturday_id, :yes), answer(@monday_id, :no)]
 
-        assert DatePoll.vote(picking(), poll(), participation, @voter, []) ==
+        assert DatePoll.vote(picking(), poll(), participation, @voter, answers) ==
                  {:error, :not_on_roster}
       end
     end

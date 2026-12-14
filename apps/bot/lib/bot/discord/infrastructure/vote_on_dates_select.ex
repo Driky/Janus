@@ -16,7 +16,13 @@ defmodule Bot.Discord.Infrastructure.VoteOnDatesSelect do
   selection shown, and sends nothing for the same one submitted again,
   until the message is edited. Once the vote is taken, the event and its
   poll are read again and the tab redrawn in place with the member's
-  answers and the new tally (`Bot.Discord.Infrastructure.DatesTabButton.drawn/3`).
+  answers and the new tally (`Bot.Discord.Infrastructure.DatesTabDrawing`).
+  Unlike the event list's dropdown, which answers apart from its message,
+  this pick is answered by its own tab, as the story asks: the redraw is
+  read after the vote, so it shows the vote or a later one. Of two picks
+  submitted moments apart, the first's redraw can still reach Discord
+  after the second's and show the earlier answers; the server holds the
+  later ballot, and the tab's Refresh shows it.
 
   Every other answer is a private message beside the tab, which stays as
   it was drawn (`Bot.Discord.Domain.VoteReply`): no event the Person may
@@ -40,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.VoteOnDatesSelect do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.VoteReply
   alias Bot.Discord.Infrastructure.Crash
-  alias Bot.Discord.Infrastructure.DatesTabButton
+  alias Bot.Discord.Infrastructure.DatesTabDrawing
   alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.MessageAsReceived
 
@@ -61,7 +67,7 @@ defmodule Bot.Discord.Infrastructure.VoteOnDatesSelect do
 
     case voted(interaction, event_id, person) do
       :ok ->
-        case DatesTabButton.drawn(interaction, event_id, person) do
+        case DatesTabDrawing.edit(interaction, event_id, person) do
           {:ok, edit} ->
             edit_tab(interaction, edit, :done)
 

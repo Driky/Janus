@@ -207,7 +207,7 @@ defmodule Bot.Discord.Domain.EventCard do
   characters of a field: they then go on in further fields, a line never
   cut, since markup cut in the middle shows broken.
 
-  `more`, given each date option, says what its line shows after its
+  `after_start`, given each date option, says what its line shows after its
   start: nothing by default; the Dates tab shows its tally and the
   viewer's answer there. `closed` is what a closed poll says in the
   deadline's place.
@@ -215,7 +215,7 @@ defmodule Bot.Discord.Domain.EventCard do
   @spec poll_fields(DatePoll.t(), (DatePoll.option() -> String.t()), String.t()) :: [field()]
   def poll_fields(
         %DatePoll{} = poll,
-        more \\ fn _option -> "" end,
+        after_start \\ fn _option -> "" end,
         closed \\ "Closed: the organizers pick the date."
       ) do
     {zone_label, [deadline | starts]} =
@@ -228,7 +228,7 @@ defmodule Bot.Discord.Domain.EventCard do
       starts
       |> Enum.zip(poll.options)
       |> Enum.map(fn {start, option} ->
-        start <> " · " <> EventTime.moment_for_viewer(option.starts_at) <> more.(option)
+        start <> " · " <> EventTime.moment_for_viewer(option.starts_at) <> after_start.(option)
       end)
 
     option_fields(lines, "Date options (#{zone_label}, then your time zone)") ++

@@ -25,12 +25,6 @@ defmodule Server.EventPlanning.Domain.Ballot do
           answers: [{DateOptionId.t(), answer()}, ...]
         }
 
-  @answers [:yes, :if_needed, :no]
-
-  @doc "The answers a ballot gives a date option: yes, if needed and no."
-  @spec answers() :: [answer(), ...]
-  def answers, do: @answers
-
   @doc "The answer `ballot` gives the date option `option_id`."
   @spec answer(t(), DateOptionId.t()) :: answer()
   def answer(%__MODULE__{answers: answers}, %DateOptionId{} = option_id) do

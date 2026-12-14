@@ -186,7 +186,7 @@ defmodule Bot.Discord.Domain.DatesTab do
   # The tally of a date option: its yes, then its if needed, each left
   # out at 0.
   defp tally(option) do
-    case {Map.get(option, :yes_count, 0), Map.get(option, :if_needed_count, 0)} do
+    case {option.yes_count, option.if_needed_count} do
       {0, 0} -> "nobody yet"
       {yes, 0} -> "#{yes} yes"
       {0, if_needed} -> "#{if_needed} if needed"
