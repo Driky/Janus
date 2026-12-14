@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
   import Bot.Test.Interactions
   import Mox
 
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.PlaceForm
   alias Bot.Discord.Infrastructure.ModalRouter
@@ -58,6 +59,54 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
     assert_received {:edited, %{embeds: [%{fields: fields}]}}
     assert {expected_field in fields, ended} == {true, :done}
     refute log =~ @place
+  end
+
+  # The server answers the event without its date poll, which an event
+  # picking a date shows where its date was: the event is read again for
+  # the card, as the Person who set the place may see it.
+  test "redraws the setup card of an event picking a date from the event read again, with its poll" do
+    interaction = modal_submit_interaction(@custom_id, %{"place" => @place})
+    answered = %{event() | status: "picking_a_date", schedule: nil, place: @place}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :set_place, fn @event_id, _request -> {:ok, answered} end)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id ->
+      {:ok, %{answered | date_poll: poll()}}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:edited, %{embeds: [%{fields: [options_field | _more]}]}}
+
+    assert {options_field.name, ended} ==
+             {"Date options (Europe/Paris, then your time zone)", :done}
+  end
+
+  # The place is set: the member is told so, and to refresh the card.
+  test "says privately the place is set and to refresh the card when an event picking a date cannot be read again, and ends done" do
+    interaction = modal_submit_interaction(@custom_id, %{"place" => @place})
+    answered = %{event() | status: "picking_a_date", schedule: nil, place: @place}
+    expected_message = %{content: PlaceForm.card_not_redrawn(), flags: 64}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :set_place, fn @event_id, _request -> {:ok, answered} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:error, :unavailable} end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert ended == :done
   end
 
   # The card stays as it was, still true as of its last draw: a private
@@ -272,6 +321,22 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmissionTest do
       status: "draft",
       mode: :call_for_interest,
       schedule: nil
+    }
+  end
+
+  # 18:00 in Paris is 16:00 UTC in June.
+  defp poll do
+    %DatePoll{
+      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      status: "open",
+      deadline_at: ~U[2099-06-10 16:00:00Z],
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      bump_every_day: false,
+      options: [
+        %{option_id: "0193f1a2-7b3c-7def-8123-456789abcd11", starts_at: ~U[2099-06-13 16:00:00Z]},
+        %{option_id: "0193f1a2-7b3c-7def-8123-456789abcd12", starts_at: ~U[2099-06-14 16:00:00Z]}
+      ]
     }
   end
 end

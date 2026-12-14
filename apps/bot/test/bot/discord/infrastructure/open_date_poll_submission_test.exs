@@ -154,7 +154,7 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
       {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
       assert_received {:followed_up, ^expected_message}
-      assert ended == {:refused, reason}
+      assert ended == {:refused, reason_atom(reason)}
     end
   end
 
@@ -192,7 +192,7 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
       {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
       assert_received {:followed_up, ^expected_message}
-      assert ended == {:refused, reason}
+      assert ended == {:refused, reason_atom(reason)}
     end
   end
 
@@ -225,7 +225,7 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
       {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
       assert_received {:followed_up, ^expected_message}
-      assert ended == {:refused, reason}
+      assert ended == {:refused, reason_atom(reason)}
     end
   end
 
@@ -278,6 +278,11 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
       assert {content, ended} == {DatePollForm.failure(reason), {:refused, reason}}
     end
   end
+
+  # The interaction ends with an atom: a refusal that carries the
+  # server's words ends with its name alone.
+  defp reason_atom(reason) when is_tuple(reason), do: elem(reason, 0)
+  defp reason_atom(reason), do: reason
 
   defp resolve(:crash), do: raise("resolving crashed")
   defp resolve(failure), do: failure

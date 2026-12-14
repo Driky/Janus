@@ -56,6 +56,31 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
     end
   end
 
+  # The refusal is said of the field it names: a deadline is no start.
+  test "refuses a deadline at a time the zone's clocks skip in the deadline's words" do
+    no_event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    stated = %{@stated_poll | deadline_at_local: "2027-03-28T02:30"}
+
+    assert open(no_event_id, @organizer_id, stated) ==
+             {:error,
+              {:invalid, [:deadline_at_local],
+               "the deadline does not exist in #{@stated_poll.time_zone}: its clocks skip that time that day"}}
+  end
+
+  test "refuses a date option at a time the zone's clocks skip in the date option's words" do
+    no_event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+
+    stated = %{
+      @stated_poll
+      | options: [%{starts_at_local: "2027-03-28T02:30"}, %{starts_at_local: "2027-06-12T18:00"}]
+    }
+
+    assert open(no_event_id, @organizer_id, stated) ==
+             {:error,
+              {:invalid, [:options, 0, :starts_at_local],
+               "the date option does not exist in #{@stated_poll.time_zone}: its clocks skip that time that day"}}
+  end
+
   # The poll follows its rules field by field, named as the request names
   # them, whatever the event: checked first, even for an event nobody has.
   for {label, change, field_path} <- [
