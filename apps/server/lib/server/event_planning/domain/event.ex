@@ -7,8 +7,10 @@ defmodule Server.EventPlanning.Domain.Event do
 
   An event starts as a draft (`draft/8`) in its mode, how it starts: a
   fixed date, with a start and a duration, or a call for interest, to see
-  who would come, with a tentative date or none (a date poll will have no
-  start either, until its date is chosen). Publishing
+  who would come, with a tentative date or none. One of its organizers
+  opens a date poll on a call for interest once it is published
+  (`open_date_poll/4`): it then picks a date, with no schedule until its
+  date is picked or set. Publishing
   it (`publish/3`) makes it visible to every reader and fixes the forum
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`).
@@ -58,6 +60,8 @@ defmodule Server.EventPlanning.Domain.Event do
   """
 
   alias Server.EventPlanning.Domain.ChannelId
+  alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.DatePollOpened
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.EventArchived
@@ -415,6 +419,73 @@ defmodule Server.EventPlanning.Domain.Event do
          [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
     end
   end
+
+  @doc """
+  Opens the date poll `poll` on `event` for `acting_person_id`, given
+  `current_poll`, the event's current poll, the one opened last, nil
+  while none was ever opened, and the `DatePollOpened` it records: the
+  event picks a date, and has no schedule any more, whatever tentative
+  date it had, the poll's date options being its candidate starts. Only a
+  published event whose date is not fixed yet takes a poll, and only one
+  open at a time: one gauging interest, or picking a date with its
+  current poll closed, which the new one replaces. Refused, recording
+  nothing, in this order: to a Person who is not one of its organizers
+  (`:not_an_organizer`), whatever their role in its Discord server; then
+  a draft (`:not_published`); then a scheduled event
+  (`:already_scheduled`); then once the event took place, is settling up
+  or done (`:already_took_place`); then once it is cancelled
+  (`:already_cancelled`); then while its current poll is still open
+  (`:poll_already_open`). The poll's own rules are checked by whoever
+  builds it (`Server.EventPlanning.Domain.DatePoll.open/2`).
+  """
+  @spec open_date_poll(t(), DatePoll.t(), PersonId.t(), DatePoll.t() | nil) ::
+          {:ok, t(), [DatePollOpened.t()]}
+          | {:error,
+             :not_an_organizer
+             | :not_published
+             | :already_scheduled
+             | :already_took_place
+             | :already_cancelled
+             | :poll_already_open}
+  def open_date_poll(
+        %__MODULE__{} = event,
+        %DatePoll{} = poll,
+        %PersonId{} = acting_person_id,
+        current_poll
+      ) do
+    cond do
+      not organizer?(event, acting_person_id) ->
+        {:error, :not_an_organizer}
+
+      event.status == :draft ->
+        {:error, :not_published}
+
+      event.status == :scheduled ->
+        {:error, :already_scheduled}
+
+      event.status in [:took_place, :settling_up, :done] ->
+        {:error, :already_took_place}
+
+      event.status == :cancelled ->
+        {:error, :already_cancelled}
+
+      poll_open?(current_poll) ->
+        {:error, :poll_already_open}
+
+      true ->
+        {:ok, %{event | status: :picking_a_date, schedule: nil},
+         [
+           %DatePollOpened{
+             event_id: event.id,
+             date_poll_id: poll.id,
+             person_id: acting_person_id
+           }
+         ]}
+    end
+  end
+
+  defp poll_open?(nil), do: false
+  defp poll_open?(%DatePoll{} = poll), do: DatePoll.open?(poll)
 
   @doc """
   Reschedules `event` to `schedule` for `acting_person_id`, moving its
