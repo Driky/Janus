@@ -1124,7 +1124,7 @@ export interface components {
     DatePollBallot: {
       /** @description The Person's answer to every date option of the poll, each exactly once, in the order of the poll's options. */
       answers: components["schemas"]["DatePollBallotAnswer"][];
-      /** @description Whether the tally counts the ballot: true while its Person is on the event's roster (Interested or Going). One who declined or withdrew keeps their ballot, uncounted, and it is counted again if they come back while the poll is open. */
+      /** @description Whether the tally counts the ballot: true while its Person is on the event's roster (Interested or Going). One who declined or withdrew keeps their ballot, uncounted, and it is counted again if they come back while the poll is open. Closing the poll freezes it: a closed poll answers what was counted when it closed, whatever the roster became since. */
       counted: boolean;
       /**
        * Format: uuid
@@ -1261,7 +1261,7 @@ export interface components {
     };
     /**
      * DatePollLeader
-     * @description What leads the poll's tally, by its counted ballots, told apart by `kind`: one date option ahead (clear_leader), several equal (tie), or none while nobody is available (none). A date option's rank is how many participants are available for it (yes or if needed), then how many answered yes.
+     * @description What leads the poll's tally, by its counted ballots, told apart by `kind`: one date option ahead (clear_leader), several equal (tie), or none while nobody is available (none). A date option's rank is how many participants are available for it (yes or if needed), then how many answered yes. A closed poll's tally is final, frozen when it closed.
      */
     DatePollLeader:
       | components["schemas"]["DatePollClearLeader"]
@@ -1345,7 +1345,7 @@ export interface components {
     };
     /**
      * DatePollOption
-     * @description One date option of a date poll, a candidate start for the event, with its tally: what the counted ballots add up to for it. Its duration and time zone are the poll's.
+     * @description One date option of a date poll, a candidate start for the event, with its tally: what the counted ballots add up to for it, final once the poll is closed. Its duration and time zone are the poll's.
      */
     DatePollOption: {
       /**

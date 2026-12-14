@@ -9,7 +9,7 @@ defmodule ServerWeb.Schemas.DatePollOption do
     %{
       title: "DatePollOption",
       description:
-        "One date option of a date poll, a candidate start for the event, with its tally: what the counted ballots add up to for it. Its duration and time zone are the poll's.",
+        "One date option of a date poll, a candidate start for the event, with its tally: what the counted ballots add up to for it, final once the poll is closed. Its duration and time zone are the poll's.",
       type: :object,
       properties: %{
         id: %Schema{

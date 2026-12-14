@@ -25,7 +25,7 @@ defmodule ServerWeb.Schemas.DatePollLeader do
     %Schema{
       title: @title,
       description:
-        "What leads the poll's tally, by its counted ballots, told apart by `kind`: one date option ahead (clear_leader), several equal (tie), or none while nobody is available (none). A date option's rank is how many participants are available for it (yes or if needed), then how many answered yes.",
+        "What leads the poll's tally, by its counted ballots, told apart by `kind`: one date option ahead (clear_leader), several equal (tie), or none while nobody is available (none). A date option's rank is how many participants are available for it (yes or if needed), then how many answered yes. A closed poll's tally is final, frozen when it closed.",
       type: :object,
       oneOf: Map.values(@variants),
       discriminator: %Discriminator{

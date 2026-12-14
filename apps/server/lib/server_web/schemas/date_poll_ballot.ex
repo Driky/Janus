@@ -21,7 +21,7 @@ defmodule ServerWeb.Schemas.DatePollBallot do
         counted: %Schema{
           type: :boolean,
           description:
-            "Whether the tally counts the ballot: true while its Person is on the event's roster (Interested or Going). One who declined or withdrew keeps their ballot, uncounted, and it is counted again if they come back while the poll is open."
+            "Whether the tally counts the ballot: true while its Person is on the event's roster (Interested or Going). One who declined or withdrew keeps their ballot, uncounted, and it is counted again if they come back while the poll is open. Closing the poll freezes it: a closed poll answers what was counted when it closed, whatever the roster became since."
         },
         answers: %Schema{
           type: :array,
