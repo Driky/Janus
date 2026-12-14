@@ -18,7 +18,6 @@ defmodule Bot.Discord.Domain.DatePollForm do
   alias Bot.Discord.Domain.DateForm
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DraftEventForm
-  alias Bot.Discord.Domain.SetupCard
 
   # Never renamed: a form a member has open carries it, and Discord hands
   # it back with the submission (see the README's "Buttons"). A form's
@@ -26,14 +25,52 @@ defmodule Bot.Discord.Domain.DatePollForm do
   # button that opens it.
   @action "open_date_poll"
 
+  # The action of the Try again button under a refused submission, which
+  # opens the form with what the refusal shows was entered. Never renamed
+  # once a refusal carrying it has been posted.
+  @again_action "open_date_poll_again"
+
   # The value of the Bump every day box, which Discord hands back among
   # the values picked in Poll settings when it is checked. Never renamed,
   # as the action.
   @bump_every_day "bump_every_day"
 
+  # The label of each field typed in, by its ID, in the form's order: the
+  # form's, and the name of the field under a refusal that shows what was
+  # entered in it.
+  @text_ids ["options", "duration", "time_zone", "deadline"]
+  @labels %{
+    "options" => "Options",
+    "duration" => "Duration",
+    "time_zone" => "Time zone",
+    "deadline" => "Deadline"
+  }
+  @settings_label "Poll settings"
+  @bump_every_day_label "Bump every day"
+
+  # What a refusal shows of the box, and Try again reads back.
+  @checked "Bump every day: checked"
+  @unchecked "Bump every day: unchecked"
+
+  # 25 starts of 16 characters, a line each, with room for spaces and
+  # empty lines; under the 1024 characters of an embed field's value,
+  # which shows it under a refusal inside a code fence.
+  @options_max_length 1000
+
+  # What opens and closes the code fence a field's text is shown in.
+  @fence_open "```\n"
+  @fence_close "\n```"
+
   @doc "The action of the Open date poll form, tied to the event. Never renamed."
   @spec action() :: String.t()
   def action, do: @action
+
+  @doc """
+  The action of the Try again button under a refused submission, tied to
+  the event. Never renamed.
+  """
+  @spec again_action() :: String.t()
+  def again_action, do: @again_action
 
   @typedoc """
   A field typed in: its ID, its label and the hint under it, a one-line
@@ -82,8 +119,22 @@ defmodule Bot.Discord.Domain.DatePollForm do
   """
   @spec form(String.t(), DateForm.prefill()) :: t()
   def form(event_id, prefill) do
-    {:ok, form_id} = ButtonId.new(@action, event_id)
     [_start, duration, time_zone] = DraftEventForm.fixed_date_fields(prefill)
+
+    build(event_id, %{
+      "options" => Map.get(prefill, :start),
+      "duration" => duration.value,
+      "time_zone" => time_zone.value,
+      "deadline" => nil,
+      @bump_every_day => false
+    })
+  end
+
+  # The form with each text field holding `values`' text for its ID, nil
+  # for none, and the Bump every day box checked or not.
+  defp build(event_id, values) do
+    {:ok, form_id} = ButtonId.new(@action, event_id)
+    [_start, duration, time_zone] = DraftEventForm.fixed_date_fields(%{})
 
     %{
       form_id: form_id,
@@ -92,37 +143,47 @@ defmodule Bot.Discord.Domain.DatePollForm do
         %{
           kind: :text,
           id: "options",
-          label: "Options",
+          label: @labels["options"],
           description: "2 to 25 starts, one a line, as YYYY-MM-DD HH:MM on a 24-hour clock.",
           style: :paragraph,
           min_length: 16,
-          max_length: 1000,
+          max_length: @options_max_length,
           placeholder: "2027-03-14 19:30\n2027-03-20 14:00",
-          value: Map.get(prefill, :start)
+          value: values["options"]
         },
-        text_field(duration, "Duration", "How long the event lasts, such as 2h30, 90m or 1d."),
         text_field(
-          time_zone,
-          "Time zone",
+          %{duration | value: values["duration"]},
+          @labels["duration"],
+          "How long the event lasts, such as 2h30, 90m or 1d."
+        ),
+        text_field(
+          %{time_zone | value: values["time_zone"]},
+          @labels["time_zone"],
           "The IANA name of the zone of the options and the deadline, such as Europe/Paris."
         ),
         %{
           kind: :text,
           id: "deadline",
-          label: "Deadline",
+          label: @labels["deadline"],
           description: "When voting ends, as YYYY-MM-DD HH:MM, before the first option.",
           style: :short,
           min_length: 16,
           max_length: 20,
           placeholder: "2027-03-07 20:00",
-          value: nil
+          value: values["deadline"]
         },
         %{
           kind: :checkboxes,
           id: "settings",
-          label: "Poll settings",
+          label: @settings_label,
           description: "Unchecked, the poll is bumped on each of its last 3 days only.",
-          boxes: [%{value: @bump_every_day, label: "Bump every day", checked?: false}]
+          boxes: [
+            %{
+              value: @bump_every_day,
+              label: @bump_every_day_label,
+              checked?: values[@bump_every_day]
+            }
+          ]
         }
       ]
     }
@@ -241,6 +302,20 @@ defmodule Bot.Discord.Domain.DatePollForm do
 
   @prefix "Could not open the date poll: "
 
+  # What another submission cannot put right: the event gone, not theirs
+  # to change, or in a status that takes no poll. A refusal for one of
+  # these offers no Try again and shows nothing entered.
+  @final [
+    :not_found,
+    :not_an_organizer,
+    :not_published,
+    :poll_already_open,
+    :already_scheduled,
+    :already_took_place,
+    :already_cancelled,
+    :rejected
+  ]
+
   @doc """
   What the member is told, privately, when no date poll was opened and
   the setup card left as it was: why, naming the field at fault, and what
@@ -322,30 +397,83 @@ defmodule Bot.Discord.Domain.DatePollForm do
   poll again and so opens the form anew, for what another submission may
   put right (a field at fault, the server unreachable, a crash), and none
   for what it cannot (the event gone, not theirs to change, or in a
-  status that takes no poll). Discord cannot open a form in answer to a
-  form, and a button's custom ID cannot carry what the member typed, so
-  the form opens as Open date poll opens it, not with what was typed.
+  status that takes no poll). Try again has its own action
+  (`again_action/0`): it opens the form with what the refusal shows was
+  entered (`entered/3`, `form_again/2`).
   """
   @spec failure_controls(failure(), String.t()) :: [
           %{label: String.t(), button_id: ButtonId.t()}
         ]
-  def failure_controls(reason, _event_id)
-      when reason in [
-             :not_found,
-             :not_an_organizer,
-             :not_published,
-             :poll_already_open,
-             :already_scheduled,
-             :already_took_place,
-             :already_cancelled,
-             :rejected
-           ],
-      do: []
-
-  def failure_controls(_reason, event_id) do
-    {:ok, button_id} = ButtonId.new(SetupCard.open_date_poll_action(), event_id)
-    [%{label: "Try again", button_id: button_id}]
+  def failure_controls(reason, event_id) do
+    if reason in @final do
+      []
+    else
+      {:ok, button_id} = ButtonId.new(@again_action, event_id)
+      [%{label: "Try again", button_id: button_id}]
+    end
   end
+
+  @typedoc """
+  What was entered in a submitted form, as a refusal shows it: a title,
+  and a field for each text field that held something, named by its
+  label, its text inside a code fence so it shows as typed, then Poll
+  settings, saying whether Bump every day was checked.
+  """
+  @type entered :: %{title: String.t(), fields: [%{name: String.t(), value: String.t()}, ...]}
+
+  @doc """
+  What was entered in a submitted form, `typed` and `picked` as `read/2`
+  takes them, to show under what the member is told when no date poll was
+  opened for `reason`, or nil for a reason that offers no Try again
+  (`failure_controls/2`). Discord cannot open a form in answer to a form,
+  and a button's custom ID cannot carry what the member typed, so the
+  refusal, which only the member sees, shows it, and Try again reads it
+  back from there (`form_again/2`). The bot keeps nothing.
+  """
+  @spec entered(failure(), %{String.t() => String.t()}, %{String.t() => [String.t()]}) ::
+          entered() | nil
+  def entered(reason, typed, picked) do
+    if reason in @final do
+      nil
+    else
+      texts =
+        for id <- @text_ids,
+            text = Map.get(typed, id, ""),
+            String.trim(text) != "",
+            do: %{name: @labels[id], value: @fence_open <> text <> @fence_close}
+
+      checked =
+        if @bump_every_day in Map.get(picked, "settings", []), do: @checked, else: @unchecked
+
+      %{title: "What you entered", fields: texts ++ [%{name: @settings_label, value: checked}]}
+    end
+  end
+
+  @doc """
+  The form that opens a date poll on the event `event_id`, holding what a
+  refusal shows was entered: `fields`, the fields of `entered/3` as
+  Discord hands them back, each with its `name` and `value`. A field the
+  refusal does not hold, or holds in a shape `entered/3` does not write,
+  opens empty, and the box unchecked.
+  """
+  @spec form_again(String.t(), [%{name: String.t(), value: String.t()}]) :: t()
+  def form_again(event_id, fields) do
+    shown = Map.new(fields, &{&1.name, &1.value})
+
+    values =
+      for id <- @text_ids, into: %{}, do: {id, shown |> Map.get(@labels[id]) |> unfenced()}
+
+    build(event_id, Map.put(values, @bump_every_day, Map.get(shown, @settings_label) == @checked))
+  end
+
+  # The text a code fence of `entered/3` holds, nil for anything else.
+  defp unfenced(@fence_open <> rest = value) when byte_size(value) > 8 do
+    if String.ends_with?(rest, @fence_close),
+      do: binary_part(rest, 0, byte_size(rest) - byte_size(@fence_close)),
+      else: nil
+  end
+
+  defp unfenced(_other), do: nil
 
   @doc """
   What the member is told, privately, when the date poll was opened but

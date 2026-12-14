@@ -49,8 +49,10 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   in the form and asks the server for it for the Person, and answers the
   event as stored, why not, or `:made_event_unread` when the change is
   made but the event it left could not be read; `failure`, what
-  the member is told when it was not made, and `failure_controls`, the
-  buttons under it, none when left out; and `card_not_redrawn`, what
+  the member is told when it was not made, `failure_controls`, the
+  buttons under it, none when left out, and `failure_shows`, an embed
+  under it, such as what the member entered, for a Try again to read
+  back, none when left out or nil; and `card_not_redrawn`, what
   they are told when it was made but the card could not be drawn.
   """
   @type change :: %{
@@ -63,6 +65,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
                                 | {:error, term()}),
           required(:failure) => (term() -> String.t()),
           optional(:failure_controls) => (term() -> [ButtonRow.control()]),
+          optional(:failure_shows) => (term() -> map() | nil),
           required(:card_not_redrawn) => String.t()
         }
 
@@ -115,9 +118,15 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
         _no_controls -> []
       end
 
+    shown =
+      case change do
+        %{failure_shows: failure_shows} -> List.wrap(failure_shows.(reason))
+        _nothing_shown -> []
+      end
+
     say(
       interaction,
-      {change.failure.(reason), controls},
+      {change.failure.(reason), controls, shown},
       change,
       "was not #{change.done}",
       {:refused, reason_atom(reason)}
@@ -161,17 +170,20 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
       :crashed
   end
 
-  # `how` says how the change went, for the log. A message with no button
-  # under it leaves the components out.
-  defp say(interaction, content, change, how, answer) when is_binary(content),
-    do: say(interaction, {content, []}, change, how, answer)
+  defp put_unless_empty(message, _key, []), do: message
+  defp put_unless_empty(message, key, value), do: Map.put(message, key, value)
 
-  defp say(interaction, {content, controls}, change, how, answer) do
+  # `how` says how the change went, for the log. A message with no button
+  # under it leaves the components out, and one that shows nothing the
+  # embeds.
+  defp say(interaction, content, change, how, answer) when is_binary(content),
+    do: say(interaction, {content, [], []}, change, how, answer)
+
+  defp say(interaction, {content, controls, embeds}, change, how, answer) do
     message =
-      case ButtonRow.components(controls) do
-        [] -> %{content: content, flags: 64}
-        components -> %{content: content, flags: 64, components: components}
-      end
+      %{content: content, flags: 64}
+      |> put_unless_empty(:components, ButtonRow.components(controls))
+      |> put_unless_empty(:embeds, embeds)
 
     # Nostrum answers {:ok} when it does not wait for the created message.
     case DiscordCall.guarded(fn ->

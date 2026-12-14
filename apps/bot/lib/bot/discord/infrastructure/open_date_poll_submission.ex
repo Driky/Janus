@@ -25,8 +25,11 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmission do
   When no poll was opened, the message stays as it was and a private
   message beside it says why, naming the field at fault
   (`Bot.Discord.Domain.DatePollForm.failure/1`), with Try again under it
-  for what another submission may put right, which opens the form anew
-  (`failure_controls/2`), the interaction ending refused with the reason:
+  for what another submission may put right (`failure_controls/2`) and,
+  with it, what the member entered (`entered/3`), which Try again reads
+  back to open the form with it
+  (`Bot.Discord.Infrastructure.OpenDatePollButton`), the interaction
+  ending refused with the reason:
   what the bot cannot read (a date option, by its line, the duration, the
   deadline, or no time zone), which never reaches the server; no event
   the Person may see (`:not_found`); a Person who does not organize it
@@ -71,23 +74,23 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmission do
            do: event_read_again(event_id, person_id)
     end
 
-    SetupCardChange.make(interaction, person.person_id, Map.put(change(event_id), :make, make))
+    change = interaction |> change(event_id) |> Map.put(:make, make)
+    SetupCardChange.make(interaction, person.person_id, change)
   end
 
   # Without the Person, no poll can be opened for them; the server client
   # and ActingPerson logged why. An unresolved Person is the server's
   # failure, and `:error` a crash of the resolution in the bot.
   def handle(interaction, form_id, {:unresolved, _member}),
-    do:
-      SetupCardChange.not_made(
-        interaction,
-        form_id |> ButtonId.event_id() |> change(),
-        :unavailable
-      )
+    do: not_opened(interaction, form_id, :unavailable)
 
   def handle(interaction, form_id, :error),
-    do:
-      SetupCardChange.not_made(interaction, form_id |> ButtonId.event_id() |> change(), :crashed)
+    do: not_opened(interaction, form_id, :crashed)
+
+  defp not_opened(interaction, form_id, reason) do
+    change = change(interaction, ButtonId.event_id(form_id))
+    SetupCardChange.not_made(interaction, change, reason)
+  end
 
   # The poll is open whatever this read answers: an event not read, which
   # the server client logged, is no reason to say it is not.
@@ -97,15 +100,29 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmission do
   end
 
   # What opening the poll says, apart from how it is done.
-  defp change(event_id),
+  defp change(interaction, event_id),
     do: %{
       what: "date poll",
       doing: "opening the date poll",
       done: "opened",
       failure: &DatePollForm.failure/1,
       failure_controls: &DatePollForm.failure_controls(&1, event_id),
+      failure_shows: &entered(interaction, &1),
       card_not_redrawn: DatePollForm.card_not_redrawn()
     }
+
+  # What the member entered, to show under a refusal that offers Try
+  # again, which reads it back from there: the member sees it, privately,
+  # and no log line holds it. A form the bot cannot read, the crash
+  # `make` met and logged, shows nothing: Try again then opens the form
+  # as Open date poll does.
+  defp entered(interaction, reason) do
+    typed = SetupCardChange.submitted(interaction)
+    picked = SetupCardChange.picked(interaction)
+    DatePollForm.entered(reason, typed, picked)
+  catch
+    _kind, _reason -> nil
+  end
 
   defp server, do: Application.fetch_env!(:bot, :server)
 end
