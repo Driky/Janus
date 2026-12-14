@@ -343,6 +343,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/date-polls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Open a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may open a poll: being Discord server admin of its Discord server makes nobody an organizer. The poll opened is the event's current poll from then on: one closed with no date chosen is replaced, its ballots kept and counting for nothing. Opening clears the event's tentative date, the event having no schedule while it picks a date, and makes it picking a date. It records DatePollOpened, from which the bot draws the event's post with the date options, the deadline and the Vote button.
+     */
+    post: operations["openDatePoll"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/declare-interest": {
     parameters: {
       query?: never;
@@ -2115,6 +2135,50 @@ export interface components {
       has_forum_channel: boolean;
       /** @description The IANA time zone to prefill, such as Europe/Paris: the one the member's Person remembers (each draft with a zone remembers it as its organizer's), else the zone of the event drafted last in the Discord server that has one (a call for interest with no date has none), a private draft included (a zone name only, tied to no event or Person), else null, when the form starts empty. */
       time_zone: string | null;
+    };
+    /**
+     * OpenDatePollConflict
+     * @description Why no date poll could be opened on the event, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    OpenDatePollConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft, which takes no poll until it is published. poll_already_open: the event is picking a date and its current poll is still open; the organizers close it before they open another. already_scheduled: the event's date is fixed already. already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A poll is opened only on an event gauging interest, or picking a date with its poll closed.
+         * @enum {string}
+         */
+        reason:
+          | "not_published"
+          | "poll_already_open"
+          | "already_scheduled"
+          | "already_took_place"
+          | "already_cancelled";
+      };
+    };
+    /**
+     * OpenDatePollRequest
+     * @description The Person opening a date poll on an event, and the poll as they state it: its date options, the one duration and the one time zone they share, its deadline and its bump setting. None of it is changed afterwards: the organizers close the poll and open a new one. It states no Discord server: only the event's organizers open a poll, whatever their role in its Discord server.
+     */
+    OpenDatePollRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person opening the poll (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      /** @description The poll's bump setting. false: a bump is posted on each of the last 3 days before the deadline. true: on every day of the poll. */
+      bump_every_day: boolean;
+      /** @description The poll deadline, when the poll closes by itself, on the wall clock of time_zone, as a date option's start is stated: YYYY-MM-DDTHH:MM. After the current instant and before the earliest date option, so every date option is still ahead when the poll closes; otherwise refused with a 422 naming /deadline_at_local, as a day the calendar does not have or a time the zone's clocks skip is. */
+      deadline_at_local: string;
+      /** @description How long the event lasts, in minutes, whichever date option is chosen: at least 1, at most 30 days. */
+      duration_minutes: number;
+      /** @description The poll's date options, 2 to 25 candidate starts, all distinct and after the current instant; several may fall on the same day. Fewer than 2 or more than 25 is refused with a 422 naming /options; a start that repeats an earlier one, one before the current instant, a day the calendar does not have or a time the zone's clocks skip, with a 422 naming its /options/{index}/starts_at_local. */
+      options: {
+        /** @description The start on the wall clock of time_zone, to the minute, with no offset: YYYY-MM-DDTHH:MM, such as 2027-03-14T19:30. The server converts it to a UTC instant with the zone's rules, once, as a draft's start is: a start the zone's clocks read twice takes the earlier instant. */
+        starts_at_local: string;
+      }[];
+      /** @description The IANA time zone the date options and the deadline are stated in, such as Europe/Paris, spelled as the IANA database spells it, letter case included. A name the server's time zone database does not know is refused with a 422 naming /time_zone. */
+      time_zone: string;
     };
     /**
      * ParkedStreamMessageReplay
@@ -4121,6 +4185,117 @@ export interface operations {
         };
       };
       /** @description The event ID or the acting Person ID is not a UUID, or the acting Person does not exist (/acting_person_id) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  openDatePoll: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person opening the poll, and the poll as they state it */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpenDatePollRequest"];
+      };
+    };
+    responses: {
+      /** @description The poll opened, the event's current poll */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatePoll"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The acting Person does not organize the event, which they may see since it is published: only its organizers open a date poll, whatever their role in its Discord server. Nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), its current poll is still open (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenDatePollConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the poll breaks a rule: fewer than 2 or more than 25 date options (/options); a date option that repeats an earlier one, is before the current instant, falls on a day the calendar does not have or at a time the zone's clocks skip (/options/{index}/starts_at_local); a time zone the server does not know (/time_zone); a deadline before the current instant, not before the earliest date option, on a day the calendar does not have or at a time the zone's clocks skip (/deadline_at_local). Nothing is recorded */
       422: {
         headers: {
           [name: string]: unknown;

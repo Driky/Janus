@@ -669,6 +669,48 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Open a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may open a poll: being Discord server admin of its Discord server makes nobody an organizer. The poll opened is the event's current poll from then on: one closed with no date chosen is replaced, its ballots kept and counting for nothing. Opening clears the event's tentative date, the event having no schedule while it picks a date, and makes it picking a date. It records DatePollOpened, from which the bot draws the event's post with the date options, the deadline and the Vote button.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person opening the poll, and the poll as they state it
+  """
+  @spec open_date_poll(
+          event_id :: String.t(),
+          body :: Janus.Client.OpenDatePollRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.DatePoll.t()} | {:error, Janus.Client.Error.t()}
+  def open_date_poll(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :open_date_poll},
+      url: "/api/events/#{event_id}/date-polls",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.OpenDatePollRequest, :t}}],
+      response: [
+        {201, {Janus.Client.DatePoll, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.OpenDatePollConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Check that the server answers
   """
   @spec ping(opts :: keyword) ::

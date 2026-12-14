@@ -2668,6 +2668,105 @@
         "title": "NewEventDefaults",
         "type": "object"
       },
+      "OpenDatePollConflict": {
+        "additionalProperties": false,
+        "description": "Why no date poll could be opened on the event, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_published: the event is a draft, which takes no poll until it is published. poll_already_open: the event is picking a date and its current poll is still open; the organizers close it before they open another. already_scheduled: the event's date is fixed already. already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A poll is opened only on an event gauging interest, or picking a date with its poll closed.",
+                "enum": [
+                  "not_published",
+                  "poll_already_open",
+                  "already_scheduled",
+                  "already_took_place",
+                  "already_cancelled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "OpenDatePollConflict",
+        "type": "object"
+      },
+      "OpenDatePollRequest": {
+        "additionalProperties": false,
+        "description": "The Person opening a date poll on an event, and the poll as they state it: its date options, the one duration and the one time zone they share, its deadline and its bump setting. None of it is changed afterwards: the organizers close the poll and open a new one. It states no Discord server: only the event's organizers open a poll, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person opening the poll (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "bump_every_day": {
+            "description": "The poll's bump setting. false: a bump is posted on each of the last 3 days before the deadline. true: on every day of the poll.",
+            "type": "boolean"
+          },
+          "deadline_at_local": {
+            "description": "The poll deadline, when the poll closes by itself, on the wall clock of time_zone, as a date option's start is stated: YYYY-MM-DDTHH:MM. After the current instant and before the earliest date option, so every date option is still ahead when the poll closes; otherwise refused with a 422 naming /deadline_at_local, as a day the calendar does not have or a time the zone's clocks skip is.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$",
+            "type": "string"
+          },
+          "duration_minutes": {
+            "description": "How long the event lasts, in minutes, whichever date option is chosen: at least 1, at most 30 days.",
+            "maximum": 43200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "options": {
+            "description": "The poll's date options, 2 to 25 candidate starts, all distinct and after the current instant; several may fall on the same day. Fewer than 2 or more than 25 is refused with a 422 naming /options; a start that repeats an earlier one, one before the current instant, a day the calendar does not have or a time the zone's clocks skip, with a 422 naming its /options/{index}/starts_at_local.",
+            "items": {
+              "additionalProperties": false,
+              "description": "One date option, as its organizer states it.",
+              "properties": {
+                "starts_at_local": {
+                  "description": "The start on the wall clock of time_zone, to the minute, with no offset: YYYY-MM-DDTHH:MM, such as 2027-03-14T19:30. The server converts it to a UTC instant with the zone's rules, once, as a draft's start is: a start the zone's clocks read twice takes the earlier instant.",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "starts_at_local"
+              ],
+              "type": "object"
+            },
+            "maxItems": 25,
+            "minItems": 2,
+            "type": "array"
+          },
+          "time_zone": {
+            "description": "The IANA time zone the date options and the deadline are stated in, such as Europe/Paris, spelled as the IANA database spells it, letter case included. A name the server's time zone database does not know is refused with a 422 naming /time_zone.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id",
+          "options",
+          "duration_minutes",
+          "time_zone",
+          "deadline_at_local",
+          "bump_every_day"
+        ],
+        "title": "OpenDatePollRequest",
+        "type": "object"
+      },
       "ParkedStreamMessageReplay": {
         "additionalProperties": false,
         "description": "The data of an `event: replay` message of the domain event stream (`streamDomainEvents`): a parked stream message a Janus admin asked to replay, sent to its consumer once, out of the stream's order. The message has no `id`, so it moves no `Last-Event-ID`; the consumer keeps its position, dispatches the domain event (even one it handled before) and reports the outcome with `reportParkedStreamMessageReplay`.",
@@ -5665,6 +5764,149 @@
           }
         },
         "summary": "Read an event's current date poll as the acting Person may see it, or as a reader acting for no Person",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/date-polls": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may open a poll: being Discord server admin of its Discord server makes nobody an organizer. The poll opened is the event's current poll from then on: one closed with no date chosen is replaced, its ballots kept and counting for nothing. Opening clears the event's tentative date, the event having no schedule while it picks a date, and makes it picking a date. It records DatePollOpened, from which the bot draws the event's post with the date options, the deadline and the Vote button.",
+        "operationId": "openDatePoll",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenDatePollRequest"
+              }
+            }
+          },
+          "description": "The Person opening the poll, and the poll as they state it",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatePoll"
+                }
+              }
+            },
+            "description": "The poll opened, the event's current poll"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The acting Person does not organize the event, which they may see since it is published: only its organizers open a date poll, whatever their role in its Discord server. Nothing is recorded"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenDatePollConflict"
+                }
+              }
+            },
+            "description": "No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), its current poll is still open (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the poll breaks a rule: fewer than 2 or more than 25 date options (/options); a date option that repeats an earlier one, is before the current instant, falls on a day the calendar does not have or at a time the zone's clocks skip (/options/{index}/starts_at_local); a time zone the server does not know (/time_zone); a deadline before the current instant, not before the earliest date option, on a day the calendar does not have or at a time the zone's clocks skip (/deadline_at_local). Nothing is recorded"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation"
+          }
+        },
+        "summary": "Open a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date",
         "tags": []
       }
     },
