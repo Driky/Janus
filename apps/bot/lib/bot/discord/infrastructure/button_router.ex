@@ -39,6 +39,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.KeepEventButton
   alias Bot.Discord.Infrastructure.ModeButton
   alias Bot.Discord.Infrastructure.NewEventButton
+  alias Bot.Discord.Infrastructure.OpenDatePollButton
   alias Bot.Discord.Infrastructure.OpenEventViewButton
   alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.PublishEventButton
@@ -88,6 +89,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.set_place_action() => {SetPlaceButton, :event},
     SetupCard.set_date_action() => {SetDateButton, :event},
     SetupCard.reschedule_action() => {SetDateButton, :event},
+    SetupCard.open_date_poll_action() => {OpenDatePollButton, :event},
     SetupCard.cancel_action() => {CancelEventButton, :event},
     SetupCard.confirm_cancel_action() => {ConfirmCancelEventButton, :event},
     SetupCard.confirm_cancel_draft_action() => {ConfirmCancelEventButton, :event},
