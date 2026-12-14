@@ -16,6 +16,8 @@ defmodule ServerWeb.DatePollController do
   alias ServerWeb.Schemas.OpenDatePollConflict
   alias ServerWeb.Schemas.OpenDatePollRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
+  alias ServerWeb.Schemas.VoteOnDatePollConflict
+  alias ServerWeb.Schemas.VoteOnDatePollRequest
 
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
@@ -91,6 +93,35 @@ defmodule ServerWeb.DatePollController do
     ]
 
   def open(conn, _params), do: not_built(conn)
+
+  operation :vote,
+    operation_id: "voteOnDatePoll",
+    summary:
+      "Cast the acting Person's ballot in an event's open date poll, replacing the one they cast before",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, whose dropdown gives yes or no per date option, the web app for the Person of its signed-in session, whose grid gives yes, if needed or no. Only a participant on the event's roster votes, and only while the poll is open. A poll holds one ballot per Person, replaced whole by each vote: the first records AvailabilitySubmitted, a different one AvailabilityChanged, and the same answers again nothing, answering the poll as it is. From either the bot redraws the tally on the status card.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person voting, and their whole ballot", "application/json", VoteOnDatePollRequest,
+       required: true},
+    responses: [
+      ok:
+        {"The poll with the ballot cast, as getDatePoll answers it to the acting Person",
+         "application/json", DatePoll},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The vote is not taken, and nothing is recorded, for the first of these that holds: the event is a draft (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it is gauging interest, no poll ever opened (reason no_poll); its current poll is closed (reason poll_closed); the acting Person is not on its roster (reason not_on_roster)",
+         "application/json", VoteOnDatePollConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the ballot is not one answer for every date option of the current poll, each exactly once: a date option that is not the poll's, or one answered twice (/answers/{index}/option_id), or a date option of the poll left out (/answers). The ballot is checked against the poll last, once every conflict is ruled out. Nothing is recorded",
+         "application/json", ValidationErrorResponse},
+      not_implemented: @not_built
+    ]
+
+  def vote(conn, _params), do: not_built(conn)
 
   defp not_built(conn) do
     conn

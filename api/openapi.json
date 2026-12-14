@@ -3679,6 +3679,68 @@
         "title": "ValidationErrorResponse",
         "type": "object"
       },
+      "VoteOnDatePollConflict": {
+        "additionalProperties": false,
+        "description": "Why the vote was not taken, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_published: the event is a draft. no_longer_open: the event took place, is settling up, done or cancelled. no_poll: the event is gauging interest, no date poll ever opened on it. poll_closed: the event's current poll is closed, the event still picking a date or scheduled since. not_on_roster: the acting Person is not on the event's roster (no participation, Declined or Withdrawn): only a participant Interested or Going votes, so they declare interest first (declareInterest).",
+                "enum": [
+                  "not_published",
+                  "no_longer_open",
+                  "no_poll",
+                  "poll_closed",
+                  "not_on_roster"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "VoteOnDatePollConflict",
+        "type": "object"
+      },
+      "VoteOnDatePollRequest": {
+        "additionalProperties": false,
+        "description": "The Person voting on an event's current date poll, and their whole ballot: one answer for every date option of the poll. It replaces the ballot they cast before, if any, whole.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person voting (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "answers": {
+            "description": "One answer, yes, if_needed or no, for every date option of the poll, each exactly once, in any order. Discord's dropdown gives yes for a date option selected and no for the others, none selected being no to every one, which counts as having voted. A date option that is not one of the current poll's, or one answered twice, is refused with a 422 naming its /answers/{index}/option_id; a ballot that leaves out a date option of the poll, with a 422 naming /answers.",
+            "items": {
+              "$ref": "#/components/schemas/DatePollBallotAnswer"
+            },
+            "maxItems": 25,
+            "minItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "acting_person_id",
+          "answers"
+        ],
+        "title": "VoteOnDatePollRequest",
+        "type": "object"
+      },
       "WithdrawParticipationConflict": {
         "additionalProperties": false,
         "description": "Why the Person cannot withdraw, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
@@ -5764,6 +5826,139 @@
           }
         },
         "summary": "Read an event's current date poll as the acting Person may see it, or as a reader acting for no Person",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/date-poll/ballot": {
+      "put": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved, whose dropdown gives yes or no per date option, the web app for the Person of its signed-in session, whose grid gives yes, if needed or no. Only a participant on the event's roster votes, and only while the poll is open. A poll holds one ballot per Person, replaced whole by each vote: the first records AvailabilitySubmitted, a different one AvailabilityChanged, and the same answers again nothing, answering the poll as it is. From either the bot redraws the tally on the status card.",
+        "operationId": "voteOnDatePoll",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteOnDatePollRequest"
+              }
+            }
+          },
+          "description": "The Person voting, and their whole ballot",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatePoll"
+                }
+              }
+            },
+            "description": "The poll with the ballot cast, as getDatePoll answers it to the acting Person"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoteOnDatePollConflict"
+                }
+              }
+            },
+            "description": "The vote is not taken, and nothing is recorded, for the first of these that holds: the event is a draft (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it is gauging interest, no poll ever opened (reason no_poll); its current poll is closed (reason poll_closed); the acting Person is not on its roster (reason not_on_roster)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the ballot is not one answer for every date option of the current poll, each exactly once: a date option that is not the poll's, or one answered twice (/answers/{index}/option_id), or a date option of the poll left out (/answers). The ballot is checked against the poll last, once every conflict is ruled out. Nothing is recorded"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation"
+          }
+        },
+        "summary": "Cast the acting Person's ballot in an event's open date poll, replacing the one they cast before",
         "tags": []
       }
     },

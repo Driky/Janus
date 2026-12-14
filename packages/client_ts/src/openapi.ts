@@ -343,6 +343,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/date-poll/ballot": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Cast the acting Person's ballot in an event's open date poll, replacing the one they cast before
+     * @description Both clients may call it: the bot for the Person its interaction resolved, whose dropdown gives yes or no per date option, the web app for the Person of its signed-in session, whose grid gives yes, if needed or no. Only a participant on the event's roster votes, and only while the poll is open. A poll holds one ballot per Person, replaced whole by each vote: the first records AvailabilitySubmitted, a different one AvailabilityChanged, and the same answers again nothing, answering the poll as it is. From either the bot redraws the tally on the status card.
+     */
+    put: operations["voteOnDatePoll"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/date-polls": {
     parameters: {
       query?: never;
@@ -2664,6 +2684,34 @@ export interface components {
       };
     };
     /**
+     * VoteOnDatePollConflict
+     * @description Why the vote was not taken, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    VoteOnDatePollConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft. no_longer_open: the event took place, is settling up, done or cancelled. no_poll: the event is gauging interest, no date poll ever opened on it. poll_closed: the event's current poll is closed, the event still picking a date or scheduled since. not_on_roster: the acting Person is not on the event's roster (no participation, Declined or Withdrawn): only a participant Interested or Going votes, so they declare interest first (declareInterest).
+         * @enum {string}
+         */
+        reason: "not_published" | "no_longer_open" | "no_poll" | "poll_closed" | "not_on_roster";
+      };
+    };
+    /**
+     * VoteOnDatePollRequest
+     * @description The Person voting on an event's current date poll, and their whole ballot: one answer for every date option of the poll. It replaces the ballot they cast before, if any, whole.
+     */
+    VoteOnDatePollRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person voting (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      /** @description One answer, yes, if_needed or no, for every date option of the poll, each exactly once, in any order. Discord's dropdown gives yes for a date option selected and no for the others, none selected being no to every one, which counts as having voted. A date option that is not one of the current poll's, or one answered twice, is refused with a 422 naming its /answers/{index}/option_id; a ballot that leaves out a date option of the poll, with a 422 naming /answers. */
+      answers: components["schemas"]["DatePollBallotAnswer"][];
+    };
+    /**
      * WithdrawParticipationConflict
      * @description Why the Person cannot withdraw, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
      */
@@ -4185,6 +4233,108 @@ export interface operations {
         };
       };
       /** @description The event ID or the acting Person ID is not a UUID, or the acting Person does not exist (/acting_person_id) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  voteOnDatePoll: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person voting, and their whole ballot */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["VoteOnDatePollRequest"];
+      };
+    };
+    responses: {
+      /** @description The poll with the ballot cast, as getDatePoll answers it to the acting Person */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatePoll"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The vote is not taken, and nothing is recorded, for the first of these that holds: the event is a draft (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it is gauging interest, no poll ever opened (reason no_poll); its current poll is closed (reason poll_closed); the acting Person is not on its roster (reason not_on_roster) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoteOnDatePollConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the ballot is not one answer for every date option of the current poll, each exactly once: a date option that is not the poll's, or one answered twice (/answers/{index}/option_id), or a date option of the poll left out (/answers). The ballot is checked against the poll last, once every conflict is ruled out. Nothing is recorded */
       422: {
         headers: {
           [name: string]: unknown;

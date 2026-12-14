@@ -1179,6 +1179,47 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Cast the acting Person's ballot in an event's open date poll, replacing the one they cast before
+
+  Both clients may call it: the bot for the Person its interaction resolved, whose dropdown gives yes or no per date option, the web app for the Person of its signed-in session, whose grid gives yes, if needed or no. Only a participant on the event's roster votes, and only while the poll is open. A poll holds one ballot per Person, replaced whole by each vote: the first records AvailabilitySubmitted, a different one AvailabilityChanged, and the same answers again nothing, answering the poll as it is. From either the bot redraws the tally on the status card.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person voting, and their whole ballot
+  """
+  @spec vote_on_date_poll(
+          event_id :: String.t(),
+          body :: Janus.Client.VoteOnDatePollRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.DatePoll.t()} | {:error, Janus.Client.Error.t()}
+  def vote_on_date_poll(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :vote_on_date_poll},
+      url: "/api/events/#{event_id}/date-poll/ballot",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.VoteOnDatePollRequest, :t}}],
+      response: [
+        {200, {Janus.Client.DatePoll, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.VoteOnDatePollConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Withdraw from a published event, the participant becoming Withdrawn
 
   Both clients may call it: the bot for the Person its interaction resolved (the Overview tab's Withdraw button), the web app for the Person of its signed-in session. A participant on the event's roster, Interested or Going, withdraws: it records ParticipantWithdrew, then RosterChanged, from which the bot tells the event's organizers and redraws its status card. The participation is kept, Withdrawn: they stay a participant, off the roster, and come back on their own by declaring interest (declareInterest) while the event accepts new attendees; confirmAttendance refuses them as not on the roster, and declineParticipation refuses them as withdrawn. A participant already Withdrawn is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
