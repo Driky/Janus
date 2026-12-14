@@ -7,6 +7,7 @@ defmodule ServerWeb.EventController do
   alias OpenApiSpex.Header
   alias OpenApiSpex.Schema
   alias ServerWeb.EventBody
+  alias ServerWeb.EventResponses
   alias ServerWeb.Schemas.CancelEventConflict
   alias ServerWeb.Schemas.CancelEventRequest
   alias ServerWeb.Schemas.ConfirmAttendanceConflict
@@ -350,9 +351,7 @@ defmodule ServerWeb.EventController do
         {"The Person is Interested, on the event's roster: newly, again after being Going or Declined, or as they were already",
          "application/json", Participation},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      not_found: EventResponses.hidden_draft(),
       conflict:
         {"The event takes no interest, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open)",
          "application/json", DeclareInterestConflict},
@@ -429,9 +428,7 @@ defmodule ServerWeb.EventController do
         {"The participant is Going, an attendee of the event: newly, or as they were already",
          "application/json", Participation},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      not_found: EventResponses.hidden_draft(),
       conflict:
         {"The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); the Going was drawn for a date the event no longer has, its expected_schedule_event_version not the event's schedule_event_version, or left out once a date set or a reschedule changed the date publishing set (reason date_changed); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order",
          "application/json", ConfirmAttendanceConflict},
@@ -511,9 +508,7 @@ defmodule ServerWeb.EventController do
         {"The Person is Declined, off the event's roster: newly, or as they were already",
          "application/json", Participation},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      not_found: EventResponses.hidden_draft(),
       conflict:
         {"The Person cannot decline, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Can't make it was drawn for a date the event no longer has, its expected_schedule_event_version not the event's schedule_event_version, or left out once a date set or a reschedule changed the date publishing set (reason date_changed), or the Person withdrew from it (reason withdrawn). The reasons are checked in that order",
          "application/json", DeclineParticipationConflict},
@@ -588,9 +583,7 @@ defmodule ServerWeb.EventController do
         {"The participant is Withdrawn, off the event's roster: newly, or as they were already",
          "application/json", Participation},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      not_found: EventResponses.hidden_draft(),
       conflict:
         {"The Person cannot withdraw, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Person is not on its roster, with no participation or Declined (reason not_on_roster). The reasons are checked in that order",
          "application/json", WithdrawParticipationConflict},
@@ -658,12 +651,8 @@ defmodule ServerWeb.EventController do
         {"The event is cancelled: newly, or as it was already. A draft cancelled has no forum_post; a published event keeps its own",
          "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      forbidden:
-        {"The acting Person does not organize the event, which they may see since it is published: only its organizers cancel it, whatever their role in its Discord server. Nothing is recorded",
-         "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      forbidden: EventResponses.not_an_organizer("cancel it"),
+      not_found: EventResponses.hidden_event(),
       conflict:
         {"The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place), or the cancel was given only while the event is a draft and it was published since (reason no_longer_a_draft). The reasons are checked in that order",
          "application/json", CancelEventConflict},
@@ -746,12 +735,8 @@ defmodule ServerWeb.EventController do
         {"The event, with its place as kept, trimmed, or null once cleared: newly, or as it was already",
          "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      forbidden:
-        {"The acting Person does not organize the event, which they may see since it is published: only its organizers set its place, whatever their role in its Discord server. Nothing is recorded",
-         "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      forbidden: EventResponses.not_an_organizer("set its place"),
+      not_found: EventResponses.hidden_event(),
       conflict:
         {"The place cannot be set, and nothing is recorded: the event took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
          "application/json", SetPlaceConflict},
@@ -831,12 +816,8 @@ defmodule ServerWeb.EventController do
     responses: [
       ok: {"The event, scheduled with the date set", "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      forbidden:
-        {"The acting Person does not organize the event, which they may see since it is published: only its organizers set its date, whatever their role in its Discord server. Nothing is recorded",
-         "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      forbidden: EventResponses.not_an_organizer("set its date"),
+      not_found: EventResponses.hidden_event(),
       conflict:
         {"The date cannot be set, and nothing is recorded: the event is a draft (reason not_published), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
          "application/json", SetDateConflict},
@@ -918,12 +899,8 @@ defmodule ServerWeb.EventController do
     responses: [
       ok: {"The event, scheduled with its new date", "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      forbidden:
-        {"The acting Person does not organize the event, which they may see since it is published: only its organizers reschedule it, whatever their role in its Discord server. Nothing is recorded",
-         "application/json", ErrorResponse},
-      not_found:
-        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse},
+      forbidden: EventResponses.not_an_organizer("reschedule it"),
+      not_found: EventResponses.hidden_event(),
       conflict:
         {"The event cannot be rescheduled, and nothing is recorded: it is a draft (reason not_published), it gauges interest or picks a date, its date not set yet (reason not_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
          "application/json", RescheduleEventConflict},
