@@ -261,6 +261,68 @@ defmodule ServerWeb.DatePollControllerTest do
     end
   end
 
+  describe "closeDatePoll" do
+    @operation_id "closeDatePoll"
+    @close_request %{"acting_person_id" => @person_id}
+
+    for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+      test "POST /api/events/:event_id/date-poll/close, not built yet, answers #{label} the 501 the API spec describes",
+           %{conn: conn} do
+        conn =
+          conn
+          |> put_api_token(unquote(client))
+          |> post_json(~p"/api/events/#{@event_id}/date-poll/close", @close_request)
+
+        assert json_response(conn, 501) == @not_built_body
+        assert_operation_response(conn, @operation_id)
+      end
+    end
+
+    # Closing early picks nothing: a date option named here would be taken
+    # for a pick the operation does not make.
+    for {label, request, pointer} <- [
+          {"a request that names no acting Person", %{}, "/acting_person_id"},
+          {"a request that names a date option, as a pick does",
+           Map.put(@close_request, "option_id", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a02"),
+           "/option_id"}
+        ] do
+      test "POST /api/events/:event_id/date-poll/close answers the 422 the API spec describes, naming #{pointer}, to #{label}",
+           %{conn: conn} do
+        expected_pointers = [unquote(pointer)]
+
+        conn =
+          post_json(
+            conn,
+            ~p"/api/events/#{@event_id}/date-poll/close",
+            unquote(Macro.escape(request))
+          )
+
+        assert pointers(json_response(conn, 422)) == expected_pointers
+        assert_operation_response(conn, @operation_id)
+      end
+    end
+
+    test "answers the poll closed as getDatePoll answers it" do
+      assert response_schema_ref(@operation_id, 200) ==
+               response_schema_ref("getDatePoll", 200)
+    end
+
+    # A poll closed already is answered as it is, so it is no conflict.
+    test "names in a 409 of its own why no poll is closed" do
+      expected_reasons = ["not_published", "no_poll"]
+
+      assert {response_schema_ref(@operation_id, 409), error_reasons(@operation_id, 409)} ==
+               {"#/components/schemas/CloseDatePollConflict", expected_reasons}
+    end
+
+    test "answers a Person who may not see the event, and one who does not organize it, as setDate does" do
+      statuses = [403, 404]
+
+      assert Map.take(response_schema_refs(@operation_id), statuses) ==
+               Map.take(response_schema_refs("setDate"), statuses)
+    end
+  end
+
   # The reference of the schema the spec gives the JSON body of `status` in
   # the operation.
   defp response_schema_ref(operation_id, status) do
