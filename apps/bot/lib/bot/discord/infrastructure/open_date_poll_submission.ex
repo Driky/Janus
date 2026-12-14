@@ -7,7 +7,7 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmission do
   so the submission is acknowledged with a deferred update (type 6) of
   the message it was opened from. Once the interaction handling resolved
   the acting Person, it asks the server to open the date poll for that
-  Person (the port's `open_date_poll`, `POST /api/events/{id}/date-poll`,
+  Person (the port's `open_date_poll`, `POST /api/events/{id}/date-polls`,
   `openDatePoll`), which answers the poll, then reads the event again for
   that Person (`get_event`), picking a date, its tentative date cleared
   and its poll with it, and redraws the message from it as the setup card
