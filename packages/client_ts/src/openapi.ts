@@ -1083,7 +1083,7 @@ export interface components {
        */
       chosen_option_id: string | null;
       /**
-       * @description Why the poll closed, whichever came first, or null while it is open. deadline: its deadline passed. organizer: an organizer closed it early, without picking. pick: an organizer picked the date while it was open. set_date: an organizer set the event's date directly while it was open. cancel: the event was cancelled while it was open.
+       * @description Why the poll closed, whichever came first, or null while it is open. deadline: its deadline passed, auto-accept choosing a date then or not (chosen_option_id). organizer: an organizer closed it early, without picking. pick: an organizer picked the date while it was open. set_date: an organizer set the event's date directly while it was open. cancel: the event was cancelled while it was open.
        * @enum {string|null}
        */
       closed_reason: "deadline" | "organizer" | "pick" | "set_date" | "cancel" | null;
@@ -2795,7 +2795,7 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description not_published: the event is a draft. no_longer_open: the event took place, is settling up, done or cancelled. no_poll: the event is gauging interest, no date poll ever opened on it. poll_closed: the event's current poll is closed, the event still picking a date or scheduled since. not_on_roster: the acting Person is not on the event's roster (no participation, Declined or Withdrawn): only a participant Interested or Going votes, so they declare interest first (declareInterest).
+         * @description not_published: the event is a draft. no_longer_open: the event took place, is settling up, done or cancelled. no_poll: no date poll was ever opened on the event, such as one gauging interest. poll_closed: the event's current poll is closed, the event still picking a date or scheduled since. not_on_roster: the acting Person is not on the event's roster (no participation, Declined or Withdrawn): only a participant Interested or Going votes, so they declare interest first (declareInterest).
          * @enum {string}
          */
         reason: "not_published" | "no_longer_open" | "no_poll" | "poll_closed" | "not_on_roster";
@@ -4344,7 +4344,7 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
-      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation */
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
       501: {
         headers: {
           [name: string]: unknown;
@@ -4419,7 +4419,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The vote is not taken, and nothing is recorded, for the first of these that holds: the event is a draft (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it is gauging interest, no poll ever opened (reason no_poll); its current poll is closed (reason poll_closed); the acting Person is not on its roster (reason not_on_roster) */
+      /** @description The vote is not taken, and nothing is recorded, for the first of these that holds: the event is a draft (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); no date poll was ever opened on it, such as one gauging interest (reason no_poll); its current poll is closed (reason poll_closed); the acting Person is not on its roster (reason not_on_roster) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -4446,7 +4446,7 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
-      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation */
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
       501: {
         headers: {
           [name: string]: unknown;
@@ -4557,7 +4557,7 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
-      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation */
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
       501: {
         headers: {
           [name: string]: unknown;
@@ -4668,7 +4668,7 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
-      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation */
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
       501: {
         headers: {
           [name: string]: unknown;
@@ -4779,7 +4779,7 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
-      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation */
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
       501: {
         headers: {
           [name: string]: unknown;

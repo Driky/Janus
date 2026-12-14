@@ -30,7 +30,7 @@ defmodule ServerWeb.Schemas.DatePoll do
           nullable: true,
           enum: ["deadline", "organizer", "pick", "set_date", "cancel", nil],
           description:
-            "Why the poll closed, whichever came first, or null while it is open. deadline: its deadline passed. organizer: an organizer closed it early, without picking. pick: an organizer picked the date while it was open. set_date: an organizer set the event's date directly while it was open. cancel: the event was cancelled while it was open."
+            "Why the poll closed, whichever came first, or null while it is open. deadline: its deadline passed, auto-accept choosing a date then or not (chosen_option_id). organizer: an organizer closed it early, without picking. pick: an organizer picked the date while it was open. set_date: an organizer set the event's date directly while it was open. cancel: the event was cancelled while it was open."
         },
         opened_at: %Schema{
           type: :string,

@@ -2,7 +2,7 @@ defmodule ServerWeb.DatePollController do
   @moduledoc """
   The date poll's operations, in the contract before they are built: each
   action answers 501 until the story that builds it replaces it, so both
-  clients are generated from the operation's final shape meanwhile. The
+  clients are generated from the operation's shape meanwhile. The
   cast runs already, so a request the spec refuses gets its 422.
   """
 
@@ -35,7 +35,7 @@ defmodule ServerWeb.DatePollController do
 
   # Every operation's 501, until its story builds it and removes this
   # response from its operation.
-  @not_built {"The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation",
+  @not_built {"The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing",
               "application/json", ErrorResponse}
 
   operation :show,
@@ -118,7 +118,7 @@ defmodule ServerWeb.DatePollController do
         {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
       conflict:
-        {"The vote is not taken, and nothing is recorded, for the first of these that holds: the event is a draft (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it is gauging interest, no poll ever opened (reason no_poll); its current poll is closed (reason poll_closed); the acting Person is not on its roster (reason not_on_roster)",
+        {"The vote is not taken, and nothing is recorded, for the first of these that holds: the event is a draft (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); no date poll was ever opened on it, such as one gauging interest (reason no_poll); its current poll is closed (reason poll_closed); the acting Person is not on its roster (reason not_on_roster)",
          "application/json", VoteOnDatePollConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the ballot is not one answer for every date option of the current poll, each exactly once: a date option that is not the poll's, or one answered twice (/answers/{index}/option_id), or a date option of the poll left out (/answers). The ballot is checked against the poll last, once every conflict is ruled out. Nothing is recorded",
