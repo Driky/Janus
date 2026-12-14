@@ -4,8 +4,10 @@ defmodule Server.EventPlanning.LateDatePollRepository do
   request of a race commits just after this one read: a process's first
   opening first runs the competing write the test gave
   `compete_before_open/1`, as if the other request committed between the
-  use case's read of the event and its poll and its opening. Later
-  openings, and a process that gave none, open at once.
+  use case's read of the event and its poll and its opening, and a
+  process's first vote first runs the one it gave `compete_before_cast/1`
+  the same way. Later openings and votes, and a process that gave none,
+  write at once.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -36,6 +38,23 @@ defmodule Server.EventPlanning.LateDatePollRepository do
     end
 
     EctoDatePollRepository.open(event, poll, events)
+  end
+
+  @doc "Commits `write` before this process's next vote, once."
+  @spec compete_before_cast((-> term())) :: :ok
+  def compete_before_cast(write) do
+    Process.put(:competing_cast_write, write)
+    :ok
+  end
+
+  @impl true
+  def cast(poll, ballot, previous, events) do
+    case Process.delete(:competing_cast_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoDatePollRepository.cast(poll, ballot, previous, events)
   end
 
   @impl true

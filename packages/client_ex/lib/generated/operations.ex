@@ -1294,8 +1294,7 @@ defmodule Janus.Client.Operations do
         {406, {Janus.Client.ErrorResponse, :t}},
         {409, {Janus.Client.VoteOnDatePollConflict, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
-        {422, {Janus.Client.ValidationErrorResponse, :t}},
-        {501, {Janus.Client.ErrorResponse, :t}}
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
     })

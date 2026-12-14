@@ -1,19 +1,19 @@
 defmodule ServerWeb.DatePollBody do
   @moduledoc """
   The `DatePoll` of the API spec, a contract of its own, mapped field by
-  field from the domain's date poll, for every operation that answers
-  one.
-
-  So far a poll is only opened and read: nobody votes yet, so every date
-  option's tally is 0, nothing leads, and the poll holds no ballot, the
-  reader's included.
+  field from a date poll as one reader reads it
+  (`Server.EventPlanning.Application.DatePollView`), for every operation
+  that answers one: each date option with its tally, what leads, every
+  ballot with whether the tally counts it, and the reader's own.
   """
 
+  alias Server.EventPlanning.Application.DatePollView
+  alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.DatePoll
 
-  @doc "The `DatePoll` body of `poll`."
-  @spec date_poll(DatePoll.t()) :: map()
-  def date_poll(%DatePoll{} = poll) do
+  @doc "The `DatePoll` body of `view`."
+  @spec date_poll(DatePollView.t()) :: map()
+  def date_poll(%DatePollView{poll: %DatePoll{} = poll} = view) do
     %{
       id: poll.id.value,
       status: Atom.to_string(poll.status),
@@ -24,19 +24,36 @@ defmodule ServerWeb.DatePollBody do
       time_zone: poll.time_zone.name,
       bump_every_day: poll.bump_every_day,
       chosen_option_id: poll.chosen_option_id && poll.chosen_option_id.value,
-      options: Enum.map(poll.options, &option/1),
-      leader: %{kind: "none"},
-      ballots: [],
-      own_ballot: nil
+      options: Enum.zip_with(poll.options, view.tally.options, &option/2),
+      leader: leader(view.tally.leader),
+      ballots: Enum.map(poll.ballots, &ballot(view, &1)),
+      own_ballot: view.own_ballot && ballot(view, view.own_ballot)
     }
   end
 
-  defp option(option) do
+  defp option(option, %{option_id: option_id} = count) when option_id == option.id do
     %{
       id: option.id.value,
       starts_at: DateTime.to_iso8601(option.starts_at),
-      yes_count: 0,
-      if_needed_count: 0
+      yes_count: count.yes,
+      if_needed_count: count.if_needed
+    }
+  end
+
+  defp leader(:none), do: %{kind: "none"}
+  defp leader({:clear_leader, option_id}), do: %{kind: "clear_leader", option_id: option_id.value}
+
+  defp leader({:tie, option_ids}),
+    do: %{kind: "tie", option_ids: Enum.map(option_ids, & &1.value)}
+
+  defp ballot(view, %Ballot{} = ballot) do
+    %{
+      person_id: ballot.person_id.value,
+      counted: DatePollView.counted?(view, ballot),
+      answers:
+        for {option_id, answer} <- ballot.answers do
+          %{option_id: option_id.value, answer: Atom.to_string(answer)}
+        end
     }
   end
 

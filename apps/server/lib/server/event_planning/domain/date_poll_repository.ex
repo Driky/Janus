@@ -5,6 +5,9 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   through it.
   """
 
+  alias Server.EventPlanning.Domain.AvailabilityChanged
+  alias Server.EventPlanning.Domain.AvailabilitySubmitted
+  alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.DateOptionId
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.DatePollId
@@ -33,7 +36,27 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
 
   @doc """
   The current poll of the event with the ID: the one opened last, open or
-  closed, whatever the event's status since.
+  closed, whatever the event's status since, with its ballots in the
+  order their Persons first voted, those who voted at the same instant by
+  PersonId.
   """
   @callback current(EventId.t()) :: {:ok, DatePoll.t()} | {:error, :not_found}
+
+  @doc """
+  Stores `ballot` in `poll`, replacing whole the one its Person cast
+  before, and the domain events the vote recorded, all or nothing,
+  provided what the vote was decided on still holds when it is stored:
+  the event picks a date, `poll` is open, the Person is on the event's
+  roster, and the ballot stored is `previous`, nil for none. Refused
+  (`:stale`) when it does not, which happens when a close, a set date, a
+  cancel, a change of the Person's participation or another vote of
+  theirs committed since the caller read them: nothing is stored then,
+  and the caller decides the vote again from what is stored.
+  """
+  @callback cast(
+              DatePoll.t(),
+              Ballot.t(),
+              previous :: Ballot.t() | nil,
+              [AvailabilitySubmitted.t() | AvailabilityChanged.t(), ...]
+            ) :: :ok | {:error, :stale}
 end
