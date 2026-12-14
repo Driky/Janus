@@ -5,6 +5,7 @@ defmodule ServerWeb.Schemas.DatePollBallot do
 
   alias OpenApiSpex.Schema
   alias ServerWeb.Schemas.DatePollBallotAnswer
+  alias ServerWeb.Schemas.DatePollValues
 
   OpenApiSpex.schema(
     %{
@@ -26,8 +27,8 @@ defmodule ServerWeb.Schemas.DatePollBallot do
         answers: %Schema{
           type: :array,
           items: DatePollBallotAnswer,
-          minItems: 2,
-          maxItems: 25,
+          minItems: DatePollValues.min_options(),
+          maxItems: DatePollValues.max_options(),
           description:
             "The Person's answer to every date option of the poll, each exactly once, in the order of the poll's options."
         }

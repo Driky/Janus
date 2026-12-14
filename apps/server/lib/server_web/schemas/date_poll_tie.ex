@@ -4,6 +4,7 @@ defmodule ServerWeb.Schemas.DatePollTie do
   require OpenApiSpex
 
   alias OpenApiSpex.Schema
+  alias ServerWeb.Schemas.DatePollValues
 
   # A struct, so that casting a leader shows which variant it resolved to.
   OpenApiSpex.schema(
@@ -21,8 +22,8 @@ defmodule ServerWeb.Schemas.DatePollTie do
         option_ids: %Schema{
           type: :array,
           items: %Schema{type: :string, format: :uuid},
-          minItems: 2,
-          maxItems: 25,
+          minItems: DatePollValues.min_options(),
+          maxItems: DatePollValues.max_options(),
           description: "The date options tied, in the order of the poll's options."
         }
       },

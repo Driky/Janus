@@ -4,6 +4,7 @@ defmodule ServerWeb.Schemas.DraftEventSchedule do
   require OpenApiSpex
 
   alias OpenApiSpex.Schema
+  alias ServerWeb.Schemas.WallClock
 
   OpenApiSpex.schema(
     %{
@@ -14,7 +15,7 @@ defmodule ServerWeb.Schemas.DraftEventSchedule do
       properties: %{
         starts_at_local: %Schema{
           type: :string,
-          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$",
+          pattern: WallClock.pattern(),
           description:
             "The start on the wall clock of time_zone, to the minute, with no offset: YYYY-MM-DDTHH:MM, such as 2027-03-14T19:30. A day the calendar does not have, a time the zone's clocks skip, or a start before the current instant is refused with a 422 naming /schedule/starts_at_local."
         },

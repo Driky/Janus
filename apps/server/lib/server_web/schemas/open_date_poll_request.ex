@@ -4,8 +4,8 @@ defmodule ServerWeb.Schemas.OpenDatePollRequest do
   require OpenApiSpex
 
   alias OpenApiSpex.Schema
-
-  @wall_clock_pattern "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"
+  alias ServerWeb.Schemas.DatePollValues
+  alias ServerWeb.Schemas.WallClock
 
   OpenApiSpex.schema(
     %{
@@ -22,8 +22,8 @@ defmodule ServerWeb.Schemas.OpenDatePollRequest do
         },
         options: %Schema{
           type: :array,
-          minItems: 2,
-          maxItems: 25,
+          minItems: DatePollValues.min_options(),
+          maxItems: DatePollValues.max_options(),
           description:
             "The poll's date options, 2 to 25 candidate starts, all distinct and after the current instant; several may fall on the same day. Fewer than 2 or more than 25 is refused with a 422 naming /options; a start that repeats an earlier one, one before the current instant, a day the calendar does not have or a time the zone's clocks skip, with a 422 naming its /options/{index}/starts_at_local.",
           items: %Schema{
@@ -32,7 +32,7 @@ defmodule ServerWeb.Schemas.OpenDatePollRequest do
             properties: %{
               starts_at_local: %Schema{
                 type: :string,
-                pattern: @wall_clock_pattern,
+                pattern: WallClock.pattern(),
                 description:
                   "The start on the wall clock of time_zone, to the minute, with no offset: YYYY-MM-DDTHH:MM, such as 2027-03-14T19:30. The server converts it to a UTC instant with the zone's rules, once, as a draft's start is: a start the zone's clocks read twice takes the earlier instant."
               }
@@ -57,7 +57,7 @@ defmodule ServerWeb.Schemas.OpenDatePollRequest do
         },
         deadline_at_local: %Schema{
           type: :string,
-          pattern: @wall_clock_pattern,
+          pattern: WallClock.pattern(),
           description:
             "The poll deadline, when the poll closes by itself, on the wall clock of time_zone, as a date option's start is stated: YYYY-MM-DDTHH:MM. After the current instant and before the earliest date option, so every date option is still ahead when the poll closes; otherwise refused with a 422 naming /deadline_at_local, as a day the calendar does not have or a time the zone's clocks skip is."
         },

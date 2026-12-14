@@ -5,6 +5,7 @@ defmodule ServerWeb.Schemas.VoteOnDatePollRequest do
 
   alias OpenApiSpex.Schema
   alias ServerWeb.Schemas.DatePollBallotAnswer
+  alias ServerWeb.Schemas.DatePollValues
 
   OpenApiSpex.schema(
     %{
@@ -22,8 +23,8 @@ defmodule ServerWeb.Schemas.VoteOnDatePollRequest do
         answers: %Schema{
           type: :array,
           items: DatePollBallotAnswer,
-          minItems: 2,
-          maxItems: 25,
+          minItems: DatePollValues.min_options(),
+          maxItems: DatePollValues.max_options(),
           description:
             "One answer, yes, if_needed or no, for every date option of the poll, each exactly once, in any order. Discord's dropdown gives yes for a date option selected and no for the others, none selected being no to every one, which counts as having voted. A date option that is not one of the current poll's, or one answered twice, is refused with a 422 naming its /answers/{index}/option_id; a ballot that leaves out a date option of the poll, with a 422 naming /answers."
         }

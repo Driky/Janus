@@ -4,7 +4,7 @@ defmodule ServerWeb.Schemas.DatePoll do
   require OpenApiSpex
 
   alias OpenApiSpex.Schema
-  alias ServerWeb.Schemas.{DatePollBallot, DatePollLeader, DatePollOption}
+  alias ServerWeb.Schemas.{DatePollBallot, DatePollLeader, DatePollOption, DatePollValues}
 
   OpenApiSpex.schema(
     %{
@@ -28,7 +28,7 @@ defmodule ServerWeb.Schemas.DatePoll do
         closed_reason: %Schema{
           type: :string,
           nullable: true,
-          enum: ["deadline", "organizer", "pick", "set_date", "cancel", nil],
+          enum: DatePollValues.closed_reasons() ++ [nil],
           description:
             "Why the poll closed, whichever came first, or null while it is open. deadline: its deadline passed, auto-accept choosing a date then or not (chosen_option_id). organizer: an organizer closed it early, without picking. pick: an organizer picked the date while it was open. set_date: an organizer set the event's date directly while it was open. cancel: the event was cancelled while it was open."
         },
@@ -69,8 +69,8 @@ defmodule ServerWeb.Schemas.DatePoll do
         options: %Schema{
           type: :array,
           items: DatePollOption,
-          minItems: 2,
-          maxItems: 25,
+          minItems: DatePollValues.min_options(),
+          maxItems: DatePollValues.max_options(),
           description: "The poll's date options, earliest start first, each with its tally."
         },
         leader: DatePollLeader,
