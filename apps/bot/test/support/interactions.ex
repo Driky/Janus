@@ -17,12 +17,12 @@ defmodule Bot.Test.Interactions do
   alias Bot.Discord.Infrastructure.EventListMessage
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
-  alias Nostrum.Struct.Component
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.Member
   alias Nostrum.Struct.Guild.Role
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.Message
+  alias Nostrum.Struct.Message.Component
   alias Nostrum.Struct.User
 
   # Discord's interaction types for a slash command and for a click on a
@@ -39,6 +39,8 @@ defmodule Bot.Test.Interactions do
   @subcommand_group 2
   @action_row 1
   @text_input 4
+  @label 18
+  @checkbox_group 22
 
   @guild_id 1_100_000_000_000_000_001
   @user_id 80_351_110_224_678_912
@@ -138,6 +140,38 @@ defmodule Bot.Test.Interactions do
     }
 
     page |> EventList.card(:paged) |> EventListMessage.edit()
+  end
+
+  @doc """
+  A submission of a form of Labels whose custom ID is `custom_id`: a
+  modal submit interaction (type 5) by the member Ada, with what she
+  typed in each of its text inputs, `typed` by their custom IDs, and the
+  values of the boxes she checked in each of its checkbox groups,
+  `picked` by theirs, each component in a Label of its own (component
+  type 18), as Discord hands them back and Nostrum decodes them.
+  """
+  def label_modal_submit_interaction(custom_id, typed, picked) do
+    text_inputs =
+      for {field_id, value} <- typed,
+          do: %{"type" => @text_input, "custom_id" => field_id, "value" => value}
+
+    checkbox_groups =
+      for {field_id, values} <- picked,
+          do: %{"type" => @checkbox_group, "custom_id" => field_id, "values" => values}
+
+    labels =
+      for component <- text_inputs ++ checkbox_groups,
+          do: %{"type" => @label, "component" => component}
+
+    # Decoded by Nostrum from what Discord sends, so the components are
+    # the structs a consumer gets, whatever Nostrum makes of a Label.
+    data =
+      ApplicationCommandInteractionData.to_struct(%{
+        "custom_id" => custom_id,
+        "components" => labels
+      })
+
+    %{modal_submit_interaction(custom_id) | data: data}
   end
 
   @doc """

@@ -14,6 +14,7 @@ defmodule Bot.Discord.Domain.EventCard do
   status since, a cancelled one included.
   """
 
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
@@ -181,6 +182,83 @@ defmodule Bot.Discord.Domain.EventCard do
         EventTime.duration(schedule.duration_minutes)
       )
     ]
+  end
+
+  @doc """
+  The fields a card shows of `event`'s date: its schedule's
+  (`schedule_fields/1`), or, while it picks a date and so has none, its
+  current date poll's (`poll_fields/1`). An event with neither has none,
+  and each card says so its own way.
+  """
+  @spec date_fields(Event.t()) :: [field()]
+  def date_fields(%Event{schedule: %EventSchedule{} = schedule}), do: schedule_fields(schedule)
+  def date_fields(%Event{date_poll: %DatePoll{} = poll}), do: poll_fields(poll)
+  def date_fields(%Event{}), do: []
+
+  @doc """
+  The fields of the date poll `poll`, shown where a card shows a date:
+  its date options, a line each, earliest first, on the wall clock of the
+  poll's zone and then in each viewer's (Discord timestamp markup); its
+  deadline, `Vote by`, in the poll's zone and the viewer's, while it is
+  open, or, once it is closed, that it is and that the organizers pick
+  the date; and the duration its date options share.
+
+  A poll holds up to 25 date options, whose lines can pass the 1024
+  characters of a field: they then go on in further fields, a line never
+  cut, since markup cut in the middle shows broken.
+  """
+  @spec poll_fields(DatePoll.t()) :: [field()]
+  def poll_fields(%DatePoll{} = poll) do
+    {zone_label, [deadline | starts]} =
+      EventTime.local_moments(
+        [poll.deadline_at | Enum.map(poll.options, & &1.starts_at)],
+        poll.time_zone
+      )
+
+    lines =
+      starts
+      |> Enum.zip(poll.options)
+      |> Enum.map(fn {start, option} ->
+        start <> " · " <> EventTime.moment_for_viewer(option.starts_at)
+      end)
+
+    option_fields(lines, "Date options (#{zone_label}, then your time zone)") ++
+      [
+        poll_state_field(poll, deadline, zone_label),
+        field("Duration", EventTime.duration(poll.duration_minutes))
+      ]
+  end
+
+  defp poll_state_field(%DatePoll{status: "open"} = poll, deadline, zone_label) do
+    field(
+      "Vote by",
+      deadline <>
+        ", " <>
+        zone_label <> "\nIn your time zone: " <> EventTime.instant_for_viewer(poll.deadline_at)
+    )
+  end
+
+  defp poll_state_field(%DatePoll{}, _deadline, _zone_label),
+    do: field("Date poll", "Closed: the organizers pick the date.")
+
+  # The lines as fields, each holding the lines that fit whole in it: the
+  # first named `name`, those after it saying they go on.
+  defp option_fields(lines, name) do
+    lines
+    |> Enum.chunk_while(
+      [],
+      fn line, held ->
+        if fits_in_field?(Enum.join([line | held], "\n")),
+          do: {:cont, [line | held]},
+          else: {:cont, Enum.reverse(held), [line]}
+      end,
+      fn held -> {:cont, Enum.reverse(held), []} end
+    )
+    |> Enum.with_index()
+    |> Enum.map(fn
+      {held, 0} -> field(name, Enum.join(held, "\n"))
+      {held, _index} -> field("More date options", Enum.join(held, "\n"))
+    end)
   end
 
   @doc """

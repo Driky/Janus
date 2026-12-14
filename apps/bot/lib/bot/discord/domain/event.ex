@@ -16,9 +16,12 @@ defmodule Bot.Discord.Domain.Event do
   the one people confirm Going for, nil while it is not scheduled or was
   scheduled before the server kept it. A confirm request asks only for
   that domain event, and the Going and Can't make it the bot draws for it
-  carry it.
+  carry it. While it picks a date it has no schedule and carries its
+  current date poll, `date_poll`, which its cards show where they show a
+  date; in every other status it carries none.
   """
 
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
@@ -34,7 +37,8 @@ defmodule Bot.Discord.Domain.Event do
                 going_count: 0,
                 declined_count: 0,
                 frozen: false,
-                schedule_event_version: nil
+                schedule_event_version: nil,
+                date_poll: nil
               ]
 
   @typedoc """
@@ -58,7 +62,8 @@ defmodule Bot.Discord.Domain.Event do
           going_count: non_neg_integer(),
           declined_count: non_neg_integer(),
           frozen: boolean(),
-          schedule_event_version: pos_integer() | nil
+          schedule_event_version: pos_integer() | nil,
+          date_poll: DatePoll.t() | nil
         }
 
   # The statuses whose post ends closed and locked, only moderators writing

@@ -4,6 +4,7 @@ defmodule Bot.Discord.Application.Server do
   layer implements it over HTTP, through the generated client.
   """
 
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.Event
@@ -106,8 +107,10 @@ defmodule Bot.Discord.Application.Server do
   @doc """
   Reads the event `event_id` as the Person `person_id` may see it, or as a
   reader acting for no Person (nil), as the domain event handlers do, who
-  sees published events only. Returns the event, or a coarse reason, the
-  implementation having logged the whole cause.
+  sees published events only. An event picking a date comes with its
+  current date poll (`Bot.Discord.Domain.Event`'s `date_poll`), which its
+  cards show in the date's place. Returns the event, or a coarse reason,
+  the implementation having logged the whole cause.
   """
   @callback get_event(event_id :: String.t(), person_id :: String.t() | nil) ::
               {:ok, Event.t()} | {:error, read_failure()}
@@ -116,7 +119,8 @@ defmodule Bot.Discord.Application.Server do
   Reads the event `event_id` as `c:get_event/2` does for a reader acting
   for no Person, waiting briefly, as an acknowledgement does that must
   reach Discord within its 3 seconds, such as the Set date button's form,
-  prefilled with the event's tentative date. It has no side effect.
+  prefilled with the event's tentative date. It reads no date poll, so
+  an event picking a date comes without its own. It has no side effect.
   """
   @callback get_event_briefly(event_id :: String.t()) ::
               {:ok, Event.t()} | {:error, read_failure()}
@@ -376,6 +380,57 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback set_place(event_id :: String.t(), set_place_request()) ::
               {:ok, Event.t()} | {:error, set_place_failure()}
+
+  @typedoc """
+  Who opens the date poll, and the poll as the Open date poll form reads
+  it (`t:Bot.Discord.Domain.DatePoll.stated/0`). Only the event's
+  organizers open one, whatever their role in its Discord server, so the
+  Discord server the member acts in does not go with it.
+  """
+  @type open_date_poll_request :: %{person_id: String.t(), poll: DatePoll.stated()}
+
+  @typedoc """
+  Why the server opened no date poll: no event the Person may see
+  (`:not_found`); the Person does not organize the event
+  (`:not_an_organizer`); the event is a draft (`:not_published`), its
+  current poll is still open (`:poll_already_open`), its date is fixed
+  already (`:already_scheduled`), it took place, is settling up or done
+  (`:already_took_place`), or it is cancelled (`:already_cancelled`); the
+  time zone is one the server does not know (`:unknown_time_zone`); the
+  server refused the duration (`:refused_duration`), how many date
+  options there are, with its words (`{:refused_options, why}`), one
+  date option, by its place in the list from 0, with its words
+  (`{:refused_option, index, why}`: in the past, repeating an earlier
+  one, or skipped by the zone's clocks), or the deadline, with its words
+  (`{:refused_deadline, why}`); the server could not be reached, timed
+  out, failed, gave up waiting for the request or limited the bot's rate
+  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  """
+  @type open_date_poll_failure ::
+          :not_found
+          | :not_an_organizer
+          | :not_published
+          | :poll_already_open
+          | :already_scheduled
+          | :already_took_place
+          | :already_cancelled
+          | :unknown_time_zone
+          | :refused_duration
+          | {:refused_options, String.t()}
+          | {:refused_option, non_neg_integer(), String.t()}
+          | {:refused_deadline, String.t()}
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Opens a date poll on the event `event_id`: the event is picking a
+  date, its tentative date cleared. Returns the poll as the server
+  stored it, or a coarse reason, the implementation having logged the
+  whole cause. It is not tried again: an opening that reached the server
+  is refused as open already the second time.
+  """
+  @callback open_date_poll(event_id :: String.t(), open_date_poll_request()) ::
+              {:ok, DatePoll.t()} | {:error, open_date_poll_failure()}
 
   @typedoc """
   Who sets the date, and the date: the acting Person, and the schedule as

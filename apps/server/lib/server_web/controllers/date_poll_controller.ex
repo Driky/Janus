@@ -1,15 +1,18 @@
 defmodule ServerWeb.DatePollController do
   @moduledoc """
-  The date poll's operations, in the contract before they are built: each
-  action answers 501 until the story that builds it replaces it, so both
-  clients are generated from the operation's shape meanwhile. The
-  cast runs already, so a request the spec refuses gets its 422.
+  The date poll's operations. A poll is opened and read; voting on it,
+  closing it and picking its date are in the contract before they are
+  built: each of those actions answers 501 until the story that builds it
+  replaces it, so both clients are generated from the operation's shape
+  meanwhile. The cast runs already, so a request the spec refuses gets
+  its 422.
   """
 
   use ServerWeb, :controller
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
+  alias ServerWeb.DatePollBody
   alias ServerWeb.EventResponses
   alias ServerWeb.Schemas.CloseDatePollConflict
   alias ServerWeb.Schemas.CloseDatePollRequest
@@ -34,7 +37,7 @@ defmodule ServerWeb.DatePollController do
     schema: %Schema{type: :string, format: :uuid}
   ]
 
-  # Every operation's 501, until its story builds it and removes this
+  # The 501 of an operation not built, until its story builds it and removes this
   # response from its operation.
   @not_built {"The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing",
               "application/json", ErrorResponse}
@@ -64,11 +67,42 @@ defmodule ServerWeb.DatePollController do
          "application/json", DatePollNotFound},
       unprocessable_entity:
         {"The event ID or the acting Person ID is not a UUID, or the acting Person does not exist (/acting_person_id)",
-         "application/json", ValidationErrorResponse},
-      not_implemented: @not_built
+         "application/json", ValidationErrorResponse}
     ]
 
-  def show(conn, _params), do: not_built(conn)
+  def show(conn, _params) do
+    params = conn.private.open_api_spex.params
+    acting_person_id = Map.get(params, :acting_person_id)
+    input = %{event_id: params.event_id, acting_person_id: acting_person_id}
+
+    with :ok <- acting_reader_exists(acting_person_id),
+         {:ok, poll} <- Server.EventPlanning.get_date_poll(input) do
+      json(conn, DatePollBody.date_poll(poll))
+    else
+      {:error, {:invalid, [:acting_person_id], message}} ->
+        ServerWeb.RenderValidationErrors.call(conn, [
+          %{pointer: "/acting_person_id", message: message}
+        ])
+
+      {:error, reason} ->
+        conn
+        |> put_status(:not_found)
+        |> json(%{errors: %{detail: no_poll_detail(reason), reason: Atom.to_string(reason)}})
+    end
+  end
+
+  defp no_poll_detail(:event_not_found), do: "Not Found"
+  defp no_poll_detail(:no_poll), do: "No date poll was ever opened on the event."
+
+  # A reader acting for no Person names none.
+  defp acting_reader_exists(nil), do: :ok
+  defp acting_reader_exists(acting_person_id), do: acting_person_exists(acting_person_id)
+
+  defp acting_person_exists(acting_person_id) do
+    if Server.Identity.person_exists?(acting_person_id),
+      do: :ok,
+      else: {:error, {:invalid, [:acting_person_id], "no Person has this ID"}}
+  end
 
   operation :open,
     operation_id: "openDatePoll",
@@ -90,11 +124,72 @@ defmodule ServerWeb.DatePollController do
          "application/json", OpenDatePollConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the poll breaks a rule: fewer than 2 or more than 25 date options (/options); a date option that repeats an earlier one, is before the current instant, falls on a day the calendar does not have or at a time the zone's clocks skip (/options/{index}/starts_at_local); a time zone the server does not know (/time_zone); a deadline before the current instant, not before the earliest date option, on a day the calendar does not have or at a time the zone's clocks skip (/deadline_at_local). Nothing is recorded",
-         "application/json", ValidationErrorResponse},
-      not_implemented: @not_built
+         "application/json", ValidationErrorResponse}
     ]
 
-  def open(conn, _params), do: not_built(conn)
+  def open(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      poll: Map.delete(request, :acting_person_id)
+    }
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, poll} <- Server.EventPlanning.open_date_poll(input) do
+      conn
+      |> put_status(:created)
+      |> json(DatePollBody.date_poll(poll))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} ->
+        not_opened(conn, reason)
+    end
+  end
+
+  defp not_opened(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp not_opened(conn, :not_an_organizer) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{errors: %{detail: "Only the event's organizers may open a date poll."}})
+  end
+
+  defp not_opened(conn, reason)
+       when reason in [
+              :not_published,
+              :poll_already_open,
+              :already_scheduled,
+              :already_took_place,
+              :already_cancelled
+            ] do
+    conn
+    |> put_status(:conflict)
+    |> json(%{errors: %{detail: open_conflict_detail(reason), reason: Atom.to_string(reason)}})
+  end
+
+  defp open_conflict_detail(:not_published),
+    do: "The event is a draft: a date poll is opened once it is published."
+
+  defp open_conflict_detail(:poll_already_open),
+    do: "The event's date poll is still open: close it before opening another."
+
+  defp open_conflict_detail(:already_scheduled),
+    do: "The event is scheduled already: its date is fixed."
+
+  defp open_conflict_detail(:already_took_place),
+    do: "The event already took place: no date poll can be opened on it."
+
+  defp open_conflict_detail(:already_cancelled),
+    do: "The event is cancelled: no date poll can be opened on it."
 
   operation :vote,
     operation_id: "voteOnDatePoll",

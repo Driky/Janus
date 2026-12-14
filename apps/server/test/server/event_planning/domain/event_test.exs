@@ -3,6 +3,11 @@ defmodule Server.EventPlanning.Domain.EventTest do
   use ExUnitProperties
 
   alias Server.EventPlanning.Domain.ChannelId
+  alias Server.EventPlanning.Domain.DateOption
+  alias Server.EventPlanning.Domain.DateOptionId
+  alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.DatePollId
+  alias Server.EventPlanning.Domain.DatePollOpened
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
@@ -541,6 +546,77 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
       assert Event.set_date(not_taking_a_date, @schedule, @drafter) ==
                {:error, unquote(reason)}
+    end
+  end
+
+  # Opening a poll makes the event pick a date and clears its tentative
+  # date: while it picks a date it has no schedule, the poll's options
+  # being its candidate starts.
+  test "opens a date poll on an event gauging interest for one of its organizers, which picks a date with no schedule, recording DatePollOpened" do
+    {event, _event_drafted} = draft(:call_for_interest)
+    gauging_interest = %{event | status: :gauging_interest}
+    poll = date_poll()
+
+    expected_recorded = [
+      %DatePollOpened{event_id: @event_id, date_poll_id: poll.id, person_id: @drafter}
+    ]
+
+    {:ok, picking, recorded} = Event.open_date_poll(gauging_interest, poll, @drafter, nil)
+
+    assert {picking.status, picking.schedule, Event.tentative_date?(picking), recorded} ==
+             {:picking_a_date, nil, false, expected_recorded}
+  end
+
+  # Being Discord server admin of its Discord server makes nobody an
+  # organizer: only the event's organizers open a poll.
+  test "refuses to open a date poll for a Person who does not organize the event" do
+    other_person = PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+    {event, _event_drafted} = draft(:call_for_interest)
+    gauging_interest = %{event | status: :gauging_interest}
+
+    assert Event.open_date_poll(gauging_interest, date_poll(), other_person, nil) ==
+             {:error, :not_an_organizer}
+  end
+
+  # A poll is opened on a published event whose date is not fixed yet: a
+  # draft takes none until it is published, a scheduled event has its
+  # date, and one past Took place or off needs none.
+  for {status, reason} <- [
+        draft: :not_published,
+        scheduled: :already_scheduled,
+        took_place: :already_took_place,
+        settling_up: :already_took_place,
+        done: :already_took_place,
+        cancelled: :already_cancelled
+      ] do
+    test "refuses to open a date poll on an event that is #{status} as #{reason}, recording nothing" do
+      {event, _event_drafted} = draft(:call_for_interest)
+      not_taking_a_poll = %{event | status: unquote(status)}
+
+      assert Event.open_date_poll(not_taking_a_poll, date_poll(), @drafter, nil) ==
+               {:error, unquote(reason)}
+    end
+  end
+
+  # An event has one open poll at most: its organizers close the current
+  # one before they open another, which then replaces it.
+  for {label, current_status, outcome} <- [
+        {"is still open", :open, {:error, :poll_already_open}},
+        {"is closed", :closed, :opened}
+      ] do
+    test "an event picking a date whose current poll #{label} answers another poll #{inspect(outcome)}" do
+      {event, _event_drafted} = draft(:call_for_interest)
+      picking_a_date = %{event | status: :picking_a_date, schedule: nil}
+      current = %{date_poll() | status: unquote(current_status)}
+      another = %{date_poll() | id: DatePollId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a09")}
+
+      result =
+        case Event.open_date_poll(picking_a_date, another, @drafter, current) do
+          {:ok, %Event{status: :picking_a_date}, [%DatePollOpened{}]} -> :opened
+          refused -> refused
+        end
+
+      assert result == unquote(Macro.escape(outcome))
     end
   end
 
@@ -1135,4 +1211,32 @@ defmodule Server.EventPlanning.Domain.EventTest do
         @schedule,
         nil
       )
+
+  # A poll of two evenings, opened on the event.
+  defp date_poll do
+    {:ok, poll} =
+      DatePoll.open(
+        %{
+          id: DatePollId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a01"),
+          event_id: @event_id,
+          options: [
+            %DateOption{
+              id: DateOptionId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a02"),
+              starts_at: ~U[2027-06-12 16:00:00Z]
+            },
+            %DateOption{
+              id: DateOptionId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a03"),
+              starts_at: ~U[2027-06-13 16:00:00Z]
+            }
+          ],
+          duration: EventDuration.new!(180),
+          time_zone: TimeZone.new!("Europe/Paris"),
+          deadline_at: ~U[2027-06-09 16:00:00Z],
+          bump_every_day: false
+        },
+        @now
+      )
+
+    poll
+  end
 end

@@ -5921,16 +5921,6 @@
               }
             },
             "description": "The event ID or the acting Person ID is not a UUID, or the acting Person does not exist (/acting_person_id)"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing"
           }
         },
         "summary": "Read an event's current date poll as the acting Person may see it, or as a reader acting for no Person",
@@ -6483,16 +6473,6 @@
               }
             },
             "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the poll breaks a rule: fewer than 2 or more than 25 date options (/options); a date option that repeats an earlier one, is before the current instant, falls on a day the calendar does not have or at a time the zone's clocks skip (/options/{index}/starts_at_local); a time zone the server does not know (/time_zone); a deadline before the current instant, not before the earliest date option, on a day the calendar does not have or at a time the zone's clocks skip (/deadline_at_local). Nothing is recorded"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing"
           }
         },
         "summary": "Open a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date",

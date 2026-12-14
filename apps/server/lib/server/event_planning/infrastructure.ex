@@ -1,6 +1,6 @@
 defmodule Server.EventPlanning.Infrastructure do
   @moduledoc """
-  The Event Planning context's infrastructure layer: the repository over
+  The Event Planning context's infrastructure layer: the repositories over
   Postgres, the generation of new IDs, the mapping of its domain events
   to the outbox, and the scheduler's jobs: the one that marks the events
   that ended as took place (`TookPlaceScheduler`), and the one that
@@ -11,5 +11,5 @@ defmodule Server.EventPlanning.Infrastructure do
 
   use Server.Layer,
     layer: :infrastructure,
-    exports: [EctoEventRepository, EctoParticipationRepository]
+    exports: [EctoDatePollRepository, EctoEventRepository, EctoParticipationRepository]
 end

@@ -13,6 +13,7 @@ defmodule Server.EventPlanning do
   # Interface code may use domain types, never the layers' modules that act
   # on them. The web layer reads the Event this API returns, with its
   # forum post reference, asks its Schedule for the instant it ends, reads
+  # the DatePoll an opening or a read of an event's poll returns, reads
   # the Participation a declaration of interest or a confirmation of
   # attendance returns, checks the cursor of a page of the event list with
   # Domain.EventId's new/1, and
@@ -22,6 +23,7 @@ defmodule Server.EventPlanning do
     deps: [Server.Repo, Server.DomainEvents],
     exports: [
       Domain.ChannelId,
+      Domain.DatePoll,
       Domain.Event,
       Domain.EventId,
       Domain.ForumChannels,
@@ -37,20 +39,24 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.FindEventsByName
+  alias Server.EventPlanning.Application.GetDatePoll
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
   alias Server.EventPlanning.Application.GetPersonalEventView
   alias Server.EventPlanning.Application.GetRoster
   alias Server.EventPlanning.Application.LatestTimeZone
   alias Server.EventPlanning.Application.ListEvents
+  alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Application.WithdrawParticipation
+  alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.Participation
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
 
@@ -210,6 +216,27 @@ defmodule Server.EventPlanning do
   """
   @spec set_date(SetDate.input()) :: {:ok, Event.t()} | {:error, SetDate.error()}
   def set_date(input), do: SetDate.run(EctoEventRepository, input, DateTime.utc_now())
+
+  @doc """
+  Opens a date poll on an event gauging interest, for one of its
+  organizers: the event picks a date, its tentative date cleared, and
+  `DatePollOpened` is recorded; see
+  `Server.EventPlanning.Application.OpenDatePoll`.
+  """
+  @spec open_date_poll(OpenDatePoll.input()) ::
+          {:ok, DatePoll.t()} | {:error, OpenDatePoll.error()}
+  def open_date_poll(input),
+    do: OpenDatePoll.run(EctoEventRepository, EctoDatePollRepository, input, DateTime.utc_now())
+
+  @doc """
+  The current date poll of an event, as the acting Person, or a reader
+  acting for no Person (nil), may see the event; see
+  `Server.EventPlanning.Application.GetDatePoll`.
+  """
+  @spec get_date_poll(GetDatePoll.input()) ::
+          {:ok, DatePoll.t()} | {:error, :event_not_found | :no_poll}
+  def get_date_poll(input),
+    do: GetDatePoll.run(EctoEventRepository, EctoDatePollRepository, input)
 
   @doc """
   Reschedules a scheduled event, for one of its organizers, moving its

@@ -1,7 +1,7 @@
 defmodule Server.EventPlanning.Domain do
   @moduledoc """
-  The Event Planning context's domain layer: the Event aggregate and its
-  value objects. It uses nothing outside itself; see `Server.Layer`.
+  The Event Planning context's domain layer: the Event, Participation and
+  DatePoll aggregates and their value objects. It uses nothing outside itself; see `Server.Layer`.
   """
 
   use Server.Layer,
@@ -9,6 +9,12 @@ defmodule Server.EventPlanning.Domain do
     exports: [
       AttendanceConfirmed,
       ChannelId,
+      DateOption,
+      DateOptionId,
+      DatePoll,
+      DatePollId,
+      DatePollOpened,
+      DatePollRepository,
       Description,
       DraftRequest,
       DiscordServerId,

@@ -18,16 +18,6 @@ defmodule ServerWeb.DatePollControllerTest do
   describe "getDatePoll" do
     @operation_id "getDatePoll"
 
-    for {label, query} <- [{"a Person", %{"acting_person_id" => @person_id}}, {"no Person", %{}}] do
-      test "GET /api/events/:event_id/date-poll, not built yet, answers #{label} the 501 the API spec describes",
-           %{conn: conn} do
-        conn = get(conn, ~p"/api/events/#{@event_id}/date-poll", unquote(Macro.escape(query)))
-
-        assert json_response(conn, 501) == @not_built_body
-        assert_operation_response(conn, @operation_id)
-      end
-    end
-
     test "answers the event's current poll as the DatePoll schema describes it" do
       expected_ref = "#/components/schemas/DatePoll"
 
@@ -58,30 +48,6 @@ defmodule ServerWeb.DatePollControllerTest do
       "deadline_at_local" => "2099-06-10T18:00",
       "bump_every_day" => false
     }
-
-    for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
-      test "POST /api/events/:event_id/date-polls, not built yet, answers #{label} the 501 the API spec describes",
-           %{conn: conn} do
-        conn =
-          conn
-          |> put_api_token(unquote(client))
-          |> post_json(~p"/api/events/#{@event_id}/date-polls", @open_request)
-
-        assert json_response(conn, 501) == @not_built_body
-        assert_operation_response(conn, @operation_id)
-      end
-    end
-
-    # A poll holds 2 to 25 date options, a form line each.
-    for {label, option_count} <- [{"the fewest, 2", 2}, {"the most, 25", 25}] do
-      test "takes #{label} date options", %{conn: conn} do
-        request = Map.put(@open_request, "options", options(unquote(option_count)))
-
-        conn = post_json(conn, ~p"/api/events/#{@event_id}/date-polls", request)
-
-        assert json_response(conn, 501) == @not_built_body
-      end
-    end
 
     for {label, field, value, pointer} <- [
           {"a single date option", "options", [%{"starts_at_local" => "2099-06-13T18:00"}],
@@ -423,11 +389,6 @@ defmodule ServerWeb.DatePollControllerTest do
       %Reference{"$ref": ref} = media_type.schema
       {status, ref}
     end
-  end
-
-  # `count` date options a minute apart, as a request states them.
-  defp options(count) do
-    for minute <- 10..(9 + count), do: %{"starts_at_local" => "2099-07-01T18:#{minute}"}
   end
 
   defp pointers(%{"errors" => %{"fields" => fields}}), do: Enum.map(fields, & &1["pointer"])

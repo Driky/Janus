@@ -16,6 +16,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
+  alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Application.RescheduleEvent
@@ -24,7 +25,10 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.DateOptionRecord
+  alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
@@ -745,6 +749,70 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     assert {tally, recorded} == {expected_results, 1}
   end
 
+  # Two clicks on the form's Submit at once, or two organizers: every
+  # opening reads an event gauging interest with no poll, but an event has
+  # one open poll at most, so one is stored with one DatePollOpened, and
+  # the others are refused as the poll is open already.
+  test "openings of a date poll on one event at once open one poll and record one DatePollOpened" do
+    openings = 10
+    event_id = draft!("call_for_interest")
+    on_exit(fn -> delete_stored(event_id) end)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: @organizer_id,
+      poll: %{
+        options: [
+          %{starts_at_local: "2999-07-03T19:30"},
+          %{starts_at_local: "2999-07-04T19:30"}
+        ],
+        duration_minutes: 90,
+        time_zone: "Etc/UTC",
+        deadline_at_local: "2999-07-01T19:30",
+        bump_every_day: false
+      }
+    }
+
+    expected_results = %{open: 1, poll_already_open: openings - 1}
+
+    results =
+      1..openings
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          OpenDatePoll.run(EctoEventRepository, EctoDatePollRepository, input, DateTime.utc_now())
+        end)
+      end)
+      |> Task.await_many()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, poll} -> poll.status
+        {:error, reason} -> reason
+      end)
+
+    stored =
+      Repo.aggregate(from(poll in DatePollRecord, where: poll.event_id == ^event_id), :count)
+
+    recorded =
+      Repo.aggregate(
+        from(row in OutboxRow,
+          where:
+            row.type == "DatePollOpened" and fragment("?->>'event_id'", row.payload) == ^event_id
+        ),
+        :count
+      )
+
+    assert {tally, stored, recorded} == {expected_results, 1, 1}
+  end
+
   # Organizers rescheduling while participants click Going at once: every reschedule stores, each EventRescheduled
   # replaces the date the one before it left, and names exactly those
   # Going when it committed, whom it turns back to Interested, so the
@@ -1025,6 +1093,14 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       from participation in ParticipationRecord, where: participation.event_id == ^event_id
     )
 
+    polls = from poll in DatePollRecord, where: poll.event_id == ^event_id
+
+    Repo.delete_all(
+      from option in DateOptionRecord,
+        where: option.date_poll_id in subquery(select(polls, [poll], poll.id))
+    )
+
+    Repo.delete_all(polls)
     Repo.delete_all(from request in DraftRequestRecord, where: request.event_id == ^event_id)
     Repo.delete_all(from event in EventRecord, where: event.id == ^event_id)
   end

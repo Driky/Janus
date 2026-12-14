@@ -2,6 +2,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   use ExUnit.Case, async: true
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.OverviewTab
@@ -102,6 +103,51 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     card = OverviewTab.card(view(%{event: date_set}))
 
     assert Enum.take(card.fields, 2) == Enum.take(fixed.fields, 2)
+  end
+
+  # An event picking a date has no schedule: the tab shows its date poll
+  # where it showed the date. Paris is on UTC+2 in June.
+  test "shows the date poll of an event picking a date where it showed the date" do
+    poll = %DatePoll{
+      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      status: "open",
+      deadline_at: ~U[2099-06-10 16:00:00Z],
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      bump_every_day: false,
+      options: [
+        %{option_id: "0193f1a2-7b3c-7def-8123-456789abcd11", starts_at: ~U[2099-06-13 16:00:00Z]},
+        %{option_id: "0193f1a2-7b3c-7def-8123-456789abcd12", starts_at: ~U[2099-06-14 16:00:00Z]}
+      ]
+    }
+
+    picking_a_date = %{
+      event()
+      | status: "picking_a_date",
+        mode: :call_for_interest,
+        schedule: nil,
+        date_poll: poll
+    }
+
+    expected_fields = [
+      %{
+        name: "Date options (Europe/Paris, then your time zone)",
+        value:
+          "Sat 13 Jun 2099, 18:00 · <t:4085049600:f>\n" <>
+            "Sun 14 Jun 2099, 18:00 · <t:4085136000:f>"
+      },
+      %{
+        name: "Vote by",
+        value:
+          "Wed 10 Jun 2099, 18:00, Europe/Paris\n" <>
+            "In your time zone: <t:4084790400:F> (<t:4084790400:R>)"
+      },
+      %{name: "Duration", value: "3 hours"}
+    ]
+
+    card = OverviewTab.card(view(%{event: picking_a_date}))
+
+    assert Enum.take(card.fields, 3) == expected_fields
   end
 
   # A call for interest has no start yet, so nothing to show in either

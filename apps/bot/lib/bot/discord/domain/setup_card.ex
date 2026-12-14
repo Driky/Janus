@@ -9,7 +9,9 @@ defmodule Bot.Discord.Domain.SetupCard do
   place once its start has passed, a call for interest's tentative one
   included, which a call for interest with no date never has), then
   Refresh, then Set date while the event gauges interest or picks a date,
-  which opens the Set date form (`Bot.Discord.Domain.DateForm`), or
+  which opens the Set date form (`Bot.Discord.Domain.DateForm`), then
+  Open date poll while it gauges interest, which opens the Open date poll
+  form (`Bot.Discord.Domain.DatePollForm`), or
   Reschedule in its place while the event is scheduled, which opens the
   Reschedule form, the Set date form's fields prefilled with its current
   date, then Set place, which opens the Set place form
@@ -23,7 +25,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   handler), its description is led by the line saying its updates are
   paused while a problem is fixed and nothing anyone does is lost. A call for
   interest with no date shows that it has no date yet in place of its
-  start, end and duration. Only the organizer sees it, so it is a
+  start, end and duration, and an event picking a date its date poll: its
+  date options, its deadline and its duration. Only the organizer sees it, so it is a
   snapshot. Discord lets the bot edit it for 15 minutes after the
   interaction that drew it, and each Refresh click is a new one, so it
   stays refreshable for as long as the organizer still sees it.
@@ -77,6 +80,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   @set_place "set_place"
   @set_date "set_date"
   @reschedule "reschedule"
+  @open_date_poll "open_date_poll"
   @confirm_cancel "confirm_cancel_event"
   @confirm_cancel_draft "confirm_cancel_draft"
   @keep "keep_event"
@@ -86,10 +90,6 @@ defmodule Bot.Discord.Domain.SetupCard do
   # The statuses an event can be cancelled from: every one before Took
   # place, as the server's rule has it.
   @cancellable ["draft", "gauging_interest", "picking_a_date", "scheduled"]
-
-  # The statuses an event takes a date in, as the server's rule has it:
-  # published, its date not fixed yet.
-  @takes_a_date ["gauging_interest", "picking_a_date"]
 
   @doc "The action of the Refresh button, tied to the event. Never renamed."
   @spec refresh_action() :: String.t()
@@ -112,6 +112,14 @@ defmodule Bot.Discord.Domain.SetupCard do
   """
   @spec set_date_action() :: String.t()
   def set_date_action, do: @set_date
+
+  @doc """
+  The action of the Open date poll button, tied to the event, which opens
+  the form that opens a date poll on it; also the Try again of a refused
+  submission of that form. Never renamed.
+  """
+  @spec open_date_poll_action() :: String.t()
+  def open_date_poll_action, do: @open_date_poll
 
   @doc """
   The action of the Reschedule button, tied to the event, which opens the
@@ -171,7 +179,7 @@ defmodule Bot.Discord.Domain.SetupCard do
       title: EventCard.title(event.title),
       description: description(event),
       fields:
-        schedule_fields(event.schedule) ++
+        date_fields(event) ++
           [EventCard.field("Where", EventCard.place(event.place))] ++
           forum_post_fields(event.forum_post, event.status),
       footer: footer(event.status),
@@ -524,16 +532,15 @@ defmodule Bot.Discord.Domain.SetupCard do
   defp forum_post_fields(%EventForumPost{post_id: post_id}, _status),
     do: [EventCard.field("Forum post", "<##{post_id}>")]
 
-  # An event with no start yet, a call for interest with no date, has
-  # nothing to show in either zone, nor a duration: the card says what it
-  # is instead. The
-  # date poll, which will have no start either until its date is chosen,
-  # must revisit this.
-  defp schedule_fields(nil),
-    do: [EventCard.field("When", "No date yet: a call for interest, to see who would come.")]
-
-  defp schedule_fields(%EventSchedule{} = schedule),
-    do: EventCard.schedule_fields(schedule)
+  # An event with no start yet and no date poll, a call for interest
+  # with no date, has nothing to show in either zone, nor a duration: the
+  # card says what it is instead. One picking a date shows its date poll.
+  defp date_fields(%Event{} = event) do
+    case EventCard.date_fields(event) do
+      [] -> [EventCard.field("When", "No date yet: a call for interest, to see who would come.")]
+      fields -> fields
+    end
+  end
 
   defp footer("draft"), do: "Draft: only its organizers see it until it is published."
 
@@ -559,15 +566,27 @@ defmodule Bot.Discord.Domain.SetupCard do
   end
 
   # A published event whose date is not fixed yet takes a date, set for
-  # good: Set date comes before Set place, the bigger decision first.
-  defp controls(%Event{status: status, event_id: event_id}, _now)
-       when status in @takes_a_date,
-       do: [
-         control("Refresh", @refresh, event_id),
-         control("Set date", @set_date, event_id),
-         control("Set place", @set_place, event_id),
-         cancel_control(event_id)
-       ]
+  # good: Set date comes before Set place, the bigger decision first. One
+  # gauging interest can have its date voted on instead: Open date poll
+  # follows Set date.
+  defp controls(%Event{status: "gauging_interest", event_id: event_id}, _now),
+    do: [
+      control("Refresh", @refresh, event_id),
+      control("Set date", @set_date, event_id),
+      control("Open date poll", @open_date_poll, event_id),
+      control("Set place", @set_place, event_id),
+      cancel_control(event_id)
+    ]
+
+  # An event picking a date has its date poll, and still takes a date set
+  # directly.
+  defp controls(%Event{status: "picking_a_date", event_id: event_id}, _now),
+    do: [
+      control("Refresh", @refresh, event_id),
+      control("Set date", @set_date, event_id),
+      control("Set place", @set_place, event_id),
+      cancel_control(event_id)
+    ]
 
   # A scheduled event's date moves by a reschedule: Reschedule takes Set
   # date's place, the bigger decision first.

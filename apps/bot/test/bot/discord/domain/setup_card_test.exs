@@ -2,6 +2,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   use ExUnit.Case, async: true
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
@@ -356,16 +357,26 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
   # The date is set, fixed for good, on a published event whose date is
   # not fixed yet, as the server's rule has it: before Set place, the date
-  # being the bigger decision, and before Cancel event, kept last. The
-  # custom IDs already posted keep their action, so this pins it.
-  for status <- ["gauging_interest", "picking_a_date"] do
-    test "has Set date, set_date:<event_id>, after Refresh and before Set place for an event that is #{status}" do
-      expected_controls = [
-        {"Refresh", "refresh_setup_card:#{@event_id}"},
-        {"Set date", "set_date:#{@event_id}"},
-        {"Set place", "set_place:#{@event_id}"},
-        {"Cancel event", "cancel_event:#{@event_id}"}
-      ]
+  # being the bigger decision, and before Cancel event, kept last. A date
+  # poll is opened on an event gauging interest, the other way to its
+  # date, so Open date poll follows Set date there, and only there: an
+  # event picking a date has its poll already. The custom IDs already
+  # posted keep their action, so this pins them.
+  for {status, date_controls} <- [
+        {"gauging_interest", [{"Set date", "set_date"}, {"Open date poll", "open_date_poll"}]},
+        {"picking_a_date", [{"Set date", "set_date"}]}
+      ] do
+    test "has #{Enum.map_join(date_controls, " then ", &elem(&1, 0))} after Refresh and before Set place for an event that is #{status}" do
+      date_controls =
+        for {label, action} <- unquote(date_controls), do: {label, "#{action}:#{@event_id}"}
+
+      expected_controls =
+        [{"Refresh", "refresh_setup_card:#{@event_id}"}] ++
+          date_controls ++
+          [
+            {"Set place", "set_place:#{@event_id}"},
+            {"Cancel event", "cancel_event:#{@event_id}"}
+          ]
 
       controls =
         for control <-
@@ -377,6 +388,52 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
       assert controls == expected_controls
     end
+  end
+
+  # An event picking a date has no schedule: its organizer sees its date
+  # poll where the card showed the date. Paris is on UTC+2 in June.
+  test "shows the date poll of an event picking a date where it showed the date" do
+    poll = %DatePoll{
+      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      status: "open",
+      deadline_at: ~U[2099-06-10 16:00:00Z],
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      bump_every_day: false,
+      options: [
+        %{option_id: "0193f1a2-7b3c-7def-8123-456789abcd11", starts_at: ~U[2099-06-13 16:00:00Z]},
+        %{option_id: "0193f1a2-7b3c-7def-8123-456789abcd12", starts_at: ~U[2099-06-14 16:00:00Z]}
+      ]
+    }
+
+    expected_fields = [
+      %{
+        name: "Date options (Europe/Paris, then your time zone)",
+        value:
+          "Sat 13 Jun 2099, 18:00 · <t:4085049600:f>\n" <>
+            "Sun 14 Jun 2099, 18:00 · <t:4085136000:f>"
+      },
+      %{
+        name: "Vote by",
+        value:
+          "Wed 10 Jun 2099, 18:00, Europe/Paris\n" <>
+            "In your time zone: <t:4084790400:F> (<t:4084790400:R>)"
+      },
+      %{name: "Duration", value: "3 hours"}
+    ]
+
+    card =
+      SetupCard.card(
+        event(%{
+          status: "picking_a_date",
+          mode: :call_for_interest,
+          schedule: nil,
+          date_poll: poll
+        }),
+        @drawn_at
+      )
+
+    assert Enum.take(card.fields, 3) == expected_fields
   end
 
   # Cancelling is public and cannot be undone: the button says so by its
