@@ -82,7 +82,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
                  inc: [version: EventVersions.advance_by(events)]
                ),
              {1, nil} <- insert_poll(poll) do
-          Repo.insert_all(DateOptionRecord, Enum.map(poll.options, &option_row(poll, &1)))
+          {_stored, nil} =
+            Repo.insert_all(DateOptionRecord, Enum.map(poll.options, &option_row(poll, &1)))
 
           {:ok, poll, EventVersions.pair(events, event_version)}
         else
