@@ -1445,6 +1445,16 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # A form's submission (interaction type 5) goes to the form router, which
   # answers one it cannot route that the form no longer works.
   @tag :capture_log
+  # Nostrum 0.11 hands the consumer every gateway event and no longer
+  # ignores the ones it matches no clause for: the bot asks for the guilds
+  # intent, which brings events it has no use for, such as a channel
+  # created.
+  test "ignores a gateway event it has no use for" do
+    event = {:CHANNEL_CREATE, %Nostrum.Struct.Channel{id: 1_578_694_137_836_732_426}, %WSState{}}
+
+    assert Consumer.handle_event(event) == :ok
+  end
+
   test "hands a form's submission to the form router" do
     interaction = modal_submit_interaction("retired_form")
     expected_response = %{type: 4, data: %{content: "This form no longer works.", flags: 64}}

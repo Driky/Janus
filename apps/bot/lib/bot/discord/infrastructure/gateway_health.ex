@@ -34,7 +34,7 @@ defmodule Bot.Discord.Infrastructure.GatewayHealth do
   `previous_connections` gives for its shard, sent a heartbeat no more than
   two heartbeat intervals before `now`, and had it acknowledged.
 
-  The connected state alone proves little in Nostrum 0.10. A session enters
+  The connected state alone proves little in Nostrum (0.10 and 0.11 alike). A session enters
   it on the websocket upgrade, before Discord's HELLO, IDENTIFY and READY,
   and the upgrade sets `last_heartbeat_ack` to the current time as if
   Discord had acknowledged a heartbeat. Nostrum also reconnects on every

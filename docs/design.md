@@ -270,7 +270,7 @@ Latest stable releases as of Dec 3, 2026; pin these when scaffolding, then let R
 | Erlang/OTP | 29 (29.0.6 patch) | [erlang.org](https://www.erlang.org/patches/OTP-29.0.6) |
 | Elixir | 1.20.3 | Supports OTP 27–29 ([docs](https://elixir-lang.org/docs/)) |
 | Phoenix | 1.8.17 | [hex.pm](https://hex.pm/packages/phoenix) |
-| Nostrum | 0.10.4 | Last release March 2025; watch maintenance ([hex.pm](https://hex.pm/packages/nostrum)) |
+| Nostrum | 0.11.0-dev, a fork pinned by its commit | Upstream's master with two commits that keep a form's Label and the values picked in it, which the last release (0.10.4, March 2025) drops; back to a Hex release once one has it ([ADR 0067](adr/0067-nostrum-from-a-fork-on-master.md)) |
 | open\_api\_spex | 3.22.4 | Emits OpenAPI 3.0.0, so 3.1 features are not available ([hex.pm](https://hex.pm/packages/open_api_spex)) |
 | oapi\_generator | 0.4.0 | [hex.pm](https://hex.pm/packages/oapi_generator) |
 | uniq | 0.6.3 | [hex.pm](https://hex.pm/packages/uniq) |

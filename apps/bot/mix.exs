@@ -67,7 +67,10 @@ defmodule Bot.MixProject do
     [
       # Nostrum connects to Discord as soon as it starts, so it does not start
       # in tests: they need no bot token and no network.
-      {:nostrum, "0.10.4", runtime: Mix.env() != :test},
+      {:nostrum,
+       github: "Driky/nostrum",
+       ref: "b74953242042192959fd1cf1b60400e72d8c0afe",
+       runtime: Mix.env() != :test},
       {:boundary, "0.12.0", runtime: false},
       # The generated Elixir client, the bot's only way to the server. It
       # brings Req, its HTTP transport.

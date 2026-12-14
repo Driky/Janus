@@ -5,7 +5,8 @@
 # builds only the bot and the client. See "Deployment" in README.md.
 #
 # Every download in the builder is verified (the Elixir checksum below,
-# Hex's signed installs, rebar3's SHA-512, mix.lock's hashes). The RUN steps
+# Hex's signed installs, rebar3's SHA-512, mix.lock's hashes and its commit
+# of the Nostrum fork, the SHA-256 of dave's native library). The RUN steps
 # that download over HTTPS take an optional build secret, ca_bundle, mounted
 # over the system CA bundle for that step only. Coolify passes none, so the
 # image's own bundle is used; it is there for building behind a proxy that
@@ -19,8 +20,9 @@
 # runner stage must match.
 FROM erlang:29.0.6-slim@sha256:ba58d509e4b6af3fa490ee13112cdedd80c6dd3b6d4bee5fd60ae9dcc07766a5 AS builder
 
+# git fetches Nostrum, a fork pinned by its commit in mix.exs and mix.lock.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+  && apt-get install -y --no-install-recommends ca-certificates curl git unzip \
   && rm -rf /var/lib/apt/lists/*
 
 # Elixir 1.20.3, the version mise.toml pins. No hexpm/elixir image pairs it
@@ -63,8 +65,14 @@ RUN --mount=type=secret,id=ca_bundle,target=/etc/ssl/certs/ca-certificates.crt,r
 # The compile-time config, before the dependencies compile against it. The
 # client is left out here (--skip-local-deps): its code comes next, and
 # `mix compile` builds it with the bot.
+# Compiling dave, which Nostrum depends on for voice, downloads its
+# precompiled native library for the image's architecture from its GitHub
+# release, checked against the SHA-256 the Hex package carries (the bot
+# uses no voice, but the release loads every module). Hence the CA bundle
+# secret here too.
 COPY apps/bot/config/config.exs config/
-RUN mix deps.compile --skip-local-deps
+RUN --mount=type=secret,id=ca_bundle,target=/etc/ssl/certs/ca-certificates.crt,required=false \
+  mix deps.compile --skip-local-deps
 
 COPY packages/client_ex/lib /app/packages/client_ex/lib
 COPY apps/bot/lib lib

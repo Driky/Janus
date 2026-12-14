@@ -16,7 +16,9 @@ if config_env() != :test do
         token
     end
 
-  config :nostrum, token: discord_bot_token
+  # Nostrum reads no token of its own since 0.11: the bot hands it over
+  # when it starts Nostrum's bot (Bot.Discord.Infrastructure.NostrumBot).
+  config :bot, discord_bot_token: discord_bot_token
 
   # Optional: the guild a developer tests the bot in. When set, the bot logs
   # whether it reached that guild.

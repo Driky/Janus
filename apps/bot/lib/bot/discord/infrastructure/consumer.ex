@@ -53,7 +53,9 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   `config/config.exs`).
   """
 
-  use Nostrum.Consumer
+  @behaviour Nostrum.Consumer
+
+  require Logger
 
   alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Bot.Discord.Infrastructure.ButtonRouter
@@ -75,7 +77,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # Discord's interaction types for a slash command, a message component
   # and a form's submission, and the component types of a button and a
   # string select. Other components are not routed, so they fall through
-  # to Nostrum's catch-all, which ignores them.
+  # to the last clause, which ignores them.
   @application_command 2
   @message_component 3
   @button 2
@@ -177,6 +179,11 @@ defmodule Bot.Discord.Infrastructure.Consumer do
         {:INTERACTION_CREATE, %Interaction{type: @modal_submit} = interaction, _ws_state}
       ),
       do: InteractionLog.run(interaction, fn -> ModalRouter.route(interaction) end)
+
+  # Nostrum hands the consumer every gateway event its intents bring, and
+  # every interaction: those the bot has no use for, such as a channel
+  # created or a component it does not route, are ignored.
+  def handle_event(_event), do: :ok
 
   # A handler takes the command its definition names, and of a command
   # with subcommands only those its definition declares: a newer version

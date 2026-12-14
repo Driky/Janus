@@ -24,7 +24,7 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   def fetch_application do
     case Nostrum.Api.request(:get, "/applications/@me") do
       {:ok, body} when is_binary(body) -> JSON.decode(body)
-      {:ok} -> {:error, :empty_response}
+      :ok -> {:error, :empty_response}
       {:error, _reason} = error -> error
     end
   end
@@ -35,7 +35,7 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   def fetch_channel(channel_id) do
     case Nostrum.Api.request(:get, "/channels/#{channel_id}") do
       {:ok, body} when is_binary(body) -> JSON.decode(body)
-      {:ok} -> {:error, :empty_response}
+      :ok -> {:error, :empty_response}
       {:error, _reason} = error -> error
     end
   end
@@ -50,7 +50,7 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
            "/channels/#{channel_id}/permissions/#{overwrite_id}",
            permission_info
          ) do
-      {:ok} -> {:ok}
+      :ok -> {:ok}
       {:ok, _body} -> {:ok}
       {:error, _reason} = error -> error
     end
@@ -81,31 +81,32 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
 
   @impl true
   def edit_message(channel_id, message_id, changes),
-    do: Message.edit(channel_id, message_id, changes)
+    do: port_answer(Message.edit(channel_id, message_id, changes))
 
   @impl true
-  def get_thread_member(thread_id, user_id), do: Thread.member(thread_id, user_id)
+  def get_thread_member(thread_id, user_id), do: port_answer(Thread.member(thread_id, user_id))
 
   @impl true
-  def fetch_message(channel_id, message_id), do: Message.get(channel_id, message_id)
+  def fetch_message(channel_id, message_id), do: port_answer(Message.get(channel_id, message_id))
 
   @impl true
-  def create_message(channel_id, message), do: Message.create(channel_id, message)
+  def create_message(channel_id, message), do: port_answer(Message.create(channel_id, message))
 
   # Nostrum pages a limit over 100 itself; one page is asked for at a time,
   # so the caller bounds how many it reads.
   @impl true
   def list_messages_after(channel_id, after_id, limit) when limit <= 100,
-    do: Channel.messages(channel_id, limit, {:after, after_id})
+    do: port_answer(Channel.messages(channel_id, limit, {:after, after_id}))
 
   @impl true
-  def delete_message(channel_id, message_id), do: Message.delete(channel_id, message_id)
+  def delete_message(channel_id, message_id),
+    do: port_answer(Message.delete(channel_id, message_id))
 
   @impl true
-  def delete_channel(channel_id), do: Channel.delete(channel_id)
+  def delete_channel(channel_id), do: port_answer(Channel.delete(channel_id))
 
   defp decoded({:ok, body}) when is_binary(body), do: JSON.decode(body)
-  defp decoded({:ok}), do: {:error, :empty_response}
+  defp decoded(:ok), do: {:error, :empty_response}
   defp decoded({:error, _reason} = error), do: error
 
   @impl true
@@ -117,32 +118,54 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   end
 
   @impl true
-  def modify_channel(channel_id, changes), do: Channel.modify(channel_id, changes)
+  def modify_channel(channel_id, changes), do: port_answer(Channel.modify(channel_id, changes))
 
   @impl true
   def cached_guild(guild_id), do: GuildCache.get(guild_id)
 
   @impl true
-  def fetch_guild(guild_id), do: Guild.get(guild_id)
+  def fetch_guild(guild_id), do: port_answer(Guild.get(guild_id))
 
   @impl true
   def bulk_overwrite_guild_commands(application_id, guild_id, commands),
-    do: ApplicationCommand.bulk_overwrite_guild_commands(application_id, guild_id, commands)
+    do:
+      port_answer(
+        ApplicationCommand.bulk_overwrite_guild_commands(application_id, guild_id, commands)
+      )
 
   @impl true
   def bulk_overwrite_global_commands(application_id, commands),
-    do: ApplicationCommand.bulk_overwrite_global_commands(application_id, commands)
+    do: port_answer(ApplicationCommand.bulk_overwrite_global_commands(application_id, commands))
 
   @impl true
   def create_interaction_response(interaction, response),
-    do: Interaction.create_response(interaction, response)
+    do: port_answer(Interaction.create_response(interaction, response))
 
   @impl true
   def edit_interaction_response(interaction, response),
-    do: Interaction.edit_response(interaction, response)
+    do: port_answer(Interaction.edit_response(interaction, response))
 
   @impl true
   def create_followup_message(interaction, message),
     do:
-      Interaction.create_followup_message(interaction.application_id, interaction.token, message)
+      port_answer(
+        Interaction.create_followup_message(
+          interaction.application_id,
+          interaction.token,
+          message
+        )
+      )
+
+  @doc """
+  What Nostrum answered a REST call with, as the Discord API port
+  describes it: Nostrum 0.11 answers a call Discord answered with no body
+  (an interaction response created, a message or a channel deleted) with
+  `:ok`, where 0.10 answered `{:ok}`, the shape the port describes and
+  every caller matches. Every other answer is left as it is.
+  """
+  @spec port_answer(:ok | {:ok, body} | {:error, reason}) ::
+          {:ok} | {:ok, body} | {:error, reason}
+        when body: term(), reason: term()
+  def port_answer(:ok), do: {:ok}
+  def port_answer(answer), do: answer
 end
