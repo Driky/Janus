@@ -69,7 +69,7 @@ defmodule Bot.MixProject do
       # in tests: they need no bot token and no network.
       {:nostrum,
        github: "Driky/nostrum",
-       ref: "4e4c739b4c6c6c7b08e0429fc9f1e862b68694cb",
+       ref: "b74953242042192959fd1cf1b60400e72d8c0afe",
        runtime: Mix.env() != :test},
       {:boundary, "0.12.0", runtime: false},
       # The generated Elixir client, the bot's only way to the server. It

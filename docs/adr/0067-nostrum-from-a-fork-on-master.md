@@ -8,7 +8,7 @@ The Open date poll form has a Poll settings field, a checkbox group (#85). Disco
 
 ## Decision
 
-The bot depends on a fork, `Driky/nostrum`, pinned by its commit: upstream's master with one commit on top that keeps a Label's `component` and the `values` picked in it (#184). Master rather than the 0.10.4 tag, to get what was merged since. Master is 0.11.0-dev, which changes how a bot runs, so the bot moves to it:
+The bot depends on a fork, `Driky/nostrum`, pinned by its commit: upstream's master with two commits on top that keep a Label's `component` and the `values` picked in it (#184): one in `Nostrum.Struct.Message.Component`, the struct a submitted form's components are decoded into, which is the one the bot reads, and one in `Nostrum.Struct.Component`. Master rather than the 0.10.4 tag, to get what was merged since. Master is 0.11.0-dev, which changes how a bot runs, so the bot moves to it:
 
 - The bot supervises Nostrum's bot itself (`Bot.Discord.Infrastructure.NostrumBot`), with its consumer, the guilds intent and its token, which is the bot's own setting (`:bot`, `:discord_bot_token`) and no longer Nostrum's.
 - The consumer is a module Nostrum calls, no longer a process: it ignores the gateway events it has no use for.
