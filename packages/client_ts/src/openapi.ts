@@ -363,6 +363,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/date-poll/close": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Close an event's open date poll early, once and for good, without picking a date
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless.
+     */
+    post: operations["closeDatePoll"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/date-polls": {
     parameters: {
       query?: never;
@@ -888,6 +908,32 @@ export interface components {
        * @description With resumed only: when a run first claimed the effect, at the server's database time, the earliest any of it can have been done, so the run looks for what was done from then on.
        */
       first_claimed_at?: string;
+    };
+    /**
+     * CloseDatePollConflict
+     * @description Why the event's date poll could not be closed, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    CloseDatePollConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft. no_poll: no date poll was ever opened on the event. A poll closed already is no conflict: it answers 200 with the poll as it is, and records nothing.
+         * @enum {string}
+         */
+        reason: "not_published" | "no_poll";
+      };
+    };
+    /**
+     * CloseDatePollRequest
+     * @description The Person closing an event's current date poll early, without picking a date. It states no Discord server: only the event's organizers close its poll, whatever their role in its Discord server.
+     */
+    CloseDatePollRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person closing the poll (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
     };
     /**
      * CompleteOneTimeEffectRequest
@@ -4335,6 +4381,117 @@ export interface operations {
         };
       };
       /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the ballot is not one answer for every date option of the current poll, each exactly once: a date option that is not the poll's, or one answered twice (/answers/{index}/option_id), or a date option of the poll left out (/answers). The ballot is checked against the poll last, once every conflict is ruled out. Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  closeDatePoll: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person closing the poll */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CloseDatePollRequest"];
+      };
+    };
+    responses: {
+      /** @description The event's current poll, closed, as getDatePoll answers it to the acting Person */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatePoll"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The acting Person does not organize the event, which they may see since it is published: only its organizers close its date poll, whatever their role in its Discord server. Nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No poll is closed, and nothing is recorded: the event is a draft (reason not_published), or no date poll was ever opened on it (reason no_poll) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CloseDatePollConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A date option (option_id) is a field described nowhere here, refused like any other: closing picks no date. Nothing is recorded */
       422: {
         headers: {
           [name: string]: unknown;

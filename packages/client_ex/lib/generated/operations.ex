@@ -85,6 +85,48 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Close an event's open date poll early, once and for good, without picking a date
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person closing the poll
+  """
+  @spec close_date_poll(
+          event_id :: String.t(),
+          body :: Janus.Client.CloseDatePollRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.DatePoll.t()} | {:error, Janus.Client.Error.t()}
+  def close_date_poll(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :close_date_poll},
+      url: "/api/events/#{event_id}/date-poll/close",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.CloseDatePollRequest, :t}}],
+      response: [
+        {200, {Janus.Client.DatePoll, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.CloseDatePollConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Record a claimed one-time effect of a domain event as done whole
 
   The run that claimed the effect did all of it: every later claim of it answers completed, so no run does any of it again, however late. A run completes an effect only after it claimed it; when the effect has no claim, or is completed already, nothing changes.

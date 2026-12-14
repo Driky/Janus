@@ -10,6 +10,8 @@ defmodule ServerWeb.DatePollController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
+  alias ServerWeb.Schemas.CloseDatePollConflict
+  alias ServerWeb.Schemas.CloseDatePollRequest
   alias ServerWeb.Schemas.DatePoll
   alias ServerWeb.Schemas.DatePollNotFound
   alias ServerWeb.Schemas.ErrorResponse
@@ -122,6 +124,36 @@ defmodule ServerWeb.DatePollController do
     ]
 
   def vote(conn, _params), do: not_built(conn)
+
+  operation :close,
+    operation_id: "closeDatePoll",
+    summary: "Close an event's open date poll early, once and for good, without picking a date",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person closing the poll", "application/json", CloseDatePollRequest, required: true},
+    responses: [
+      ok:
+        {"The event's current poll, closed, as getDatePoll answers it to the acting Person",
+         "application/json", DatePoll},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers close its date poll, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"No poll is closed, and nothing is recorded: the event is a draft (reason not_published), or no date poll was ever opened on it (reason no_poll)",
+         "application/json", CloseDatePollConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A date option (option_id) is a field described nowhere here, refused like any other: closing picks no date. Nothing is recorded",
+         "application/json", ValidationErrorResponse},
+      not_implemented: @not_built
+    ]
+
+  def close(conn, _params), do: not_built(conn)
 
   defp not_built(conn) do
     conn
