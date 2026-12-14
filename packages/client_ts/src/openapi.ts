@@ -1021,6 +1021,11 @@ export interface components {
        * @description The event whose date poll was closed.
        */
       event_id: string;
+      /**
+       * @description Why the poll closed, whichever came first. deadline: the poll deadline passed, and the scheduler closed it; when no date was chosen then, the organizers are sent the poll-closed notice. organizer: an organizer closed it early, without picking. pick: an organizer picked the date while it was open. set_date: an organizer set the event's date directly while it was open. cancel: the event was cancelled while it was open.
+       * @enum {string}
+       */
+      reason: "deadline" | "organizer" | "pick" | "set_date" | "cancel";
     };
     /**
      * DatePollOpened
