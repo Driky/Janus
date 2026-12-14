@@ -1,5 +1,5 @@
 defmodule Bot.Discord.Infrastructure.NostrumGatewaySessionsTest do
-  # Not async: the stand-in for Nostrum's shard supervisor is registered
+  # Not async: the stand-in for Nostrum's registry of bots is registered
   # under the real one's name, which NostrumGatewaySessions reads.
   use ExUnit.Case, async: false
 
@@ -7,25 +7,33 @@ defmodule Bot.Discord.Infrastructure.NostrumGatewaySessionsTest do
   alias Bot.Discord.Infrastructure.NostrumGatewaySessions
   alias Nostrum.Struct.WSState
 
-  # Pins the Nostrum 0.10 process tree the walk relies on: a DynamicSupervisor
-  # registered as Nostrum.Shard.Supervisor, with one Nostrum.Shard supervisor
-  # per shard, each supervising that shard's session.
+  # Pins the Nostrum 0.11 process tree the walk relies on: the bot's
+  # supervisor, registered in Nostrum.Bot.Registry under its name, has a
+  # child Nostrum.Shard.Supervisor, with one Nostrum.Shard supervisor per
+  # shard, each supervising that shard's session, beside a connector that
+  # is no shard.
   test "returns the state of every shard's session" do
     connected = {:connected, %WSState{shard_num: 0, heartbeat_interval: 41_250}}
     reconnecting = {:connecting_ws, %WSState{shard_num: 1, heartbeat_interval: 41_250}}
 
-    start_shard_supervisor()
-    start_shard(connected)
-    start_shard(reconnecting)
+    start_bot([connected, reconnecting])
 
     {:ok, sessions} = NostrumGatewaySessions.list()
 
     assert Enum.sort(sessions) == Enum.sort([connected, reconnecting])
   end
 
-  # Nostrum has not started yet, or its shard supervisor is restarting.
-  test "says why when Nostrum's shard supervisor is not running" do
-    assert {:error, {:noproc, _call}} = NostrumGatewaySessions.list()
+  # Nostrum has not started yet: its registry of bots is not running.
+  test "says Nostrum is not running when its registry of bots is not" do
+    assert NostrumGatewaySessions.list() == {:error, :nostrum_not_running}
+  end
+
+  # Nostrum runs, and the bot's supervisor has not registered yet, or is
+  # restarting.
+  test "says no bot is running when Nostrum's registry holds none" do
+    start_supervised!({Registry, keys: :unique, name: Nostrum.Bot.Registry})
+
+    assert NostrumGatewaySessions.list() == {:error, :no_bot_running}
   end
 
   # A session waiting in Nostrum's connection queue, on entering the
@@ -33,27 +41,52 @@ defmodule Bot.Discord.Infrastructure.NostrumGatewaySessionsTest do
   test "says why when a session does not answer in time" do
     state_timeout = 50
 
-    start_shard_supervisor()
-    start_shard({:blocked, %WSState{shard_num: 0}})
+    start_bot([{:blocked, %WSState{shard_num: 0}}])
 
     assert {:error, {:timeout, _call}} = NostrumGatewaySessions.list(state_timeout)
   end
 
-  defp start_shard_supervisor do
-    start_supervised!({DynamicSupervisor, name: Nostrum.Shard.Supervisor, strategy: :one_for_one})
-  end
+  # A bot as Nostrum.Bot is: a supervisor registered in Nostrum's registry
+  # of bots under the bot's name, whose child Nostrum.Shard.Supervisor
+  # supervises a connector and the shards, each a supervisor whose child
+  # spec names the Nostrum.Shard module, by which the walk recognizes it,
+  # under its shard number.
+  defp start_bot(sessions) do
+    start_supervised!({Registry, keys: :unique, name: Nostrum.Bot.Registry})
 
-  # A shard supervisor as Nostrum.Shard is: its child spec names the
-  # Nostrum.Shard module, which is what the walk recognizes it by.
-  defp start_shard(session) do
-    shard_spec = %{
-      id: Nostrum.Shard,
-      start: {Supervisor, :start_link, [[{FakeShardSession, session}], [strategy: :one_for_all]]},
-      type: :supervisor,
-      modules: [Nostrum.Shard]
+    shards =
+      for {session, shard_num} <- Enum.with_index(sessions) do
+        %{
+          id: shard_num,
+          start:
+            {Supervisor, :start_link, [[{FakeShardSession, session}], [strategy: :one_for_all]]},
+          type: :supervisor,
+          modules: [Nostrum.Shard]
+        }
+      end
+
+    connector = %{
+      id: Nostrum.Shard.Connector,
+      start: {Agent, :start_link, [fn -> nil end]}
     }
 
-    {:ok, _shard} = DynamicSupervisor.start_child(Nostrum.Shard.Supervisor, shard_spec)
+    shard_supervisor = %{
+      id: Nostrum.Shard.Supervisor,
+      start: {Supervisor, :start_link, [[connector | shards], [strategy: :one_for_one]]},
+      type: :supervisor,
+      modules: [Nostrum.Shard.Supervisor]
+    }
+
+    bot_name =
+      {:via, Registry, {Nostrum.Bot.Registry, {:nostrum_bot, 1_578_564_390_074_974_320}, %{}}}
+
+    start_supervised!(%{
+      id: :bot,
+      start:
+        {Supervisor, :start_link, [[shard_supervisor], [strategy: :one_for_one, name: bot_name]]},
+      type: :supervisor
+    })
+
     :ok
   end
 end
