@@ -444,6 +444,70 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert Enum.take(card.fields, 3) == expected_fields
   end
 
+  # A poll holds up to 25 date options, 41 characters a line: more than
+  # the 1024 characters Discord takes in a field's value, and a line cut
+  # in the middle would show broken timestamp markup.
+  test "goes on in a second field, no line cut, when the date options of a poll do not fit in one" do
+    max_field_value = 1024
+
+    options =
+      for day <- 1..25 do
+        %{
+          option_id: "0193f1a2-7b3c-7def-8123-456789abcd11",
+          starts_at: DateTime.new!(Date.new!(2099, 7, day), ~T[16:00:00])
+        }
+      end
+
+    expected_names = ["Date options (Europe/Paris, then your time zone)", "More date options"]
+
+    fields =
+      date_poll(%{options: options})
+      |> picking_a_date()
+      |> StatusCard.card()
+      |> Map.fetch!(:fields)
+      |> Enum.take(2)
+
+    lines = Enum.flat_map(fields, &String.split(&1.value, "\n"))
+
+    assert {Enum.map(fields, & &1.name), length(lines), Enum.all?(lines, &(&1 =~ ~r/:f>$/)),
+            Enum.all?(fields, &(String.length(&1.value) <= max_field_value))} ==
+             {expected_names, 25, true, true}
+  end
+
+  # A closed poll takes no vote and has no deadline to wait for: the
+  # event stays picking a date until its organizers pick or set one.
+  test "says a closed date poll is closed and that the organizers pick the date, in place of its deadline" do
+    expected_field = %{name: "Date poll", value: "Closed: the organizers pick the date."}
+
+    card = StatusCard.card(picking_a_date(date_poll(%{status: "closed"})))
+
+    assert Enum.at(card.fields, 1) == expected_field
+  end
+
+  # The server's time zone database may know a zone the bot's does not
+  # yet: the poll's moments then show in UTC, saying so.
+  test "writes the date options and the deadline of a poll in UTC, saying so, for a zone the bot does not know" do
+    expected_fields = [
+      %{
+        name: "Date options (UTC, then your time zone)",
+        value:
+          "Sat 13 Jun 2099, 10:00 · <t:4085028000:f>\n" <>
+            "Sat 13 Jun 2099, 16:00 · <t:4085049600:f>\n" <>
+            "Sun 14 Jun 2099, 16:00 · <t:4085136000:f>"
+      },
+      %{
+        name: "Vote by",
+        value:
+          "Wed 10 Jun 2099, 16:00, UTC\n" <>
+            "In your time zone: <t:4084790400:F> (<t:4084790400:R>)"
+      }
+    ]
+
+    card = StatusCard.card(picking_a_date(date_poll(%{time_zone: "Mars/Olympus"})))
+
+    assert Enum.take(card.fields, 2) == expected_fields
+  end
+
   # The server leaves out an organizer whose Person is gone (a merge of two
   # Persons will leave one gone), so it can name none, and Discord refuses
   # a field with an empty value.
