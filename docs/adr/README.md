@@ -64,3 +64,6 @@
 | 0061 | [Going and Can't make it carry the version of the date they were drawn for](0061-going-and-cant-make-it-carry-the-date-version.md) | 2026-12-12 |
 | 0062 | [The archiving delay runs from the marking as took place, not from the event's end](0062-archiving-delay-runs-from-the-marking.md) | 2026-12-12 |
 | 0063 | [The server runs no outbox consumer: what it must do after a domain event, it drives from stored state](0063-server-drives-effects-from-stored-state.md) | 2026-12-12 |
+| 0064 | [A date poll closes once, and its event keeps Picking a date until a date is set](0064-a-date-poll-closes-once.md) | 2026-12-14 |
+| 0065 | [The tally counts the roster's ballots, ranks by who is available, and ballots are public](0065-the-tally-counts-the-roster-available-first.md) | 2026-12-14 |
+| 0066 | [The organizers learn a poll closed by a direct message, sent without opt-in](0066-poll-closed-notice-by-direct-message.md) | 2026-12-14 |
