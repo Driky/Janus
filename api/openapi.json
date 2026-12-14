@@ -3099,6 +3099,65 @@
         "title": "PersonalEventView",
         "type": "object"
       },
+      "PickDateConflict": {
+        "additionalProperties": false,
+        "description": "Why the date could not be picked, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_published: the event is a draft. no_poll: the event is gauging interest, no date poll ever opened on it: its date is set with setDate. already_scheduled: the event's date is fixed already, by a pick, auto-accept or a set date; it moves by a reschedule (rescheduleEvent). already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. option_passed: the start of the date option picked has passed, so the event cannot be scheduled with it, as a set date in the past is refused; the organizers pick another, set a date directly or open a new poll.",
+                "enum": [
+                  "not_published",
+                  "no_poll",
+                  "already_scheduled",
+                  "already_took_place",
+                  "already_cancelled",
+                  "option_passed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "PickDateConflict",
+        "type": "object"
+      },
+      "PickDateRequest": {
+        "additionalProperties": false,
+        "description": "The Person picking the date of an event from its current date poll, and the date option they pick. It states no Discord server: only the event's organizers pick its date, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person picking the date (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "option_id": {
+            "description": "The date option picked, by its ID in the event's current poll (DatePoll's options): any of them, whatever the tally says and whether or not anyone voted. One that is not the current poll's, such as an option of a poll it replaced, is refused with a 422 naming /option_id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id",
+          "option_id"
+        ],
+        "title": "PickDateRequest",
+        "type": "object"
+      },
       "PingResponse": {
         "additionalProperties": false,
         "description": "The server's answer to a ping.",
@@ -6151,6 +6210,149 @@
           }
         },
         "summary": "Close an event's open date poll early, once and for good, without picking a date",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/date-poll/pick": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may pick its date: being Discord server admin of its Discord server makes nobody an organizer. Any date option of the current poll may be picked, whatever the tally says and whether or not anyone voted, while the poll is open, which closes it, or once it is closed. The event becomes scheduled with the date option's start and the poll's duration and time zone. It records DatePollClosed with the reason pick when the poll was open, then DateChosen, then EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm, as after a set date. A second pick of the same event is refused as already scheduled.",
+        "operationId": "pickDate",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickDateRequest"
+              }
+            }
+          },
+          "description": "The Person picking the date, and the date option they pick",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "The event, scheduled with the date option picked"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The acting Person does not organize the event, which they may see since it is published: only its organizers pick its date, whatever their role in its Discord server. Nothing is recorded"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickDateConflict"
+                }
+              }
+            },
+            "description": "No date is picked, and nothing is recorded: the event is a draft (reason not_published), it is gauging interest with no poll ever opened (reason no_poll), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), it is cancelled (reason already_cancelled), or the start of the date option picked has passed (reason option_passed)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the date option is not one of the event's current poll's (/option_id). A date stated freely (schedule) is a field described nowhere here, refused like any other: any date is set with setDate. Nothing is recorded"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation"
+          }
+        },
+        "summary": "Pick one date option of an event's current date poll as its date, fixing it for good: the event is scheduled",
         "tags": []
       }
     },

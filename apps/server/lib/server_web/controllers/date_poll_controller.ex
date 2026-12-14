@@ -15,8 +15,11 @@ defmodule ServerWeb.DatePollController do
   alias ServerWeb.Schemas.DatePoll
   alias ServerWeb.Schemas.DatePollNotFound
   alias ServerWeb.Schemas.ErrorResponse
+  alias ServerWeb.Schemas.Event
   alias ServerWeb.Schemas.OpenDatePollConflict
   alias ServerWeb.Schemas.OpenDatePollRequest
+  alias ServerWeb.Schemas.PickDateConflict
+  alias ServerWeb.Schemas.PickDateRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
   alias ServerWeb.Schemas.VoteOnDatePollConflict
   alias ServerWeb.Schemas.VoteOnDatePollRequest
@@ -154,6 +157,36 @@ defmodule ServerWeb.DatePollController do
     ]
 
   def close(conn, _params), do: not_built(conn)
+
+  operation :pick,
+    operation_id: "pickDate",
+    summary:
+      "Pick one date option of an event's current date poll as its date, fixing it for good: the event is scheduled",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may pick its date: being Discord server admin of its Discord server makes nobody an organizer. Any date option of the current poll may be picked, whatever the tally says and whether or not anyone voted, while the poll is open, which closes it, or once it is closed. The event becomes scheduled with the date option's start and the poll's duration and time zone. It records DatePollClosed with the reason pick when the poll was open, then DateChosen, then EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm, as after a set date. A second pick of the same event is refused as already scheduled.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person picking the date, and the date option they pick", "application/json",
+       PickDateRequest, required: true},
+    responses: [
+      ok: {"The event, scheduled with the date option picked", "application/json", Event},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers pick its date, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"No date is picked, and nothing is recorded: the event is a draft (reason not_published), it is gauging interest with no poll ever opened (reason no_poll), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), it is cancelled (reason already_cancelled), or the start of the date option picked has passed (reason option_passed)",
+         "application/json", PickDateConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the date option is not one of the event's current poll's (/option_id). A date stated freely (schedule) is a field described nowhere here, refused like any other: any date is set with setDate. Nothing is recorded",
+         "application/json", ValidationErrorResponse},
+      not_implemented: @not_built
+    ]
+
+  def pick(conn, _params), do: not_built(conn)
 
   defp not_built(conn) do
     conn

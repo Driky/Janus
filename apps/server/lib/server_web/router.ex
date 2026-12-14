@@ -96,6 +96,7 @@ defmodule ServerWeb.Router do
     get "/events/:event_id/date-poll", DatePollController, :show
     put "/events/:event_id/date-poll/ballot", DatePollController, :vote
     post "/events/:event_id/date-poll/close", DatePollController, :close
+    post "/events/:event_id/date-poll/pick", DatePollController, :pick
   end
 
   # The same order as above: the token check before content negotiation. No

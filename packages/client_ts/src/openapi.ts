@@ -383,6 +383,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/date-poll/pick": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Pick one date option of an event's current date poll as its date, fixing it for good: the event is scheduled
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may pick its date: being Discord server admin of its Discord server makes nobody an organizer. Any date option of the current poll may be picked, whatever the tally says and whether or not anyone voted, while the poll is open, which closes it, or once it is closed. The event becomes scheduled with the date option's start and the poll's duration and time zone. It records DatePollClosed with the reason pick when the poll was open, then DateChosen, then EventScheduled, from which the bot draws the event's post as scheduled and asks everyone interested to confirm, as after a set date. A second pick of the same event is refused as already scheduled.
+     */
+    post: operations["pickDate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/date-polls": {
     parameters: {
       query?: never;
@@ -2406,6 +2426,43 @@ export interface components {
       participation_status: "interested" | "going" | "declined" | "withdrawn" | null;
       /** @description The participants on the event's roster, those Interested and those Going, in the order they joined the roster, a participant who declined or withdrew and came back counting from their return, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it. */
       roster: components["schemas"]["RosterParticipant"][];
+    };
+    /**
+     * PickDateConflict
+     * @description Why the date could not be picked, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    PickDateConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft. no_poll: the event is gauging interest, no date poll ever opened on it: its date is set with setDate. already_scheduled: the event's date is fixed already, by a pick, auto-accept or a set date; it moves by a reschedule (rescheduleEvent). already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. option_passed: the start of the date option picked has passed, so the event cannot be scheduled with it, as a set date in the past is refused; the organizers pick another, set a date directly or open a new poll.
+         * @enum {string}
+         */
+        reason:
+          | "not_published"
+          | "no_poll"
+          | "already_scheduled"
+          | "already_took_place"
+          | "already_cancelled"
+          | "option_passed";
+      };
+    };
+    /**
+     * PickDateRequest
+     * @description The Person picking the date of an event from its current date poll, and the date option they pick. It states no Discord server: only the event's organizers pick its date, whatever their role in its Discord server.
+     */
+    PickDateRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person picking the date (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      /**
+       * Format: uuid
+       * @description The date option picked, by its ID in the event's current poll (DatePoll's options): any of them, whatever the tally says and whether or not anyone voted. One that is not the current poll's, such as an option of a poll it replaced, is refused with a 422 naming /option_id.
+       */
+      option_id: string;
     };
     /**
      * PingResponse
@@ -4492,6 +4549,117 @@ export interface operations {
         };
       };
       /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A date option (option_id) is a field described nowhere here, refused like any other: closing picks no date. Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing. A client treats it as it does a server older than the operation */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  pickDate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person picking the date, and the date option they pick */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PickDateRequest"];
+      };
+    };
+    responses: {
+      /** @description The event, scheduled with the date option picked */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The acting Person does not organize the event, which they may see since it is published: only its organizers pick its date, whatever their role in its Discord server. Nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No date is picked, and nothing is recorded: the event is a draft (reason not_published), it is gauging interest with no poll ever opened (reason no_poll), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), it is cancelled (reason already_cancelled), or the start of the date option picked has passed (reason option_passed) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PickDateConflict"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the date option is not one of the event's current poll's (/option_id). A date stated freely (schedule) is a field described nowhere here, refused like any other: any date is set with setDate. Nothing is recorded */
       422: {
         headers: {
           [name: string]: unknown;
