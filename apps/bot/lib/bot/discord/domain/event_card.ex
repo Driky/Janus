@@ -206,9 +206,18 @@ defmodule Bot.Discord.Domain.EventCard do
   A poll holds up to 25 date options, whose lines can pass the 1024
   characters of a field: they then go on in further fields, a line never
   cut, since markup cut in the middle shows broken.
+
+  `more`, given each date option, says what its line shows after its
+  start: nothing by default; the Dates tab shows its tally and the
+  viewer's answer there. `closed` is what a closed poll says in the
+  deadline's place.
   """
-  @spec poll_fields(DatePoll.t()) :: [field()]
-  def poll_fields(%DatePoll{} = poll) do
+  @spec poll_fields(DatePoll.t(), (DatePoll.option() -> String.t()), String.t()) :: [field()]
+  def poll_fields(
+        %DatePoll{} = poll,
+        more \\ fn _option -> "" end,
+        closed \\ "Closed: the organizers pick the date."
+      ) do
     {zone_label, [deadline | starts]} =
       EventTime.local_moments(
         [poll.deadline_at | Enum.map(poll.options, & &1.starts_at)],
@@ -219,17 +228,17 @@ defmodule Bot.Discord.Domain.EventCard do
       starts
       |> Enum.zip(poll.options)
       |> Enum.map(fn {start, option} ->
-        start <> " · " <> EventTime.moment_for_viewer(option.starts_at)
+        start <> " · " <> EventTime.moment_for_viewer(option.starts_at) <> more.(option)
       end)
 
     option_fields(lines, "Date options (#{zone_label}, then your time zone)") ++
       [
-        poll_state_field(poll, deadline, zone_label),
+        poll_state_field(poll, deadline, zone_label, closed),
         field("Duration", EventTime.duration(poll.duration_minutes))
       ]
   end
 
-  defp poll_state_field(%DatePoll{status: "open"} = poll, deadline, zone_label) do
+  defp poll_state_field(%DatePoll{status: "open"} = poll, deadline, zone_label, _closed) do
     field(
       "Vote by",
       deadline <>
@@ -238,8 +247,8 @@ defmodule Bot.Discord.Domain.EventCard do
     )
   end
 
-  defp poll_state_field(%DatePoll{}, _deadline, _zone_label),
-    do: field("Date poll", "Closed: the organizers pick the date.")
+  defp poll_state_field(%DatePoll{}, _deadline, _zone_label, closed),
+    do: field("Date poll", closed)
 
   # The lines as fields, each holding the lines that fit whole in it: the
   # first named `name`, those after it saying they go on.

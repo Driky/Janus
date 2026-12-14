@@ -18,6 +18,10 @@ defmodule Bot.Discord.Domain.OverviewTab do
   participant and are read apart from the roster, so the two can briefly
   disagree.
 
+  Its Dates button (`show_dates_tab:<event_id>`), on every status, draws
+  the Dates tab (`Bot.Discord.Domain.DatesTab`) in its place: the
+  event's current date poll, or that none was opened.
+
   The tab is a private card, a snapshot, so it offers Refresh
   (`refresh_event_view:<event_id>`) on every status, a cancelled event's
   included, since its view is still readable: a click reads the view
@@ -30,6 +34,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DatesTab
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.PersonalEventView
@@ -108,7 +113,8 @@ defmodule Bot.Discord.Domain.OverviewTab do
           [EventCard.field("Your status", your_status(view.participation_status))],
       footer: "Overview",
       controls:
-        withdraw_controls(view.participation_status, event) ++
+        [control("Dates", DatesTab.open_action(), event.event_id)] ++
+          withdraw_controls(view.participation_status, event) ++
           [control("Refresh", @refresh, event.event_id)]
     }
   end
@@ -141,6 +147,28 @@ defmodule Bot.Discord.Domain.OverviewTab do
   def not_shown(:crashed),
     do:
       "Could not show this event: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
+  @doc """
+  What the member is told, privately, when the Dates tab's Overview
+  button could not draw this tab in its place, the Dates tab left as it
+  was, for the reasons `refresh_failure/1` gives. Clicking again is safe,
+  since it only reads.
+  """
+  @spec not_drawn_in_place(:unavailable | :rejected | :crashed) :: String.t()
+  def not_drawn_in_place(:unavailable),
+    do:
+      "Could not show the Overview tab: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def not_drawn_in_place(:rejected),
+    do:
+      "Could not show the Overview tab: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def not_drawn_in_place(:crashed),
+    do:
+      "Could not show the Overview tab: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
 
   @doc """

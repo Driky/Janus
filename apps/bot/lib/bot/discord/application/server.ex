@@ -126,6 +126,16 @@ defmodule Bot.Discord.Application.Server do
               {:ok, Event.t()} | {:error, read_failure()}
 
   @doc """
+  Reads the current date poll of the event `event_id`, the one opened
+  last, open or closed, as the Person `person_id` may see the event, with
+  its tally and their own answers. Returns the poll, `:no_poll` for an
+  event on which none was ever opened, or a coarse reason, as for
+  `c:get_event/2`, the implementation having logged the whole cause.
+  """
+  @callback get_date_poll(event_id :: String.t(), person_id :: String.t()) ::
+              {:ok, DatePoll.t()} | {:error, :no_poll | read_failure()}
+
+  @doc """
   Reads the personal event view of the Person `person_id` for the event
   `event_id`: the event as they may see it, their participation status
   and the event's roster. Returns the view, or a coarse reason, as for
@@ -631,6 +641,48 @@ defmodule Bot.Discord.Application.Server do
               person_id :: String.t(),
               drawn_for :: pos_integer() | nil
             ) :: :ok | {:error, decline_participation_failure()}
+
+  @typedoc """
+  A ballot as the Dates tab's dropdown casts it: the voting Person, and
+  their answer to every date option the dropdown was drawn with, by its
+  ID: yes for one selected, no for the others.
+  """
+  @type vote_request :: %{
+          person_id: String.t(),
+          answers: [{option_id :: String.t(), DatePoll.answer()}]
+        }
+
+  @typedoc """
+  Why the server did not take a vote, recording nothing: no event the
+  Person may see (`:not_found`); a draft (`:not_published`); an event that
+  took place, is settling up, done or cancelled (`:no_longer_open`); no
+  poll ever opened on it (`:no_poll`); its current poll closed, the event
+  picking a date or scheduled since (`:poll_closed`); a Person not on its
+  roster (`:not_on_roster`); a ballot that is not the current poll's, from
+  a dropdown drawn for a poll replaced since (`:poll_changed`); the server
+  could not be reached, timed out, failed, gave up waiting for the request
+  or limited the bot's rate (`:unavailable`); or it refused the request
+  otherwise (`:rejected`).
+  """
+  @type vote_failure ::
+          :not_found
+          | :not_published
+          | :no_longer_open
+          | :no_poll
+          | :poll_closed
+          | :not_on_roster
+          | :poll_changed
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Casts the ballot `request` describes in the current date poll of the
+  event `event_id`, replacing whole the one its Person cast before.
+  Returns the poll with it, as `c:get_date_poll/2` reads it, or a coarse
+  reason, the implementation having logged the whole cause.
+  """
+  @callback vote_on_date_poll(event_id :: String.t(), vote_request()) ::
+              {:ok, DatePoll.t()} | {:error, vote_failure()}
 
   @typedoc """
   Why the server did not record the participant Withdrawn: no event the

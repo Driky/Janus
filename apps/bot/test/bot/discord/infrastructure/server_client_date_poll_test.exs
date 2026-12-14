@@ -69,9 +69,21 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
     time_zone: "Europe/Paris",
     bump_every_day: true,
     options: [
-      %{option_id: @first_option_id, starts_at: ~U[2099-06-13 16:00:00Z]},
-      %{option_id: @second_option_id, starts_at: ~U[2099-06-14 16:00:00Z]}
-    ]
+      %{
+        option_id: @first_option_id,
+        starts_at: ~U[2099-06-13 16:00:00Z],
+        yes_count: 0,
+        if_needed_count: 0
+      },
+      %{
+        option_id: @second_option_id,
+        starts_at: ~U[2099-06-14 16:00:00Z],
+        yes_count: 0,
+        if_needed_count: 0
+      }
+    ],
+    leader: :none,
+    own_answers: nil
   }
 
   # A call for interest as the server answers it while it picks a date:
@@ -316,6 +328,161 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
 
     assert_received {:poll_read, "acting_person_id=" <> @person_id}
     assert read.event.date_poll == @poll
+  end
+
+  # The Dates tab reads the poll of any event: one with none is no
+  # failure, the tab saying so, and is not logged.
+  test "get_date_poll reads the poll as the Person, with its tally, what leads and their answers",
+       %{bypass: bypass} do
+    test_process = self()
+
+    voted =
+      @poll_body
+      |> JSON.decode!()
+      |> put_in(["options", Access.at(0), "yes_count"], 2)
+      |> put_in(["options", Access.at(1), "if_needed_count"], 1)
+      |> Map.put("leader", %{
+        "kind" => "tie",
+        "option_ids" => [@first_option_id, @second_option_id]
+      })
+      |> Map.put("own_ballot", %{
+        "person_id" => @person_id,
+        "counted" => true,
+        "answers" => [
+          %{"option_id" => @first_option_id, "answer" => "yes"},
+          %{"option_id" => @second_option_id, "answer" => "if_needed"}
+        ]
+      })
+
+    Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}/date-poll", fn conn ->
+      send(test_process, {:poll_read, conn.query_string})
+      respond(conn, 200, JSON.encode!(voted))
+    end)
+
+    {:ok, poll} = ServerClient.get_date_poll(@event_id, @person_id)
+
+    assert_received {:poll_read, "acting_person_id=" <> @person_id}
+
+    assert {Enum.map(poll.options, &{&1.yes_count, &1.if_needed_count}), poll.leader,
+            poll.own_answers} ==
+             {[{2, 0}, {0, 1}], {:tie, [@first_option_id, @second_option_id]},
+              %{@first_option_id => :yes, @second_option_id => :if_needed}}
+  end
+
+  test "get_date_poll answers :no_poll for an event with none, logging nothing", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}/date-poll", fn conn ->
+      respond(
+        conn,
+        404,
+        ~s({"errors":{"detail":"No date poll was ever opened on the event.","reason":"no_poll"}})
+      )
+    end)
+
+    {result, log} = with_log(fn -> ServerClient.get_date_poll(@event_id, @person_id) end)
+
+    assert {result, log} == {{:error, :no_poll}, ""}
+  end
+
+  test "get_date_poll reads a clear leader", %{bypass: bypass} do
+    led =
+      @poll_body
+      |> JSON.decode!()
+      |> Map.put("leader", %{"kind" => "clear_leader", "option_id" => @second_option_id})
+
+    Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}/date-poll", fn conn ->
+      respond(conn, 200, JSON.encode!(led))
+    end)
+
+    assert {:ok, %DatePoll{leader: {:clear_leader, @second_option_id}}} =
+             ServerClient.get_date_poll(@event_id, @person_id)
+  end
+
+  # The dropdown's whole ballot, a date option selected yes and the
+  # others no, put as the spec describes it.
+  test "vote_on_date_poll puts the acting Person and their answers, and returns the poll",
+       %{bypass: bypass} do
+    test_process = self()
+
+    expected_body = %{
+      "acting_person_id" => @person_id,
+      "answers" => [
+        %{"option_id" => @first_option_id, "answer" => "yes"},
+        %{"option_id" => @second_option_id, "answer" => "no"}
+      ]
+    }
+
+    Bypass.expect_once(bypass, "PUT", "/api/events/#{@event_id}/date-poll/ballot", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:sent, JSON.decode!(body)})
+      respond(conn, 200, @poll_body)
+    end)
+
+    result =
+      ServerClient.vote_on_date_poll(
+        @event_id,
+        %{person_id: @person_id, answers: [{@first_option_id, :yes}, {@second_option_id, :no}]},
+        @answer_timeout_ms
+      )
+
+    assert_received {:sent, ^expected_body}
+    assert result == {:ok, @poll}
+  end
+
+  # Each refusal the member is told about gets its own reason; a ballot
+  # the server refuses as not its current poll's is one drawn for a poll
+  # replaced since.
+  for {label, status, body, expected_reason} <- [
+        {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+        {"a draft", 409, ~s({"errors":{"detail":"A draft.","reason":"not_published"}}),
+         :not_published},
+        {"an event no longer open", 409,
+         ~s({"errors":{"detail":"Over.","reason":"no_longer_open"}}), :no_longer_open},
+        {"an event with no poll", 409, ~s({"errors":{"detail":"None.","reason":"no_poll"}}),
+         :no_poll},
+        {"a closed poll", 409, ~s({"errors":{"detail":"Closed.","reason":"poll_closed"}}),
+         :poll_closed},
+        {"a Person off the roster", 409,
+         ~s({"errors":{"detail":"Off.","reason":"not_on_roster"}}), :not_on_roster},
+        {"a date option of another poll", 422,
+         ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/answers/1/option_id","message":"the date option is not one of the poll's"}]}}),
+         :poll_changed},
+        {"a date option of the poll left out", 422,
+         ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/answers","message":"the ballot leaves out a date option of the poll"}]}}),
+         :poll_changed},
+        {"another field refused", 422,
+         ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/acting_person_id","message":"no Person has this ID"}]}}),
+         :rejected},
+        {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
+        {"a conflict reason it does not know", 409,
+         ~s({"errors":{"detail":"Archived.","reason":"archived"}}), :rejected}
+      ] do
+    test "vote_on_date_poll gives a coarse reason and logs why when the server answers #{label}",
+         %{bypass: bypass, base_url: base_url} do
+      expected_line =
+        "[warning] Voting on the date poll of event #{@event_id} for Person #{@person_id} " <>
+          "at #{base_url} failed: "
+
+      Bypass.expect_once(
+        bypass,
+        "PUT",
+        "/api/events/#{@event_id}/date-poll/ballot",
+        &respond(&1, unquote(status), unquote(body))
+      )
+
+      {result, log} =
+        with_log(fn ->
+          ServerClient.vote_on_date_poll(
+            @event_id,
+            %{
+              person_id: @person_id,
+              answers: [{@first_option_id, :yes}, {@second_option_id, :no}]
+            },
+            @answer_timeout_ms
+          )
+        end)
+
+      assert {result, log =~ expected_line} == {{:error, unquote(expected_reason)}, true}
+    end
   end
 
   defp respond(conn, status, body) do

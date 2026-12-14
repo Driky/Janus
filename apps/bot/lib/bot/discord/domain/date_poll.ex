@@ -4,7 +4,10 @@ defmodule Bot.Discord.Domain.DatePoll do
   ID, whether it is `open` or `closed`, its poll deadline as a UTC
   instant, the duration, in minutes, and the IANA time zone its date
   options share, its bump setting, and its date options, earliest start
-  first, each with its ID and its start as a UTC instant.
+  first, each with its ID, its start as a UTC instant and its tally: how
+  many counted ballots answer yes and how many if needed. With them, what
+  leads the tally, and the reader's own answers, nil for a reader acting
+  for no Person and for one who has not voted.
 
   The cards show it where they show an event's date, while the event
   picks a date and so has no schedule.
@@ -19,10 +22,27 @@ defmodule Bot.Discord.Domain.DatePoll do
     :bump_every_day,
     :options
   ]
-  defstruct @enforce_keys
+  defstruct @enforce_keys ++ [leader: :none, own_answers: nil]
 
-  @typedoc "A date option: its ID and the instant the event would start."
-  @type option :: %{option_id: String.t(), starts_at: DateTime.t()}
+  @typedoc """
+  A date option: its ID, the instant the event would start, and its
+  tally, how many counted ballots answer yes and how many if needed.
+  """
+  @type option :: %{
+          required(:option_id) => String.t(),
+          required(:starts_at) => DateTime.t(),
+          optional(:yes_count) => non_neg_integer(),
+          optional(:if_needed_count) => non_neg_integer()
+        }
+
+  @typedoc """
+  What leads the tally: one date option ahead, by its ID, several equal on
+  both counts, or none while nobody is available.
+  """
+  @type leader :: {:clear_leader, String.t()} | {:tie, [String.t(), ...]} | :none
+
+  @typedoc "One answer of a ballot: yes, if needed (given in the web grid only) or no."
+  @type answer :: :yes | :if_needed | :no
 
   @typedoc """
   A date poll as its organizer states it, to open it: the starts of its
@@ -46,6 +66,12 @@ defmodule Bot.Discord.Domain.DatePoll do
           duration_minutes: pos_integer(),
           time_zone: String.t(),
           bump_every_day: boolean(),
-          options: [option(), ...]
+          options: [option(), ...],
+          leader: leader(),
+          own_answers: %{String.t() => answer()} | nil
         }
+
+  @doc "Whether `poll` takes votes: it is open."
+  @spec open?(t()) :: boolean()
+  def open?(%__MODULE__{status: status}), do: status == "open"
 end

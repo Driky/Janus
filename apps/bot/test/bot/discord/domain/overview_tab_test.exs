@@ -3,6 +3,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DatePoll
+  alias Bot.Discord.Domain.DatesTab
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.OverviewTab
@@ -15,9 +16,10 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
   # Paris is on UTC+1 in December. The roster lists the viewer too, in
   # the order its participants joined.
-  test "shows the event's title, when, duration, place, who is Going, who is Interested and the viewer's status, with Withdraw and Refresh" do
+  test "shows the event's title, when, duration, place, who is Going, who is Interested and the viewer's status, with Dates, Withdraw and Refresh" do
     {:ok, withdraw_button_id} = ButtonId.new(OverviewTab.withdraw_action(), @event_id)
     {:ok, refresh_button_id} = ButtonId.new(OverviewTab.refresh_action(), @event_id)
+    {:ok, dates_button_id} = ButtonId.new(DatesTab.open_action(), @event_id)
 
     roster = [
       participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "80351110224678913", "interested"),
@@ -41,6 +43,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
       ],
       footer: "Overview",
       controls: [
+        %{label: "Dates", button_id: dates_button_id},
         %{label: "Withdraw", button_id: withdraw_button_id, style: :danger},
         %{label: "Refresh", button_id: refresh_button_id}
       ]
@@ -328,9 +331,9 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   # roster, so Refresh is all there is.
   for status <-
         ~w(draft gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
-    test "offers Refresh, refresh_event_view:<event_id>, while the event is #{status}" do
+    test "offers Dates and Refresh, refresh_event_view:<event_id>, while the event is #{status}" do
       {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
-      expected_controls = [%{label: "Refresh", button_id: refresh_button_id}]
+      expected_controls = [dates_control(), %{label: "Refresh", button_id: refresh_button_id}]
 
       card =
         OverviewTab.card(
@@ -352,11 +355,12 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   # button is in the danger style.
   for viewer_status <- ~w(interested going),
       event_status <- ~w(gauging_interest picking_a_date scheduled) do
-    test "offers Withdraw, withdraw:<event_id>, before Refresh, to a viewer #{viewer_status} while the event is #{event_status}" do
+    test "offers Withdraw, withdraw:<event_id>, between Dates and Refresh, to a viewer #{viewer_status} while the event is #{event_status}" do
       {:ok, withdraw_button_id} = ButtonId.decode("withdraw:#{@event_id}")
       {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
 
       expected_controls = [
+        dates_control(),
         %{label: "Withdraw", button_id: withdraw_button_id, style: :danger},
         %{label: "Refresh", button_id: refresh_button_id}
       ]
@@ -383,12 +387,20 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   for status <- ~w(took_place settling_up done cancelled) do
     test "offers no Withdraw to a viewer on the roster while the event is #{status}" do
       {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
-      expected_controls = [%{label: "Refresh", button_id: refresh_button_id}]
+      expected_controls = [dates_control(), %{label: "Refresh", button_id: refresh_button_id}]
 
       card = OverviewTab.card(view(%{event: %{event() | status: unquote(status)}}))
 
       assert card.controls == expected_controls
     end
+  end
+
+  # Dates, show_dates_tab:<event_id>, on every status: the Dates tab says
+  # when no poll was opened. The custom ID is posted on the tab and kept
+  # by Discord, so this pins it.
+  defp dates_control do
+    {:ok, button_id} = ButtonId.decode("show_dates_tab:#{@event_id}")
+    %{label: "Dates", button_id: button_id}
   end
 
   defp participant(person_id, discord_user_id, status) do

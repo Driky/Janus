@@ -254,6 +254,55 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButtonTest do
     end
   end
 
+  # The Dates tab's Overview draws the Overview tab in the Dates tab's
+  # place, read again as Refresh reads it; a failure says it could not
+  # show the Overview tab, not that it could not refresh.
+  test "draws the Overview tab in place of the Dates tab, read again for the Person who clicked, and ends done" do
+    interaction = button_interaction("show_overview_tab:#{@event_id}")
+    expected_edit = view() |> OverviewTab.card() |> OverviewTabMessage.edit()
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id -> {:ok, view()} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == :done
+  end
+
+  for {arrangement, reason} <- [
+        {:server_unavailable, :unavailable},
+        {:server_rejects, :rejected},
+        {:resolution_crashed, :crashed}
+      ] do
+    test "leaves the Dates tab as it is, says privately that the Overview tab could not be shown and ends refused as #{reason}" do
+      interaction = button_interaction("show_overview_tab:#{@event_id}")
+      expected_message = %{content: OverviewTab.not_drawn_in_place(unquote(reason)), flags: 64}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+        {:ok, %{}}
+      end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+      assert ended == {:refused, unquote(reason)}
+    end
+  end
+
   defp arrange(:edit_refused),
     do:
       stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->

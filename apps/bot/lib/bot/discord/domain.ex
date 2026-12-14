@@ -13,6 +13,7 @@ defmodule Bot.Discord.Domain do
       ButtonId,
       ConfirmRequest,
       DateForm,
+      DatesTab,
       DatePoll,
       DatePollForm,
       DeclineReply,
@@ -47,6 +48,7 @@ defmodule Bot.Discord.Domain do
       SetupCard,
       StartHere,
       StatusCard,
+      VoteReply,
       WithdrawalNotice,
       WithdrawReply
     ]

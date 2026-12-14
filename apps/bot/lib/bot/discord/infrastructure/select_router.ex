@@ -16,12 +16,14 @@ defmodule Bot.Discord.Infrastructure.SelectRouter do
   and logged as a warning.
   """
 
+  alias Bot.Discord.Domain.DatesTab
   alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.OpenListedEventSelect
   alias Bot.Discord.Infrastructure.SelectHandler
+  alias Bot.Discord.Infrastructure.VoteOnDatesSelect
   alias Nostrum.Struct.Interaction
 
   @typedoc "Which `SelectHandler` answers the picks of each action, and its tie to an event."
@@ -33,7 +35,8 @@ defmodule Bot.Discord.Infrastructure.SelectRouter do
   # its tie to an event included: Discord keeps the dropdowns already
   # posted (see the README's "Buttons").
   @routes %{
-    EventList.open_action() => {OpenListedEventSelect, :no_event}
+    EventList.open_action() => {OpenListedEventSelect, :no_event},
+    DatesTab.vote_action() => {VoteOnDatesSelect, :event}
   }
 
   # Every handler is a SelectHandler, checked once every module is
