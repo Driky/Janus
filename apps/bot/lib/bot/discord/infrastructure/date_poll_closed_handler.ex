@@ -34,6 +34,17 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandler do
   def critical?, do: true
 
   @impl true
+  def handle_event(%DatePollClosed{data: %{reason: "deadline"}} = closed) do
+    with {:ok, _outcome} <-
+           EventPosts.notify_poll_closed(%{
+             envelope_id: closed.id,
+             event_id: closed.data.event_id,
+             event_version: closed.event_version,
+             date_poll_id: closed.data.date_poll_id
+           }),
+         do: :ok
+  end
+
   def handle_event(%DatePollClosed{data: %{event_id: event_id}}) do
     with {:error, failure} = failed <- EventPosts.draw(event_id) do
       Logger.error(

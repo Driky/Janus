@@ -93,11 +93,11 @@ config :bot, :domain_event_stream,
   recent_event_versions: 10_000,
   max_pending_bytes: 1_048_576
 
-# How the bot draws an event's forum post (Bot.Discord.Infrastructure.
-# EventPosts), and what a run that draws it first may send besides:
-# through the forums and forum posts ports, the post's messages and the
-# direct messages ones, and, for the one
-# retry of a run a failure that may pass stopped (the server or Discord
+# The ports and timing of the runs that draw an event's forum post
+# (Bot.Discord.Infrastructure.EventPosts): the forums and forum posts
+# ports they draw it through, the ports of the messages some post in it
+# (post_messages) or send its organizers (direct_messages), and, for the
+# one retry of a run a failure that may pass stopped (the server or Discord
 # away for a moment), after retry_delay milliseconds. A run must be over
 # by the stream's handler_timeout, which kills a handler that runs past
 # it, maybe between creating a post and recording it: an attempt starts
