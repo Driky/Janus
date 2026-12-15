@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.DateOptionId
   alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.DatePollClosed
   alias Server.EventPlanning.Domain.DatePollId
   alias Server.EventPlanning.Domain.DatePollOpened
   alias Server.EventPlanning.Domain.Event
@@ -59,4 +60,48 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
               previous :: Ballot.t() | nil,
               [AvailabilitySubmitted.t() | AvailabilityChanged.t(), ...]
             ) :: :ok | {:error, :stale}
+
+  @typedoc """
+  Where a read of the polls due to close stopped: the deadline and the ID
+  of the last poll it read, as the store ordered them. Only the repository
+  looks inside it; the caller hands it back to read on.
+  """
+  @type cursor :: term()
+
+  @typedoc """
+  A poll a read of the polls due to close read: the poll, or, for one
+  stored as the domain no longer takes it (a rule tightened since it was
+  written, or a row written past the repository), the ID of the event it
+  was opened on and what mapping it raised.
+  """
+  @type read :: {:ok, DatePoll.t()} | {:error, String.t(), Exception.t()}
+
+  @doc """
+  The open polls whose deadline has passed at `now`, an instant in UTC,
+  as `Server.EventPlanning.Domain.DatePoll.close_at_deadline/2` decides
+  it, on the events still picking a date, at most `limit`, the deadline
+  that passed first first, then by ID: from the first, or past `cursor`,
+  where the caller's last read stopped, in that order, so a caller that
+  leaves one open still reads on past it. Each is answered as read, a poll
+  the domain no longer takes included, so that one never stops the caller
+  reading on. Answers the cursor of the last poll read with them, nil when
+  it read none.
+
+  A poll left open on an event that no longer picks a date is none of
+  them: what moved the event on ended that vote, not the deadline.
+  """
+  @callback due_to_close(DateTime.t(), cursor() | nil, pos_integer()) ::
+              {[read()], cursor() | nil}
+
+  @doc """
+  Stores the close of `poll`, closed by the domain: its status and why it
+  closed, whether its tally counts each of its ballots from then on, as
+  its Person is on the event's roster or not when it is stored, and the
+  domain events closing it recorded, all or nothing, provided the stored
+  poll is still open and its event still picks a date. Refused
+  (`:not_open`) when they are not, which happens when another close, a set
+  date or a cancel committed since the caller read it: nothing is stored
+  then, so a poll closes once, with one `DatePollClosed`.
+  """
+  @callback close(DatePoll.t(), [DatePollClosed.t(), ...]) :: :ok | {:error, :not_open}
 end

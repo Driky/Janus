@@ -5,8 +5,9 @@ defmodule Server.EventPlanning.LateDatePollRepository do
   opening first runs the competing write the test gave
   `compete_before_open/1`, as if the other request committed between the
   use case's read of the event and its poll and its opening, and a
-  process's first vote first runs the one it gave `compete_before_cast/1`
-  the same way. Later openings and votes, and a process that gave none,
+  process's first vote first runs the one it gave `compete_before_cast/1`,
+  and its first close the one it gave `compete_before_close/1`, the same
+  way. Later openings, votes and closes, and a process that gave none,
   write at once.
   """
 
@@ -56,6 +57,27 @@ defmodule Server.EventPlanning.LateDatePollRepository do
 
     EctoDatePollRepository.cast(poll, ballot, previous, events)
   end
+
+  @doc "Commits `write` before this process's next close of a poll, once."
+  @spec compete_before_close((-> term())) :: :ok
+  def compete_before_close(write) do
+    Process.put(:competing_close_write, write)
+    :ok
+  end
+
+  @impl true
+  def close(poll, events) do
+    case Process.delete(:competing_close_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoDatePollRepository.close(poll, events)
+  end
+
+  @impl true
+  def due_to_close(now, cursor, limit),
+    do: EctoDatePollRepository.due_to_close(now, cursor, limit)
 
   @impl true
   def current(event_id), do: EctoDatePollRepository.current(event_id)

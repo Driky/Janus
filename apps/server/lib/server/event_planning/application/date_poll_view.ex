@@ -5,9 +5,9 @@ defmodule Server.EventPlanning.Application.DatePollView do
   reader acting for no Person and for a Person who has not voted in it.
 
   The tally counts the ballots of the participants on the event's roster
-  when the poll is read (`Server.EventPlanning.Domain.DatePoll.tally/2`).
-  Closing a poll will freeze which ballots it counts, with the story that
-  closes one: no poll is closed yet.
+  when the poll is read, or, once the poll is closed, when it closed:
+  closing it freezes which ballots it counts
+  (`Server.EventPlanning.Domain.DatePoll.tally/2`).
   """
 
   alias Server.EventPlanning.Domain.Ballot
@@ -34,7 +34,7 @@ defmodule Server.EventPlanning.Application.DatePollView do
       poll: poll,
       tally: DatePoll.tally(poll, roster),
       counted:
-        for(ballot <- poll.ballots, DatePoll.counted?(ballot, roster), do: ballot.person_id),
+        for(ballot <- poll.ballots, DatePoll.counted?(poll, ballot, roster), do: ballot.person_id),
       own_ballot: DatePoll.own_ballot(poll, reader)
     }
   end

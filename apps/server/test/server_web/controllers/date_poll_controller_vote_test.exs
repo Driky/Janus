@@ -6,6 +6,7 @@ defmodule ServerWeb.DatePollControllerVoteTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Infrastructure.PollDeadlineScheduler
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
@@ -399,18 +400,15 @@ defmodule ServerWeb.DatePollControllerVoteTest do
     }
   end
 
-  # Nothing closes a poll yet: the test stores it closed, as closing it
-  # early will.
+  # The scheduler closed the poll, its deadline having passed.
   defp arrange!("poll_closed", conn, discord_server_id) do
     %{event_id: event_id, options: options} = picking!(conn, discord_server_id)
     voter = interested!(conn, event_id)
 
-    {1, nil} =
-      Server.Repo.update_all(
-        from(poll in Server.EventPlanning.Infrastructure.DatePollRecord,
-          where: poll.event_id == ^event_id
-        ),
-        set: [status: :closed, closed_reason: :organizer]
+    %{closed: 1} =
+      PollDeadlineScheduler.close(
+        now: ~U[2099-06-10 16:00:01Z],
+        batch_size: 100
       )
 
     %{event_id: event_id, voter: voter, options: options}

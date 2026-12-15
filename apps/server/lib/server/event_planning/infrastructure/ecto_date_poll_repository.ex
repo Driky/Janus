@@ -4,12 +4,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   `event_planning` schema. It maps the domain's DatePoll, its date
   options and its ballots to their records, `DatePollRecord`,
   `DateOptionRecord`, `BallotRecord` and `BallotAnswerRecord`, and
-  records the domain events of an opening or a vote in the outbox, in
-  the same transaction, through `Server.DomainEvents.transact/2`. A date
-  poll's domain events are about its Event: the opening and the vote
-  advance the Event version in their first statement, which changes or
-  checks the event under the row's lock, and pair their domain events
-  with their versions (`Server.EventPlanning.Infrastructure.EventVersions`).
+  records the domain events of an opening, a vote or a close in the
+  outbox, in the same transaction, through
+  `Server.DomainEvents.transact/2`. A date poll's domain events are about
+  its Event: the opening, the vote and the close advance the Event
+  version in their first statement, which changes or checks the event
+  under the row's lock, and pair their domain events with their versions
+  (`Server.EventPlanning.Infrastructure.EventVersions`).
   """
 
   @behaviour Server.EventPlanning.Domain.DatePollRepository
@@ -22,6 +23,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   alias Server.EventPlanning.Domain.DateOptionId
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.DatePollId
+  alias Server.EventPlanning.Domain.DatePollRepository
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
@@ -126,32 +128,168 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
 
     case poll do
       nil -> {:error, :not_found}
-      record -> {:ok, to_domain(record, options(record.id), ballots(record.id))}
+      record -> {:ok, to_domain(record, contents([record.id]))}
     end
   end
 
-  # The primary keys, which start with the poll, serve both reads.
-  defp ballots(poll_id) do
+  # The partial index of the open polls by deadline serves it, whose
+  # predicate the query names with the literal status. The deadlines are
+  # stored in whole seconds and compared to the instant as it is, as the
+  # domain compares them.
+  @impl true
+  @spec due_to_close(DateTime.t(), DatePollRepository.cursor() | nil, pos_integer()) ::
+          {[DatePollRepository.read()], DatePollRepository.cursor() | nil}
+  def due_to_close(%DateTime{time_zone: "Etc/UTC"} = now, cursor, limit) do
+    records =
+      from(poll in DatePollRecord,
+        join: event in EventRecord,
+        on: event.id == poll.event_id and event.status == :picking_a_date,
+        where:
+          fragment("? = 'open'", poll.status) and
+            poll.deadline_at < type(^now, :utc_datetime_usec),
+        order_by: [poll.deadline_at, poll.id],
+        limit: ^limit
+      )
+      |> after_cursor(cursor)
+      |> Repo.all()
+
+    contents = contents(Enum.map(records, & &1.id))
+    {Enum.map(records, &read(&1, contents)), last_cursor(records)}
+  end
+
+  defp after_cursor(query, nil), do: query
+
+  defp after_cursor(query, {last_deadline, poll_id}) do
+    where(
+      query,
+      [poll],
+      fragment(
+        "(?, ?) > (?, ?)",
+        poll.deadline_at,
+        poll.id,
+        type(^last_deadline, :utc_datetime),
+        type(^poll_id, :binary_id)
+      )
+    )
+  end
+
+  defp last_cursor([]), do: nil
+
+  defp last_cursor(records) do
+    record = List.last(records)
+    {record.deadline_at, record.id}
+  end
+
+  # The domain's rules may have changed since the poll was written, or it
+  # was written past the repository: whatever mapping it raises names the
+  # event it was opened on.
+  defp read(%DatePollRecord{} = record, contents) do
+    {:ok, to_domain(record, contents)}
+  rescue
+    exception -> {:error, record.event_id, exception}
+  end
+
+  # The close and its domain event, in one transaction, which starts as a
+  # vote does: one UPDATE that checks the event still picks a date and
+  # advances its Event version, under the row's exclusive lock until the
+  # transaction ends. Then the poll closes only while it is open: of two
+  # closes of one poll at once (two servers side by side during a rolling
+  # deploy), the second waits for the first one's lock, finds the poll
+  # closed and rolls back, so exactly one DatePollClosed is recorded. A
+  # vote and every change of a participation take that lock too, so the
+  # roster read here is the one the poll closes with, and no ballot is
+  # stored after it is frozen.
+  @impl true
+  @spec close(DatePoll.t(), [struct(), ...]) :: :ok | {:error, :not_open}
+  def close(%DatePoll{status: :closed} = poll, [_first | _more] = events) do
+    result =
+      DomainEvents.transact(fn ->
+        event =
+          from record in EventRecord,
+            where: record.id == ^poll.event_id.value and record.status == :picking_a_date,
+            select: record.version
+
+        open_poll =
+          from record in DatePollRecord,
+            where: record.id == ^poll.id.value and record.status == :open
+
+        with {1, [event_version]} <-
+               Repo.update_all(event, inc: [version: EventVersions.advance_by(events)]),
+             {1, nil} <-
+               Repo.update_all(open_poll,
+                 set: [
+                   status: poll.status,
+                   closed_reason: poll.closed_reason,
+                   updated_at: DateTime.utc_now()
+                 ]
+               ) do
+          freeze_ballots(poll)
+          {:ok, :closed, EventVersions.pair(events, event_version)}
+        else
+          {0, _nothing} -> {:error, :not_open}
+        end
+      end)
+
+    case result do
+      {:ok, :closed, _published} -> :ok
+      {:error, :not_open} -> {:error, :not_open}
+    end
+  end
+
+  defp freeze_ballots(%DatePoll{id: %DatePollId{value: poll_id}, event_id: event_id}) do
+    on_roster =
+      Repo.all(
+        from participation in ParticipationRecord,
+          where:
+            participation.event_id == ^event_id.value and
+              participation.status in ^Participation.roster_statuses(),
+          select: participation.person_id
+      )
+
+    {_frozen, nil} =
+      Repo.update_all(
+        from(ballot in BallotRecord,
+          where: ballot.date_poll_id == ^poll_id,
+          update: [set: [counted: ballot.person_id in ^on_roster]]
+        ),
+        []
+      )
+
+    :ok
+  end
+
+  # The date options and the ballots of the polls with the IDs, as stored,
+  # each by its poll: three reads, however many the polls. The indexes
+  # that start with the poll serve them.
+  defp contents(poll_ids) do
+    options =
+      Repo.all(
+        from option in DateOptionRecord,
+          where: option.date_poll_id in ^poll_ids,
+          order_by: [option.starts_at, option.id]
+      )
+
+    ballots =
+      Repo.all(
+        from ballot in BallotRecord,
+          where: ballot.date_poll_id in ^poll_ids,
+          order_by: [ballot.first_cast_at, ballot.person_id]
+      )
+
     answers =
       Repo.all(
         from answer in BallotAnswerRecord,
           join: option in DateOptionRecord,
           on: option.id == answer.option_id,
-          where: answer.date_poll_id == ^poll_id,
-          order_by: [option.starts_at, option.id],
-          select: {answer.person_id, answer.option_id, answer.answer}
+          where: answer.date_poll_id in ^poll_ids,
+          order_by: [option.starts_at, option.id]
       )
-      |> Enum.group_by(&elem(&1, 0), fn {_person_id, option_id, answer} ->
-        {DateOptionId.new!(option_id), answer}
-      end)
 
-    Repo.all(
-      from ballot in BallotRecord,
-        where: ballot.date_poll_id == ^poll_id,
-        order_by: [ballot.first_cast_at, ballot.person_id],
-        select: ballot.person_id
-    )
-    |> Enum.map(&%Ballot{person_id: PersonId.new!(&1), answers: Map.fetch!(answers, &1)})
+    %{
+      options: Enum.group_by(options, & &1.date_poll_id),
+      ballots: Enum.group_by(ballots, & &1.date_poll_id),
+      answers: Enum.group_by(answers, &{&1.date_poll_id, &1.person_id})
+    }
   end
 
   # The vote and its domain events, in one transaction, which starts as
@@ -273,17 +411,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
     :ok
   end
 
-  defp options(poll_id) do
-    Repo.all(
-      from option in DateOptionRecord,
-        where: option.date_poll_id == ^poll_id,
-        order_by: [option.starts_at, option.id]
-    )
-  end
-
   # Stored values passed the domain's rules when they were written, so
-  # they are trusted here.
-  defp to_domain(%DatePollRecord{} = record, options, ballots) do
+  # they are trusted here; a read for the scheduler, which must get past a
+  # row that no longer does, answers it as such (`read/2`).
+  defp to_domain(%DatePollRecord{} = record, contents) do
+    ballots = Map.get(contents.ballots, record.id, [])
+
     %DatePoll{
       id: DatePollId.new!(record.id),
       event_id: EventId.new!(record.event_id),
@@ -296,10 +429,32 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
       bump_every_day: record.bump_every_day,
       chosen_option_id: record.chosen_option_id && DateOptionId.new!(record.chosen_option_id),
       options:
-        Enum.map(options, &%DateOption{id: DateOptionId.new!(&1.id), starts_at: &1.starts_at}),
-      ballots: ballots
+        for(
+          option <- Map.get(contents.options, record.id, []),
+          do: %DateOption{id: DateOptionId.new!(option.id), starts_at: option.starts_at}
+        ),
+      ballots: Enum.map(ballots, &ballot(&1, contents.answers)),
+      counted_at_close: counted_at_close(record, ballots)
     }
   end
+
+  defp ballot(%BallotRecord{} = record, answers) do
+    %Ballot{
+      person_id: PersonId.new!(record.person_id),
+      answers:
+        for(
+          answer <- Map.fetch!(answers, {record.date_poll_id, record.person_id}),
+          do: {DateOptionId.new!(answer.option_id), answer.answer}
+        )
+    }
+  end
+
+  # The voters whose ballots the close froze as counted; none is frozen
+  # while the poll is open.
+  defp counted_at_close(%DatePollRecord{status: :open}, _ballots), do: nil
+
+  defp counted_at_close(%DatePollRecord{status: :closed}, ballots),
+    do: for(%BallotRecord{counted: true} = ballot <- ballots, do: PersonId.new!(ballot.person_id))
 
   defp poll_row(%DatePoll{} = poll) do
     now = DateTime.utc_now()

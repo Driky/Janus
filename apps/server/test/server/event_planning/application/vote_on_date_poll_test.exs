@@ -5,6 +5,7 @@ defmodule Server.EventPlanning.Application.VoteOnDatePollTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DatePollView
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
@@ -36,7 +37,8 @@ defmodule Server.EventPlanning.Application.VoteOnDatePollTest do
   for {label, competing_write, refusal} <- [
         {"a withdrawal of the voter", :withdraw, :not_on_roster},
         {"a decline of the voter", :decline, :not_on_roster},
-        {"a cancel of the event", :cancel, :no_longer_open}
+        {"a cancel of the event", :cancel, :no_longer_open},
+        {"the close of the poll at its deadline", :close, :poll_closed}
       ] do
     test "refuses a vote that #{label} overtook, recording nothing of it" do
       %{event_id: event_id, options: options} = picking!()
@@ -93,6 +95,13 @@ defmodule Server.EventPlanning.Application.VoteOnDatePollTest do
     do:
       {:ok, _event} =
         Server.EventPlanning.cancel_event(%{event_id: event_id, acting_person_id: @organizer_id})
+
+  defp compete(:close, _event_id) do
+    after_the_deadline = ~U[2027-06-09 16:00:01Z]
+
+    %{closed: 1} =
+      CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, 100)
+  end
 
   defp input(event_id), do: %{event_id: event_id, acting_person_id: @voter_id}
 

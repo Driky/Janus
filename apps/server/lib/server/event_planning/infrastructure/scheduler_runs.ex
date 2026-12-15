@@ -4,8 +4,11 @@ defmodule Server.EventPlanning.Infrastructure.SchedulerRuns do
   runs a job on a timer, and how a run is reported once its use case
   returns. Each job gives its own wording and telemetry event (`t:job/0`),
   so a log line says which job it comes from: the marking of the events
-  that ended as took place (`TookPlaceScheduler`) and the archiving of the
-  events whose archiving delay has passed (`ArchivingScheduler`).
+  that ended as took place (`TookPlaceScheduler`), the archiving of the
+  events whose archiving delay has passed (`ArchivingScheduler`) and the
+  closing of the date polls whose deadline has passed
+  (`PollDeadlineScheduler`), which counts polls and names each by its
+  event, having one open poll at most.
 
   The process (`start_link/2`) runs the job once `:first_run` after it
   starts, then every `:interval`, at the current instant. Since a run
