@@ -126,6 +126,17 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   @callback close(DatePoll.t(), [DatePollClosed.t(), ...]) :: :ok | {:error, :not_open}
 
   @doc """
+  Stores the close of `poll` as `c:close/2` does, provided the ballots its
+  tally counts from then on are exactly `counted`, the ones the caller
+  decided from, in any order. Refused (`:changed_since_read`), nothing being
+  stored, when they are not, which happens when a vote or a change of the
+  event's roster committed since the caller read them, and when `c:close/2`
+  refuses it: the caller decides again from what is stored.
+  """
+  @callback close_counting(DatePoll.t(), counted :: [Ballot.t()], [DatePollClosed.t(), ...]) ::
+              :ok | {:error, :changed_since_read}
+
+  @doc """
   The open polls a bump is due for at `now`, an instant in UTC, as
   `Server.EventPlanning.Domain.DatePoll.bump/2` decides it, on the events
   still picking a date, at most `limit`, the earliest deadline first, then

@@ -59,6 +59,11 @@ defmodule ServerWeb.Schemas.DatePoll do
           description:
             "The poll's bump setting. false: a bump is posted on each of the last 3 days before the deadline. true: on every day of the poll."
         },
+        auto_accept: %Schema{
+          type: :boolean,
+          description:
+            "Whether the poll's clear leader is chosen as the event's date when its deadline passes, with nobody acting. true: the event is scheduled then with the one date option ahead, unless there is none (a tie, or nobody available) or its start has passed, the server having been down past it: the date is the organizers' to pick then, as after a poll with false. Every poll answered says it; one that does not comes from a server older than auto-accept, which chooses no date: read it as false."
+        },
         chosen_option_id: %Schema{
           type: :string,
           format: :uuid,

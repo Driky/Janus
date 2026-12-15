@@ -1,7 +1,8 @@
 defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
   @moduledoc """
   The handler of `EventScheduled`: an organizer set the date of an event
-  gauging interest (or picking a date), fixing it for good, so the bot
+  gauging interest (or picking a date), or the deadline of its date poll
+  chose the clear leader (auto-accept), fixing it for good, so the bot
   draws its whole post, whose tag becomes Scheduled and whose status card
   shows the date fixed, with Going, then asks everyone Interested now who
   has a Discord account to confirm, in a reply in the post, the confirm

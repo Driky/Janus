@@ -2,11 +2,11 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   use Server.DataCase, async: true
 
   import Ecto.Query
+  import Server.EventPlanning.PollDeadlineJob
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.CancelEvent
-  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
@@ -33,7 +33,6 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   @sunday ~U[2027-06-13 16:00:00Z]
   @deadline ~U[2027-06-09 16:00:00Z]
   @after_the_deadline ~U[2027-06-09 16:00:01Z]
-  @batch_size 100
 
   # The poll, the event's status and the domain event commit together, so
   # the bot draws the post of an event that picks a date. The poll keeps
@@ -57,6 +56,23 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
                {:open, [@saturday, @sunday], @deadline, 180, "Europe/Paris",
                 unquote(bump_every_day), @now, {:picking_a_date, nil}, {:ok, poll},
                 expected_recorded}
+    end
+  end
+
+  # Off unless the organizer chose it: the date is theirs to pick.
+  for {label, stated_setting, kept} <- [
+        {"stated off", %{auto_accept: false}, false},
+        {"stated on", %{auto_accept: true}, true},
+        {"left out", %{}, false}
+      ] do
+    test "keeps whether the clear leader is auto-accepted, #{label}" do
+      event = publish_call_for_interest!()
+      stated = Map.merge(@stated_poll, unquote(Macro.escape(stated_setting)))
+
+      {:ok, opened} = open(event.id.value, @organizer_id, stated)
+
+      {:ok, stored} = EctoDatePollRepository.current(event.id)
+      assert {opened.auto_accept, stored.auto_accept} == {unquote(kept), unquote(kept)}
     end
   end
 
@@ -276,8 +292,7 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   end
 
   defp close_at_deadline! do
-    %{closed: 1} =
-      CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, @batch_size)
+    %{closed: 1} = run_poll_deadline_job(@after_the_deadline)
   end
 
   defp compete(:cancel, event_id),

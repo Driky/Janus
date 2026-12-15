@@ -70,9 +70,7 @@ defmodule Bot.Discord.Domain.PickDateChoice do
         %Event{status: "picking_a_date", date_poll: %DatePoll{} = poll} = event,
         %DateTime{} = now
       ) do
-    # The server's rule: a start before the current instant has passed,
-    # one at it has not.
-    case Enum.reject(poll.options, &DateTime.before?(&1.starts_at, now)) do
+    case DatePoll.still_ahead(poll, now) do
       # Discord refuses a dropdown with no option.
       [] ->
         {:error, :every_option_passed}

@@ -51,4 +51,24 @@ defmodule Server.EventPlanning.Infrastructure.DateChosenContractTest do
             OpenApiSpex.cast_value(payload, data_schema, spec)} ==
              {expected_type, expected_payload, {:ok, expected_cast}}
   end
+
+  # The clear leader of a poll is auto-accepted at its deadline: nobody
+  # acted.
+  test "maps a DateChosen that names no Person to a null person_id, which the spec's DateChosenData takes" do
+    date_chosen = %DateChosen{
+      event_id: EventId.new!(@event_id),
+      date_poll_id: DatePollId.new!(@date_poll_id),
+      option_id: DateOptionId.new!(@option_id),
+      person_id: nil
+    }
+
+    data_schema = %Reference{"$ref": "#/components/schemas/DateChosenData"}
+
+    payload = date_chosen |> Contract.payload() |> JSON.encode!() |> JSON.decode!()
+
+    assert %{"person_id" => nil} = payload
+
+    assert {:ok, %{person_id: nil}} =
+             OpenApiSpex.cast_value(payload, data_schema, ApiSpec.spec())
+  end
 end

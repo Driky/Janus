@@ -5,10 +5,11 @@ defmodule Bot.Discord.Domain.DatePollForm do
   the date poll is opened on. It has five fields: the date options, one
   start a line on the wall clock of an IANA time zone; the duration and
   the time zone they share; the poll deadline, on the same wall clock;
-  and Poll settings, a checkbox group of one box, Bump every day,
-  unchecked. It is the bot's first form with a field that is no text, so
-  it has its own shape (`t:t/0`), each field wrapped in a label when it is
-  drawn (`Bot.Discord.Infrastructure.DatePollModal`).
+  and Poll settings, a checkbox group of two boxes, Bump every day and
+  Auto-accept the clear leader, both unchecked. It is the bot's first form
+  with a field that is no text, so it has its own shape (`t:t/0`), each
+  field wrapped in a label when it is drawn
+  (`Bot.Discord.Infrastructure.DatePollModal`).
 
   This module holds its fields, how the bot reads what was typed and
   picked in them, and what a member is told when the poll was not opened.
@@ -32,10 +33,16 @@ defmodule Bot.Discord.Domain.DatePollForm do
   # once a refusal carrying it has been posted.
   @again_action "open_date_poll_again"
 
-  # The value of the Bump every day box, which Discord hands back among
-  # the values picked in Poll settings when it is checked. Never renamed,
-  # as the action.
+  # The boxes of Poll settings, in the form's order: the value of each,
+  # which Discord hands back among those picked when it is checked, and its
+  # label. A value is never renamed, as the action, nor a label while a
+  # refusal that shows it may still be tried again from.
   @bump_every_day "bump_every_day"
+  @auto_accept "auto_accept"
+  @boxes [
+    {@bump_every_day, "Bump every day"},
+    {@auto_accept, "Auto-accept the clear leader"}
+  ]
 
   # The label of each field typed in, by its ID, in the form's order: the
   # form's, and the name of the field under a refusal that shows what was
@@ -48,11 +55,6 @@ defmodule Bot.Discord.Domain.DatePollForm do
     "deadline" => "Deadline"
   }
   @settings_label "Poll settings"
-  @bump_every_day_label "Bump every day"
-
-  # What a refusal shows of the box, and Try again reads back.
-  @checked "Bump every day: checked"
-  @unchecked "Bump every day: unchecked"
 
   # 25 starts of 16 characters, a line each, with room for spaces and
   # empty lines; under the 1024 characters of an embed field's value,
@@ -155,12 +157,13 @@ defmodule Bot.Discord.Domain.DatePollForm do
       "duration" => duration.value,
       "time_zone" => time_zone.value,
       "deadline" => nil,
-      @bump_every_day => false
+      "settings" => []
     })
   end
 
   # The form with each text field holding `values`' text for its ID, nil
-  # for none, and the Bump every day box checked or not.
+  # for none, and the boxes of Poll settings whose values it holds under
+  # `settings` checked.
   defp build(event_id, values) do
     {:ok, form_id} = ButtonId.new(@action, event_id)
     [_start, duration, time_zone] = DraftEventForm.fixed_date_fields(%{})
@@ -205,14 +208,12 @@ defmodule Bot.Discord.Domain.DatePollForm do
           kind: :checkboxes,
           id: "settings",
           label: @settings_label,
-          description: "Unchecked, the poll is bumped on each of its last 3 days only.",
-          boxes: [
-            %{
-              value: @bump_every_day,
-              label: @bump_every_day_label,
-              checked?: values[@bump_every_day]
-            }
-          ]
+          description:
+            "Unchecked: a bump on each of its last 3 days only, and the organizers pick the date.",
+          boxes:
+            for {value, label} <- @boxes do
+              %{value: value, label: label, checked?: value in values["settings"]}
+            end
         }
       ]
     }
@@ -256,13 +257,14 @@ defmodule Bot.Discord.Domain.DatePollForm do
   Each line of the date options that holds something is one option, read
   as the Set date form's start is, in the order typed; empty lines are
   skipped. How many there are, and whether they are ahead and distinct,
-  is the server's to say. Bump every day is on when its box is among
+  is the server's to say. Each setting is on when its box is among
   those picked in Poll settings.
   """
   @spec read(%{String.t() => String.t()}, %{String.t() => [String.t()]}) ::
           {:ok, DatePoll.stated()} | {:error, read_error()}
   def read(typed, picked) do
     time_zone = typed |> Map.get("time_zone", "") |> String.trim()
+    settings = Map.get(picked, "settings", [])
 
     with {:ok, options} <- read_options(Map.get(typed, "options", "")),
          {:ok, duration_minutes} <- DraftEventForm.parse_duration(Map.get(typed, "duration", "")),
@@ -274,7 +276,8 @@ defmodule Bot.Discord.Domain.DatePollForm do
          duration_minutes: duration_minutes,
          time_zone: time_zone,
          deadline_at_local: deadline_at_local,
-         bump_every_day: @bump_every_day in Map.get(picked, "settings", [])
+         bump_every_day: @bump_every_day in settings,
+         auto_accept: @auto_accept in settings
        }}
     end
   end
@@ -449,7 +452,7 @@ defmodule Bot.Discord.Domain.DatePollForm do
   What was entered in a submitted form, as a refusal shows it: a title,
   and a field for each text field that held something, named by its
   label, its text inside a code fence so it shows as typed, then Poll
-  settings, saying whether Bump every day was checked.
+  settings, a line a box, saying whether it was checked.
   """
   @type entered :: %{title: String.t(), fields: [%{name: String.t(), value: String.t()}, ...]}
 
@@ -474,19 +477,25 @@ defmodule Bot.Discord.Domain.DatePollForm do
             String.trim(text) != "",
             do: %{name: @labels[id], value: @fence_open <> text <> @fence_close}
 
-      checked =
-        if @bump_every_day in Map.get(picked, "settings", []), do: @checked, else: @unchecked
+      settings = Map.get(picked, "settings", [])
 
-      %{title: "What you entered", fields: texts ++ [%{name: @settings_label, value: checked}]}
+      boxes =
+        Enum.map_join(@boxes, "\n", fn {value, label} -> box_line(label, value in settings) end)
+
+      %{title: "What you entered", fields: texts ++ [%{name: @settings_label, value: boxes}]}
     end
   end
+
+  # What a refusal shows of a box, and Try again reads back.
+  defp box_line(label, true), do: label <> ": checked"
+  defp box_line(label, false), do: label <> ": unchecked"
 
   @doc """
   The form that opens a date poll on the event `event_id`, holding what a
   refusal shows was entered: `fields`, the fields of `entered/3` as
   Discord hands them back, each with its `name` and `value`. A field the
   refusal does not hold, or holds in a shape `entered/3` does not write,
-  opens empty, and the box unchecked.
+  opens empty, and a box it does not show as checked opens unchecked.
   """
   @spec form_again(String.t(), [%{name: String.t(), value: String.t()}]) :: t()
   def form_again(event_id, fields) do
@@ -495,7 +504,10 @@ defmodule Bot.Discord.Domain.DatePollForm do
     values =
       for id <- @text_ids, into: %{}, do: {id, shown |> Map.get(@labels[id]) |> unfenced()}
 
-    build(event_id, Map.put(values, @bump_every_day, Map.get(shown, @settings_label) == @checked))
+    lines = shown |> Map.get(@settings_label, "") |> String.split("\n")
+    settings = for {value, label} <- @boxes, box_line(label, true) in lines, do: value
+
+    build(event_id, Map.put(values, "settings", settings))
   end
 
   # The text a code fence of `entered/3` holds, nil for anything else.

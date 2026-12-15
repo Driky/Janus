@@ -112,13 +112,13 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # then the viewer's timestamps), Duration about 40, Place 1024 (cut),
   # the Going and Interested groups 1024 each (cut on a whole entry), Your
   # status 72 (a Withdrawn viewer's), the field names about 70 and the
-  # footer 8: about 3,700 in
-  # all. An event picking a date shows its date poll in place of When:
-  # at most 25 date options of 41 characters a line, about 1,050 over two
-  # fields, and its deadline, about 150, so about 4,800 in all. Every
-  # field value at its 1024 would pass 6000 (7 fields), but When, Duration
-  # and Your status are short by construction; a story that adds a group
-  # or a long field must check this budget again.
+  # footer 8: about 3,700 in all. An event picking a date shows its date
+  # poll in place of When: at most 25 date options of 41 characters a line,
+  # about 1,050 over two fields, its deadline, about 150, and what
+  # auto-accept does at it, about 120, so about 4,900 in all. Every field
+  # value at its 1024 would pass 6000 (8 fields), but When, Duration and
+  # Your status are short by construction; a story that adds a group or a
+  # long field must check this budget again.
   @doc "The Overview tab of `view`, as the server gives it."
   @spec card(PersonalEventView.t()) :: t()
   def card(%PersonalEventView{event: event} = view) do

@@ -28,11 +28,14 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
     duration_minutes: 180,
     time_zone: "Europe/Paris",
     deadline_at_local: "2099-06-10T18:00",
-    bump_every_day: true
+    bump_every_day: true,
+    auto_accept: false
   }
   @request %{person_id: @person_id, poll: @stated}
 
-  # The poll as the server answers it once opened: nobody voted yet.
+  # The poll as the server answers it once opened: nobody voted yet. It
+  # does not say whether the clear leader is auto-accepted, as a server
+  # older than the setting does not, which never accepts one.
   @poll_body JSON.encode!(%{
                "id" => @date_poll_id,
                "status" => "open",
@@ -69,6 +72,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
     duration_minutes: 180,
     time_zone: "Europe/Paris",
     bump_every_day: true,
+    auto_accept: false,
     options: [
       %{
         option_id: @first_option_id,
@@ -123,7 +127,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
 
   # Only the event's organizers open a poll, whatever their role in its
   # Discord server, so the member's Discord server and admin rights do not
-  # go with it.
+  # go with it. Auto-accept goes only when it is on: a server older than
+  # the setting refuses a poll that names it, and leaving it out is off.
   test "open_date_poll posts the acting Person and the poll as stated, a date option a start, and returns the poll opened",
        %{bypass: bypass} do
     expected_body = %{
@@ -150,6 +155,24 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
 
     assert_received {:sent, ^expected_body}
     assert result == {:ok, @poll}
+  end
+
+  test "open_date_poll asks for the clear leader to be auto-accepted when the poll as stated says so, and returns the poll saying it is",
+       %{bypass: bypass} do
+    request = %{@request | poll: %{@stated | auto_accept: true}}
+    poll_body = @poll_body |> JSON.decode!() |> Map.put("auto_accept", true) |> JSON.encode!()
+    test_process = self()
+
+    Bypass.expect_once(bypass, "POST", "/api/events/#{@event_id}/date-polls", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:sent, JSON.decode!(body)})
+      respond(conn, 201, poll_body)
+    end)
+
+    result = ServerClient.open_date_poll(@event_id, request, @answer_timeout_ms)
+
+    assert_received {:sent, %{"auto_accept" => true}}
+    assert result == {:ok, %{@poll | auto_accept: true}}
   end
 
   # Each refusal the member can be told about gets its own reason: the

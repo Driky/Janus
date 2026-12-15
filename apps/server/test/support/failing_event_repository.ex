@@ -126,6 +126,10 @@ defmodule Server.EventPlanning.FailingEventRepository do
     do: EctoEventRepository.pick_date(event, closed_poll, chosen_poll, events)
 
   @impl true
+  def auto_accept(event, poll, counted, events),
+    do: EctoEventRepository.auto_accept(event, poll, counted, events)
+
+  @impl true
   def reschedule(event, from, going, turned_back, events),
     do: EctoEventRepository.reschedule(event, from, going, turned_back, events)
 

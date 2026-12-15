@@ -22,6 +22,8 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @event_version 4
   @envelope_id "0193f1a2-7b3c-7def-8123-000000000003"
+  # When the domain event is handled.
+  @now ~U[2026-12-06 10:00:30Z]
   @date_poll_id "0193f1a2-7b3c-7def-8123-456789abcd01"
   @guild_id "1100000000000000001"
   @forum_id "1578694137836732426"
@@ -90,7 +92,7 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
   # message.
   test "sends each organizer with a Discord account the notice, and names those with none" do
     event = event(%{organizers: [@ada, @bea, @cleo]})
-    notice = PollClosedNotice.notice(event, @envelope_id)
+    notice = PollClosedNotice.notice(event, @envelope_id, @now)
     stub_draw(event)
     stub_channels()
 
@@ -101,6 +103,21 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
 
     assert NotifyPollClosed.run(ports(), request()) ==
              {:ok, {:told, expected_told, [@cleo.person_id]}}
+  end
+
+  # The server, or the bot, was down past the start of the leading date:
+  # the notice says what it is by the time it is sent.
+  test "sends the notice as it is at the instant the domain event is handled" do
+    after_the_start = ~U[2099-06-13 16:00:01Z]
+    event = event(%{organizers: [@ada]})
+    notice = PollClosedNotice.notice(event, @envelope_id, after_the_start)
+    stub_draw(event)
+    stub_channels()
+
+    expect(Bot.DirectMessagesMock, :send_notice, fn @ada_channel, ^notice -> :ok end)
+
+    assert NotifyPollClosed.run(ports(), %{request() | now: after_the_start}) ==
+             {:ok, {:told, [{@ada.person_id, :sent}], []}}
   end
 
   # As for every handler of an event, the post is drawn first.
@@ -416,7 +433,8 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
       envelope_id: @envelope_id,
       event_id: @event_id,
       event_version: @event_version,
-      date_poll_id: @date_poll_id
+      date_poll_id: @date_poll_id,
+      now: @now
     }
   end
 
@@ -479,7 +497,7 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
 
   # The notice of this domain event, as Discord gives it back once sent.
   defp sent_notice do
-    notice = PollClosedNotice.notice(event(%{}), @envelope_id)
+    notice = PollClosedNotice.notice(event(%{}), @envelope_id, @now)
 
     %PostMessage{
       id: "1578694137836795001",

@@ -1078,6 +1078,8 @@ export interface components {
      * @description A date poll, as everyone who may see its event reads it: its date options with their tally, what leads it, every ballot, and the reader's own. An event's current poll is the one opened last; a poll closed with no date chosen is replaced by the next one opened. Its options, deadline and settings are never changed.
      */
     DatePoll: {
+      /** @description Whether the poll's clear leader is chosen as the event's date when its deadline passes, with nobody acting. true: the event is scheduled then with the one date option ahead, unless there is none (a tie, or nobody available) or its start has passed, the server having been down past it: the date is the organizers' to pick then, as after a poll with false. Every poll answered says it; one that does not comes from a server older than auto-accept, which chooses no date: read it as false. */
+      auto_accept?: boolean;
       /** @description Every ballot cast in the poll, counted or not, one per Person who voted, in the order they first voted. Discord shows the tally and the viewer's own answers only; the web grid shows the names. */
       ballots: components["schemas"]["DatePollBallot"][];
       /** @description The poll's bump setting. false: a bump is posted on each of the last 3 days before the deadline. true: on every day of the poll. */
@@ -1553,7 +1555,7 @@ export interface components {
       /** @description An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location (a draft drafted again keeps the place copied when it was drafted, whatever its source holds since); the same key with a request that differs in its Discord server, title, description, mode, schedule or drafted_again_from is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction. */
       idempotency_key: string;
       /**
-       * @description How the event starts. fixed_date: its schedule is its date, which publishing makes scheduled. call_for_interest: to see who would come before the date is fixed, which publishing makes gauge interest; its schedule, when it has one, is a tentative date, which the story that sets a date on a call for interest fixes for good. Optional, for the clients older than the mode: a request without it is in the mode its schedule states, fixed_date with a schedule and call_for_interest with a null one, and is the same request as one stating that mode, for the idempotency key too. The bot always sends it. A later version may make it required, once every client sends it.
+       * @description How the event starts. fixed_date: its schedule is its date, which publishing makes scheduled. call_for_interest: to see who would come before the date is fixed, which publishing makes gauge interest; its schedule, when it has one, is a tentative date, until an organizer sets or picks the date, or auto-accept chooses it at the deadline of a date poll. Optional, for the clients older than the mode: a request without it is in the mode its schedule states, fixed_date with a schedule and call_for_interest with a null one, and is the same request as one stating that mode, for the idempotency key too. The bot always sends it. A later version may make it required, once every client sends it.
        * @enum {string}
        */
       mode?: "fixed_date" | "call_for_interest";
@@ -1603,7 +1605,7 @@ export interface components {
       /** @description Whether the event is frozen after a critical failure: a client (the bot) holds back the event's domain events because one of its critical handlers failed on one of them, until a retry or the Janus admin settles it. Its effects are delayed, never lost, so a client says that the event's updates are paused while a problem is fixed and that nothing anyone does is lost. An event held back only to restore the order of its domain events (frozen for order), which resumes as soon as the client reached the lower versions, is not frozen here. */
       frozen: boolean;
       /**
-       * @description How the event starts, chosen when it is drafted. fixed_date: its schedule is its date, and publishing makes it scheduled. call_for_interest: to see who would come before the date is fixed; its schedule, when it has one, is a tentative date until one of its organizers sets the date (setDate), which fixes it for good and schedules the event (schedule.tentative says which), and publishing makes it gauge interest whether it has one or not.
+       * @description How the event starts, chosen when it is drafted. fixed_date: its schedule is its date, and publishing makes it scheduled. call_for_interest: to see who would come before the date is fixed; its schedule, when it has one, is a tentative date (schedule.tentative says which) until the date is fixed for good, which schedules the event: an organizer sets it (setDate) or picks it from a date poll (pickDate), or auto-accept chooses it at the poll deadline, and publishing makes it gauge interest whether it has one or not.
        * @enum {string}
        */
       mode: "fixed_date" | "call_for_interest";
@@ -1623,10 +1625,10 @@ export interface components {
       /** @description Where the event takes place, as its organizers write it, trimmed of the whitespace around it, at most 1024 characters as people see them (graphemes), or null while none is set. Its organizers set it, change it or clear it with setPlace. */
       place: string | null;
       schedule: components["schemas"]["EventSchedule"];
-      /** @description The Event version of the domain event that set the moment the event is scheduled for, the one people confirm Going for: the EventPublished of a fixed date, the EventScheduled of a date set (setDate), or the EventRescheduled of a reschedule that moved its start or its duration (rescheduleEvent); a change of time zone alone keeps it. Null while the event is not scheduled yet (a draft, or a call for interest whose date is tentative or missing), and for an event scheduled before the server kept it. A client tells a domain event that set the date apart from a later one that set the same date again by it: the bot asks to confirm only for the domain event it names, and the Going and Can't make it it draws for a scheduled event send it back (expected_schedule_event_version in confirmAttendance and declineParticipation), so a click on a button drawn for another date is refused as date_changed, nothing being recorded. */
+      /** @description The Event version of the domain event that set the moment the event is scheduled for, the one people confirm Going for: the EventPublished of a fixed date, the EventScheduled of a date set (setDate), picked (pickDate) or chosen by auto-accept, or the EventRescheduled of a reschedule that moved its start or its duration (rescheduleEvent); a change of time zone alone keeps it. Null while the event is not scheduled yet (a draft, or a call for interest whose date is tentative or missing), and for an event scheduled before the server kept it. A client tells a domain event that set the date apart from a later one that set the same date again by it: the bot asks to confirm only for the domain event it names, and the Going and Can't make it it draws for a scheduled event send it back (expected_schedule_event_version in confirmAttendance and declineParticipation), so a click on a button drawn for another date is refused as date_changed, nothing being recorded. */
       schedule_event_version: number | null;
       /**
-       * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with a tentative date or none. picking_a_date: a date poll is open, or closed and waiting for the organizers to pick the date. scheduled: the start is fixed; an event drafted with a fixed date becomes scheduled when it is published, a call for interest when one of its organizers sets its date (setDate). took_place: its end, its start plus its duration, has passed and the server's scheduler marked it (EventTookPlace); remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.
+       * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with a tentative date or none. picking_a_date: a date poll is open, or closed and waiting for the organizers to pick the date. scheduled: the start is fixed; an event drafted with a fixed date becomes scheduled when it is published, a call for interest when an organizer sets its date (setDate) or picks it from its date poll (pickDate), or when auto-accept chooses it at the poll deadline. took_place: its end, its start plus its duration, has passed and the server's scheduler marked it (EventTookPlace); remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.
        * @enum {string}
        */
       status:
@@ -1981,14 +1983,14 @@ export interface components {
        * @description The instant the event starts, in UTC (RFC 3339, with Z).
        */
       starts_at: string;
-      /** @description Whether the date is tentative, the organizers' guess so far, which a client marks as such: a call for interest's date, until one of its organizers sets the date (setDate), which fixes it for good. A fixed date's is never tentative. */
+      /** @description Whether the date is tentative, the organizers' guess so far, which a client marks as such: a call for interest's date, until an organizer sets the date (setDate), which fixes it for good, or opens a date poll (openDatePoll), which clears it: the date chosen from the poll, by an organizer (pickDate) or by auto-accept at the poll deadline, is fixed for good. A fixed date's is never tentative. */
       tentative: boolean;
       /** @description The IANA time zone its organizer stated the start in, such as Europe/Paris. */
       time_zone: string;
     } | null;
     /**
      * EventScheduled
-     * @description An organizer set the date of an event that was gauging interest or picking a date, fixing it for good: the event is scheduled.
+     * @description The date of an event that was gauging interest or picking a date was fixed for good, by an organizer or by auto-accept at the poll deadline: the event is scheduled.
      */
     EventScheduled: {
       data: components["schemas"]["EventScheduledData"];
@@ -2027,9 +2029,9 @@ export interface components {
       event_id: string;
       /**
        * Format: uuid
-       * @description The PersonId of the organizer who set the date.
+       * @description The PersonId of the organizer who set the date, directly or by picking a date option, or null when no Person acted: auto-accept chose the date poll's clear leader at the poll deadline.
        */
-      person_id: string;
+      person_id: string | null;
       /** @description The schedule set, fixed for good: a consumer compares it with the event's current schedule to tell whether a later change moved the date since. */
       schedule: {
         /** @description How long the event lasts, in minutes. */
@@ -2249,7 +2251,7 @@ export interface components {
     };
     /**
      * OpenDatePollRequest
-     * @description The Person opening a date poll on an event, and the poll as they state it: its date options, the one duration and the one time zone they share, its deadline and its bump setting. None of it is changed afterwards: the organizers close the poll and open a new one. It states no Discord server: only the event's organizers open a poll, whatever their role in its Discord server.
+     * @description The Person opening a date poll on an event, and the poll as they state it: its date options, the one duration and the one time zone they share, its deadline, its bump setting and whether its clear leader is auto-accepted. None of it is changed afterwards: the organizers close the poll and open a new one. It states no Discord server: only the event's organizers open a poll, whatever their role in its Discord server.
      */
     OpenDatePollRequest: {
       /**
@@ -2257,6 +2259,8 @@ export interface components {
        * @description The internal ID of the Person opening the poll (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
        */
       acting_person_id: string;
+      /** @description Whether the poll's clear leader is chosen as the event's date when its deadline passes, with nobody acting. true: the event is scheduled then with the one date option ahead, unless there is none (a tie, or nobody available) or its start has passed, the server having been down past it. false, or left out: no date is chosen, and the organizers pick it. */
+      auto_accept?: boolean;
       /** @description The poll's bump setting. false: a bump is posted on each of the last 3 days before the deadline. true: on every day of the poll. */
       bump_every_day: boolean;
       /** @description The poll deadline, when the poll closes by itself, on the wall clock of time_zone, as a date option's start is stated: YYYY-MM-DDTHH:MM. After the current instant and before the earliest date option, so every date option is still ahead when the poll closes; otherwise refused with a 422 naming /deadline_at_local, as a day the calendar does not have or a time the zone's clocks skip is. */
@@ -2701,7 +2705,7 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description not_published: the event is a draft, which gets its date by being drafted with it. already_scheduled: its date is fixed already (a fixed date, or one set since). already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A date is set only on a published event whose date is not fixed yet: one gauging interest or picking a date.
+         * @description not_published: the event is a draft, which gets its date by being drafted with it. already_scheduled: its date is fixed already (a fixed date, or one set, picked or chosen by auto-accept since). already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A date is set only on a published event whose date is not fixed yet: one gauging interest or picking a date.
          * @enum {string}
          */
         reason: "not_published" | "already_scheduled" | "already_took_place" | "already_cancelled";

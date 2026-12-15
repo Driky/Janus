@@ -7,17 +7,18 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   A poll holds 2 to 25 date options, candidate starts, all distinct and
   still ahead when it is opened; several may fall on the same day. Its
   deadline, the instant it closes by itself, is ahead too, and before its
-  earliest date option, so every option is still ahead when it closes
-  (`openable/3`). Its date options share one duration and one time zone,
-  the poll's, and it keeps its bump setting, whether a bump is posted on
-  every day of the poll rather than on the last 3 only.
+  earliest date option (`openable/3`). Its date options share one duration
+  and one time zone, the poll's, and it keeps its bump setting, whether a
+  bump is posted on every day of the poll rather than on the last 3 only,
+  and whether its clear leader is chosen at its deadline (`auto_accept`).
 
   It is open from the moment it is opened (`open/2`) until it is closed,
   once and for good, keeping why: by its deadline (`close_at_deadline/2`),
   by an organizer before it (`close_early/4`), or by a pick, a set date or
   the event's cancel (`close_with_event/2`). Closing it chooses no date
   option: a pick chooses one (`choose/3`), whether it closes the poll or the
-  poll was closed already.
+  poll was closed already, and so does auto-accept at the deadline, when the
+  poll has it on (`choose_clear_leader/3`).
   Its options, deadline and settings are never changed.
 
   While it is open, it is bumped (`bump/2`) at whole days before its
@@ -64,6 +65,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   ]
   defstruct @enforce_keys ++
               [
+                auto_accept: false,
                 closed_reason: nil,
                 chosen_option_id: nil,
                 ballots: [],
@@ -97,6 +99,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
           duration: EventDuration.t(),
           time_zone: TimeZone.t(),
           bump_every_day: boolean(),
+          auto_accept: boolean(),
           chosen_option_id: DateOptionId.t() | nil,
           options: [DateOption.t(), ...],
           ballots: [Ballot.t()],
@@ -107,16 +110,18 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   @typedoc """
   A poll as its organizer opens it: its ID, the event it is opened on, its
   date options in the order stated, the duration and the time zone they
-  share, its deadline and its bump setting.
+  share, its deadline, its bump setting and whether its clear leader is
+  auto-accepted, false when left out.
   """
   @type opening :: %{
-          id: DatePollId.t(),
-          event_id: EventId.t(),
-          options: [DateOption.t()],
-          duration: EventDuration.t(),
-          time_zone: TimeZone.t(),
-          deadline_at: DateTime.t(),
-          bump_every_day: boolean()
+          required(:id) => DatePollId.t(),
+          required(:event_id) => EventId.t(),
+          required(:options) => [DateOption.t()],
+          required(:duration) => EventDuration.t(),
+          required(:time_zone) => TimeZone.t(),
+          required(:deadline_at) => DateTime.t(),
+          required(:bump_every_day) => boolean(),
+          optional(:auto_accept) => boolean()
         }
 
   @min_options 2
@@ -210,7 +215,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
           time_zone: %TimeZone{} = time_zone,
           deadline_at: %DateTime{} = deadline_at,
           bump_every_day: bump_every_day
-        },
+        } = opening,
         %DateTime{} = now
       )
       when is_boolean(bump_every_day) do
@@ -225,6 +230,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
          duration: duration,
          time_zone: time_zone,
          bump_every_day: bump_every_day,
+         auto_accept: Map.get(opening, :auto_accept, false),
          options: Enum.sort_by(options, & &1.starts_at, DateTime)
        }}
     end
@@ -237,10 +243,12 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   @doc """
   Closes `poll` by its deadline, which has passed at `now`, the current
   instant, and the `DatePollClosed` it records, reason `:deadline`. No
-  date is chosen: the event stays picking a date and waits for its
-  organizers. Refused, recording nothing: a poll closed already, by
-  whatever closed it first (`:not_open`), and one whose deadline has not
-  passed (`:deadline_not_passed`), a deadline at `now` included.
+  date is chosen here: the event stays picking a date and waits for its
+  organizers, unless its clear leader is auto-accepted
+  (`Server.EventPlanning.Domain.Event.auto_accept/4`). Refused, recording
+  nothing: a poll closed already, by whatever closed it first
+  (`:not_open`), and one whose deadline has not passed
+  (`:deadline_not_passed`), a deadline at `now` included.
   """
   @spec close_at_deadline(t(), DateTime.t()) ::
           {:ok, t(), [DatePollClosed.t(), ...]} | {:error, :not_open | :deadline_not_passed}
@@ -425,6 +433,33 @@ defmodule Server.EventPlanning.Domain.DatePoll do
 
       true ->
         {:error, :option_passed}
+    end
+  end
+
+  @doc """
+  Chooses the clear leader of `poll` at `now`, the current instant, when
+  its organizer chose auto-accept as they opened it: the one date option
+  ahead in the tally that counts the ballots of `roster`, the PersonIds of
+  the participants on the event's roster (`tally/2`). Answers as `choose/3`
+  does, or `:none`, the date being the organizers' to pick: with
+  auto-accept off, on a tie, with nobody available for any date option, and
+  when the leader's start has passed. The deadline comes before every date
+  option, so that last one takes a poll closed late, the server having been
+  down past the start.
+  """
+  @spec choose_clear_leader(t(), [PersonId.t()], DateTime.t()) ::
+          {:ok, t(), Schedule.t()} | :none
+  def choose_clear_leader(%__MODULE__{auto_accept: false}, roster, %DateTime{})
+      when is_list(roster),
+      do: :none
+
+  def choose_clear_leader(%__MODULE__{auto_accept: true} = poll, roster, %DateTime{} = now)
+      when is_list(roster) do
+    with {:clear_leader, option_id} <- tally(poll, roster).leader,
+         {:ok, chosen, schedule} <- choose(poll, option_id.value, now) do
+      {:ok, chosen, schedule}
+    else
+      _tie_or_none_or_passed -> :none
     end
   end
 

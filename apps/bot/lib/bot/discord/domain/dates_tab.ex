@@ -9,7 +9,8 @@ defmodule Bot.Discord.Domain.DatesTab do
   clock of the poll's zone and in the viewer's, with its tally ("3 yes ·
   1 if needed", the if needed part left out at 0, "nobody yet" at 0
   both), the leading option marked (or the tied ones), and the viewer's
-  own answer; then the deadline to vote by, or that the poll is closed
+  own answer; then the deadline to vote by, and that the leading date is
+  chosen automatically at it when the poll says so, or that it is closed
   and why no vote counts any more (the organizers pick the date, the date
   is set, or the event is cancelled), the duration, and whether the viewer
   voted. An event with no poll says that none was opened.
@@ -108,8 +109,9 @@ defmodule Bot.Discord.Domain.DatesTab do
   # title 256, 25 date option lines of about 110 characters (41 for the
   # start on the wall clock, 18 for the viewer's markup, 30 for the
   # tally and the mark, 20 for the viewer's answer), about 2,750 over
-  # three fields, the deadline about 150, the duration 40, the vote 130,
-  # field names about 90 and the footer 5: about 3,400 in all.
+  # three fields, the deadline about 150, what auto-accept does at it 105,
+  # the duration 40, the vote 130, field names about 100 and the footer 5:
+  # about 3,500 in all.
   @doc """
   The Dates tab of `event` and `poll`, its current date poll as the
   viewer reads it, nil when none was ever opened on it.

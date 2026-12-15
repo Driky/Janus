@@ -477,6 +477,34 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert Enum.take(card.fields, 3) == expected_fields
   end
 
+  # Those who vote learn it before they do: the date may be fixed the
+  # moment the vote ends.
+  test "says after the deadline of an open poll with auto-accept on that the leading date is chosen automatically then" do
+    expected_field = %{
+      name: "At the deadline",
+      value:
+        "The leading date is chosen automatically. On a tie, or if nobody is available, " <>
+          "the organizers pick the date."
+    }
+
+    card = StatusCard.card(picking_a_date(date_poll(%{auto_accept: true})))
+
+    assert Enum.map(Enum.slice(card.fields, 1..3), & &1.name) ==
+             ["Vote by", "At the deadline", "Duration"]
+
+    assert Enum.at(card.fields, 2) == expected_field
+  end
+
+  # Closed with the event still picking a date, it chose nothing: the
+  # date is the organizers' to pick.
+  test "says nothing of auto-accept once the poll is closed" do
+    poll = date_poll(%{auto_accept: true, status: "closed"})
+
+    card = StatusCard.card(picking_a_date(poll))
+
+    assert Enum.map(Enum.slice(card.fields, 1..2), & &1.name) == ["Date poll", "Duration"]
+  end
+
   # Options equal on both counts are a tie, each marked.
   test "marks the tied date options" do
     [lunch, saturday_evening, sunday_evening] = date_poll().options

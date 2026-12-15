@@ -9,7 +9,9 @@ defmodule Bot.Discord.Domain.StatusCard do
   timestamp markup), how long it lasts (or, while the event picks a date,
   its current date poll in their place: its date options, each in the
   poll's zone and the viewer's with its tally ("5 yes · 2 if needed"), the
-  leading one marked, or the tied ones, its deadline, or that it is closed
+  leading one marked, or the tied ones, its deadline, and that the
+  leading date is chosen automatically at it when the poll says so, or
+  that it is closed
   and the organizers pick the date, its tally then final, and its
   duration), where it takes place (or
   that no place is set yet), how many participants are Going, then how many are

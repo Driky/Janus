@@ -60,7 +60,7 @@ defmodule Bot.Discord.Infrastructure.DatePollModalTest do
 
   # A checkbox group is required unless it says not: nothing checked is
   # an answer here.
-  test "draws Poll settings as a checkbox group no box of which has to be checked, Bump every day unchecked" do
+  test "draws Poll settings as a checkbox group no box of which has to be checked, each unchecked" do
     %{data: %{components: components}} =
       @event_id |> DatePollForm.form(%{}) |> DatePollModal.response()
 
@@ -69,8 +69,11 @@ defmodule Bot.Discord.Infrastructure.DatePollModalTest do
              custom_id: "settings",
              required: false,
              min_values: 0,
-             max_values: 1,
-             options: [%{value: "bump_every_day", label: "Bump every day", default: false}]
+             max_values: 2,
+             options: [
+               %{value: "bump_every_day", label: "Bump every day", default: false},
+               %{value: "auto_accept", label: "Auto-accept the clear leader", default: false}
+             ]
            }
   end
 end

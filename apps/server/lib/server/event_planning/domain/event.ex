@@ -18,7 +18,9 @@ defmodule Server.EventPlanning.Domain.Event do
   A call for interest's date is tentative (`tentative_date?/1`) until one
   of its organizers sets its date (`set_date/3`), once it is published and
   before its date is fixed (gauging interest or picking a date), or picks
-  it from the options of its date poll (`pick_date/5`): that fixes it for good and makes it scheduled, `date_set` true from then on.
+  it from the options of its date poll (`pick_date/5`), or the poll's clear
+  leader is chosen at its deadline, nobody acting (`auto_accept/4`): that
+  fixes it for good and makes it scheduled, `date_set` true from then on.
   A scheduled event's date moves by a reschedule (`reschedule/4`), which
   turns its participants Going back to Interested, their confirmation
   being for the old date.
@@ -400,9 +402,16 @@ defmodule Server.EventPlanning.Domain.Event do
              | :already_cancelled}
   def set_date(%__MODULE__{} = event, %Schedule{} = schedule, %PersonId{} = acting_person_id) do
     with :ok <- takes_date(event, acting_person_id) do
-      {:ok, %{event | status: :scheduled, schedule: schedule, date_set: true},
-       [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
+      {scheduled, event_scheduled} = scheduled(event, schedule, acting_person_id)
+      {:ok, scheduled, [event_scheduled]}
     end
+  end
+
+  # `event` with its date fixed to `schedule`, by `person_id`, nil when
+  # nobody acted.
+  defp scheduled(event, schedule, person_id) do
+    {%{event | status: :scheduled, schedule: schedule, date_set: true},
+     %EventScheduled{event_id: event.id, person_id: person_id, schedule: schedule}}
   end
 
   # Whether `event` takes a date from `acting_person_id`, however they give
@@ -464,17 +473,55 @@ defmodule Server.EventPlanning.Domain.Event do
       ) do
     with :ok <- takes_date(event, acting_person_id),
          {:ok, poll} <- polled(current_poll),
-         {:ok, poll, schedule} <- DatePoll.choose(poll, option_id, now),
-         {:ok, scheduled, recorded} <- set_date(event, schedule, acting_person_id) do
-      date_chosen = %DateChosen{
-        event_id: event.id,
-        date_poll_id: poll.id,
-        option_id: poll.chosen_option_id,
-        person_id: acting_person_id
-      }
-
-      {:ok, scheduled, poll, [date_chosen | recorded]}
+         {:ok, poll, schedule} <- DatePoll.choose(poll, option_id, now) do
+      chosen(event, poll, schedule, acting_person_id)
     end
+  end
+
+  @doc """
+  Schedules `event` at `now`, the current instant, with the clear leader of
+  `poll`, its poll that the deadline closes, when the poll's organizer chose
+  auto-accept: the one date option ahead among the ballots of `roster`, the
+  PersonIds of the participants on its roster
+  (`Server.EventPlanning.Domain.DatePoll.choose_clear_leader/3`). As for a
+  pick (`pick_date/5`), it records `DateChosen`, then `EventScheduled`, but
+  with no Person: nobody acted. Answers `:none` when there is no such date
+  option, as `choose_clear_leader/3` does: the date is the organizers' to
+  pick.
+
+  Refused, recording nothing: an event that no longer picks a date
+  (`:not_picking_a_date`).
+  """
+  @spec auto_accept(t(), DatePoll.t(), [PersonId.t()], DateTime.t()) ::
+          {:ok, t(), DatePoll.t(), [DateChosen.t() | EventScheduled.t(), ...]}
+          | :none
+          | {:error, :not_picking_a_date}
+  def auto_accept(
+        %__MODULE__{status: :picking_a_date} = event,
+        %DatePoll{} = poll,
+        roster,
+        %DateTime{} = now
+      ) do
+    with {:ok, poll, schedule} <- DatePoll.choose_clear_leader(poll, roster, now),
+         do: chosen(event, poll, schedule, nil)
+  end
+
+  def auto_accept(%__MODULE__{}, %DatePoll{}, _roster, %DateTime{}),
+    do: {:error, :not_picking_a_date}
+
+  # `event` scheduled with the date option `poll` keeps as chosen, by
+  # `person_id`, nil when nobody acted.
+  defp chosen(event, poll, schedule, person_id) do
+    {scheduled, event_scheduled} = scheduled(event, schedule, person_id)
+
+    date_chosen = %DateChosen{
+      event_id: event.id,
+      date_poll_id: poll.id,
+      option_id: poll.chosen_option_id,
+      person_id: person_id
+    }
+
+    {:ok, scheduled, poll, [date_chosen, event_scheduled]}
   end
 
   defp polled(nil), do: {:error, :no_poll}

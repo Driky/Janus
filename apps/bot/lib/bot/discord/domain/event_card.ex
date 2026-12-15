@@ -10,8 +10,8 @@ defmodule Bot.Discord.Domain.EventCard do
 
   A date is marked tentative as the server says it is
   (`EventSchedule`'s `tentative`): a call for interest's, until one of its
-  organizers sets the date, which fixes it for good, whatever the event's
-  status since, a cancelled one included.
+  organizers sets the date or auto-accept chooses it, which fixes it for
+  good, whatever the event's status since, a cancelled one included.
   """
 
   alias Bot.Discord.Domain.DatePoll
@@ -200,8 +200,9 @@ defmodule Bot.Discord.Domain.EventCard do
   its date options, a line each, earliest first, on the wall clock of the
   poll's zone and then in each viewer's (Discord timestamp markup); its
   deadline, `Vote by`, in the poll's zone and the viewer's, while it is
-  open, or, once it is closed, that it is and that the organizers pick
-  the date; and the duration its date options share.
+  open, with, when its clear leader is auto-accepted, that the leading
+  date is chosen then, or, once it is closed, that it is and that the
+  organizers pick the date; and the duration its date options share.
 
   A poll holds up to 25 date options, whose lines can pass the 1024
   characters of a field: they then go on in further fields, a line never
@@ -232,11 +233,22 @@ defmodule Bot.Discord.Domain.EventCard do
       end)
 
     option_fields(lines, "Date options (#{zone_label}, then your time zone)") ++
-      [
-        poll_state_field(poll, deadline, zone_label, closed),
-        field("Duration", EventTime.duration(poll.duration_minutes))
-      ]
+      [poll_state_field(poll, deadline, zone_label, closed)] ++
+      auto_accept_fields(poll) ++
+      [field("Duration", EventTime.duration(poll.duration_minutes))]
   end
+
+  defp auto_accept_fields(%DatePoll{status: "open", auto_accept: true}) do
+    [
+      field(
+        "At the deadline",
+        "The leading date is chosen automatically. On a tie, or if nobody is available, " <>
+          "the organizers pick the date."
+      )
+    ]
+  end
+
+  defp auto_accept_fields(%DatePoll{}), do: []
 
   defp poll_state_field(%DatePoll{status: "open"} = poll, deadline, zone_label, _closed),
     do: vote_by(poll, deadline, zone_label)

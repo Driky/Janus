@@ -83,6 +83,28 @@ defmodule Bot.Discord.Domain.DatesTabTest do
     assert DatesTab.card(event("picking_a_date"), poll) == expected_card
   end
 
+  test "says after the deadline of an open poll with auto-accept on that the leading date is chosen automatically then" do
+    expected_field = %{
+      name: "At the deadline",
+      value:
+        "The leading date is chosen automatically. On a tie, or if nobody is available, " <>
+          "the organizers pick the date."
+    }
+
+    card = DatesTab.card(event("picking_a_date"), poll(%{auto_accept: true}))
+
+    assert Enum.at(card.fields, 2) == expected_field
+  end
+
+  # A poll may still say it is open after the event moved on: nothing is
+  # chosen from it any more.
+  test "says nothing of auto-accept once the event no longer picks a date" do
+    card = DatesTab.card(event("scheduled"), poll(%{auto_accept: true}))
+
+    assert Enum.map(Enum.drop(card.fields, 1), & &1.name) ==
+             ["Date poll", "Duration", "Your vote"]
+  end
+
   # Posted messages keep their custom IDs: these actions never change.
   test "draws its dropdown and buttons with the custom IDs vote_on_dates:, show_overview_tab: and refresh_dates_tab:" do
     card = DatesTab.card(event("picking_a_date"), poll(%{}))

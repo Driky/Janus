@@ -1,7 +1,7 @@
 defmodule Server.EventPlanning.BumpScheduleGenerators do
   @moduledoc """
   StreamData generators of when a date poll opened, its deadline and its
-  bump setting, and of the instants the poll bump job runs at, most of them
+  settings, and of the instants the poll bump job runs at, most of them
   on or around the poll's whole days before its deadline, in the hour of
   grace after them, or in the two hours past it.
   """
@@ -19,12 +19,14 @@ defmodule Server.EventPlanning.BumpScheduleGenerators do
   @type schedule :: %{
           opened_at: DateTime.t(),
           deadline_at: DateTime.t(),
-          bump_every_day: boolean()
+          bump_every_day: boolean(),
+          auto_accept: boolean()
         }
 
   @doc """
-  When a poll opened, its deadline, at most 12 days later, and its bump
-  setting. Whole days between the two, where the first bump is allowed or
+  When a poll opened, its deadline, at most 12 days later, its bump
+  setting, and whether its clear leader is auto-accepted, which changes no
+  bump. Whole days between the two, where the first bump is allowed or
   not by a second, come often.
   """
   @spec bump_schedule() :: StreamData.t(schedule())
@@ -32,14 +34,16 @@ defmodule Server.EventPlanning.BumpScheduleGenerators do
     gen all opened_after_s <- integer(0..@day_s),
             days <- integer(0..@longest_days),
             beyond_s <- one_of([member_of([-1, 0, 1]), integer(0..@day_s)]),
-            bump_every_day <- boolean() do
+            bump_every_day <- boolean(),
+            auto_accept <- boolean() do
       opened_at = DateTime.add(@opened_around, opened_after_s, :second)
       open_s = max(days * @day_s + beyond_s, 1)
 
       %{
         opened_at: opened_at,
         deadline_at: DateTime.add(opened_at, open_s, :second),
-        bump_every_day: bump_every_day
+        bump_every_day: bump_every_day,
+        auto_accept: auto_accept
       }
     end
   end
