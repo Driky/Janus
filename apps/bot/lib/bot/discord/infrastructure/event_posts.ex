@@ -23,7 +23,10 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   went. `notify_poll_closed/1` runs
   `Bot.Discord.Application.NotifyPollClosed`, which draws the post, then
   tells the organizers by direct message that their date poll closed, for
-  the `DatePollClosed` handler, which logs how it went.
+  the `DatePollClosed` handler, which logs how it went. `bump_date_poll/1`
+  runs `Bot.Discord.Application.BumpDatePoll`, which draws the post, then
+  mentions in it those who have not voted, for the `DatePollBumpDue`
+  handler, which logs how it went.
 
   It logs, once for every caller, what only the log can say: a post
   recorded that a moderator deleted, which the bot leaves be;
@@ -42,6 +45,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   """
 
   alias Bot.Discord.Application.AskToConfirm
+  alias Bot.Discord.Application.BumpDatePoll
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Application.FollowEventPost
   alias Bot.Discord.Application.NotifyPollClosed
@@ -111,20 +115,35 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   """
   @spec ask_to_confirm(AskToConfirm.request()) ::
           {:ok, AskToConfirm.outcome()} | {:error, AskToConfirm.failure()}
-  def ask_to_confirm(request) do
-    ports =
-      Map.merge(claiming_ports(request.event_id), %{
-        not_read_again: &log_not_read_again(request.event_id, &1)
-      })
+  def ask_to_confirm(request),
+    do: AskToConfirm.run(mentioning_ports(request.event_id, "confirm request"), request)
 
-    AskToConfirm.run(ports, request)
+  @doc """
+  Bumps the date poll of `request`, mentioning in the event's post those on
+  the roster who have not voted (see `Bot.Discord.Application.BumpDatePoll`),
+  with the ports a drawing of the post runs with, since it draws the post
+  first, and logs how each such drawing ended, as `draw/1` does.
+  """
+  @spec bump_date_poll(BumpDatePoll.request()) ::
+          {:ok, BumpDatePoll.outcome()} | {:error, BumpDatePoll.failure()}
+  def bump_date_poll(request),
+    do: BumpDatePoll.run(mentioning_ports(request.event_id, "bump"), request)
+
+  # The ports of a run that posts `reply`, which mentions people, in the
+  # post of the event `event_id`, as a one-time effect.
+  defp mentioning_ports(event_id, reply) do
+    Map.put(
+      claiming_ports(event_id),
+      :not_read_again,
+      &log_not_read_again(event_id, reply, &1)
+    )
   end
 
-  defp log_not_read_again(event_id, failure) do
+  defp log_not_read_again(event_id, reply, failure) do
     Logger.warning(
-      "Posted the confirm request of event #{event_id}, but could not read the event again " <>
+      "Posted the #{reply} of event #{event_id}, but could not read the event again " <>
         "afterwards (#{describe(failure)}), so the bot did not check whether it was cancelled " <>
-        "or done meanwhile: if it was, and posting the request reopened its post, the post " <>
+        "or done meanwhile: if it was, and posting the #{reply} reopened its post, the post " <>
         "may stay open until a later drawing of it closes it."
     )
   end
@@ -279,6 +298,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
           DrawEventPost.failure()
           | FollowEventPost.failure()
           | AskToConfirm.failure()
+          | BumpDatePoll.failure()
           | NotifyPollClosed.notice_failure()
           | NotifyWithdrawal.failure()
         ) :: String.t()
@@ -329,6 +349,13 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "the frozen event tells nobody once that run completed the notice, or whom it did " <>
         "not once its claim lapsed"
 
+  def describe({:claim_bump, :held}),
+    do:
+      "another run holds the claim of its bump and may be posting it now (a second bot of " <>
+        "an overlapping deploy, or a run that failed less than its lease ago); the retry of " <>
+        "the frozen event posts nothing once that run completed the bump, or what is missing " <>
+        "once its claim lapsed"
+
   def describe({step, reason})
       when step in [
              :read_event,
@@ -340,7 +367,9 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
              :claim_request,
              :complete_request,
              :claim_notice,
-             :complete_notice
+             :complete_notice,
+             :claim_bump,
+             :complete_bump
            ],
       do: "the server failed at #{step}: #{inspect(reason)}"
 

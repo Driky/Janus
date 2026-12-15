@@ -246,7 +246,9 @@ config :bot, :status_card_edits,
 # domain event redraws. So is the DatePollClosed handler: the event then
 # waits for its organizers, so no later domain event is sure to stop its
 # card asking for votes, and its notice to them, once the deadline closed
-# the poll, is a one-time direct message. The RosterChanged,
+# the poll, is a one-time direct message. So is the DatePollBumpDue
+# handler, which mentions in the post those on the roster who have not
+# voted: a mention is a one-time effect. The RosterChanged,
 # ParticipationDeclined, PlaceSet, AvailabilitySubmitted and
 # AvailabilityChanged handlers are not: the next change, a Refresh or a
 # cancel redraws the counts, the place and the tally, so their failure is
@@ -266,6 +268,7 @@ config :bot,
     Bot.Discord.Infrastructure.EventRescheduledHandler,
     Bot.Discord.Infrastructure.DatePollOpenedHandler,
     Bot.Discord.Infrastructure.DatePollClosedHandler,
+    Bot.Discord.Infrastructure.DatePollBumpDueHandler,
     Bot.Discord.Infrastructure.AvailabilitySubmittedHandler,
     Bot.Discord.Infrastructure.AvailabilityChangedHandler
   ]
