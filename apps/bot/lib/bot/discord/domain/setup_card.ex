@@ -442,12 +442,18 @@ defmodule Bot.Discord.Domain.SetupCard do
   @doc """
   What the member is told, privately, in place of the card, when the
   Overview tab's Setup card could not open it: there is no event they may
-  see (`:not_found`), or the server could not be reached or failed, or
-  could not say who acts (`:unavailable`), refused (`:rejected`), or the
-  bot failed (`:crashed`). Clicking again is safe, since it only reads.
+  see (`:not_found`), they do not organize it, or no more since the button
+  was drawn (`:not_an_organizer`), or the server could not be reached or
+  failed, or could not say who acts (`:unavailable`), refused
+  (`:rejected`), or the bot failed (`:crashed`). Clicking again is safe,
+  since it only reads.
   """
-  @spec open_failure(:not_found | :unavailable | :rejected | :crashed) :: String.t()
+  @spec open_failure(:not_found | :not_an_organizer | :unavailable | :rejected | :crashed) ::
+          String.t()
   def open_failure(:not_found), do: no_longer_available()
+
+  def open_failure(:not_an_organizer),
+    do: "Could not open the setup card: only the event's organizers can open it."
 
   def open_failure(:unavailable),
     do:

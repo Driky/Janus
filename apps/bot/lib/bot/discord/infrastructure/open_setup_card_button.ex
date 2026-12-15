@@ -19,7 +19,11 @@ defmodule Bot.Discord.Infrastructure.OpenSetupCardButton do
   The reply says instead why there is no card
   (`Bot.Discord.Domain.SetupCard.open_failure/1`), the interaction ending
   refused with the reason: there is no event the Person may see
-  (`:not_found`); the server could not be reached or failed, or the
+  (`:not_found`); they are not one of its organizers, as when they no
+  longer are since the button was drawn, whatever their role in its
+  Discord server (`:not_an_organizer`), which the bot checks itself, on
+  the event just read, since the server lets anyone read a published
+  event; the server could not be reached or failed, or the
   Person could not be resolved (`:unavailable`); the server refused
   (`:rejected`); or the bot crashed reading the event or drawing the card
   (`:crashed`, logged without its arguments). Clicking again is safe. A
@@ -30,6 +34,7 @@ defmodule Bot.Discord.Infrastructure.OpenSetupCardButton do
 
   alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
@@ -63,7 +68,9 @@ defmodule Bot.Discord.Infrastructure.OpenSetupCardButton do
   # arguments its stack frames carry.
   defp card(interaction, event_id, person) do
     with {:ok, event} <- ReadEvent.run(server(), event_id, person),
-         do: {:ok, event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()}
+         :ok <- organized_by(event, person) do
+      {:ok, event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()}
+    end
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
@@ -74,6 +81,9 @@ defmodule Bot.Discord.Infrastructure.OpenSetupCardButton do
 
       {:error, :crashed}
   end
+
+  defp organized_by(event, %{person_id: person_id}),
+    do: if(Event.organized_by?(event, person_id), do: :ok, else: {:error, :not_an_organizer})
 
   defp say_not_opened(interaction, reason),
     do: edit_reply(interaction, %{content: SetupCard.open_failure(reason)}, {:refused, reason})
