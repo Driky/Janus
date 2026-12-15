@@ -410,6 +410,12 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
         {{:read_participation, :rejected}, "the server failed at read_participation: :rejected"},
         {{:claim_request, :unavailable}, "the server failed at claim_request: :unavailable"},
         {{:complete_request, :rejected}, "the server failed at complete_request: :rejected"},
+        {{:read_messages, :bot_user_unknown},
+         "reading the channel's messages failed: :bot_user_unknown"},
+        {{:open_channel, {:discord_unavailable, :timeout}},
+         "the direct message failed at open_channel: {:discord_unavailable, :timeout}"},
+        {{:send_notice, {:discord_unavailable, :timeout}},
+         "the direct message failed at send_notice: {:discord_unavailable, :timeout}"},
         {:no_time_to_follow,
          "too little time was left before the handler timeout to start making the Person follow the post; the retry of the frozen event follows again"},
         {:post_not_recorded,
@@ -461,7 +467,8 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
   for {failure, expected} <- [
         {{:search_out_of_time, 3},
          "too little time was left before the handler timeout to read the next page of the post's messages, after reading 3"},
-        {{:read_messages, :missing_access}, "Discord refused at read_messages: :missing_access"}
+        {{:read_messages, :missing_access},
+         "reading the channel's messages failed: :missing_access"}
       ] do
     test "says why a sweep for duplicate notices stopped: #{inspect(failure)}" do
       assert EventPosts.describe_stopped_notice_sweep(unquote(Macro.escape(failure))) ==

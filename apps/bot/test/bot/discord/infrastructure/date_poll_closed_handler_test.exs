@@ -256,7 +256,7 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
   test "logs why it could not tell the organizers as an error, and returns the failure" do
     expected_line =
       "[error] Telling the organizers of event #{@event_id} that its date poll closed " <>
-        "failed: Discord refused at open_channel: :nxdomain. The event is frozen until it " <>
+        "failed: the direct message failed at open_channel: :nxdomain. The event is frozen until it " <>
         "succeeds; meanwhile the organizer's Refresh on the setup card draws its post."
 
     stub_draw(%{event() | organizers: [@ada]})
