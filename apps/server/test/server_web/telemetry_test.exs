@@ -60,4 +60,14 @@ defmodule ServerWeb.TelemetryTest do
     assert %Telemetry.Metrics.Sum{description: ^expected_description} =
              Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
   end
+
+  # Summed over runs: how many date polls closed by themselves.
+  test "sums the date polls the poll deadline job closed" do
+    metric_name = [:server, :event_planning, :poll_deadline, :closed, :count]
+
+    expected_description = "Date polls the poll deadline job closed, their deadline having passed"
+
+    assert %Telemetry.Metrics.Sum{description: ^expected_description} =
+             Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
+  end
 end
