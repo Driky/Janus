@@ -5,8 +5,10 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   Person: the submission of a form opened from the card, for its place
   (`SetPlaceSubmission`), its date (`SetDateSubmission`,
   `RescheduleSubmission`) or the opening of its date poll
-  (`OpenDatePollSubmission`), or the click on a button of the card, for
-  the close of that poll (`CloseDatePollButton`). The change is asked of
+  (`OpenDatePollSubmission`), the click on a button of the card, for
+  the close of that poll (`CloseDatePollButton`), or the pick of a date
+  option in the dropdown its Pick date answers with (`PickDateSelect`),
+  whose message becomes the card. The change is asked of
   the server for that Person, then the setup card is redrawn from the
   event the server answered, or, when the change was not made, the card is
   left as it was, still true as of its last draw, and a private message
@@ -42,15 +44,17 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   @text_input 4
   @label 18
 
-  # Discord's interaction types for a click on a message component and for
-  # the submission of a form, as the log names them.
-  @subjects %{3 => "button interaction", 5 => "form submission"}
+  # Discord's interaction types for the use of a message component and for
+  # the submission of a form, and its component type for a string select.
+  @message_component 3
+  @form_submission 5
+  @string_select 3
 
   @typedoc """
   The change an interaction makes: `what` it changes, in words for the
   log and the answers (`"place"`, `"date"`); `doing`, the change in
   words for the log (`"setting the place"`, `"setting the date"`,
-  `"rescheduling"`, `"closing the date poll"`), and `done`, what was
+  `"rescheduling"`, `"closing the date poll"`, `"picking the date"`), and `done`, what was
   done to it (`"set"`, `"moved"`), so an operator tells the changes
   apart; `make`, which reads what the member typed in the form, if any,
   and asks the server for it for the Person, and answers the event as
@@ -77,7 +81,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
         }
 
   @doc """
-  Makes `change` for the Person `person_id`, whose submission or click is
+  Makes `change` for the Person `person_id`, whose submission, click or pick is
   `interaction`, and answers it.
   """
   @spec make(Interaction.t(), String.t(), change()) :: InteractionOutcome.t()
@@ -161,7 +165,15 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
       {:error, :crashed}
   end
 
-  defp subject(interaction), do: "#{@subjects[interaction.type]} #{interaction.id}"
+  # The interaction as the log names it, as the routers do.
+  defp subject(interaction), do: "#{kind(interaction)} #{interaction.id}"
+
+  defp kind(%{type: @form_submission}), do: "form submission"
+
+  defp kind(%{type: @message_component, data: %{component_type: @string_select}}),
+    do: "dropdown interaction"
+
+  defp kind(%{type: @message_component}), do: "button interaction"
 
   defp capitalized(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
 
@@ -223,7 +235,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
     end
   end
 
-  # The submission or click is a new interaction, so Discord lets the bot
+  # The submission, click or pick is a new interaction, so Discord lets the bot
   # edit the card it came from for 15 minutes from now.
   defp redraw_card(interaction, edit, change, answer) do
     case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
