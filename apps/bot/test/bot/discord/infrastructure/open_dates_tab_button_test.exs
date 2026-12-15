@@ -57,6 +57,36 @@ defmodule Bot.Discord.Infrastructure.OpenDatesTabButtonTest do
     assert_received {:edited, ^expected_edit}
   end
 
+  # A button drawn before the poll closed, or before the date was set, still
+  # opens the tab, which says where the poll stands and takes no vote.
+  for {label, status} <- [
+        {"whose date poll closed since the button was drawn", "picking_a_date"},
+        {"scheduled since the button was drawn", "scheduled"}
+      ] do
+    test "shows the Dates tab with the poll closed and no dropdown for an event #{label}" do
+      interaction = button_interaction(@custom_id)
+      closed = %{poll() | status: "closed"}
+      with_poll? = unquote(status) == "picking_a_date"
+      event = %{picking() | status: unquote(status), date_poll: if(with_poll?, do: closed)}
+      expected_edit = event |> DatesTab.card(closed) |> DatesTabMessage.edit()
+      test_pid = self()
+
+      stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, event} end)
+      stub(Bot.ServerMock, :get_date_poll, fn @event_id, @person_id -> {:ok, closed} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert DatesTab.card(event, closed).picker == nil
+      assert ended == :done
+    end
+  end
+
   # The event was deleted, or the Person may not see it.
   test "says privately that the event is no longer available, and ends refused as not found" do
     interaction = button_interaction(@custom_id)
