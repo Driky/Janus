@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
@@ -69,6 +70,25 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
     {:ok, scheduled} = set_date(event_id, @no_option_start, LateEventRepository)
 
     assert {scheduled.status, poll_state(event_id)} == {:scheduled, {:closed, :set_date, nil}}
+  end
+
+  # The bot draws the post closed for the EventCancelled, the last of the
+  # two.
+  test "closes the open poll of an event that is cancelled, recording DatePollClosed then EventCancelled" do
+    %{event_id: event_id, poll_id: poll_id} = picking!()
+    {version_before, _recorded} = versions(event_id)
+
+    expected_recorded = [
+      {"DatePollClosed", version_before + 1,
+       %{"event_id" => event_id, "date_poll_id" => poll_id, "reason" => "cancel"}},
+      {"EventCancelled", version_before + 2,
+       %{"event_id" => event_id, "person_id" => @organizer_id}}
+    ]
+
+    {:ok, cancelled} = EventPlanning.cancel_event(acting(event_id, @organizer_id))
+
+    assert {cancelled.status, poll_state(event_id), recorded_after(event_id, version_before)} ==
+             {:cancelled, {:closed, :cancel, nil}, expected_recorded}
   end
 
   defp set_date(event_id, start, events \\ EctoEventRepository) do
