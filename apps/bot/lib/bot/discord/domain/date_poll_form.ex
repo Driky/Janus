@@ -388,7 +388,10 @@ defmodule Bot.Discord.Domain.DatePollForm do
     do: @prefix <> "the event is a draft. Publish it as a call for interest first."
 
   def failure(:poll_already_open),
-    do: @prefix <> "a date poll is already open on this event. Refresh this card to see it."
+    do:
+      @prefix <>
+        "a date poll is already open on this event. Refresh the setup card and close it there " <>
+        "first, if you want another one."
 
   def failure(:already_scheduled),
     do: @prefix <> "the event is scheduled already, its date fixed."
