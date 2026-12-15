@@ -280,6 +280,43 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
     end
   end
 
+  # The server no longer shows the event, so there is nothing to draw nor
+  # to tell of it, now or on a retry.
+  test "tells nobody of an event the server no longer shows" do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
+
+    assert NotifyPollClosed.run(ports(), request()) == {:ok, :event_gone}
+  end
+
+  # Every organizer is a web-only Person: there is no notice to claim.
+  test "claims nothing when no organizer has a Discord account" do
+    stub_draw(event(%{organizers: [@cleo]}))
+    deny(Bot.ServerMock, :claim_one_time_effect, 3)
+
+    assert NotifyPollClosed.run(ports(), request()) == {:ok, {:told, [], [@cleo.person_id]}}
+  end
+
+  # The organizer wrote to the bot more than the lookup reads since the
+  # notice was first claimed, in practice never: the run cannot tell
+  # whether it was sent, and sends it, a notice twice being better than a
+  # notice lost.
+  test "sends a resumed notice again when the lookup was cut before it found it, saying so" do
+    stub_draw(event(%{organizers: [@ada]}))
+    stub_claim({:resumed, @first_claimed_at})
+    stub_channels()
+    chat = %PostMessage{id: "1578694137836795001", own?: false, content: "Hello?", footer: nil}
+
+    stub(Bot.DirectMessagesMock, :read_messages_after, fn @ada_channel, _after_id ->
+      {:ok, List.duplicate(chat, 100)}
+    end)
+
+    expect(Bot.DirectMessagesMock, :send_notice, fn @ada_channel, _notice -> :ok end)
+
+    expected_told = [{@ada.person_id, :sent_past_cut}]
+
+    assert NotifyPollClosed.run(ports(), request()) == {:ok, {:told, expected_told, []}}
+  end
+
   # What the handler hands the use case of its DatePollClosed.
   defp request do
     %{
