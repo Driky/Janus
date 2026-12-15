@@ -10,7 +10,8 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   earliest date option, so every option is still ahead when it closes
   (`openable/3`). Its date options share one duration and one time zone,
   the poll's, and it keeps its bump setting, whether a bump is posted on
-  every day of the poll rather than on the last 3 only.
+  every day of the poll rather than on the last 3 only, and whether its
+  clear leader is chosen at its deadline (`auto_accept`).
 
   It is open from the moment it is opened (`open/2`) until it is closed,
   once and for good, keeping why: by its deadline (`close_at_deadline/2`),
@@ -64,6 +65,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   ]
   defstruct @enforce_keys ++
               [
+                auto_accept: false,
                 closed_reason: nil,
                 chosen_option_id: nil,
                 ballots: [],
@@ -97,6 +99,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
           duration: EventDuration.t(),
           time_zone: TimeZone.t(),
           bump_every_day: boolean(),
+          auto_accept: boolean(),
           chosen_option_id: DateOptionId.t() | nil,
           options: [DateOption.t(), ...],
           ballots: [Ballot.t()],
@@ -107,16 +110,18 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   @typedoc """
   A poll as its organizer opens it: its ID, the event it is opened on, its
   date options in the order stated, the duration and the time zone they
-  share, its deadline and its bump setting.
+  share, its deadline, its bump setting and whether its clear leader is
+  auto-accepted, false when left out.
   """
   @type opening :: %{
-          id: DatePollId.t(),
-          event_id: EventId.t(),
-          options: [DateOption.t()],
-          duration: EventDuration.t(),
-          time_zone: TimeZone.t(),
-          deadline_at: DateTime.t(),
-          bump_every_day: boolean()
+          required(:id) => DatePollId.t(),
+          required(:event_id) => EventId.t(),
+          required(:options) => [DateOption.t()],
+          required(:duration) => EventDuration.t(),
+          required(:time_zone) => TimeZone.t(),
+          required(:deadline_at) => DateTime.t(),
+          required(:bump_every_day) => boolean(),
+          optional(:auto_accept) => boolean()
         }
 
   @min_options 2
@@ -210,7 +215,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
           time_zone: %TimeZone{} = time_zone,
           deadline_at: %DateTime{} = deadline_at,
           bump_every_day: bump_every_day
-        },
+        } = opening,
         %DateTime{} = now
       )
       when is_boolean(bump_every_day) do
@@ -225,6 +230,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
          duration: duration,
          time_zone: time_zone,
          bump_every_day: bump_every_day,
+         auto_accept: Map.get(opening, :auto_accept, false),
          options: Enum.sort_by(options, & &1.starts_at, DateTime)
        }}
     end

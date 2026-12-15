@@ -3,7 +3,8 @@ defmodule Server.EventPlanning.Application.StatedDatePoll do
   A date poll as an organizer states it, in the request that opens it:
   its date options, each a start on the wall clock of an IANA time zone,
   `YYYY-MM-DDTHH:MM`, the duration in minutes and the zone they share,
-  its deadline on the same wall clock, and its bump setting. `parse/2`
+  its deadline on the same wall clock, its bump setting and whether its
+  clear leader is auto-accepted. `parse/2`
   turns it into the instants and values the domain's
   `Server.EventPlanning.Domain.DatePoll` is opened with, or names the
   field that breaks a rule, as the API's request body names it.
@@ -14,26 +15,31 @@ defmodule Server.EventPlanning.Application.StatedDatePoll do
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
 
-  @typedoc "The poll as the organizer states it."
+  @typedoc """
+  The poll as the organizer states it: `auto_accept`, left out, is false.
+  """
   @type t :: %{
-          options: [%{starts_at_local: String.t()}],
-          duration_minutes: integer(),
-          time_zone: String.t(),
-          deadline_at_local: String.t(),
-          bump_every_day: boolean()
+          required(:options) => [%{starts_at_local: String.t()}],
+          required(:duration_minutes) => integer(),
+          required(:time_zone) => String.t(),
+          required(:deadline_at_local) => String.t(),
+          required(:bump_every_day) => boolean(),
+          optional(:auto_accept) => boolean()
         }
 
   @typedoc """
   The poll stated, as the domain takes it: the starts of its date
   options, as instants in the order stated, the duration and the time
-  zone they share, its deadline as an instant, and its bump setting.
+  zone they share, its deadline as an instant, its bump setting and
+  whether its clear leader is auto-accepted.
   """
   @type parsed :: %{
           starts: [DateTime.t()],
           duration: EventDuration.t(),
           time_zone: TimeZone.t(),
           deadline_at: DateTime.t(),
-          bump_every_day: boolean()
+          bump_every_day: boolean(),
+          auto_accept: boolean()
         }
 
   @typedoc "A field that breaks a rule: its path in the request, and why."
@@ -63,7 +69,8 @@ defmodule Server.EventPlanning.Application.StatedDatePoll do
          duration: duration,
          time_zone: time_zone,
          deadline_at: deadline_at,
-         bump_every_day: stated.bump_every_day
+         bump_every_day: stated.bump_every_day,
+         auto_accept: Map.get(stated, :auto_accept, false)
        }}
     end
   end

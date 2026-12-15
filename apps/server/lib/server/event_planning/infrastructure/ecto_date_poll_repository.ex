@@ -524,6 +524,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
       duration: EventDuration.new!(record.duration_minutes),
       time_zone: TimeZone.new!(record.time_zone),
       bump_every_day: record.bump_every_day,
+      auto_accept: record.auto_accept,
       chosen_option_id: record.chosen_option_id && DateOptionId.new!(record.chosen_option_id),
       options:
         for(
@@ -567,6 +568,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
       duration_minutes: poll.duration.minutes,
       time_zone: poll.time_zone.name,
       bump_every_day: poll.bump_every_day,
+      auto_accept: poll.auto_accept,
       chosen_option_id: poll.chosen_option_id && poll.chosen_option_id.value,
       inserted_at: now,
       updated_at: now

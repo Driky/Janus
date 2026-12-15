@@ -128,7 +128,8 @@ defmodule Server.EventPlanning.Application.OpenDatePoll do
           duration: stated.duration,
           time_zone: stated.time_zone,
           deadline_at: stated.deadline_at,
-          bump_every_day: stated.bump_every_day
+          bump_every_day: stated.bump_every_day,
+          auto_accept: stated.auto_accept
         },
         now
       )
