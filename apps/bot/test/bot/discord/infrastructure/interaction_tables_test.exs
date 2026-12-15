@@ -98,6 +98,10 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       {:error, :no_poll}
     end)
 
+    stub(Bot.ServerMock, :pick_date, fn _event_id, _option_id, _person_id ->
+      {:error, :no_poll}
+    end)
+
     stub(Bot.ServerMock, :vote_on_date_poll, fn _event_id, _request -> {:error, :no_poll} end)
     stub(Bot.ServerMock, :find_events_by_name, fn _user_id, _server_id, _name -> {:ok, []} end)
 

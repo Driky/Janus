@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Domain do
       AvailabilitySubmitted,
       Ballot,
       ChannelId,
+      DateChosen,
       DateOption,
       DateOptionId,
       DatePoll,

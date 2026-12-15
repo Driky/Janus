@@ -30,6 +30,23 @@ defmodule Bot.Discord.Infrastructure.ButtonRowTest do
     assert ButtonRow.components(controls) == expected_components
   end
 
+  # Discord refuses an action row of more than five buttons, and the setup
+  # card of an event picking a date has six.
+  for {count, sizes} <- [{5, [5]}, {6, [5, 1]}, {11, [5, 5, 1]}] do
+    test "draws #{count} controls in rows of #{Enum.join(sizes, ", ")}, in order" do
+      {:ok, button_id} = ButtonId.new("refresh_setup_card", @event_id)
+      labels = for number <- 1..unquote(count), do: "Control #{number}"
+      controls = for label <- labels, do: %{label: label, button_id: button_id}
+
+      rows = ButtonRow.components(controls)
+
+      assert Enum.map(rows, &{&1.type, length(&1.components)}) ==
+               for(size <- unquote(sizes), do: {1, size})
+
+      assert Enum.flat_map(rows, fn row -> Enum.map(row.components, & &1.label) end) == labels
+    end
+  end
+
   # Discord refuses an action row with no button in it, as on a line that
   # leaves nothing to click.
   test "draws no component at all for no control" do

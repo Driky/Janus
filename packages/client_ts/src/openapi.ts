@@ -374,7 +374,7 @@ export interface paths {
     put?: never;
     /**
      * Close an event's open date poll early, once and for good, without picking a date
-     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. The request names the poll the Person saw (date_poll_id): once another one replaced it, the close is refused (poll_changed), since a poll closes for good. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless. So is the poll of an event no longer picking a date, which the set date or the cancel closed. A close that another write overtakes is decided again on the poll stored then.
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. The request names the poll the Person saw (date_poll_id): once another one replaced it, the close is refused (poll_changed), since a poll closes for good. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless. So is the poll of an event no longer picking a date, which the pick, the set date or the cancel closed. A close that another write overtakes is decided again on the poll stored then.
      */
     post: operations["closeDatePoll"];
     delete?: never;
@@ -4644,15 +4644,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValidationErrorResponse"];
-        };
-      };
-      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
-      501: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };

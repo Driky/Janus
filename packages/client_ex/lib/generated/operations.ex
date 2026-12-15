@@ -87,7 +87,7 @@ defmodule Janus.Client.Operations do
   @doc """
   Close an event's open date poll early, once and for good, without picking a date
 
-  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. The request names the poll the Person saw (date_poll_id): once another one replaced it, the close is refused (poll_changed), since a poll closes for good. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless. So is the poll of an event no longer picking a date, which the set date or the cancel closed. A close that another write overtakes is decided again on the poll stored then.
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. The request names the poll the Person saw (date_poll_id): once another one replaced it, the close is refused (poll_changed), since a poll closes for good. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless. So is the poll of an event no longer picking a date, which the pick, the set date or the cancel closed. A close that another write overtakes is decided again on the poll stored then.
 
   ## Request Body
 
@@ -784,8 +784,7 @@ defmodule Janus.Client.Operations do
         {406, {Janus.Client.ErrorResponse, :t}},
         {409, {Janus.Client.PickDateConflict, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
-        {422, {Janus.Client.ValidationErrorResponse, :t}},
-        {501, {Janus.Client.ErrorResponse, :t}}
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
     })

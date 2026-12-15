@@ -52,6 +52,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.LatestTimeZone
   alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.OpenDatePoll
+  alias Server.EventPlanning.Application.PickDate
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Application.RescheduleEvent
@@ -305,6 +306,17 @@ defmodule Server.EventPlanning do
         EctoParticipationRepository,
         input
       )
+
+  @doc """
+  Picks the date of an event from its current date poll, for one of its
+  organizers, fixing it for good: the poll closes if it is open, recording
+  `DatePollClosed`, then the event becomes scheduled with the date option,
+  recording `DateChosen` and `EventScheduled`; see
+  `Server.EventPlanning.Application.PickDate`.
+  """
+  @spec pick_date(PickDate.input()) :: {:ok, Event.t()} | {:error, PickDate.error()}
+  def pick_date(input),
+    do: PickDate.run(EctoEventRepository, EctoDatePollRepository, input, DateTime.utc_now())
 
   @doc """
   How many participants the event `event_id`, read already, has in each

@@ -2,7 +2,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardMessage do
   @moduledoc """
   The setup card (`Bot.Discord.Domain.SetupCard`) as the edit of a private
   reply: an embed, whose description and field values Discord renders
-  timestamp markup in, and the card's buttons in one action row
+  timestamp markup in, and the card's buttons in action rows
   (`Bot.Discord.Infrastructure.ButtonRow`). An embed takes a description
   of 4,096 characters, room for an event's 4,000, where a message's
   content takes 2,000.

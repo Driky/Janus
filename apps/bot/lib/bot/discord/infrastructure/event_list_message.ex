@@ -11,13 +11,10 @@ defmodule Bot.Discord.Infrastructure.EventListMessage do
   (`as_received/1`), to clear the pick.
   """
 
-  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Infrastructure.ButtonRow
+  alias Bot.Discord.Infrastructure.DropdownRow
   alias Bot.Discord.Infrastructure.MessageAsReceived
-
-  @action_row 1
-  @string_select 3
 
   @doc "The edit that shows `card`, replacing whatever the reply held."
   @spec edit(EventList.t()) :: map()
@@ -25,7 +22,7 @@ defmodule Bot.Discord.Infrastructure.EventListMessage do
     %{
       content: "",
       embeds: [embed(card)],
-      components: picker(card.picker) ++ ButtonRow.components(card.controls)
+      components: DropdownRow.components(card.picker) ++ ButtonRow.components(card.controls)
     }
   end
 
@@ -49,24 +46,4 @@ defmodule Bot.Discord.Infrastructure.EventListMessage do
     do: %{title: card.title, fields: Enum.map(card.fields, &%{name: &1.name, value: &1.value})}
 
   defp embed(card), do: Map.put(embed(%{card | description: nil}), :description, card.description)
-
-  # Discord refuses an action row with no component, so a list with no
-  # event has no dropdown at all.
-  defp picker(nil = _no_event), do: []
-
-  defp picker(picker) do
-    [
-      %{
-        type: @action_row,
-        components: [
-          %{
-            type: @string_select,
-            custom_id: ButtonId.encode(picker.button_id),
-            placeholder: picker.placeholder,
-            options: picker.options
-          }
-        ]
-      }
-    ]
-  end
 end

@@ -18,10 +18,12 @@ defmodule Bot.Discord.Infrastructure.SelectRouter do
 
   alias Bot.Discord.Domain.DatesTab
   alias Bot.Discord.Domain.EventList
+  alias Bot.Discord.Domain.PickDateChoice
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.OpenListedEventSelect
+  alias Bot.Discord.Infrastructure.PickDateSelect
   alias Bot.Discord.Infrastructure.SelectHandler
   alias Bot.Discord.Infrastructure.VoteOnDatesSelect
   alias Nostrum.Struct.Interaction
@@ -36,7 +38,8 @@ defmodule Bot.Discord.Infrastructure.SelectRouter do
   # posted (see the README's "Buttons").
   @routes %{
     EventList.open_action() => {OpenListedEventSelect, :no_event},
-    DatesTab.vote_action() => {VoteOnDatesSelect, :event}
+    DatesTab.vote_action() => {VoteOnDatesSelect, :event},
+    PickDateChoice.pick_action() => {PickDateSelect, :event}
   }
 
   # Every handler is a SelectHandler, checked once every module is

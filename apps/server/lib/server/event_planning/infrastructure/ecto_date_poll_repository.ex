@@ -57,7 +57,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
 
   # The event changes only while it still takes a poll, in one conditional
   # statement that clears its schedule and advances its Event version,
-  # under the row's lock: a set date, a cancel or any other write that
+  # under the row's lock: a pick, a set date, a cancel or any other write that
   # moved the status on since the caller read the event leaves the row
   # out. Then the poll is inserted, unless the event has a poll open,
   # which the unique index of the open polls decides: of two openings of
@@ -277,8 +277,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   # The vote and its domain events, in one transaction, which starts as
   # every command on an event does: one UPDATE that checks the event
   # still picks a date and advances its Event version, under the row's
-  # exclusive lock until the transaction ends. A close, a set date, a
-  # cancel and every change of a participation update that row too, so
+  # exclusive lock until the transaction ends. A close, a pick, a set
+  # date, a cancel and every change of a participation update that row too, so
   # each of them committed either before this lock was taken, and the
   # reads that follow see it, or waits for this transaction. The reads
   # then check what the vote was decided on: the poll still open, the

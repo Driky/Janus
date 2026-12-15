@@ -361,7 +361,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # being the bigger decision, and before Cancel event, kept last. A date
   # poll is opened on an event gauging interest, the other way to its
   # date, so Open date poll follows Set date there, and only there: an
-  # event picking a date has its poll already, which Close poll closes
+  # event picking a date has its poll already, one of whose date options
+  # Pick date fixes, its poll open or closed, and which Close poll closes
   # early, offered only while it is open, and tied to the poll it was drawn
   # for, so a card left behind never closes a poll opened since. The custom
   # IDs already posted keep their action, so this pins them.
@@ -374,9 +375,14 @@ defmodule Bot.Discord.Domain.SetupCardTest do
         {"picking_a_date", "open",
          [
            {"Set date", "set_date:#{@event_id}"},
+           {"Pick date", "pick_date:#{@event_id}"},
            {"Close poll", "close_date_poll:#{@event_id}:#{@date_poll_id}"}
          ]},
-        {"picking_a_date", "closed", [{"Set date", "set_date:#{@event_id}"}]}
+        {"picking_a_date", "closed",
+         [
+           {"Set date", "set_date:#{@event_id}"},
+           {"Pick date", "pick_date:#{@event_id}"}
+         ]}
       ] do
     test "has #{Enum.map_join(date_controls, " then ", &elem(&1, 0))} after Refresh and before Set place for an event that is #{status}#{poll_status && ", its poll #{poll_status}"}" do
       date_poll = if unquote(poll_status), do: date_poll(unquote(poll_status))

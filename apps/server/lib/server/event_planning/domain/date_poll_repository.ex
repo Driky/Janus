@@ -28,7 +28,7 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   domain events opening it recorded, all or nothing, provided the stored
   event still takes a poll: gauging interest, or picking a date with no
   poll open, and answers the poll as stored. Refused when it does not,
-  which happens when another opening, a set date, a cancel or any other
+  which happens when another opening, a pick, a set date, a cancel or any other
   write that moved its status on committed since the caller read it:
   nothing is stored then.
   """
@@ -58,8 +58,8 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   provided what the vote was decided on still holds when it is stored:
   the event picks a date, `poll` is open, the Person is on the event's
   roster, and the ballot stored is `previous`, nil for none. Refused
-  (`:stale`) when it does not, which happens when a close, a set date, a
-  cancel, a change of the Person's participation or another vote of
+  (`:stale`) when it does not, which happens when a close, a pick, a set
+  date, a cancel, a change of the Person's participation or another vote of
   theirs committed since the caller read them: nothing is stored then,
   and the caller decides the vote again from what is stored.
   """
@@ -109,9 +109,9 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   its Person is on the event's roster or not when it is stored, and the
   domain events closing it recorded, all or nothing, provided the stored
   poll is still open and its event still picks a date. Refused
-  (`:not_open`) when they are not, which happens when another close, a set
-  date or a cancel committed since the caller read it: nothing is stored
-  then, so a poll closes once, with one `DatePollClosed`.
+  (`:not_open`) when they are not, which happens when another close, a pick,
+  a set date or a cancel committed since the caller read it: nothing is
+  stored then, so a poll closes once, with one `DatePollClosed`.
   """
   @callback close(DatePoll.t(), [DatePollClosed.t(), ...]) :: :ok | {:error, :not_open}
 end

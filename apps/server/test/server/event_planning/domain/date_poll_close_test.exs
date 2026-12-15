@@ -142,7 +142,8 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
   describe "close_with_event/2" do
     # The date set need not be one of its options, and a cancelled event has
     # none: no date option is chosen.
-    for reason <- [:set_date, :cancel] do
+    # A pick chooses one apart, the same whether it closes the poll or not.
+    for reason <- [:set_date, :cancel, :pick] do
       test "closes an open poll by its event's #{reason}, choosing no date option" do
         poll = poll()
         reason = unquote(reason)

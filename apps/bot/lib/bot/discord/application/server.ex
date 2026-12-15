@@ -481,6 +481,48 @@ defmodule Bot.Discord.Application.Server do
               {:ok, DatePoll.t()} | {:error, close_date_poll_failure()}
 
   @typedoc """
+  Why the server did not pick the date: no event the Person may see
+  (`:not_found`); the Person does not organize the event
+  (`:not_an_organizer`); the event is a draft (`:not_published`), no date
+  poll was ever opened on it (`:no_poll`), its date is fixed already
+  (`:already_scheduled`), it took place, is settling up or done
+  (`:already_took_place`), or it is cancelled (`:already_cancelled`); the
+  date option's start has passed (`:option_passed`); the date option is not
+  one of the event's current poll, another poll having replaced the one it
+  was picked from (`:poll_changed`); the server could not be reached, timed
+  out, failed, gave up waiting for the request or limited the bot's rate
+  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  """
+  @type pick_date_failure ::
+          :not_found
+          | :not_an_organizer
+          | :not_published
+          | :no_poll
+          | :already_scheduled
+          | :already_took_place
+          | :already_cancelled
+          | :option_passed
+          | :poll_changed
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Picks the date option `option_id` of the event `event_id`'s current date
+  poll as its date, for the Person `person_id`, one of its organizers,
+  fixing it for good: the event is scheduled, and its poll closed if it was
+  open. Returns the event as the server stored it, or a coarse reason, the
+  implementation having logged the whole cause. It is not tried again: a
+  pick that reached the server is refused as scheduled already the second
+  time.
+  """
+  @callback pick_date(
+              event_id :: String.t(),
+              option_id :: String.t(),
+              person_id :: String.t()
+            ) ::
+              {:ok, Event.t()} | {:error, pick_date_failure()}
+
+  @typedoc """
   Who sets the date, and the date: the acting Person, and the schedule as
   the Set date form reads it (`t:Bot.Discord.Domain.DraftEventForm.schedule/0`).
   Only the event's organizers set it, whatever their role in its Discord
