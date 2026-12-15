@@ -1,0 +1,211 @@
+defmodule Server.EventPlanning.Application.PickDateTest do
+  use Server.DataCase, async: true
+
+  import Ecto.Query
+  import Server.EventVersionsFixture
+  import Server.SnowflakeFixture
+
+  alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning
+  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.OpenDatePoll
+  alias Server.EventPlanning.Application.PickDate
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+
+  @now ~U[2026-12-06 12:00:00Z]
+  @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+  @other_voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
+  @after_the_deadline ~U[2999-06-09 16:00:01Z]
+  @batch_size 100
+  # 18:00 in Paris on June 13, 2999, is 16:00 UTC (summer time).
+  @saturday_start "2999-06-12T18:00"
+  @sunday_start "2999-06-13T18:00"
+  @sunday_starts_at ~U[2999-06-13 16:00:00Z]
+
+  # The poll's close, the choice and the new date commit together, in that
+  # order. The bot asks everyone Interested to confirm only for the
+  # EventScheduled whose Event version numbers the event's schedule.
+  test "picks a date option of an open poll, closing it, and records DatePollClosed, DateChosen, then EventScheduled" do
+    %{event_id: event_id, poll_id: poll_id, options: [_saturday, sunday]} = picking!()
+    {version_before, _recorded} = versions(event_id)
+    scheduled_version = version_before + 3
+
+    expected_recorded = [
+      {"DatePollClosed", version_before + 1,
+       %{"event_id" => event_id, "date_poll_id" => poll_id, "reason" => "pick"}},
+      {"DateChosen", version_before + 2, date_chosen(event_id, poll_id, sunday)},
+      {"EventScheduled", scheduled_version, event_scheduled(event_id)}
+    ]
+
+    {:ok, scheduled} = pick(event_id, sunday)
+
+    assert {scheduled.status, scheduled.schedule.starts_at, scheduled.date_set,
+            scheduled.schedule_event_version, poll_state(event_id),
+            recorded_after(event_id, version_before)} ==
+             {:scheduled, @sunday_starts_at, true, scheduled_version, {:closed, :pick, sunday},
+              expected_recorded}
+  end
+
+  # It stays why it closed: a poll closes once.
+  test "picks a date option of a poll its deadline closed, recording DateChosen then EventScheduled alone" do
+    %{event_id: event_id, poll_id: poll_id, options: [_saturday, sunday]} = picking!()
+    close_at_deadline!()
+    {version_before, _recorded} = versions(event_id)
+    scheduled_version = version_before + 2
+
+    expected_recorded = [
+      {"DateChosen", version_before + 1, date_chosen(event_id, poll_id, sunday)},
+      {"EventScheduled", scheduled_version, event_scheduled(event_id)}
+    ]
+
+    {:ok, scheduled} = pick(event_id, sunday)
+
+    assert {scheduled.status, scheduled.schedule_event_version, poll_state(event_id),
+            recorded_after(event_id, version_before)} ==
+             {:scheduled, scheduled_version, {:closed, :deadline, sunday}, expected_recorded}
+  end
+
+  # The tally is the one the poll closed with: a voter off the roster then
+  # does not count.
+  test "freezes which ballots the tally counts to those of the roster as the pick closes the poll" do
+    %{event_id: event_id, options: [saturday, sunday]} = picking!()
+
+    for voter <- [@voter_id, @other_voter_id] do
+      {:ok, _interested} = EventPlanning.declare_interest(acting(event_id, voter))
+      answers = for option <- [saturday, sunday], do: %{option_id: option, answer: :yes}
+
+      {:ok, _view} =
+        EventPlanning.vote_on_date_poll(Map.put(acting(event_id, voter), :answers, answers))
+    end
+
+    {:ok, _declined} = EventPlanning.decline_participation(acting(event_id, @other_voter_id))
+
+    {:ok, _scheduled} = pick(event_id, sunday)
+
+    {:ok, view} = EventPlanning.get_date_poll(acting(event_id, nil))
+    assert Enum.map(view.counted, & &1.value) == [@voter_id]
+  end
+
+  defp date_chosen(event_id, poll_id, option_id),
+    do: %{
+      "event_id" => event_id,
+      "date_poll_id" => poll_id,
+      "option_id" => option_id,
+      "person_id" => @organizer_id
+    }
+
+  # With Sunday's start and the poll's duration and time zone.
+  defp event_scheduled(event_id),
+    do: %{
+      "event_id" => event_id,
+      "person_id" => @organizer_id,
+      "schedule" => %{
+        "starts_at" => "2999-06-13T16:00:00Z",
+        "time_zone" => "Europe/Paris",
+        "duration_minutes" => 180
+      }
+    }
+
+  defp pick(event_id, option_id, options \\ []) do
+    PickDate.run(
+      Keyword.get(options, :events, EctoEventRepository),
+      EctoDatePollRepository,
+      event_id
+      |> acting(Keyword.get(options, :person_id, @organizer_id))
+      |> Map.put(:option_id, option_id),
+      Keyword.get(options, :now, @now)
+    )
+  end
+
+  defp close_at_deadline! do
+    %{closed: 1} =
+      CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, @batch_size)
+  end
+
+  defp acting(event_id, person_id), do: %{event_id: event_id, acting_person_id: person_id}
+
+  defp poll_state(event_id) do
+    {:ok, poll} = EctoDatePollRepository.current(EventId.new!(event_id))
+    {poll.status, poll.closed_reason, poll.chosen_option_id && poll.chosen_option_id.value}
+  end
+
+  # The domain events recorded about the event past `version`, in outbox
+  # order, each with its Event version.
+  defp recorded_after(event_id, version) do
+    Repo.all(
+      from row in OutboxRow,
+        where:
+          fragment("?->>'event_id'", row.payload) == ^event_id and row.event_version > ^version,
+        order_by: [row.transaction_id, row.sequence],
+        select: {row.type, row.event_version, row.payload}
+    )
+  end
+
+  # A published call for interest with a poll open on it: its ID, the
+  # poll's and its date options', Saturday then Sunday.
+  defp picking! do
+    event_id = gauging_interest!()
+    poll = open!(event_id)
+    %{event_id: event_id, poll_id: poll.id.value, options: Enum.map(poll.options, & &1.id.value)}
+  end
+
+  defp gauging_interest! do
+    event_id = draft!()
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        acting(event_id, @organizer_id),
+        @now
+      )
+
+    event_id
+  end
+
+  defp draft! do
+    {:ok, draft, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          acting_person_id: @organizer_id,
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
+          discord_server_id: "1100000000000000001",
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          mode: "call_for_interest",
+          schedule: nil
+        },
+        @now
+      )
+
+    draft.id.value
+  end
+
+  defp open!(event_id, polls \\ EctoDatePollRepository) do
+    stated_poll = %{
+      options: [%{starts_at_local: @saturday_start}, %{starts_at_local: @sunday_start}],
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      deadline_at_local: "2999-06-09T18:00",
+      bump_every_day: false
+    }
+
+    {:ok, poll} =
+      OpenDatePoll.run(
+        EctoEventRepository,
+        polls,
+        Map.put(acting(event_id, @organizer_id), :poll, stated_poll),
+        @now
+      )
+
+    poll
+  end
+end
