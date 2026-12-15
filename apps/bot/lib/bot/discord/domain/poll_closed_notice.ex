@@ -68,6 +68,14 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
     "#{start} (#{zone_label}) leads."
   end
 
+  defp outcome(%DatePoll{leader: {:tie, option_ids}} = poll) do
+    {zone_label, starts} = starts(poll, option_ids)
+    {others, [last]} = Enum.split(starts, -1)
+    "It is a tie between #{Enum.join(others, ", ")} and #{last} (#{zone_label})."
+  end
+
+  defp outcome(%DatePoll{leader: :none}), do: "Nobody is available on any of the date options."
+
   # The starts of the date options `option_ids` on the poll's wall clock.
   defp starts(poll, option_ids) do
     poll.options
