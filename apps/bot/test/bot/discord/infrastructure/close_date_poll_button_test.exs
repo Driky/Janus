@@ -33,7 +33,7 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
   # the card: still picking a date, its poll closed, with no Close poll.
   test "closes the poll for the Person who clicked, redraws the setup card with the poll closed and no Close poll, and ends done" do
     expected_poll_field = %{name: "Date poll", value: "Closed: the organizers pick the date."}
-    expected_labels = ["Refresh", "Set date", "Set place", "Cancel event"]
+    expected_labels = ["Refresh", "Set date", "Pick date", "Set place", "Cancel event"]
     test_pid = self()
 
     expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
