@@ -233,19 +233,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
-  # The status and the schedule change only while the stored event takes
-  # a date, gauging interest or picking a date, in one conditional
+  # The status and the schedule change only while the stored event takes a
+  # date, gauging interest or picking a date, in one conditional
   # statement: of two set dates of one event at once, the second waits for
-  # the first one's row lock, then finds the row scheduled, updates nothing
-  # and rolls back, so exactly one EventScheduled is recorded; a cancel or
-  # any other write that moved the status on since the caller read the
-  # event leaves the row out the same way, and is never overwritten. Then,
-  # under the row's lock, the poll the caller closed is stored closed
-  # (`DatePollClosing.store_with_event/2`). The statement returns the row it changed, so the
-  # event answered is the one stored, and the Event version it advanced to,
-  # under the row's lock, numbering the schedule it sets with its
-  # EventScheduled's, which a DatePollClosed may precede: the bot asks to
-  # confirm only for the EventScheduled with that number.
+  # the first one's row lock, then finds the row scheduled, updates
+  # nothing and rolls back, so exactly one EventScheduled is recorded; a
+  # cancel or any other write that moved the status on since the caller
+  # read the event leaves the row out the same way, and is never
+  # overwritten. Then, under the row's lock, the poll the caller closed is
+  # stored closed (`DatePollClosing.store_with_event/2`). The statement
+  # returns the row it changed, so the event answered is the one stored,
+  # and the Event version it advanced to, under the row's lock, numbering
+  # the schedule it sets with its EventScheduled's, which a DatePollClosed
+  # may precede: the bot asks to confirm only for the EventScheduled with
+  # that number.
   @impl true
   @spec set_date(Event.t(), DatePoll.t() | nil, [struct()]) ::
           {:ok, Event.t()} | {:error, :changed_since_read}

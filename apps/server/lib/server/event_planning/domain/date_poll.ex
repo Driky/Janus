@@ -275,16 +275,13 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   end
 
   @doc """
-  Closes `poll`, the current poll of an event, nil while none was ever
-  opened on it, because the event's date was set directly (`:set_date`) or
-  the event was cancelled (`:cancel`), and the `DatePollClosed` it records,
-  with that reason. No date option is chosen, even when the date set is one
-  of them. The caller records it before the domain event of what closed the
-  poll, in the same transaction, so no poll stays open on an event that is
-  scheduled or cancelled.
-
-  Answers nil and no domain event when there is nothing to close: no poll,
-  or one closed already, by whatever closed it first.
+  Closes `poll`, the open poll of an event, nil when it has none, because
+  the event's date was set directly (`:set_date`) or the event was
+  cancelled (`:cancel`), and the `DatePollClosed` it records, with that
+  reason. No date option is chosen, even when the date set is one of them.
+  The caller records it before the domain event of what closed the poll, in
+  the same transaction, so no poll stays open on an event that is scheduled
+  or cancelled. Given no poll, it closes nothing and records nothing.
   """
   @spec close_with_event(t() | nil, :set_date | :cancel) ::
           {t(), [DatePollClosed.t(), ...]} | {nil, []}
@@ -294,7 +291,6 @@ defmodule Server.EventPlanning.Domain.DatePoll do
     {closed, recorded}
   end
 
-  def close_with_event(%__MODULE__{status: :closed}, _reason), do: {nil, []}
   def close_with_event(nil, _reason), do: {nil, []}
 
   defp closed(%__MODULE__{} = poll, reason) do

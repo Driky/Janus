@@ -99,7 +99,7 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   # (see the moduledoc for why this ends). Events are never deleted, so it
   # is found again.
   defp store(events, polls, cancelled, recorded, acting_person_id, options) do
-    {closed_poll, closes} = DatePoll.close_with_event(current(polls, cancelled.id), :cancel)
+    {closed_poll, closes} = DatePoll.close_with_event(polls.open_on(cancelled.id), :cancel)
 
     case events.cancel(cancelled, closed_poll, closes ++ recorded, options) do
       {:ok, stored} ->
@@ -107,14 +107,6 @@ defmodule Server.EventPlanning.Application.CancelEvent do
 
       {:error, :changed_since_read} ->
         cancel(events, polls, cancelled.id, acting_person_id, options)
-    end
-  end
-
-  # The event's current poll, nil while none was ever opened on it.
-  defp current(polls, event_id) do
-    case polls.current(event_id) do
-      {:ok, poll} -> poll
-      {:error, :not_found} -> nil
     end
   end
 

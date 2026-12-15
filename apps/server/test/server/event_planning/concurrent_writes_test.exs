@@ -1129,6 +1129,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   for {command, recorded_type} <- [set_date: "EventScheduled", cancel: "EventCancelled"] do
     test "a #{command} and runs of the poll deadline job at once close a poll once and record one DatePollClosed, then one #{recorded_type}" do
       runs = 5
+      batch_size = 100
       after_the_deadline = ~U[2999-07-01 19:30:01Z]
       event_id = draft!("call_for_interest")
       on_exit(fn -> delete_stored(event_id) end)
@@ -1138,7 +1139,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       jobs =
         for _run <- 1..runs do
           Task.async(fn ->
-            CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, 100).failed
+            CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, batch_size).failed
           end)
         end
 

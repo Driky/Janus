@@ -93,20 +93,12 @@ defmodule Server.EventPlanning.Application.SetDate do
     with {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
          {:ok, scheduled, recorded} <- Event.set_date(event, schedule, acting_person_id) do
-      {closed_poll, closes} = DatePoll.close_with_event(current(polls, event_id), :set_date)
+      {closed_poll, closes} = DatePoll.close_with_event(polls.open_on(event_id), :set_date)
 
       case events.set_date(scheduled, closed_poll, closes ++ recorded) do
         {:ok, stored} -> {:ok, stored}
         {:error, :changed_since_read} -> set(events, polls, event_id, schedule, acting_person_id)
       end
-    end
-  end
-
-  # The event's current poll, nil while none was ever opened on it.
-  defp current(polls, event_id) do
-    case polls.current(event_id) do
-      {:ok, poll} -> poll
-      {:error, :not_found} -> nil
     end
   end
 

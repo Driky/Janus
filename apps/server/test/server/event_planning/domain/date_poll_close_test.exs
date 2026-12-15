@@ -157,17 +157,10 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
       end
     end
 
-    # A poll closes once and for good, and an event gauging interest has
-    # none to close.
-    for {label, poll_status} <- [{"a poll closed already", :closed}, {"no poll", :none}] do
-      test "closes nothing given #{label}, recording nothing" do
-        poll =
-          %{closed: poll(status: :closed, closed_reason: :deadline), none: nil}[
-            unquote(poll_status)
-          ]
-
-        assert DatePoll.close_with_event(poll, :set_date) == {nil, []}
-      end
+    # An event gauging interest has no poll, and one whose poll closed first
+    # has none open.
+    test "closes nothing for an event with no open poll, recording nothing" do
+      assert DatePoll.close_with_event(nil, :set_date) == {nil, []}
     end
   end
 

@@ -81,4 +81,7 @@ defmodule Server.EventPlanning.LateDatePollRepository do
 
   @impl true
   def current(event_id), do: EctoDatePollRepository.current(event_id)
+
+  @impl true
+  def open_on(event_id), do: EctoDatePollRepository.open_on(event_id)
 end

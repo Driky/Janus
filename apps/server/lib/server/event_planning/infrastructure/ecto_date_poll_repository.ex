@@ -133,6 +133,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
     end
   end
 
+  # The unique index of the open polls by event serves it.
+  @impl true
+  @spec open_on(EventId.t()) :: DatePoll.t() | nil
+  def open_on(%EventId{value: event_id}) do
+    poll =
+      Repo.one(
+        from poll in DatePollRecord,
+          where: poll.event_id == ^event_id and fragment("? = 'open'", poll.status)
+      )
+
+    case poll do
+      nil -> nil
+      record -> to_domain(record, contents([record.id]))
+    end
+  end
+
   # The partial index of the open polls by deadline serves it, whose
   # predicate the query names with the literal status. The deadlines are
   # stored in whole seconds and compared to the instant as it is, as the

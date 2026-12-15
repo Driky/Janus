@@ -13,6 +13,7 @@ defmodule Server.Repo.CloseDatePollsLeftOpenMigrationTest do
   @before_backfill 20_261_215_073_002
 
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+  @event_version 5
   @poll_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a01"
   @interested_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5a"
   @going_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -51,7 +52,7 @@ defmodule Server.Repo.CloseDatePollsLeftOpenMigrationTest do
       ] do
     test "closes the poll left open on an event #{label}, reason #{reason}, recording nothing" do
       event = %{status: unquote(status), date_set?: unquote(date_set?)}
-      expected = %{poll: ["closed", unquote(reason)], event_version: 5, outbox: 0}
+      expected = %{poll: ["closed", unquote(reason)], event_version: @event_version, outbox: 0}
 
       assert migrated(event, {"open", nil}) == expected
     end
@@ -147,7 +148,7 @@ defmodule Server.Repo.CloseDatePollsLeftOpenMigrationTest do
     VALUES
       ('#{@event_id}', '1100000000000000001', '#{status}', 'Picnic by the lake', '',
        'call_for_interest', #{schedule}, ARRAY['#{@going_id}']::uuid[],
-       '1578694137836732426', 5, #{date_set?}, #{took_place_at}, now(), now())
+       '1578694137836732426', #{@event_version}, #{date_set?}, #{took_place_at}, now(), now())
     """)
   end
 

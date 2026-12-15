@@ -54,11 +54,11 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   `closed_poll`, the open date poll the cancel closed, nil when it closed
   none, and the domain events both recorded, all or nothing, provided what
   the cancel was decided on still holds when it is stored: the event is
-  before Took place and not cancelled, and `closed_poll` is still open, or,
-  for nil, no poll of it is.
-  Answers the event as stored: only its status is written, so a write that
-  committed since the caller read it, such as a publish fixing its forum
-  channel, shows. The close freezes the poll's tally as
+  before Took place and not cancelled, and `closed_poll` is still open,
+  or, for nil, no poll of it is. Answers the event as stored: only its
+  status is written, so a write that committed since the caller read it,
+  such as a publish fixing its forum channel, shows. The close freezes the
+  poll's tally as
   `c:Server.EventPlanning.Domain.DatePollRepository.close/2` does. Refused
   (`:changed_since_read`) when it does not, which happens when another
   cancel, the marking as took place, or a close or an opening of a poll
@@ -94,14 +94,15 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   closed none, and the domain events both recorded, all or nothing,
   provided what the set date was decided on still holds when it is stored:
   the event takes a date, gauging interest or picking a date, and
-  `closed_poll` is still open, or, for nil, no poll of it is. Answers the event as stored, its schedule
-  numbered with the Event version of its `EventScheduled`; the close
-  freezes the poll's tally as
+  `closed_poll` is still open, or, for nil, no poll of it is. Answers the
+  event as stored, its schedule numbered with the Event version of its
+  `EventScheduled`; the close freezes the poll's tally as
   `c:Server.EventPlanning.Domain.DatePollRepository.close/2` does. Refused
   (`:changed_since_read`) when it does not, which happens when another set
   date, a cancel, a close or an opening of a poll, or any other write that
-  moved the event on, committed since the caller read them: nothing is stored then,
-  and the caller decides the set date again from what is stored.
+  moved the event on, committed since the caller read them: nothing is
+  stored then, and the caller decides the set date again from what is
+  stored.
   """
   @callback set_date(
               Event.t(),
