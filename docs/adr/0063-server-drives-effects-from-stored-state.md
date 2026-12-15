@@ -16,7 +16,7 @@ Rejected (#84): keeping the consumer to schedule the archive, which would need t
 
 ## Consequences
 
-- A crash, a restart or a failed run loses nothing: the next run reads the row again.
+- A crash, a restart or a failed run loses nothing: the next run reads the row again. The poll bump job alone gives up on purpose: a bump more than an hour past its instant is skipped, since a late reminder would come close to the next one (#102).
 - No checkpoint is needed for the server itself; the bot remains the only durable outbox reader.
 - The generic server consumer, its crash handling and its forward-only checkpoint save were removed. Outbox retention deletes the retired consumer's checkpoint, crash record and parked stream messages at each run, since an older server during a rolling deploy writes its checkpoint back and a one-off delete would not stick (#84).
 - While both servers run during that deploy, the older one still archives at once an event marked during the overlap, and rolling back restarts the old consumer, which archives at once every event Took place within the outbox retention (#84).

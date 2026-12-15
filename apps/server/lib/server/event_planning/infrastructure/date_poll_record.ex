@@ -24,6 +24,7 @@ defmodule Server.EventPlanning.Infrastructure.DatePollRecord do
     field :time_zone, :string
     field :bump_every_day, :boolean
     field :chosen_option_id, :binary_id
+    field :last_bump_at, :utc_datetime
 
     timestamps()
   end

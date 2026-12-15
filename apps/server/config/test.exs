@@ -40,6 +40,10 @@ config :janus_server, Server.EventPlanning.Infrastructure.ArchivingScheduler, en
 # they need: a run of the application's own would close their polls.
 config :janus_server, Server.EventPlanning.Infrastructure.PollDeadlineScheduler, enabled: false
 
+# The tests bump date polls themselves, at the instant they need: a run of
+# the application's own would bump their polls.
+config :janus_server, Server.EventPlanning.Infrastructure.PollBumpScheduler, enabled: false
+
 # The API tokens of the two clients, fixed so tests never read them from the
 # environment.
 config :janus_server, :api_tokens,

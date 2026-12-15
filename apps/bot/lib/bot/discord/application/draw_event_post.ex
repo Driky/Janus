@@ -188,6 +188,22 @@ defmodule Bot.Discord.Application.DrawEventPost do
       else: {:error, :out_of_time}
   end
 
+  @doc """
+  Draws the post as `run/2` does, for a use case that draws it as one of
+  its steps, handing how the drawing ended to the ports' `drawn`, for the
+  caller to log what only the log can say.
+  """
+  @spec run_reporting(
+          %{required(:drawn) => (outcome() -> term()), optional(atom()) => term()},
+          String.t()
+        ) :: {:ok, outcome()} | {:error, failure()}
+  def run_reporting(%{drawn: drawn} = ports, event_id) do
+    with {:ok, outcome} = drawn_post <- run(Map.delete(ports, :drawn), event_id) do
+      drawn.(outcome)
+      drawn_post
+    end
+  end
+
   # What a run learnt of the forum and keeps for the rest of it, its retry
   # included: whether the first message of each post it read carries the
   # event's post marker, which never changes; and, once it looked for the

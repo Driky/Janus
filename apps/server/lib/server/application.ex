@@ -29,6 +29,7 @@ defmodule Server.Application do
         took_place_scheduler() ++
         archiving_scheduler() ++
         poll_deadline_scheduler() ++
+        poll_bump_scheduler() ++
         [
           # Start to serve requests, typically the last entry
           ServerWeb.Endpoint
@@ -96,6 +97,19 @@ defmodule Server.Application do
     if enabled?,
       do: [{Server.EventPlanning.Infrastructure.PollDeadlineScheduler, options}],
       else: []
+  end
+
+  # Records the bumps due of the open date polls. The tests run it
+  # themselves.
+  defp poll_bump_scheduler do
+    options =
+      Application.fetch_env!(
+        :janus_server,
+        Server.EventPlanning.Infrastructure.PollBumpScheduler
+      )
+
+    {enabled?, options} = Keyword.pop!(options, :enabled)
+    if enabled?, do: [{Server.EventPlanning.Infrastructure.PollBumpScheduler, options}], else: []
   end
 
   # Tell Phoenix to update the endpoint configuration

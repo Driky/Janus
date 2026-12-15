@@ -29,7 +29,7 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
      again: the notice, to every organizer, is one one-time effect of the
      bot's consumer, named by the domain event's Event and Event version,
      which the run claims on the server before it sends any
-     (`c:Bot.Discord.Application.PollClosedNoticeServer.claim_one_time_effect/3`):
+     (`Bot.Discord.Application.OneTimeEffect`):
      - `:first`: no run claimed it, so none sent any: the run tells every
        organizer, reading no direct message.
      - `:resumed`: a run claimed it and never completed it, so it may have
@@ -58,6 +58,7 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   """
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Application.OneTimeEffect
   alias Bot.Discord.Application.Retry
   alias Bot.Discord.Application.StoppedRunMessages
   alias Bot.Discord.Domain.DatePoll
@@ -65,9 +66,14 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.PollClosedNotice
 
-  # The name the server records the notice of a domain event under, as one
-  # of the bot's one-time effects.
-  @effect "poll_closed_notice"
+  # The notice of a domain event, as one of the bot's one-time effects. Its
+  # name is the one the server records it under.
+  @effect %{
+    name: "poll_closed_notice",
+    claim_step: :claim_notice,
+    complete_step: :complete_notice,
+    done_already: :told_already
+  }
 
   @typedoc """
   The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
@@ -149,7 +155,7 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   @doc "Tells the organizers of the event of `request` that its date poll closed, with `ports`."
   @spec run(ports(), request()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, request) do
-    drawn = draw(ports, request.event_id)
+    drawn = DrawEventPost.run_reporting(ports, request.event_id)
 
     notice =
       Retry.once(ports, notify_if_waiting(ports, request), fn ->
@@ -159,15 +165,6 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
     case drawn do
       {:ok, _outcome} -> notice
       {:error, failure} -> {:error, {:not_drawn, failure, notice}}
-    end
-  end
-
-  # Draws the whole post, handing how the drawing ended to the ports'
-  # `drawn`, for the caller to log what only the log can say.
-  defp draw(%{drawn: drawn} = ports, event_id) do
-    with {:ok, outcome} = drawn_post <- DrawEventPost.run(Map.delete(ports, :drawn), event_id) do
-      drawn.(outcome)
-      drawn_post
     end
   end
 
@@ -207,39 +204,21 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   defp claim_and_tell(ports, event, request, organizers) do
     notice = PollClosedNotice.notice(event, request.envelope_id)
 
-    case ports.server.claim_one_time_effect(
-           effect_of(request),
-           ports.claimant,
-           ports.claim_lease
-         ) do
+    OneTimeEffect.claimed(ports, @effect, request, fn
       # No run claimed it before: none can have sent any of it.
-      {:ok, :first} ->
+      :first ->
         tell_each(ports, request, organizers, &send_notice(ports, &1, notice, :sent))
 
       # A run claimed it and never completed it: it may have told some.
-      {:ok, {:resumed, first_claimed_at}} ->
+      {:resumed, first_claimed_at} ->
         tell_each(
           ports,
           request,
           organizers,
           &send_if_missing(ports, &1, notice, request.envelope_id, first_claimed_at)
         )
-
-      # Another run may be sending it right now.
-      {:ok, :held} ->
-        {:error, {:claim_notice, :held}}
-
-      {:ok, :completed} ->
-        {:ok, :told_already}
-
-      {:error, reason} ->
-        {:error, {:claim_notice, reason}}
-    end
+    end)
   end
-
-  # The notice of the domain event, as the server records it.
-  defp effect_of(request),
-    do: %{effect: @effect, event_id: request.event_id, event_version: request.event_version}
 
   # Tells each organizer with `send_in`, given their direct message channel.
   # One a retry may still tell keeps the notice claimed and not completed,
@@ -248,17 +227,8 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
     told = Enum.map(organizers, &{&1.person_id, tell(ports, &1, send_in)})
 
     case for {_person_id, {:error, failure}} <- told, do: failure do
-      [] -> completed(ports, request, {:told, told})
+      [] -> OneTimeEffect.completed(ports, @effect, request, {:told, told})
       [failure | _more] -> {:error, failure}
-    end
-  end
-
-  # A completion that fails fails the run, which a retry completes, its
-  # lookups finding every notice sent.
-  defp completed(ports, request, outcome) do
-    case ports.server.complete_one_time_effect(effect_of(request)) do
-      :ok -> {:ok, outcome}
-      {:error, reason} -> {:error, {:complete_notice, reason}}
     end
   end
 

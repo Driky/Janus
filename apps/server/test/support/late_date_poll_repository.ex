@@ -6,10 +6,11 @@ defmodule Server.EventPlanning.LateDatePollRepository do
   `compete_before_open/1`, as if the other request committed between the
   use case's read of the event and its poll and its opening, and a
   process's first vote first runs the one it gave `compete_before_cast/1`,
-  and its first close the one it gave `compete_before_close/1`, the same
-  way. Later openings, votes and closes, and a process that gave none,
-  write at once. `put_clock_behind/0` makes the process's poll IDs earlier
-  than those of any poll stored, as a server whose clock is behind.
+  its first close the one it gave `compete_before_close/1`, and its first
+  bump the one it gave `compete_before_bump/1`, the same way. Later
+  openings, votes, closes and bumps, and a process that gave none, write at
+  once. `put_clock_behind/0` makes the process's poll IDs earlier than those
+  of any poll stored, as a server whose clock is behind.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -100,4 +101,24 @@ defmodule Server.EventPlanning.LateDatePollRepository do
 
   @impl true
   def open_on(event_id), do: EctoDatePollRepository.open_on(event_id)
+
+  @impl true
+  def due_to_bump(now, cursor, limit), do: EctoDatePollRepository.due_to_bump(now, cursor, limit)
+
+  @doc "Commits `write` before this process's next bump of a poll, once."
+  @spec compete_before_bump((-> term())) :: :ok
+  def compete_before_bump(write) do
+    Process.put(:competing_bump_write, write)
+    :ok
+  end
+
+  @impl true
+  def bump(poll, events) do
+    case Process.delete(:competing_bump_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoDatePollRepository.bump(poll, events)
+  end
 end

@@ -17,13 +17,14 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   the Event, so a replay of that domain event finds the request already
   posted.
 
-  This module writes the messages and reads back whom a posted request
-  asked, in one place, so the format is never parsed anywhere else.
+  Its messages are those of a `Bot.Discord.Domain.MentionReply`, which
+  splits the mentions over them and reads back, by the marker, whom a posted
+  request asked.
   """
 
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventSchedule
-  alias Bot.Discord.Domain.PostMessage
+  alias Bot.Discord.Domain.MentionReply
   alias Bot.Discord.Domain.StatusCard
 
   # What a request says, and its embed's title, by why it asks.
@@ -37,24 +38,6 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
       title: "The date changed"
     }
   }
-
-  # A mention as `mention/1` writes it, read back by `asked/2`.
-  @mention ~r/<@(\d+)>/
-
-  # Discord's limit on a message's text.
-  @max_content 2000
-
-  @typedoc """
-  One message of a confirm request: its text, which mentions those it
-  asks, the Discord user IDs those mentions resolve for, its embed (a
-  title, the date's fields and the marker as its footer) and its buttons.
-  """
-  @type message :: %{
-          content: String.t(),
-          mentions: [String.t()],
-          embed: %{title: String.t(), fields: [EventCard.field()], footer: String.t()},
-          buttons: [StatusCard.control()]
-        }
 
   @typedoc """
   A schedule as far as its moment goes: its start instant and its
@@ -79,7 +62,7 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   says, by the domain event of Event version `event_version`.
   """
   @spec messages(why(), String.t(), EventSchedule.t(), pos_integer(), [String.t(), ...]) ::
-          [message()]
+          [MentionReply.message()]
   def messages(why, event_id, %EventSchedule{} = schedule, event_version, [_ | _] = user_ids)
       when is_map_key(@wording, why) do
     %{intro: intro, title: title} = Map.fetch!(@wording, why)
@@ -105,33 +88,7 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
       )
     ]
 
-    for mentions <- split(intro, user_ids) do
-      %{content: content(intro, mentions), mentions: mentions, embed: embed, buttons: buttons}
-    end
-  end
-
-  defp content(intro, user_ids), do: intro <> "\n" <> Enum.map_join(user_ids, " ", &mention/1)
-
-  defp mention(user_id), do: "<@#{user_id}>"
-
-  # The mentions in order, in as few messages as Discord's 2000
-  # characters of text allow: each message takes mentions while its text
-  # still fits. A snowflake has at most 20 digits, so a mention and its
-  # space take at most 24 characters, and a message holds at least 80 of
-  # them, under the 100 users Discord's allowed mentions take: the
-  # characters always bind first.
-  defp split(intro, user_ids) do
-    user_ids
-    |> Enum.chunk_while(
-      [],
-      fn user_id, taken ->
-        if taken != [] and
-             String.length(content(intro, Enum.reverse([user_id | taken]))) > @max_content,
-           do: {:cont, Enum.reverse(taken), [user_id]},
-           else: {:cont, [user_id | taken]}
-      end,
-      fn taken -> {:cont, Enum.reverse(taken), []} end
-    )
+    MentionReply.messages(intro, embed, buttons, user_ids)
   end
 
   @doc """
@@ -152,21 +109,4 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   """
   @spec marker(pos_integer()) :: String.t()
   def marker(event_version), do: "Confirm request, Event version #{event_version}"
-
-  @doc """
-  The Discord users whom the confirm request of Event version
-  `event_version` asked, as `posted`, messages of the event post, holds
-  it: those its messages mention, of the messages the bot posted itself
-  and that carry its marker, never a member's message copying them, nor
-  the request of another domain event.
-  """
-  @spec asked([PostMessage.t()], pos_integer()) :: MapSet.t(String.t())
-  def asked(posted, event_version) do
-    marker = marker(event_version)
-
-    for %PostMessage{own?: true, footer: ^marker, content: content} <- posted,
-        [user_id] <- Regex.scan(@mention, content, capture: :all_but_first),
-        into: MapSet.new(),
-        do: user_id
-  end
 end

@@ -1,9 +1,11 @@
-defmodule Bot.Discord.Application.ConfirmServer do
+defmodule Bot.Discord.Application.MentionServer do
   @moduledoc """
   The calls to the server that asking everyone Interested to confirm
-  (`Bot.Discord.Application.AskToConfirm`) makes, and all it may make:
+  (`Bot.Discord.Application.AskToConfirm`) and bumping a date poll
+  (`Bot.Discord.Application.BumpDatePoll`) make, and all they may make:
   those of drawing the post (`Bot.Discord.Application.EventPostServer`),
-  which it draws first, and reading the event's roster for no Person.
+  which they draw first, reading the event's roster for no Person, and
+  claiming and completing their one-time effect.
   Each has the contract of the same call of
   `Bot.Discord.Application.Server`. `Bot.Discord.Infrastructure.ServerClient`
   implements it, and is passed for this port as it is, as for

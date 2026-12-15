@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.ArchiveDueEvents
+  alias Server.EventPlanning.Application.BumpDatePolls
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.CloseDatePoll
   alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
@@ -1137,6 +1138,46 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
     assert {stored.status, failed, recorded, stored_version(event_id)} ==
              {:closed, [], expected_recorded, version_before + 1}
+  end
+
+  # Two servers side by side, each running the poll bump job: every run
+  # reads the poll due for a bump, but the stored poll is bumped once only
+  # for a bump instant, under its event's row lock, so one run bumps it,
+  # the others skip it, none failing, and one DatePollBumpDue is recorded,
+  # raising the Event version once.
+  test "runs of the poll bump job at once bump a poll once and record one DatePollBumpDue" do
+    runs = 10
+    event_id = draft!("call_for_interest")
+    on_exit(fn -> delete_stored(event_id) end)
+    day_before_the_deadline = ~U[2999-06-30 19:30:00Z]
+    batch_size = 100
+
+    poll = publish_with_poll!(event_id)
+    version_before = stored_version(event_id)
+    expected_recorded = [%{"event_id" => event_id, "date_poll_id" => poll.id.value}]
+
+    failed =
+      1..runs
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          BumpDatePolls.run(EctoDatePollRepository, day_before_the_deadline, batch_size).failed
+        end)
+      end)
+      |> Task.await_many()
+      |> List.flatten()
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type == "DatePollBumpDue" and fragment("?->>'event_id'", row.payload) == ^event_id,
+          select: row.payload
+      )
+
+    {:ok, stored} = EctoDatePollRepository.current(EventId.new!(event_id))
+
+    assert {stored.last_bump_at, failed, recorded, stored_version(event_id)} ==
+             {day_before_the_deadline, [], expected_recorded, version_before + 1}
   end
 
   # Organizers clicking Close poll while the deadline job runs: whichever

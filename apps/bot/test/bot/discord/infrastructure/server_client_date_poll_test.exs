@@ -382,6 +382,37 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
               %{@first_option_id => :yes, @second_option_id => :if_needed}}
   end
 
+  # A ballot the tally leaves out, its voter off the roster, is one all the
+  # same: they have voted, should they come back.
+  test "get_date_poll reads who has voted, counted or not", %{bypass: bypass} do
+    other_voter_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
+
+    voted =
+      @poll_body
+      |> JSON.decode!()
+      |> Map.put(
+        "ballots",
+        for {voter_id, counted?} <- [{@person_id, true}, {other_voter_id, false}] do
+          %{
+            "person_id" => voter_id,
+            "counted" => counted?,
+            "answers" => [
+              %{"option_id" => @first_option_id, "answer" => "yes"},
+              %{"option_id" => @second_option_id, "answer" => "no"}
+            ]
+          }
+        end
+      )
+
+    Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}/date-poll", fn conn ->
+      respond(conn, 200, JSON.encode!(voted))
+    end)
+
+    {:ok, poll} = ServerClient.get_date_poll(@event_id, nil)
+
+    assert poll.voter_ids == [@person_id, other_voter_id]
+  end
+
   test "get_date_poll answers :no_poll for an event with none, logging nothing", %{bypass: bypass} do
     Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}/date-poll", fn conn ->
       respond(

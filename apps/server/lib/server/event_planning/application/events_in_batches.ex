@@ -4,10 +4,11 @@ defmodule Server.EventPlanning.Application.EventsInBatches do
   batch at a time, for the use cases the scheduler runs, where no Person
   acts: the marking of the events that ended as took place
   (`MarkEventsTookPlace`), the archiving of the events whose archiving
-  delay has passed (`ArchiveDueEvents`) and the closing of the open date
-  polls whose deadline has passed (`CloseDatePollsAtDeadline`), which
-  reads and changes the open poll of each event, the one it has, in the
-  event's place.
+  delay has passed (`ArchiveDueEvents`), the closing of the open date
+  polls whose deadline has passed (`CloseDatePollsAtDeadline`) and the
+  bump of those a bump is due for (`BumpDatePolls`), which both read and
+  change the open poll of each event, the one it has, in the event's
+  place.
 
   A run reads the events a batch at a time, each batch from the cursor
   where the one before stopped, until a batch reads fewer than its size,

@@ -110,6 +110,21 @@ config :janus_server, Server.EventPlanning.Infrastructure.PollDeadlineScheduler,
   first_run: :timer.seconds(10),
   batch_size: 100
 
+# The scheduler's bumping of the open date polls a bump is due for
+# (Server.EventPlanning.Infrastructure.PollBumpScheduler), in milliseconds
+# unless said otherwise:
+# - interval: the time between two runs, so a bump is recorded within a
+#   minute of its instant; far below the hour after which a missed bump is
+#   skipped (Server.EventPlanning.Domain.DatePoll);
+# - first_run: the time from the server's start to the first run, so a
+#   bump that came due while the server was down is recorded soon after;
+# - batch_size: the most polls one read takes, in polls.
+config :janus_server, Server.EventPlanning.Infrastructure.PollBumpScheduler,
+  enabled: true,
+  interval: :timer.minutes(1),
+  first_run: :timer.seconds(10),
+  batch_size: 100
+
 # How many crashes in a row of a consumer's stream process at one stream
 # message park it (Server.DomainEvents.StreamCrashes): the consumer then
 # moves past it, and a Janus admin lists, replays or dismisses it.

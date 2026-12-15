@@ -145,7 +145,7 @@ config :bot, :date_prefill, read_wait: :timer.seconds(2)
 
 # How long the claim of a one-time effect, such as a confirm request,
 # holds it, once the server answered first or resumed (see
-# Bot.Discord.Application.AskToConfirm): another run, such as the one of
+# Bot.Discord.Application.OneTimeEffect): another run, such as the one of
 # a second bot of an overlapping deploy, is answered held until then. It
 # outlasts the run, which handler_timeout
 # ends, by 10 seconds, for its last Discord requests to land (Nostrum
@@ -246,7 +246,9 @@ config :bot, :status_card_edits,
 # domain event redraws. So is the DatePollClosed handler: the event then
 # waits for its organizers, so no later domain event is sure to stop its
 # card asking for votes, and its notice to them, once the deadline closed
-# the poll, is a one-time direct message. The RosterChanged,
+# the poll, is a one-time direct message. So is the DatePollBumpDue
+# handler, which mentions in the post those on the roster who have not
+# voted: a mention is a one-time effect. The RosterChanged,
 # ParticipationDeclined, PlaceSet, AvailabilitySubmitted and
 # AvailabilityChanged handlers are not: the next change, a Refresh or a
 # cancel redraws the counts, the place and the tally, so their failure is
@@ -266,6 +268,7 @@ config :bot,
     Bot.Discord.Infrastructure.EventRescheduledHandler,
     Bot.Discord.Infrastructure.DatePollOpenedHandler,
     Bot.Discord.Infrastructure.DatePollClosedHandler,
+    Bot.Discord.Infrastructure.DatePollBumpDueHandler,
     Bot.Discord.Infrastructure.AvailabilitySubmittedHandler,
     Bot.Discord.Infrastructure.AvailabilityChangedHandler
   ]

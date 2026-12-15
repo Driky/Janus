@@ -252,7 +252,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # reopened to post its notice and could not close again: drawn, which
   # closes and locks it.
   defp closed_since({:close_for_good, post_id, nothing}, ports, event_id) do
-    case draw(ports, event_id) do
+    case DrawEventPost.run_reporting(ports, event_id) do
       {:ok, _drawn} -> {:ok, nothing}
       {:error, failure} -> {:ok, {:cancelled_post_not_closed, post_id, failure}}
     end
@@ -264,25 +264,12 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # no post recorded has its whole post drawn, which finds it or creates
   # it and records it, before the notice is posted in it.
   defp draw_then_notify(ports, envelope_id, event_id, person_id) do
-    with {:ok, _drawn} <- draw(ports, event_id) do
+    with {:ok, _drawn} <- DrawEventPost.run_reporting(ports, event_id) do
       case attempt_with_retry(ports, envelope_id, event_id, person_id) do
         # The server should name the post the drawing recorded.
         :draw_post -> {:error, :post_not_recorded}
         result -> closed_since(result, ports, event_id)
       end
-    end
-  end
-
-  # Draws the whole post, handing how the drawing ended to the ports'
-  # `drawn`, for the caller to log what only the log can say.
-  defp draw(%{drawn: drawn} = ports, event_id) do
-    with {:ok, outcome} = drawn_post <-
-           DrawEventPost.run(
-             Map.drop(ports, [:drawn, :messages, :swept, :handler_timeout]),
-             event_id
-           ) do
-      drawn.(outcome)
-      drawn_post
     end
   end
 
@@ -480,7 +467,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # its own, since the retry only closes the post, telling nobody again.
   defp closed_again(ports, %Event{event_id: event_id} = event, posted) do
     if Event.post_closed_for_good?(event),
-      do: closed_again(draw(ports, event_id), posted),
+      do: closed_again(DrawEventPost.run_reporting(ports, event_id), posted),
       else: posted
   end
 
