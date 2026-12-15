@@ -38,7 +38,7 @@ defmodule ServerWeb.Schemas.EventSchedule do
         tentative: %Schema{
           type: :boolean,
           description:
-            "Whether the date is tentative, the organizers' guess so far, which a client marks as such: a call for interest's date, until one of its organizers sets the date (setDate), which fixes it for good. A fixed date's is never tentative."
+            "Whether the date is tentative, the organizers' guess so far, which a client marks as such: a call for interest's date, until an organizer sets the date (setDate), which fixes it for good, or opens a date poll (openDatePoll), which clears it: the date chosen from the poll, by an organizer (pickDate) or by auto-accept at the poll deadline, is fixed for good. A fixed date's is never tentative."
         }
       },
       required: [:starts_at, :ends_at, :time_zone, :duration_minutes, :tentative],
