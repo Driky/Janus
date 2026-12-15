@@ -9,8 +9,9 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
   its embed what the vote came to: the clear leader, or that it is a tie
   between the date options it names, or that nobody is available; then
   where to pick the date, the event's setup card, which Details opens on
-  the event post it links to; and the date options with their tally, as
-  the status card shows them. The embed's footer is the notice's marker,
+  the event post it links to, or `/event view` should a moderator have
+  deleted that post; and the date options with their tally, as the status
+  card shows them. The embed's footer is the notice's marker,
   which names the domain event the notice is for: a direct message channel
   holds the notices of every event its organizer runs, and a run that
   resumes a stopped one finds there the one already sent.
@@ -23,6 +24,7 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventTime
   alias Bot.Discord.Domain.PostMessage
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Domain.TallyText
 
   # The most characters the event's title takes in the text, whose limit
@@ -91,8 +93,14 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
        }) do
     post_link = "https://discord.com/channels/#{discord_server_id}/#{post_id}"
 
-    "Pick the date from the event's setup card: on [the event post](#{post_link}), " <>
-      "click Details, then Setup card."
+    # The bot's commands are not offered in a direct message.
+    ways =
+      SetupCard.ways_to_open(
+        "[the event's post](#{post_link})",
+        "/event view in its Discord server"
+      )
+
+    "Pick the date from the event's setup card: #{ways}."
   end
 
   @doc """
