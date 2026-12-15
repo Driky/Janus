@@ -36,11 +36,9 @@ defmodule Bot.Test.StatusCardRedraws do
   """
   @spec await_redraws(pid()) :: :ok
   def await_redraws(task_supervisor) do
-    for redraw <- Task.Supervisor.children(task_supervisor) do
+    Enum.each(Task.Supervisor.children(task_supervisor), fn redraw ->
       monitor = Process.monitor(redraw)
       assert_receive {:DOWN, ^monitor, :process, ^redraw, _reason}
-    end
-
-    :ok
+    end)
   end
 end
