@@ -58,8 +58,11 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
     do: %{effect: @effect, event_id: request.event_id, event_version: request.event_version}
 
   defp tell(ports, organizer, notice) do
-    {:ok, channel_id} = ports.direct_messages.open_channel(organizer.discord_user_id)
-    :ok = ports.direct_messages.send_notice(channel_id, notice)
-    :sent
+    with {:ok, channel_id} <- ports.direct_messages.open_channel(organizer.discord_user_id),
+         :ok <- ports.direct_messages.send_notice(channel_id, notice) do
+      :sent
+    else
+      {:error, {:refused, _reason} = refused} -> refused
+    end
   end
 end
