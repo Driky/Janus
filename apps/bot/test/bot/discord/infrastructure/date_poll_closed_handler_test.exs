@@ -11,11 +11,13 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.PollClosedNotice
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.StatusCard
   alias Bot.Discord.Infrastructure.DatePollClosedHandler
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Janus.Client.DatePollClosed
   alias Janus.Client.DatePollClosedData
+  alias Nostrum.Error.ApiError
 
   setup :set_mox_private
   setup :verify_on_exit!
@@ -36,6 +38,11 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
     person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e11",
     display_name: "Bea",
     discord_user_id: "80351110224678914"
+  }
+  @cleo %EventOrganizer{
+    person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e12",
+    display_name: "Cleo",
+    discord_user_id: nil
   }
   @ada_channel "1578694137836790001"
   @bea_channel "1578694137836790002"
@@ -173,6 +180,121 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
     end
   end
 
+  # Nobody else can tell that an organizer was not told: the log names
+  # them by PersonId alone, never by name.
+  test "logs each organizer it could not tell, refused by Discord or with no Discord account" do
+    blocked = %ApiError{
+      status_code: 403,
+      response: %{code: 50_007, message: "Cannot send messages to this user"}
+    }
+
+    stub_draw(%{event() | organizers: [@ada, @cleo]})
+    stub_claim(:first)
+    stub_channels()
+
+    stub(Bot.DirectMessagesMock, :send_notice, fn @ada_channel, _notice ->
+      {:error, {:refused, blocked}}
+    end)
+
+    expected_lines = [
+      "[warning] Organizer #{@ada.person_id} of event #{@event_id} is not told that its date " <>
+        "poll closed: Discord refuses the bot's direct message to them " <>
+        "(#{inspect(blocked)}). They may block direct messages from the Discord server, or " <>
+        "have left it. The other organizers are told, and the status card says that the " <>
+        "organizers pick the date.",
+      "[info] Organizer #{@cleo.person_id} of event #{@event_id} is not told that its date " <>
+        "poll closed: they have no Discord account, and email is not built yet."
+    ]
+
+    {result, log} =
+      with_log(fn -> DatePollClosedHandler.handle_event(date_poll_closed("deadline")) end)
+
+    assert {result, Enum.reject(expected_lines, &(log =~ &1))} == {:ok, []}
+    refute log =~ @ada.display_name
+  end
+
+  # A replay, or a domain event handled late, for whoever wonders why
+  # nobody got a notice then.
+  for {label, current_poll_id, claim, why} <- [
+        {"an earlier run told the organizers", @date_poll_id, :completed,
+         "a run told its organizers already"},
+        {"another poll replaced it", "0193f1a2-7b3c-7def-8123-456789abcd02", :first,
+         "another date poll replaced it"}
+      ] do
+    test "logs at info that it told nobody when #{label}" do
+      event = %{event() | organizers: [@ada]}
+      stub_draw(put_in(event.date_poll.date_poll_id, unquote(current_poll_id)))
+      stub_claim(unquote(claim))
+
+      expected_line =
+        "[info] Nobody is told that the date poll #{@date_poll_id} of event #{@event_id} " <>
+          "closed: #{unquote(why)}."
+
+      {result, log} =
+        with_log(fn -> DatePollClosedHandler.handle_event(date_poll_closed("deadline")) end)
+
+      assert {result, log =~ expected_line} == {:ok, true}
+    end
+  end
+
+  # The second bot of every overlapping deploy meets a held claim: a
+  # freeze on purpose, not an error.
+  test "warns that the event is frozen on purpose when another run holds the notice" do
+    expected_line =
+      "[warning] Telling the organizers of event #{@event_id} that its date poll closed " <>
+        "waits: another run holds the claim of its notice"
+
+    stub_draw(%{event() | organizers: [@ada]})
+    stub_claim(:held)
+
+    {result, log} =
+      with_log(fn -> DatePollClosedHandler.handle_event(date_poll_closed("deadline")) end)
+
+    assert {result, log =~ expected_line} == {{:error, {:claim_notice, :held}}, true}
+  end
+
+  test "logs why it could not tell the organizers as an error, and returns the failure" do
+    expected_line =
+      "[error] Telling the organizers of event #{@event_id} that its date poll closed " <>
+        "failed: Discord refused at open_channel: :nxdomain. The event is frozen until it " <>
+        "succeeds; meanwhile the organizer's Refresh on the setup card draws its post."
+
+    stub_draw(%{event() | organizers: [@ada]})
+    stub_claim(:first)
+    stub(Bot.DirectMessagesMock, :open_channel, fn _user_id -> {:error, :nxdomain} end)
+
+    {result, log} =
+      with_log(fn -> DatePollClosedHandler.handle_event(date_poll_closed("deadline")) end)
+
+    assert {result, log =~ expected_line} == {{:error, {:open_channel, :nxdomain}}, true}
+  end
+
+  # A resumed run that could not read all an organizer wrote to the bot
+  # since the notice was first claimed sent it without knowing.
+  test "warns that an organizer may get the notice twice when the lookup for it was cut" do
+    chat = %PostMessage{id: "1578694137836795001", own?: false, content: "Hello?", footer: nil}
+
+    expected_line =
+      "[warning] Organizer #{@ada.person_id} of event #{@event_id} may be told twice that " <>
+        "its date poll closed: the first 500 messages of their direct message channel since " <>
+        "the notice was first claimed do not say whether a stopped run sent it, so it was " <>
+        "sent, rather than lost."
+
+    stub_draw(%{event() | organizers: [@ada]})
+    stub_claim({:resumed, ~U[2026-12-06 10:00:30Z]})
+    stub_channels()
+    stub(Bot.DirectMessagesMock, :send_notice, fn @ada_channel, _notice -> :ok end)
+
+    stub(Bot.DirectMessagesMock, :read_messages_after, fn @ada_channel, _after_id ->
+      {:ok, List.duplicate(chat, 100)}
+    end)
+
+    {result, log} =
+      with_log(fn -> DatePollClosedHandler.handle_event(date_poll_closed("deadline")) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   # The stream hands every domain event to every handler.
   test "leaves every other domain event alone" do
     published = %Janus.Client.EventPublished{
@@ -199,6 +321,12 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
         reason: reason
       }
     }
+  end
+
+  defp stub_claim(claim) do
+    stub(Bot.ServerMock, :claim_one_time_effect, fn _effect, _claimant, _lease -> {:ok, claim} end)
+
+    stub(Bot.ServerMock, :complete_one_time_effect, fn _effect -> :ok end)
   end
 
   defp stub_channels do
