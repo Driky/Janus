@@ -12,6 +12,7 @@ defmodule Bot.Discord.Application do
       AskToConfirm,
       ClosedForGoodPost,
       ConfirmServer,
+      DirectMessages,
       DraftEvent,
       DrawEventPost,
       EventPostServer,

@@ -92,6 +92,9 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   @impl true
   def create_message(channel_id, message), do: port_answer(Message.create(channel_id, message))
 
+  @impl true
+  def create_dm(user_id), do: port_answer(Nostrum.Api.User.create_dm(user_id))
+
   # Nostrum pages a limit over 100 itself; one page is asked for at a time,
   # so the caller bounds how many it reads.
   @impl true

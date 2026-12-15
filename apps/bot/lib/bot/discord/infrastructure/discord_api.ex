@@ -142,10 +142,21 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
               {:ok, Message.t()} | api_error()
 
   @doc """
+  The direct message channel between the bot and the Discord user
+  `user_id` (`POST /users/@me/channels`): the one there is already, or a
+  new one, which shows the user nothing until a message is sent in it.
+  `create_message/2` and `list_messages_after/3` take its ID as any
+  channel's. Discord answers Cannot send messages to this user (50007) to
+  a message sent there to a user who blocks them.
+  """
+  @callback create_dm(user_id :: pos_integer()) ::
+              {:ok, Nostrum.Struct.Channel.t()} | api_error()
+
+  @doc """
   A page of at most `limit` (100 at most) of a channel's messages posted
   after the message `after_id` (`GET /channels/{channel id}/messages?after=`),
-  those right after it. Discord answers it only with Read Message
-  History.
+  those right after it. In a guild's channel, Discord answers it only with
+  Read Message History; a direct message channel takes no permission.
   """
   @callback list_messages_after(
               channel_id :: pos_integer(),
