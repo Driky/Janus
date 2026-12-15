@@ -585,6 +585,14 @@ defmodule Bot.Discord.Domain.SetupCardTest do
            ) == expected_controls
   end
 
+  # The end of every answer that sends an organizer to the card from another
+  # message, after which the card may be gone.
+  test "says how to open the card again" do
+    assert SetupCard.open_again() ==
+             "If the card is gone, click Details on the event's post, then Setup card, to " <>
+               "open it again."
+  end
+
   # The confirmation becomes the answer: the setup card is another message,
   # which the organizer refreshes to see the event as it is now.
   test "says the event is cancelled, naming it" do
@@ -595,8 +603,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
     expected =
       "Picnic by the lake is cancelled: everyone will see it is off. " <>
-        "Refresh the setup card to see it. If the card is gone, click Details on the event's " <>
-        "post, then Setup card, to open it again."
+        "Refresh the setup card to see it. " <> SetupCard.open_again()
 
     assert SetupCard.cancelled(event(%{status: "cancelled", forum_post: forum_post})) == expected
   end
@@ -609,8 +616,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
     expected =
       "\\# \\*\\*Big\\*\\* night is cancelled: everyone will see it is off. " <>
-        "Refresh the setup card to see it. If the card is gone, click Details on the event's " <>
-        "post, then Setup card, to open it again."
+        "Refresh the setup card to see it. " <> SetupCard.open_again()
 
     forum_post = %EventForumPost{
       forum_channel_id: "1578694137836732426",
