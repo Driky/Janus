@@ -20,21 +20,21 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandler do
   `EventPublished`: the redraw then reads the event published with no
   post recorded, and leaves it to publishing's handler, which draws the
   post with its place, rather than race it to create one. Unlike a
-  change to the roster, a change to the place alone never draws a
-  missing post: the next change to the roster, or the organizer's
-  Refresh, does. Every other domain event is left alone.
+  change to the roster or a ballot, a change to the place alone never draws
+  a missing post: the next change to the roster, the next ballot, or the
+  organizer's Refresh, does. Every other domain event is left alone.
 
   A change marked but not redrawn when the bot stops is not redrawn until
-  the next change to the event's place or roster, or the organizer's
-  Refresh on the setup card, which draws the whole post, since the
+  the next change to the event's place or roster, the next ballot in its
+  date poll, or the organizer's Refresh on the setup card, which draws the whole post, since the
   stream's checkpoint has moved past it.
 
   It is not critical (see `Bot.Discord.Infrastructure.DomainEventHandler`)
   and leaves `critical?/0` out, as `RosterChangedHandler` does: it fails
   only when marking fails, and the redraw's own failures come after it
   returned, so marking it critical could not catch them. The place
-  converges: the next change to the counts or the place, a Refresh, a
-  cancel or the archiving redraws it.
+  converges: the next change to the counts, the tally or the place, a
+  Refresh, a cancel or the archiving redraws it.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

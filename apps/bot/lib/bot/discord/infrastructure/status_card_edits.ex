@@ -38,8 +38,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   ran through (see `Bot.Discord.Infrastructure.RedrawTally`); those beyond
   the first are charged as it ends, so later starts wait for them. So a
   second may briefly exceed the budget by the extra requests of the
-  redraws in flight, which only a closed post or an event with no post
-  recorded makes. A redraw that reports nothing (it crashed, exited, was
+  redraws in flight, which only a closed post, an event with no post
+  recorded or one whose status or date poll changed during the redraw
+  makes. A redraw that reports nothing (it crashed, exited, was
   killed for its timeout, could not start or returned outside its
   contract) is charged its first request alone. The server's calls are no
   Discord requests and are not charged.

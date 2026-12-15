@@ -23,9 +23,9 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   With a post recorded, the draw reopens it when it is closed (its lock
   kept), edits its status card, changes its title and tag when they
   differ, closes and locks a cancelled or done event's post again, and sweeps
-  the forum for duplicates: it repairs what a change to the counts
-  or the place, which only edits the status card, never does (a status change
-  that reached the bot through no domain event it handles, a duplicate whose
+  the forum for duplicates: it repairs what a change to the counts,
+  the tally or the place, which only edits the status card, never does (a
+  status change that reached the bot through no domain event it handles, a duplicate whose
   delete Discord refused, a sweep that stopped) and a status card redraw of
   the status card edits that failed or was lost. The event is not read again:
   the server keeps the first post recorded, so the card names the same post.
