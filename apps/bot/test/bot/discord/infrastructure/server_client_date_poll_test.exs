@@ -487,9 +487,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
 
   # The poll as it is afterwards, closed by this call or by whatever closed
   # it first, which the server answers alike.
-  test "close_date_poll posts the acting Person, and returns the poll, closed", %{bypass: bypass} do
+  test "close_date_poll posts the acting Person and the poll to close, and returns the poll, closed",
+       %{bypass: bypass} do
     test_process = self()
-    expected_body = %{"acting_person_id" => @person_id}
+    date_poll_id = @poll.date_poll_id
+    expected_body = %{"acting_person_id" => @person_id, "date_poll_id" => date_poll_id}
 
     closed_body =
       @poll_body
@@ -503,7 +505,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
       respond(conn, 200, closed_body)
     end)
 
-    result = ServerClient.close_date_poll(@event_id, @person_id, @answer_timeout_ms)
+    result =
+      ServerClient.close_date_poll(@event_id, date_poll_id, @person_id, @answer_timeout_ms)
 
     assert_received {:sent, ^expected_body}
     assert result == {:ok, %{@poll | status: "closed"}}
@@ -519,6 +522,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
          :not_published},
         {"an event with no poll", 409, ~s({"errors":{"detail":"None.","reason":"no_poll"}}),
          :no_poll},
+        {"a poll replaced since", 409,
+         ~s({"errors":{"detail":"Another one.","reason":"poll_changed"}}), :poll_changed},
         {"a field refused", 422,
          ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/acting_person_id","message":"no Person has this ID"}]}}),
          :rejected},
@@ -531,7 +536,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
     test "close_date_poll gives a coarse reason and logs why when the server answers #{label}",
          %{bypass: bypass, base_url: base_url} do
       expected_line =
-        "[warning] Closing the date poll of event #{@event_id} for Person #{@person_id} " <>
+        "[warning] Closing the date poll #{@poll.date_poll_id} of event #{@event_id} for Person #{@person_id} " <>
           "at #{base_url} failed: "
 
       Bypass.expect_once(
@@ -543,7 +548,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
 
       {result, log} =
         with_log(fn ->
-          ServerClient.close_date_poll(@event_id, @person_id, @answer_timeout_ms)
+          ServerClient.close_date_poll(
+            @event_id,
+            @poll.date_poll_id,
+            @person_id,
+            @answer_timeout_ms
+          )
         end)
 
       assert {result, log =~ expected_line} == {{:error, unquote(expected_reason)}, true}

@@ -41,7 +41,7 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
       {:ok}
     end)
 
-    expect(Bot.ServerMock, :close_date_poll, fn @event_id, @person_id ->
+    expect(Bot.ServerMock, :close_date_poll, fn @event_id, @date_poll_id, @person_id ->
       {:ok, poll("closed")}
     end)
 
@@ -73,7 +73,7 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
       flags: 64
     }
 
-    expect(Bot.ServerMock, :close_date_poll, fn @event_id, _person_id ->
+    expect(Bot.ServerMock, :close_date_poll, fn @event_id, _date_poll_id, _person_id ->
       {:ok, poll("closed")}
     end)
 
@@ -94,6 +94,9 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
          "Could not close the date poll: only the event's organizers can close it."},
         {:not_published, "Could not close the date poll: the event is a draft, which has none."},
         {:no_poll, "Could not close the date poll: none was ever opened on this event."},
+        {:poll_changed,
+         "Could not close the date poll: another one was opened since this card was drawn. " <>
+           "Refresh this card to see it, and click Close poll again if you want to close it."},
         {:unavailable,
          "Could not confirm that the date poll closed: the server could not be reached or " <>
            "failed. Refresh this card in a moment, and click Close poll again if it still " <>
@@ -105,7 +108,7 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
     test "says privately why the poll was not closed when the server answers #{reason}, leaving the card, and ends refused" do
       expected_message = %{content: unquote(content), flags: 64}
 
-      expect(Bot.ServerMock, :close_date_poll, fn @event_id, _person_id ->
+      expect(Bot.ServerMock, :close_date_poll, fn @event_id, _date_poll_id, _person_id ->
         {:error, unquote(reason)}
       end)
 
@@ -154,7 +157,10 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
       "[error] Closing the date poll of the event of the button interaction " <>
         "1300000000000000002 crashed: "
 
-    stub(Bot.ServerMock, :close_date_poll, fn _event_id, _person_id -> raise "bad port" end)
+    stub(Bot.ServerMock, :close_date_poll, fn _event_id, _date_poll_id, _person_id ->
+      raise "bad port"
+    end)
+
     follow_up_to_the_test()
 
     {ended, log} = with_interaction_log(fn -> click() end)

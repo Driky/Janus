@@ -93,7 +93,11 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id, _drawn_for -> :ok end)
     stub(Bot.ServerMock, :withdraw_participation, fn _event_id, _person_id -> :ok end)
     stub(Bot.ServerMock, :get_date_poll, fn _event_id, _person_id -> {:error, :no_poll} end)
-    stub(Bot.ServerMock, :close_date_poll, fn _event_id, _person_id -> {:error, :no_poll} end)
+
+    stub(Bot.ServerMock, :close_date_poll, fn _event_id, _date_poll_id, _person_id ->
+      {:error, :no_poll}
+    end)
+
     stub(Bot.ServerMock, :vote_on_date_poll, fn _event_id, _request -> {:error, :no_poll} end)
     stub(Bot.ServerMock, :find_events_by_name, fn _user_id, _server_id, _name -> {:ok, []} end)
 
