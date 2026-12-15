@@ -31,7 +31,9 @@ defmodule Bot.ConfigTest do
       Bot.Discord.Infrastructure.ParticipantWithdrewHandler,
       Bot.Discord.Infrastructure.EventRescheduledHandler,
       Bot.Discord.Infrastructure.DatePollOpenedHandler,
-      Bot.Discord.Infrastructure.DatePollClosedHandler
+      Bot.Discord.Infrastructure.DatePollClosedHandler,
+      Bot.Discord.Infrastructure.AvailabilitySubmittedHandler,
+      Bot.Discord.Infrastructure.AvailabilityChangedHandler
     ]
 
     assert Application.fetch_env!(:bot, :domain_event_handlers) == expected_handlers
