@@ -79,14 +79,13 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
   # What the organizers may still pick: what the vote came to (`:outcome`);
   # what is still ahead, the clear leader or some of the options of a tie
   # having passed, which it names (`{:still_ahead, passed}`); or none, the
-  # start of every one having passed (`:none`). The server's rule: a start
-  # before the current instant has passed, one at it has not.
-  defp what_is_left(%DatePoll{options: options, leader: leader}, now) do
-    passed = for option <- options, DateTime.before?(option.starts_at, now), do: option.option_id
-    leading_passed = Enum.filter(leading(leader), &(&1 in passed))
+  # start of every one having passed (`:none`).
+  defp what_is_left(%DatePoll{leader: leader} = poll, now) do
+    still_ahead = for option <- DatePoll.still_ahead(poll, now), do: option.option_id
+    leading_passed = leading(leader) -- still_ahead
 
     cond do
-      length(passed) == length(options) -> :none
+      still_ahead == [] -> :none
       leading_passed == [] -> :outcome
       true -> {:still_ahead, leading_passed}
     end

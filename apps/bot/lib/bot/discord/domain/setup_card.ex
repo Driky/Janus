@@ -32,7 +32,9 @@ defmodule Bot.Discord.Domain.SetupCard do
   interest with no date shows that it has no date yet in place of its
   start, end and duration, and an event picking a date its date poll: its
   date options, its deadline, with whether the leading date is chosen
-  automatically at it, and its duration. Only the organizer sees it, so it is a
+  automatically at it (or, once it is closed, that the organizers pick the
+  date, or what they can do instead once the start of every date option has
+  passed), and its duration. Only the organizer sees it, so it is a
   snapshot. Discord lets the bot edit it for 15 minutes after the
   interaction that drew it, and each Refresh click is a new one, so it
   stays refreshable for as long as the organizer still sees it. It is an
@@ -207,7 +209,7 @@ defmodule Bot.Discord.Domain.SetupCard do
     footer = footer(event.status)
 
     fields =
-      date_fields(event) ++
+      date_fields(event, now) ++
         [EventCard.field("Where", EventCard.place(event.place))] ++
         forum_post_fields(event.forum_post, event.status)
 
@@ -625,8 +627,22 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   # An event with no start yet and no date poll, a call for interest
   # with no date, has nothing to show in either zone, nor a duration: the
-  # card says what it is instead. One picking a date shows its date poll.
-  defp date_fields(%Event{} = event) do
+  # card says what it is instead. One picking a date shows its date poll,
+  # and, once it is closed and the start of every date option has passed,
+  # what the organizers can do instead of picking one.
+  defp date_fields(%Event{status: "picking_a_date", date_poll: %DatePoll{} = poll} = event, now) do
+    if DatePoll.still_ahead(poll, now) == [],
+      do:
+        EventCard.poll_fields(
+          poll,
+          fn _option -> "" end,
+          "Closed: the start of every date option has passed, so none can be picked. Open a " <>
+            "new date poll, or use Set date."
+        ),
+      else: EventCard.date_fields(event)
+  end
+
+  defp date_fields(%Event{} = event, _now) do
     case EventCard.date_fields(event) do
       [] -> [EventCard.field("When", "No date yet: a call for interest, to see who would come.")]
       fields -> fields

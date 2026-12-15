@@ -81,4 +81,13 @@ defmodule Bot.Discord.Domain.DatePoll do
   @doc "Whether `poll` takes votes: it is open."
   @spec open?(t()) :: boolean()
   def open?(%__MODULE__{status: status}), do: status == "open"
+
+  @doc """
+  The date options of `poll` that can still be picked at `now`, the current
+  instant: those whose start has not passed. The server's rule: a start
+  before the current instant has passed, one at it has not.
+  """
+  @spec still_ahead(t(), DateTime.t()) :: [option()]
+  def still_ahead(%__MODULE__{options: options}, %DateTime{} = now),
+    do: Enum.reject(options, &DateTime.before?(&1.starts_at, now))
 end
