@@ -146,6 +146,32 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
     end
   end
 
+  # Bea refuses the bot's direct messages: no retry gets past it, so the
+  # run goes on to the others and succeeds, saying so for the log.
+  for {label, call} <- [
+        {"opening the channel", :open_channel},
+        {"sending the notice", :send_notice}
+      ] do
+    test "goes on to the other organizers, and completes the notice, when Discord refuses #{label} for one" do
+      refusal = {:refused, "Cannot send messages to this user"}
+      test_pid = self()
+      stub_draw(event(%{organizers: [@bea, @ada]}))
+      stub_channels()
+      stub(Bot.DirectMessagesMock, :send_notice, fn _channel_id, _notice -> :ok end)
+      refuse_bea(unquote(call), refusal)
+
+      expect(Bot.ServerMock, :complete_one_time_effect, fn @effect ->
+        send(test_pid, :completed)
+        :ok
+      end)
+
+      expected_told = [{@bea.person_id, refusal}, {@ada.person_id, :sent}]
+
+      assert NotifyPollClosed.run(ports(), request()) == {:ok, {:told, expected_told, []}}
+      assert_received :completed
+    end
+  end
+
   # What the handler hands the use case of its DatePollClosed.
   defp request do
     %{
@@ -170,6 +196,19 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
          %{@ada.discord_user_id => @ada_channel, @bea.discord_user_id => @bea_channel},
          user_id
        )}
+    end)
+  end
+
+  # `call` answers `reason` for Bea, and goes through for Ada.
+  defp refuse_bea(:open_channel, reason) do
+    stub(Bot.DirectMessagesMock, :open_channel, fn user_id ->
+      if user_id == @bea.discord_user_id, do: {:error, reason}, else: {:ok, @ada_channel}
+    end)
+  end
+
+  defp refuse_bea(:send_notice, reason) do
+    stub(Bot.DirectMessagesMock, :send_notice, fn channel_id, _notice ->
+      if channel_id == @bea_channel, do: {:error, reason}, else: :ok
     end)
   end
 
