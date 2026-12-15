@@ -18,6 +18,12 @@ defmodule Server.EventPlanning.Application.CloseDatePoll do
   (`:no_poll`). A poll closed already, by anything, or whose event no
   longer picks a date, is answered as it is, recording nothing.
 
+  The repository stores the close only while the stored poll is still open
+  and its event still picks a date, under the event row's lock: of two
+  closes at once, or a close racing the deadline, a set date or a cancel,
+  the second stores nothing, and the event's current poll is answered as
+  stored, so a poll closes once, with one `DatePollClosed`.
+
   Only an organizer of the event closes its poll, so this context asks the
   Identity and Access context nothing, not even whether the acting Person
   exists, which the web layer checks.
@@ -51,14 +57,24 @@ defmodule Server.EventPlanning.Application.CloseDatePoll do
          :ok <- may_see(event, acting_person_id),
          {:ok, poll, recorded} <-
            DatePoll.close_early(event, current(polls, event_id), acting_person_id) do
-      :ok = store(polls, poll, recorded)
+      store(polls, poll, recorded)
       {:ok, view(polls, participations, event_id, acting_person_id)}
     end
   end
 
-  # A poll answered as it is records nothing, and nothing changes.
+  # A poll answered as it is records nothing, and nothing changes. A close
+  # the repository refuses records nothing either: the poll was closed, or
+  # its event moved on, since it was read, so it is answered as stored, as
+  # a retried click is. It is not decided again: the poll read again could
+  # be another one, opened since, which the organizer did not ask to close.
   defp store(_polls, _poll, []), do: :ok
-  defp store(polls, poll, recorded), do: polls.close(poll, recorded)
+
+  defp store(polls, poll, recorded) do
+    case polls.close(poll, recorded) do
+      :ok -> :ok
+      {:error, :not_open} -> :ok
+    end
+  end
 
   # The event's current poll, nil while none was ever opened on it.
   defp current(polls, event_id) do
@@ -68,7 +84,7 @@ defmodule Server.EventPlanning.Application.CloseDatePoll do
     end
   end
 
-  # The poll as stored once the close is, read as getDatePoll reads it. A
+  # The event's current poll as stored now, read as getDatePoll reads it. A
   # poll is never deleted, so the event still has it.
   defp view(polls, participations, event_id, person_id) do
     {:ok, poll} = polls.current(event_id)
