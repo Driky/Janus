@@ -2,11 +2,12 @@ defmodule Bot.Discord.Infrastructure.OpenDatesTabButton do
   @moduledoc """
   The handler of the Vote button on an event's status card
   (`open_dates_tab:<event_id>`, see `Bot.Discord.Domain.StatusCard`),
-  drawn while the event's date poll is open. A click reads the event and
+  drawn while the event's date poll is open, and on each bump of the poll
+  (`Bot.Discord.Domain.PollBump`). A click reads the event and
   its current date poll for the Person who clicked and shows them their
   Dates tab (`Bot.Discord.Domain.DatesTab`), drawn as Details then Dates
   draws it (`Bot.Discord.Infrastructure.DatesTabDrawing`), so they vote
-  from its dropdown. The status card is public, so the click is
+  from its dropdown. Both are public, so the click is
   acknowledged with a deferred private reply (type 5, flag 64), which is
   then edited to show the tab; the Overview tab's Dates, whose message is
   private already, is an action of its own, which draws the tab in place
