@@ -122,7 +122,13 @@ defmodule Server.EventPlanning.Application.VoteOnDatePollTest do
     after_the_deadline = ~U[2027-06-09 16:00:01Z]
 
     %{closed: 1} =
-      CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, 100)
+      CloseDatePollsAtDeadline.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        EctoParticipationRepository,
+        after_the_deadline,
+        100
+      )
   end
 
   defp input(event_id), do: %{event_id: event_id, acting_person_id: @voter_id}

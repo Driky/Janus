@@ -265,17 +265,33 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       from record in DatePollRecord,
         where: record.event_id == ^poll.event_id.value and record.id > ^poll.id.value
 
-    if Repo.exists?(opened_since) do
-      {:error, :changed_since_read}
-    else
-      {1, nil} =
-        Repo.update_all(
-          from(record in DatePollRecord, where: record.id == ^poll.id.value),
-          set: [chosen_option_id: poll.chosen_option_id.value, updated_at: DateTime.utc_now()]
-        )
+    if Repo.exists?(opened_since),
+      do: {:error, :changed_since_read},
+      else: write_choice(poll)
+  end
 
-      :ok
-    end
+  defp write_choice(%DatePoll{} = poll) do
+    {1, nil} =
+      Repo.update_all(
+        from(record in DatePollRecord, where: record.id == ^poll.id.value),
+        set: [chosen_option_id: poll.chosen_option_id.value, updated_at: DateTime.utc_now()]
+      )
+
+    :ok
+  end
+
+  # As a pick that closes the poll, with no check that the poll is still the
+  # current one: it is open until this transaction closes it, and no poll is
+  # opened on an event that has one open. The one an older server leaves
+  # open behind a later one has auto-accept off, which that server does not
+  # know.
+  @impl true
+  @spec auto_accept(Event.t(), DatePoll.t(), [struct(), ...]) ::
+          {:ok, Event.t()} | {:error, :changed_since_read}
+  def auto_accept(%Event{} = event, %DatePoll{} = poll, events) do
+    store_scheduled(event, events, fn ->
+      with :ok <- DatePollClosing.store(poll), do: write_choice(poll)
+    end)
   end
 
   # The status and the schedule change only while the stored event takes a

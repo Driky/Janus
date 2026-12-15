@@ -21,6 +21,10 @@ defmodule Server.EventPlanning.LateEventRepository do
     test gave `compete_before_pick_date/1`, as if the other request
     committed between the use case's read of the event and its poll and its
     pick.
+  - a process's first auto-accept of a date first runs the competing write
+    the test gave `compete_before_auto_accept/1`, as if the other request
+    committed between the job's read of the event, its poll and its roster
+    and its store.
   - a process's first reschedule first runs the competing write the test
     gave `compete_before_reschedule/1`, as if the other request committed
     between the use case's read of the event and those Going and its
@@ -165,6 +169,23 @@ defmodule Server.EventPlanning.LateEventRepository do
     end
 
     EctoEventRepository.pick_date(event, closed_poll, chosen_poll, events)
+  end
+
+  @doc "Commits `write` before this process's next auto-accept of a date, once."
+  @spec compete_before_auto_accept((-> term())) :: :ok
+  def compete_before_auto_accept(write) do
+    Process.put(:competing_auto_accept_write, write)
+    :ok
+  end
+
+  @impl true
+  def auto_accept(event, poll, events) do
+    case Process.delete(:competing_auto_accept_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoEventRepository.auto_accept(event, poll, events)
   end
 
   @doc "Commits `write` before this process's next reschedule, once."

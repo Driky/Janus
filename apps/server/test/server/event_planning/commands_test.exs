@@ -348,7 +348,13 @@ defmodule Server.EventPlanning.CommandsTest do
   # The scheduler's job too: what it left the event's poll in.
   defp answer(event_id, :pass_poll_deadline) do
     %{failed: [], stopped_by: nil} =
-      CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_every_date, 100)
+      CloseDatePollsAtDeadline.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        EctoParticipationRepository,
+        @after_every_date,
+        100
+      )
 
     {:ok, poll_status(current_poll(event_id))}
   end

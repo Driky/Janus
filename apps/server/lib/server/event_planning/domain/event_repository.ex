@@ -127,6 +127,19 @@ defmodule Server.EventPlanning.Domain.EventRepository do
             ) :: {:ok, Event.t()} | {:error, :changed_since_read}
 
   @doc """
+  Stores the date auto-accepted for an event at the deadline of `poll`, its
+  open poll, closed by the domain and keeping the date option chosen, as
+  `c:pick_date/4` stores a picked one. Refused (`:changed_since_read`),
+  nothing being stored, when the stored poll is closed already, or the
+  stored event no longer takes a date.
+  """
+  @callback auto_accept(
+              Event.t(),
+              poll :: DatePoll.t(),
+              [DatePollClosed.t() | DateChosen.t() | EventScheduled.t(), ...]
+            ) :: {:ok, Event.t()} | {:error, :changed_since_read}
+
+  @doc """
   Stores the reschedule of an event, its new schedule, the participations
   `turned_back`, each as the reschedule left it
   (`Server.EventPlanning.Domain.Participation.back_to_interested/1`), in

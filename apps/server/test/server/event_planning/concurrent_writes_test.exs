@@ -1119,7 +1119,13 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       1..runs
       |> Enum.map(fn _n ->
         Task.async(fn ->
-          CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, batch_size)
+          CloseDatePollsAtDeadline.run(
+            EctoEventRepository,
+            EctoDatePollRepository,
+            EctoParticipationRepository,
+            after_the_deadline,
+            batch_size
+          )
         end)
       end)
       |> Task.await_many()
@@ -1212,7 +1218,13 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     jobs =
       for _run <- 1..runs do
         Task.async(fn ->
-          CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, 100).failed
+          CloseDatePollsAtDeadline.run(
+            EctoEventRepository,
+            EctoDatePollRepository,
+            EctoParticipationRepository,
+            after_the_deadline,
+            100
+          ).failed
         end)
       end
 
@@ -1255,7 +1267,13 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       jobs =
         for _run <- 1..runs do
           Task.async(fn ->
-            CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, batch_size).failed
+            CloseDatePollsAtDeadline.run(
+              EctoEventRepository,
+              EctoDatePollRepository,
+              EctoParticipationRepository,
+              after_the_deadline,
+              batch_size
+            ).failed
           end)
         end
 

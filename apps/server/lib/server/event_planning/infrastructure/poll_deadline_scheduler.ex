@@ -35,6 +35,8 @@ defmodule Server.EventPlanning.Infrastructure.PollDeadlineScheduler do
 
   alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.Infrastructure.SchedulerRuns
 
   # How a run is logged, and its telemetry event, emitted once per run,
@@ -80,7 +82,9 @@ defmodule Server.EventPlanning.Infrastructure.PollDeadlineScheduler do
 
     outcome =
       CloseDatePollsAtDeadline.run(
+        EctoEventRepository,
         Keyword.get(options, :polls, EctoDatePollRepository),
+        EctoParticipationRepository,
         now,
         Keyword.fetch!(options, :batch_size),
         &SchedulerRuns.database_away?/2

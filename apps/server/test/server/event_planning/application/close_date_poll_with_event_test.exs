@@ -19,6 +19,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.LateEventRepository
   alias Server.EventPlanning.OlderServer
@@ -221,7 +222,13 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
 
   defp close_at_deadline! do
     %{closed: 1} =
-      CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, @batch_size)
+      CloseDatePollsAtDeadline.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        EctoParticipationRepository,
+        @after_the_deadline,
+        @batch_size
+      )
   end
 
   defp interested!(event_id, person_id),

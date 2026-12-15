@@ -81,7 +81,13 @@ defmodule Server.EventPlanning.Application.CloseDatePollTest do
   defp compete(:deadline, _event_id),
     do:
       %{closed: 1} =
-        CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, 100)
+        CloseDatePollsAtDeadline.run(
+          EctoEventRepository,
+          EctoDatePollRepository,
+          EctoParticipationRepository,
+          @after_the_deadline,
+          100
+        )
 
   defp compete(:organizer, event_id),
     do: {:ok, _view} = close(EctoDatePollRepository, event_id)
