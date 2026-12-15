@@ -11,7 +11,8 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandler do
   **Critical**: the bump is a mention, a one-time effect no later domain
   event repeats. So a failure is logged here as an error, with why, and
   returned: the dispatcher freezes the Event, and the server retries this
-  domain event with a growing delay until it succeeds. A replay, a retry or
+  domain event with a growing delay until it succeeds, or until the bump is
+  an hour old and is let go. A replay, a retry or
   a second bot of an overlapping deploy is safe: the run reads the event and
   who has voted as they are now, and claims the bump on the server before it
   posts any of it. A claim another run holds is returned as a failure too,
@@ -20,11 +21,12 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandler do
 
   What leaves nothing to post is no failure, and never freezes the Event:
   everyone on the roster has voted, or only web-only Persons have not; the
-  poll is closed or replaced; a run posted the bump already, logged at info;
-  a post a moderator deleted, logged as a warning. A bump resumed after a
-  stopped run whose lookup was cut at its bound may mention some twice,
-  which is warned of. The lines name the event, the poll and the post, never
-  a member.
+  poll is closed or replaced; the bump was recorded more than an hour ago,
+  having waited in the stream or failed for that long; a run posted the
+  bump already: each logged at info. So is a post a moderator deleted,
+  logged as a warning. A bump resumed after a stopped run whose lookup was
+  cut at its bound may mention some twice, which is warned of. The lines
+  name the event, the poll and the post, never a member.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
@@ -38,12 +40,20 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandler do
   @impl true
   def critical?, do: true
 
+  @doc """
+  Handles `domain_event`. `clock`, which a test may give, gives the current
+  instant.
+  """
   @impl true
-  def handle_event(%DatePollBumpDue{} = bump_due) do
+  def handle_event(domain_event, clock \\ &DateTime.utc_now/0)
+
+  def handle_event(%DatePollBumpDue{} = bump_due, clock) do
     request = %{
       event_id: bump_due.data.event_id,
       event_version: bump_due.event_version,
-      date_poll_id: bump_due.data.date_poll_id
+      date_poll_id: bump_due.data.date_poll_id,
+      occurred_at: bump_due.occurred_at,
+      now: clock.()
     }
 
     case EventPosts.bump_date_poll(request) do
@@ -74,7 +84,7 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandler do
     end
   end
 
-  def handle_event(_domain_event), do: :ok
+  def handle_event(_domain_event, _clock), do: :ok
 
   defp log_outcome(_request, {:mentioned, _count}), do: :ok
 
@@ -106,6 +116,7 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandler do
   defp why_none(:everyone_voted), do: "everyone on the roster has voted"
   defp why_none(:nobody_to_mention), do: "nobody who has not voted has a Discord account"
   defp why_none(:bumped_already), do: "a run posted it already"
+  defp why_none(:too_late), do: "it was recorded more than an hour ago"
   defp why_none(:poll_closed), do: "the poll is closed"
   defp why_none(:poll_replaced), do: "another date poll replaced it"
   defp why_none(:event_gone), do: "the server no longer shows the event"

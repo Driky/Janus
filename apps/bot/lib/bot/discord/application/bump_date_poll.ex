@@ -6,6 +6,15 @@ defmodule Bot.Discord.Application.BumpDatePoll do
   have no ballot yet, with the Vote button. A web-only Person is not
   mentioned: email reaches them once it exists.
 
+  A `DatePollBumpDue` recorded more than an hour ago, which waited in the
+  stream, the bot down or the Event frozen, posts nothing (`:too_late`),
+  before anything is drawn or claimed. The server records a bump at most an
+  hour after its instant, and a poll's instants are 24 hours apart, so two
+  bumps of a poll are posted at least 22 hours apart, less the seconds a run
+  takes. A bump whose runs failed for over an hour is let go the same way,
+  and so is the rest of one a stopped run posted in part: nobody further is
+  mentioned. Otherwise:
+
   1. It draws the whole post first (`Bot.Discord.Application.DrawEventPost`),
      as every run that posts in it does, so the post exists and its status
      card shows the poll. A drawing that fails fails the run; a post a
@@ -55,18 +64,22 @@ defmodule Bot.Discord.Application.BumpDatePoll do
 
   @typedoc """
   The `DatePollBumpDue` the bump is for: the event, the Event version it
-  produced, and the date poll the bump is due for.
+  produced, the date poll the bump is due for, when the server recorded
+  it (`occurred_at`), and the current instant (`now`).
   """
   @type request :: %{
           event_id: String.t(),
           event_version: pos_integer(),
-          date_poll_id: String.t()
+          date_poll_id: String.t(),
+          occurred_at: DateTime.t(),
+          now: DateTime.t()
         }
 
   @typedoc "How a run ended with nothing failed (see the steps above)."
   @type outcome ::
           {:mentioned | :mentioned_past_cut, pos_integer()}
           | :bumped_already
+          | :too_late
           | :everyone_voted
           | :nobody_to_mention
           | :poll_closed
@@ -97,6 +110,12 @@ defmodule Bot.Discord.Application.BumpDatePoll do
   """
   @spec run(MentionInPost.ports(), request()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, request) do
+    if PollBump.too_late?(request.occurred_at, request.now),
+      do: {:ok, :too_late},
+      else: draw_and_bump(ports, request)
+  end
+
+  defp draw_and_bump(ports, request) do
     case DrawEventPost.run_reporting(ports, request.event_id) do
       # Nothing to post in, now or on a retry.
       {:ok, {:post_gone, _post_id}} = gone ->

@@ -202,8 +202,8 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
 
     # The drawing reads the event twice and the bump once before it posts:
     # the reads after those three fail.
-    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :rejected} end)
     expect(Bot.ServerMock, :get_event, 3, fn @event_id, nil -> {:ok, event()} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :rejected} end)
 
     expected_line =
       "[warning] Posted the bump of event #{@event_id}, but could not read the event again"

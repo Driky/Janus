@@ -21,6 +21,8 @@ defmodule Bot.Discord.Domain.PollBump do
 
   @intro "The date poll is still open."
   @title "Date poll"
+  # How long after the server recorded a bump it may still be posted.
+  @post_within_s 60 * 60
 
   @doc """
   The messages that bump the open poll `poll` of the event `event_id` for
@@ -38,6 +40,14 @@ defmodule Bot.Discord.Domain.PollBump do
 
     MentionReply.messages(@intro, embed, [StatusCard.vote_control(event_id)], user_ids)
   end
+
+  @doc """
+  Whether a bump recorded at `recorded_at` is too late to post at `now`:
+  more than an hour has passed, so the next one may be close.
+  """
+  @spec too_late?(DateTime.t(), DateTime.t()) :: boolean()
+  def too_late?(%DateTime{} = recorded_at, %DateTime{} = now),
+    do: DateTime.after?(now, DateTime.add(recorded_at, @post_within_s, :second))
 
   @doc """
   The marker of the bump of the domain event of Event version
