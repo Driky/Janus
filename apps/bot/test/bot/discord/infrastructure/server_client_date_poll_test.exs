@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
   import ExUnit.CaptureLog
 
   alias Bot.Discord.Domain.DatePoll
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ServerClient
 
   # The time budget of a call the local server answers: long enough for it
@@ -554,6 +555,102 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
             @person_id,
             @answer_timeout_ms
           )
+        end)
+
+      assert {result, log =~ expected_line} == {{:error, unquote(expected_reason)}, true}
+    end
+  end
+
+  # The event as it is afterwards, scheduled with the date option's start.
+  test "pick_date posts the acting Person and the date option picked, and returns the event, scheduled",
+       %{bypass: bypass} do
+    test_process = self()
+    expected_body = %{"acting_person_id" => @person_id, "option_id" => @second_option_id}
+
+    schedule = %{
+      "starts_at" => "2099-06-14T16:00:00Z",
+      "ends_at" => "2099-06-14T19:00:00Z",
+      "time_zone" => "Europe/Paris",
+      "duration_minutes" => 180,
+      "tentative" => false
+    }
+
+    scheduled_body =
+      @picking_a_date
+      |> Map.merge(%{"status" => "scheduled", "schedule" => schedule})
+      |> JSON.encode!()
+
+    expected_schedule = %EventSchedule{
+      starts_at: ~U[2099-06-14 16:00:00Z],
+      ends_at: ~U[2099-06-14 19:00:00Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 180,
+      tentative: false
+    }
+
+    Bypass.expect_once(bypass, "POST", "/api/events/#{@event_id}/date-poll/pick", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:sent, JSON.decode!(body)})
+      respond(conn, 200, scheduled_body)
+    end)
+
+    {:ok, event} =
+      ServerClient.pick_date(@event_id, @second_option_id, @person_id, @answer_timeout_ms)
+
+    assert_received {:sent, ^expected_body}
+
+    assert {event.event_id, event.status, event.schedule} ==
+             {@event_id, "scheduled", expected_schedule}
+  end
+
+  # Each refusal the organizer is told about gets its own reason. A date
+  # option the current poll does not have is one of a poll replaced since
+  # the dropdown was drawn.
+  for {label, status, body, expected_reason} <- [
+        {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+        {"a Person who does not organize the event", 403,
+         ~s({"errors":{"detail":"Only the event's organizers may pick its date."}}),
+         :not_an_organizer},
+        {"a draft", 409, ~s({"errors":{"detail":"A draft.","reason":"not_published"}}),
+         :not_published},
+        {"an event with no poll", 409, ~s({"errors":{"detail":"None.","reason":"no_poll"}}),
+         :no_poll},
+        {"a scheduled event", 409,
+         ~s({"errors":{"detail":"Scheduled.","reason":"already_scheduled"}}), :already_scheduled},
+        {"an event that took place", 409,
+         ~s({"errors":{"detail":"Over.","reason":"already_took_place"}}), :already_took_place},
+        {"a cancelled event", 409, ~s({"errors":{"detail":"Off.","reason":"already_cancelled"}}),
+         :already_cancelled},
+        {"a date option whose start has passed", 409,
+         ~s({"errors":{"detail":"Passed.","reason":"option_passed"}}), :option_passed},
+        {"a date option of another poll", 422,
+         ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/option_id","message":"the date option is not one of the current poll's"}]}}),
+         :poll_changed},
+        {"another field refused", 422,
+         ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/acting_person_id","message":"no Person has this ID"}]}}),
+         :rejected},
+        {"that it has not built the operation", 501,
+         ~s({"errors":{"detail":"This operation is not built yet."}}), :unavailable},
+        {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
+        {"a conflict reason it does not know", 409,
+         ~s({"errors":{"detail":"Archived.","reason":"archived"}}), :rejected}
+      ] do
+    test "pick_date gives a coarse reason and logs why when the server answers #{label}",
+         %{bypass: bypass, base_url: base_url} do
+      expected_line =
+        "[warning] Picking the date of event #{@event_id} for Person #{@person_id} " <>
+          "at #{base_url} failed: "
+
+      Bypass.expect_once(
+        bypass,
+        "POST",
+        "/api/events/#{@event_id}/date-poll/pick",
+        &respond(&1, unquote(status), unquote(body))
+      )
+
+      {result, log} =
+        with_log(fn ->
+          ServerClient.pick_date(@event_id, @first_option_id, @person_id, @answer_timeout_ms)
         end)
 
       assert {result, log =~ expected_line} == {{:error, unquote(expected_reason)}, true}
