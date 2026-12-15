@@ -70,6 +70,32 @@ defmodule Bot.Discord.Infrastructure.OpenSetupCardButtonTest do
              expected_labels
   end
 
+  # The button was drawn while the Person organized the event, which they
+  # do no more when they click it: the server still lets them read a
+  # published event, so the bot reads its organizers again.
+  test "draws no card for a Person who organizes the event no more, says privately why and ends refused" do
+    interaction = button_interaction(@custom_id)
+    no_longer_theirs = %{event() | organizers: [organizer(@drafter_id)]}
+
+    expected_edit = %{
+      content: "Could not open the setup card: only the event's organizers can open it."
+    }
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, no_longer_theirs} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :not_an_organizer}
+  end
+
   # The private message says why there is no card, and the Overview tab
   # stays as it was: clicking its button again is safe, since it only
   # reads.
