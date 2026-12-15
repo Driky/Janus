@@ -259,9 +259,9 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
   def describe(:out_of_time),
     do:
-      "too little time was left before the handler timeout to start, or to go on looking for " <>
-        "the post and create it; the next run for the event, or a Refresh of its setup card, " <>
-        "draws it"
+      "too little time was left before the handler timeout to start, to go on looking for " <>
+        "the post and create it, or to draw again an event that moved on meanwhile; the next " <>
+        "run for the event, or a Refresh of its setup card, draws it"
 
   def describe({:no_time_to_retry, failure}),
     do:
