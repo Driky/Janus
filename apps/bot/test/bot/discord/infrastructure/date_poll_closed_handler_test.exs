@@ -8,7 +8,9 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.PollClosedNotice
   alias Bot.Discord.Domain.StatusCard
   alias Bot.Discord.Infrastructure.DatePollClosedHandler
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
@@ -24,6 +26,19 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
   @bot_user_id "1578564390074974320"
   @picking_a_date_tag_id "1578694137836731002"
   @date_poll_id "0193f1a2-7b3c-7def-8123-456789abcd01"
+  @envelope_id "0193f1a2-7b3c-7def-8123-000000000003"
+  @ada %EventOrganizer{
+    person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+    display_name: "Ada",
+    discord_user_id: "80351110224678913"
+  }
+  @bea %EventOrganizer{
+    person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e11",
+    display_name: "Bea",
+    discord_user_id: "80351110224678914"
+  }
+  @ada_channel "1578694137836790001"
+  @bea_channel "1578694137836790002"
 
   # The event stays picking a date, so its post keeps its tag and its
   # title, and is not edited; its status card says the organizers pick the
@@ -50,7 +65,7 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
       :ok
     end)
 
-    assert DatePollClosedHandler.handle_event(date_poll_closed()) == :ok
+    assert DatePollClosedHandler.handle_event(date_poll_closed("organizer")) == :ok
 
     assert {received_in_order(1), Enum.at(card.fields, 1), Enum.map(card.controls, & &1.label)} ==
              {expected_steps, expected_poll_field, expected_controls}
@@ -71,7 +86,8 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
     stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open_post()} end)
 
-    {result, log} = with_log(fn -> DatePollClosedHandler.handle_event(date_poll_closed()) end)
+    {result, log} =
+      with_log(fn -> DatePollClosedHandler.handle_event(date_poll_closed("organizer")) end)
 
     assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Picking a date"}}, true}
   end
@@ -94,7 +110,7 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
 
     expected_error =
       "The domain event handler Bot.Discord.Infrastructure.DatePollClosedHandler failed on " <>
-        "DatePollClosed #{date_poll_closed().id} (position #{position}): " <>
+        "DatePollClosed #{date_poll_closed("organizer").id} (position #{position}): " <>
         "it returned {:error, {:tag_missing, a binary}}"
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
@@ -103,7 +119,7 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
 
     {result, _log} =
       with_log(fn ->
-        DomainEventDispatcher.dispatch(date_poll_closed(), position,
+        DomainEventDispatcher.dispatch(date_poll_closed("organizer"), position,
           handlers: [DatePollClosedHandler],
           task_supervisor: task_supervisor,
           timeout: 15_000
@@ -111,6 +127,38 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
       end)
 
     assert result == {:critical_failure, expected_error}
+  end
+
+  # Its deadline closed the poll with no date chosen: each organizer with a
+  # Discord account is told privately, once, a one-time effect claimed on
+  # the server for this domain event.
+  test "sends the organizers the poll-closed notice when the deadline closed the poll" do
+    event = %{event() | organizers: [@ada, @bea]}
+    notice = PollClosedNotice.notice(event, @envelope_id)
+    test_pid = self()
+    stub_draw(event)
+    stub_channels()
+
+    effect = %{effect: "poll_closed_notice", event_id: @event_id, event_version: 4}
+    lease = 25_000
+
+    expect(Bot.ServerMock, :claim_one_time_effect, fn ^effect, _claimant, ^lease ->
+      {:ok, :first}
+    end)
+
+    expect(Bot.ServerMock, :complete_one_time_effect, fn ^effect -> :ok end)
+
+    expect(Bot.DirectMessagesMock, :send_notice, 2, fn channel_id, notice ->
+      send(test_pid, {:sent, channel_id, notice})
+      :ok
+    end)
+
+    assert DatePollClosedHandler.handle_event(date_poll_closed("deadline")) == :ok
+
+    assert received_in_order(2) == [
+             {:sent, @ada_channel, notice},
+             {:sent, @bea_channel, notice}
+           ]
   end
 
   # The stream hands every domain event to every handler.
@@ -125,9 +173,10 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
     assert DatePollClosedHandler.handle_event(published) == :ok
   end
 
-  defp date_poll_closed do
+  # The DatePollClosed of a poll closed for `reason`.
+  defp date_poll_closed(reason) do
     %DatePollClosed{
-      id: "0193f1a2-7b3c-7def-8123-000000000003",
+      id: @envelope_id,
       type: "DatePollClosed",
       event_id: @event_id,
       event_version: 4,
@@ -135,9 +184,31 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
       data: %DatePollClosedData{
         event_id: @event_id,
         date_poll_id: @date_poll_id,
-        reason: "deadline"
+        reason: reason
       }
     }
+  end
+
+  defp stub_channels do
+    stub(Bot.DirectMessagesMock, :open_channel, fn user_id ->
+      {:ok,
+       Map.fetch!(
+         %{@ada.discord_user_id => @ada_channel, @bea.discord_user_id => @bea_channel},
+         user_id
+       )}
+    end)
+  end
+
+  # Every read of the event gives `event`, and the drawing of its post goes
+  # through.
+  defp stub_draw(event) do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open_post()} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
   end
 
   defp event do

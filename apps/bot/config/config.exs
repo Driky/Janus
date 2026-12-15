@@ -94,7 +94,9 @@ config :bot, :domain_event_stream,
   max_pending_bytes: 1_048_576
 
 # How the bot draws an event's forum post (Bot.Discord.Infrastructure.
-# EventPosts): through the forums and forum posts ports, and, for the one
+# EventPosts), and what a run that draws it first may send besides:
+# through the forums and forum posts ports, the post's messages and the
+# direct messages ones, and, for the one
 # retry of a run a failure that may pass stopped (the server or Discord
 # away for a moment), after retry_delay milliseconds. A run must be over
 # by the stream's handler_timeout, which kills a handler that runs past
@@ -118,6 +120,7 @@ if config_env() == :test do
     forums: Bot.ForumsMock,
     forum_posts: Bot.ForumPostsMock,
     post_messages: Bot.PostMessagesMock,
+    direct_messages: Bot.DirectMessagesMock,
     retry_delay: 0,
     attempt_time: 0
 else
@@ -125,6 +128,7 @@ else
     forums: Bot.Discord.Infrastructure.ForumChannels,
     forum_posts: Bot.Discord.Infrastructure.ForumThreads,
     post_messages: Bot.Discord.Infrastructure.ForumThreads,
+    direct_messages: Bot.Discord.Infrastructure.DirectMessageChannels,
     retry_delay: :timer.seconds(1),
     attempt_time: :timer.seconds(5)
 end
