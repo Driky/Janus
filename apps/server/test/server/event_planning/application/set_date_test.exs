@@ -158,7 +158,10 @@ defmodule Server.EventPlanning.Application.SetDateTest do
 
   defp compete(:cancel, event_id),
     do:
-      CancelEvent.run(EctoEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
+        event_id: event_id,
+        acting_person_id: @organizer_id
+      })
 
   defp compete(:set_date, event_id),
     do: set_date(event_id, @organizer_id, @stated_schedule)

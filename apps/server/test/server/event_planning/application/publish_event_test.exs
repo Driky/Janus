@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
@@ -63,7 +64,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
     other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
 
     {:ok, _cancelled} =
-      CancelEvent.run(EctoEventRepository, %{
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
         event_id: draft.id.value,
         acting_person_id: @organizer_id
       })

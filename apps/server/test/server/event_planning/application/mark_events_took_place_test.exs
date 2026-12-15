@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
   alias Server.EventPlanning.Domain.DomainError
   alias Server.EventPlanning.FailingEventRepository
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.LateEventRepository
@@ -182,7 +183,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
     cancel = %{event_id: event.id.value, acting_person_id: @organizer_id}
 
     LateEventRepository.compete_before_mark(fn ->
-      CancelEvent.run(EctoEventRepository, cancel)
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, cancel)
     end)
 
     outcome = MarkEventsTookPlace.run(LateEventRepository, after_its_end, @batch_size)
@@ -271,7 +272,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
     event = publish!()
 
     {:ok, cancelled} =
-      CancelEvent.run(EctoEventRepository, %{
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
         event_id: event.id.value,
         acting_person_id: @organizer_id
       })

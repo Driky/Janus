@@ -97,7 +97,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepositoryTest do
 
   defp compete!(:cancel, event) do
     {:ok, cancelled, recorded} = Event.cancel(event, @drafter)
-    {:ok, stored} = EctoEventRepository.cancel(cancelled, recorded, only_while_draft: false)
+    {:ok, stored} = EctoEventRepository.cancel(cancelled, nil, recorded, only_while_draft: false)
     {stored, {:error, :not_found}}
   end
 

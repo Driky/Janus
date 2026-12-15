@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
   alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.LateEventRepository
 
@@ -222,7 +223,10 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
 
   defp compete(:cancel, event_id),
     do:
-      CancelEvent.run(EctoEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
+        event_id: event_id,
+        acting_person_id: @organizer_id
+      })
 
   # The draft starts at 18:00 in Paris, 16:00 UTC, for 180 minutes.
   defp compete(:mark_took_place, _event_id),

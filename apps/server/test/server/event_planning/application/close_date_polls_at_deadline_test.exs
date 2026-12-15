@@ -148,13 +148,13 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadlineTest do
     end
   end
 
-  # Something else closes the poll, or moves its event on, between the
-  # run's read of the poll and its close: one DatePollClosed at most is
-  # recorded for a poll, so the run stores nothing.
-  for {label, competing, expected_recorded} <- [
-        {"another run closed", :close, 1},
-        {"whose event a set date scheduled", :set_date, 1},
-        {"whose event a cancel ended", :cancel, 0}
+  # Something else closes the poll between the run's read of it and its
+  # close: one DatePollClosed is recorded for a poll, with what closed it
+  # first, so the run stores nothing.
+  for {label, competing, reason} <- [
+        {"another run closed", :close, "deadline"},
+        {"a set date closed", :set_date, "set_date"},
+        {"a cancel closed", :cancel, "cancel"}
       ] do
     test "skips a poll #{label} between the run's read and its close" do
       %{event_id: event_id} = picking!()
@@ -163,8 +163,8 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadlineTest do
 
       outcome = run(LateDatePollRepository, @after_the_deadline)
 
-      assert {outcome, length(recorded())} ==
-               {%{closed: 0, failed: [], stopped_by: nil}, unquote(expected_recorded)}
+      assert {outcome, Enum.map(recorded(), & &1["reason"])} ==
+               {%{closed: 0, failed: [], stopped_by: nil}, [unquote(reason)]}
     end
   end
 

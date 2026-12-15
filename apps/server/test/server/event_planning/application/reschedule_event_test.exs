@@ -13,6 +13,7 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.LateEventRepository
@@ -258,7 +259,7 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     event = scheduled!()
 
     LateEventRepository.compete_before_second_fetch(fn ->
-      CancelEvent.run(EctoEventRepository, %{
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
         event_id: event.id.value,
         acting_person_id: @organizer_id
       })
@@ -299,7 +300,7 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     event = scheduled!()
 
     LateEventRepository.compete_before_reschedule(fn ->
-      CancelEvent.run(EctoEventRepository, %{
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
         event_id: event.id.value,
         acting_person_id: @organizer_id
       })
@@ -475,7 +476,7 @@ defmodule Server.EventPlanning.Application.RescheduleEventTest do
     event = scheduled!()
 
     {:ok, cancelled} =
-      CancelEvent.run(EctoEventRepository, %{
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
         event_id: event.id.value,
         acting_person_id: @organizer_id
       })

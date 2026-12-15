@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Place
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.LateEventRepository
@@ -746,7 +747,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   # The acting Person cancels their own `source`.
   defp cancel!(source) do
     {:ok, _cancelled} =
-      CancelEvent.run(EctoEventRepository, %{
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
         event_id: source.id.value,
         acting_person_id: @acting_person_id
       })

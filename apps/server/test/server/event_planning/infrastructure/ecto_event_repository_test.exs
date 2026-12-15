@@ -282,7 +282,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       expected_versions = {2, [1, 2]}
 
       {:ok, _cancelled} =
-        EctoEventRepository.cancel(cancelled, event_cancelled, only_while_draft: only_while_draft)
+        EctoEventRepository.cancel(cancelled, nil, event_cancelled,
+          only_while_draft: only_while_draft
+        )
 
       assert versions(event_id) == expected_versions
     end
@@ -1375,7 +1377,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {:ok, cancelled, event_cancelled} = Event.cancel(event, @drafter)
 
     {:ok, stored} =
-      EctoEventRepository.cancel(cancelled, event_cancelled, only_while_draft: false)
+      EctoEventRepository.cancel(cancelled, nil, event_cancelled, only_while_draft: false)
 
     stored
   end

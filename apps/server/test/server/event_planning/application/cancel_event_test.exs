@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.LateEventRepository
 
@@ -90,7 +91,10 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
     LateEventRepository.compete_before_cancel(fn -> cancel(event_id, @organizer_id) end)
 
     result =
-      CancelEvent.run(LateEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
+      CancelEvent.run(LateEventRepository, EctoDatePollRepository, %{
+        event_id: event_id,
+        acting_person_id: @organizer_id
+      })
 
     assert {result, length(recorded("EventCancelled"))} ==
              {EctoEventRepository.fetch(event.id), expected_recorded_count}
@@ -109,7 +113,7 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
       PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, publish, @now)
     end)
 
-    result = CancelEvent.run(LateEventRepository, publish)
+    result = CancelEvent.run(LateEventRepository, EctoDatePollRepository, publish)
 
     assert result == EctoEventRepository.fetch(draft.id)
   end
@@ -144,7 +148,7 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
     end)
 
     result =
-      CancelEvent.run(LateEventRepository, %{
+      CancelEvent.run(LateEventRepository, EctoDatePollRepository, %{
         event_id: event.id.value,
         acting_person_id: @organizer_id
       })
@@ -159,7 +163,7 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
     event = publish!()
 
     result =
-      CancelEvent.run(EctoEventRepository, %{
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
         event_id: event.id.value,
         acting_person_id: @organizer_id,
         only_while_draft: true
@@ -180,7 +184,12 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
       PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, publish, @now)
     end)
 
-    result = CancelEvent.run(LateEventRepository, Map.put(publish, :only_while_draft, true))
+    result =
+      CancelEvent.run(
+        LateEventRepository,
+        EctoDatePollRepository,
+        Map.put(publish, :only_while_draft, true)
+      )
 
     assert {result, stored_status(draft), recorded("EventCancelled")} ==
              {{:error, :no_longer_a_draft}, :scheduled, []}
@@ -199,7 +208,7 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
 
   defp cancel(event_id, acting_person_id),
     do:
-      CancelEvent.run(EctoEventRepository, %{
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
         event_id: event_id,
         acting_person_id: acting_person_id
       })

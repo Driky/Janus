@@ -78,13 +78,13 @@ defmodule Server.EventPlanning.LateEventRepository do
   end
 
   @impl true
-  def cancel(event, events, options) do
+  def cancel(event, closed_poll, events, options) do
     case Process.delete(:competing_write) do
       nil -> :ok
       write -> write.()
     end
 
-    EctoEventRepository.cancel(event, events, options)
+    EctoEventRepository.cancel(event, closed_poll, events, options)
   end
 
   @impl true

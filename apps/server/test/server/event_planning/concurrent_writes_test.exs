@@ -681,7 +681,9 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
     results =
       1..cancels
-      |> Enum.map(fn _n -> Task.async(fn -> CancelEvent.run(EctoEventRepository, input) end) end)
+      |> Enum.map(fn _n ->
+        Task.async(fn -> CancelEvent.run(EctoEventRepository, EctoDatePollRepository, input) end)
+      end)
       |> Task.await_many()
 
     tally =

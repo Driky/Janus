@@ -164,11 +164,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # the caller read it, and the Event version it advanced to, under the
   # row's lock. A cancel given only while a draft changes the status only
   # from a draft, so a publish that committed since the caller read it,
-  # which the statement waits for, leaves it nothing to update.
+  # which the statement waits for, leaves it nothing to update. Then, under
+  # the row's lock, the poll the caller closed is stored closed
+  # (`DatePollClosing.store_with_event/2`).
   @impl true
-  @spec cancel(Event.t(), [struct()], only_while_draft: boolean()) ::
-          {:ok, Event.t()} | {:error, :not_cancellable}
-  def cancel(%Event{} = event, events, options) do
+  @spec cancel(Event.t(), DatePoll.t() | nil, [struct()], only_while_draft: boolean()) ::
+          {:ok, Event.t()} | {:error, :changed_since_read}
+  def cancel(%Event{} = event, closed_poll, events, options) do
     from_statuses =
       if Keyword.fetch!(options, :only_while_draft), do: [:draft], else: @cancellable
 
@@ -179,18 +181,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
             where: record.id == ^event.id.value and record.status in ^from_statuses,
             select: record
 
-        case Repo.update_all(query,
-               set: [status: event.status, updated_at: DateTime.utc_now()],
-               inc: [version: EventVersions.advance_by(events)]
-             ) do
-          {1, [stored]} -> {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
-          {0, []} -> {:error, :not_cancellable}
+        with {1, [stored]} <-
+               Repo.update_all(query,
+                 set: [status: event.status, updated_at: DateTime.utc_now()],
+                 inc: [version: EventVersions.advance_by(events)]
+               ),
+             :ok <- DatePollClosing.store_with_event(event.id, closed_poll) do
+          {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
+        else
+          _changed -> {:error, :changed_since_read}
         end
       end)
 
     case result do
       {:ok, cancelled, _published} -> {:ok, cancelled}
-      {:error, :not_cancellable} -> {:error, :not_cancellable}
+      {:error, :changed_since_read} -> {:error, :changed_since_read}
     end
   end
 

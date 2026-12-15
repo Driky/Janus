@@ -192,11 +192,12 @@ defmodule Server.EventPlanning do
 
   @doc """
   Cancels an event before it took place, for one of its organizers, and
-  records `EventCancelled`, or answers an event cancelled already as it
+  records `EventCancelled`, its date poll closed first if it is open,
+  recording `DatePollClosed`, or answers an event cancelled already as it
   is, recording nothing; see `Server.EventPlanning.Application.CancelEvent`.
   """
   @spec cancel_event(CancelEvent.input()) :: {:ok, Event.t()} | {:error, CancelEvent.error()}
-  def cancel_event(input), do: CancelEvent.run(EctoEventRepository, input)
+  def cancel_event(input), do: CancelEvent.run(EctoEventRepository, EctoDatePollRepository, input)
 
   @doc """
   Sets the place of an event before it took place, for one of its
