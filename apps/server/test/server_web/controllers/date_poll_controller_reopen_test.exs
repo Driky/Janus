@@ -2,11 +2,13 @@ defmodule ServerWeb.DatePollControllerReopenTest do
   use ServerWeb.ConnCase, async: true
 
   import Ecto.Query
+  import ExUnit.CaptureLog
   import OpenApiSpex.TestAssertions
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Infrastructure.BallotAnswerRecord
+  alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.PollDeadlineScheduler
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
@@ -161,6 +163,40 @@ defmodule ServerWeb.DatePollControllerReopenTest do
             recorded("DatePollOpened")} == {"poll_already_open", poll, recorded_before}
 
     assert_operation_response(refused, "openDatePoll")
+  end
+
+  # The current poll is the one with the last ID, and IDs carry the instant
+  # they were made: while the server's clock is behind the one that made
+  # the last poll's, no poll it opens could be the current one.
+  test "POST /api/events/:event_id/date-polls answers the 503 the API spec describes while the last poll's ID is ahead of the server's clock, recording nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    %{event_id: event_id, organizer_id: organizer_id} =
+      picking = picking!(conn, discord_server_id)
+
+    close!(:organizer, conn, picking)
+    put_ahead_of_the_clock!(picking.poll)
+    recorded_before = recorded("DatePollOpened")
+
+    {refused, log} =
+      with_log(fn ->
+        post_json(
+          conn,
+          ~p"/api/events/#{event_id}/date-polls",
+          Map.put(@next_poll, "acting_person_id", organizer_id)
+        )
+      end)
+
+    assert {Map.keys(json_response(refused, 503)["errors"]), recorded("DatePollOpened"),
+            log =~ event_id} == {["detail"], recorded_before, true}
+
+    assert_operation_response(refused, "openDatePoll")
+  end
+
+  # Stores `poll`, closed, again under an ID no clock has reached.
+  defp put_ahead_of_the_clock!(poll) do
+    record = Server.Repo.get!(DatePollRecord, poll["id"])
+    "01" <> rest = record.id
+    Server.Repo.insert!(%{record | id: "ff" <> rest})
   end
 
   # Closes the event's poll, then opens `poll` in its place.
