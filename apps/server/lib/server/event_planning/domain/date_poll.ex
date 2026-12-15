@@ -254,11 +254,12 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   Discord server; a draft (`:not_published`); an event on which no poll was
   ever opened (`:no_poll`); and a poll that is not the event's current one
   (`:poll_changed`), such as one replaced since the organizer saw it: a
-  poll closes for good, so the one they did not mean stays open. A poll closed already, by whatever
-  closed it first, is answered as it is, with nothing recorded, so a
-  retried click is harmless. So is the poll of an event that no longer
-  picks a date, even one still stored open: what moved the event on, a set
-  date or a cancel, ended that vote, not the organizer.
+  poll closes for good, so the one they did not mean stays open. A poll
+  closed already, by whatever closed it first, is answered as it is, with
+  nothing recorded, so a retried click is harmless. So is the poll of an
+  event that no longer picks a date, even one still stored open, as a
+  server older than `close_with_event/2` leaves it: what moved the event
+  on, a set date or a cancel, ended that vote, not the organizer.
   """
   @spec close_early(Event.t(), t() | nil, String.t(), PersonId.t()) ::
           {:ok, t(), [DatePollClosed.t()]} | {:error, close_early_error()}

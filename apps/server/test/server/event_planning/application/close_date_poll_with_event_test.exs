@@ -18,6 +18,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
@@ -111,6 +112,26 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
 
       assert poll_state(event_id) == {:closed, unquote(command), nil}
     end
+  end
+
+  # A server older than the close by a set date, serving during a rolling
+  # deploy, schedules the event and leaves its poll open.
+  test "closes the poll an older server left open on a scheduled event once that event is cancelled" do
+    %{event_id: event_id} = picking!()
+
+    {1, nil} =
+      Repo.update_all(from(event in EventRecord, where: event.id == ^event_id),
+        set: [
+          status: :scheduled,
+          starts_at: ~U[2999-06-20 16:00:00Z],
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        ]
+      )
+
+    {:ok, _cancelled} = run(:cancel, event_id)
+
+    assert poll_state(event_id) == {:closed, :cancel, nil}
   end
 
   # The deadline closes the poll between the command's read of it, open, and

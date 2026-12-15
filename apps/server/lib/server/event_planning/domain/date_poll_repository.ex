@@ -87,7 +87,8 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   reading on. Answers the cursor of the last poll read with them, nil when
   it read none.
 
-  A poll left open on an event that no longer picks a date is none of
+  A poll left open on an event that no longer picks a date, as a server
+  older than the close by a set date or a cancel leaves it, is none of
   them: what moved the event on ended that vote, not the deadline.
   """
   @callback due_to_close(DateTime.t(), cursor() | nil, pos_integer()) ::

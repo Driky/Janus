@@ -121,7 +121,8 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
       end
     end
 
-    # A set date or a cancel moves the event on and leaves its poll stored
+    # A server older than the close by a set date or a cancel, serving
+    # during a rolling deploy, moves the event on and leaves its poll stored
     # open: that ended the vote, not this organizer.
     for status <- [:scheduled, :took_place, :settling_up, :done, :cancelled] do
       test "answers the poll of an event that is #{status} as it is, recording nothing" do
