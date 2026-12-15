@@ -2,8 +2,9 @@ defmodule Server.EventPlanning.CommandsTest do
   # The commands on a published event, run through the context's public API
   # against the real database, one after the other. Each command is tested
   # on its own elsewhere; here they meet the events the other commands
-  # leave behind. A new command on a published event joins `command/0`, with
-  # its `answer/2` and its `decide/2`, so the others meet what it leaves.
+  # leave behind. A use case added to the context joins `commands/0`, with
+  # its `answer/2` and its `decide/2`, so the others meet what it leaves,
+  # or `@not_played` with the reason; a test below fails until it does.
   use Server.DataCase, async: true
   use ExUnitProperties
 
@@ -11,10 +12,34 @@ defmodule Server.EventPlanning.CommandsTest do
 
   alias Server.EventPlanning
   alias Server.EventPlanning.Application.ArchiveDueEvents
+  alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.CloseDatePoll
   alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
+  alias Server.EventPlanning.Application.ConfirmAttendance
+  alias Server.EventPlanning.Application.CountParticipations
+  alias Server.EventPlanning.Application.DeclareInterest
+  alias Server.EventPlanning.Application.DeclineParticipation
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.EventsInBatches
+  alias Server.EventPlanning.Application.FindEventsByName
+  alias Server.EventPlanning.Application.GetDatePoll
+  alias Server.EventPlanning.Application.GetDraftToDraftAgain
+  alias Server.EventPlanning.Application.GetEvent
+  alias Server.EventPlanning.Application.GetPersonalEventView
+  alias Server.EventPlanning.Application.GetRoster
+  alias Server.EventPlanning.Application.LatestTimeZone
+  alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.MarkEventsTookPlace
+  alias Server.EventPlanning.Application.OpenDatePoll
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.RecordForumPost
+  alias Server.EventPlanning.Application.RescheduleEvent
+  alias Server.EventPlanning.Application.SetDate
+  alias Server.EventPlanning.Application.SetPlace
   alias Server.EventPlanning.Application.StatedDatePoll
   alias Server.EventPlanning.Application.StatedSchedule
+  alias Server.EventPlanning.Application.VoteOnDatePoll
+  alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.DateOption
   alias Server.EventPlanning.Domain.DatePoll
@@ -66,6 +91,22 @@ defmodule Server.EventPlanning.CommandsTest do
     withdraw: {:error, :no_longer_open}
   }
 
+  # The use cases the property does not play, and why.
+  @not_played %{
+    DraftEvent => "every event played is drafted with it, before the first command",
+    PublishEvent => "every event played is published with it, before the first command",
+    EventsInBatches => "what the scheduler's jobs share, run by each of them",
+    CountParticipations => "reads only",
+    FindEventsByName => "reads only",
+    GetDatePoll => "reads only",
+    GetDraftToDraftAgain => "reads only",
+    GetEvent => "reads only",
+    GetPersonalEventView => "reads only",
+    GetRoster => "reads only",
+    LatestTimeZone => "reads only",
+    ListEvents => "reads only"
+  }
+
   # What a member may answer depends on where the event is, not on how it
   # got there: an event whose date was set or moved takes the answers one
   # published with that date does.
@@ -113,6 +154,19 @@ defmodule Server.EventPlanning.CommandsTest do
     end
   end
 
+  # A command left out of the sequences meets none of the events the others
+  # leave behind, and nothing else would say so.
+  test "plays every use case of the context, or says why not" do
+    played = for {_weight, use_case, _command} <- commands(), do: use_case
+
+    unaccounted = use_cases() -- (played ++ Map.keys(@not_played))
+
+    assert unaccounted == [],
+           "#{inspect(unaccounted)} must be played with the other commands: add each to " <>
+             "commands/0, answer/2 and decide/2, or, when it changes no published event, " <>
+             "to @not_played with the reason"
+  end
+
   # With nothing racing a command, the store has no reason of its own to
   # refuse what the domain accepted from the event it just read. Whatever
   # the commands before it did, each one answers what the domain decides,
@@ -130,28 +184,41 @@ defmodule Server.EventPlanning.CommandsTest do
     end
   end
 
-  # Ending an event for good is rare, so most sequences go on for long.
-  defp command do
-    frequency([
-      {4, tuple({constant(:interest), member()})},
-      {3, tuple({constant(:going), member(), button()})},
-      {3, tuple({constant(:decline), member(), button()})},
-      {3, tuple({constant(:withdraw), member()})},
-      {3, tuple({constant(:vote), member()})},
-      {2, tuple({constant(:open_poll), organizer()})},
-      {1, tuple({constant(:close_poll), organizer()})},
-      {3, tuple({constant(:set_date), organizer(), starts_at_local()})},
-      {3, tuple({constant(:reschedule), organizer(), starts_at_local()})},
-      {1, tuple({constant(:set_place), organizer()})},
-      {1, tuple({constant(:cancel), organizer()})},
-      {1,
-       tuple(
-         {constant(:record_forum_post), member_of(["1100000000000000002", "1100000000000000003"])}
-       )},
-      {1, constant(:pass_poll_deadline)},
-      {1, constant(:take_place)},
-      {1, constant(:archive)}
-    ])
+  # The commands the property plays: how often each comes, the use case that
+  # runs it, and what it is played with. Ending an event for good is rare, so
+  # most sequences go on for long.
+  defp commands do
+    [
+      {4, DeclareInterest, tuple({constant(:interest), member()})},
+      {3, ConfirmAttendance, tuple({constant(:going), member(), button()})},
+      {3, DeclineParticipation, tuple({constant(:decline), member(), button()})},
+      {3, WithdrawParticipation, tuple({constant(:withdraw), member()})},
+      {3, VoteOnDatePoll, tuple({constant(:vote), member()})},
+      {2, OpenDatePoll, tuple({constant(:open_poll), organizer()})},
+      {1, CloseDatePoll, tuple({constant(:close_poll), organizer()})},
+      {3, SetDate, tuple({constant(:set_date), organizer(), starts_at_local()})},
+      {3, RescheduleEvent, tuple({constant(:reschedule), organizer(), starts_at_local()})},
+      {1, SetPlace, tuple({constant(:set_place), organizer()})},
+      {1, CancelEvent, tuple({constant(:cancel), organizer()})},
+      {1, RecordForumPost, tuple({constant(:record_forum_post), post_id()})},
+      {1, CloseDatePollsAtDeadline, constant(:pass_poll_deadline)},
+      {1, MarkEventsTookPlace, constant(:take_place)},
+      {1, ArchiveDueEvents, constant(:archive)}
+    ]
+  end
+
+  defp command,
+    do: frequency(for {weight, _use_case, command} <- commands(), do: {weight, command})
+
+  # The use cases of the context, its scheduler's jobs included: the
+  # modules of its application layer with a `run`.
+  defp use_cases do
+    {:ok, modules} = :application.get_key(:janus_server, :modules)
+
+    for module <- modules,
+        String.starts_with?(Atom.to_string(module), "Elixir.Server.EventPlanning.Application."),
+        Keyword.has_key?(module.__info__(:functions), :run),
+        do: module
   end
 
   # Two members, so each one's answers follow one another.
@@ -161,6 +228,9 @@ defmodule Server.EventPlanning.CommandsTest do
   defp organizer, do: frequency([{6, constant(@organizer)}, {1, constant(@ana)}])
 
   defp starts_at_local, do: member_of([@published_date, @saturday, @sunday])
+
+  # Two posts, so one may be recorded over the other, which is refused.
+  defp post_id, do: member_of(["1100000000000000002", "1100000000000000003"])
 
   # The button an answer comes from: one drawn for the date the event has
   # now, one drawn for a date it no longer has, or one with no number.
