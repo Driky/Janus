@@ -1,11 +1,12 @@
 defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadline do
   @moduledoc """
   Closes the open date polls whose deadline has passed, for the
-  scheduler: no Person acts. Each poll is closed, its tally frozen to the
-  ballots of the participants on the roster then, and `DatePollClosed` is
-  recorded with the reason `deadline` in the same transaction, by
-  `Server.EventPlanning.Domain.DatePoll.close_at_deadline/2`. No date is
-  chosen: the event stays picking a date and waits for its organizers.
+  scheduler: no Person acts. Each poll is closed, by
+  `Server.EventPlanning.Domain.DatePoll.close_at_deadline/2`, and
+  `DatePollClosed` recorded with the reason `deadline`, in the transaction
+  in which the repository freezes its tally to the ballots of the
+  participants on the roster then. No date is chosen: the event stays
+  picking a date and waits for its organizers.
 
   Until this runs, a poll past its deadline is still open and takes
   votes: the close, not the deadline, is what ends the vote, so a vote is

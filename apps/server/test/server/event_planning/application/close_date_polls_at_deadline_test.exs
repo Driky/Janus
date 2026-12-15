@@ -87,6 +87,25 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadlineTest do
             Enum.map(view.counted, & &1.value)} == {[{1, 0}, {0, 0}], [@voter_id]}
   end
 
+  # The roster the poll closes with is the one stored as it closes, not
+  # the one a run read it with: a voter who declined in between does not
+  # count.
+  test "leaves out of the frozen tally a voter who left the roster between the run's read and its close" do
+    %{event_id: event_id, options: options} = picking!()
+    interested!(event_id, @voter_id)
+    {:ok, _view} = vote(event_id, @voter_id, Enum.map(options, &{&1, :yes}))
+
+    :ok =
+      LateDatePollRepository.compete_before_close(fn ->
+        {:ok, _declined} = EventPlanning.decline_participation(acting(event_id, @voter_id))
+      end)
+
+    outcome = run(LateDatePollRepository, @after_the_deadline)
+    {:ok, view} = EventPlanning.get_date_poll(acting(event_id, nil))
+
+    assert {outcome.closed, view.counted, view.tally.leader} == {1, [], :none}
+  end
+
   # An instant at now has not passed, as an event's end at it has not.
   for {label, now} <- [
         {"at its deadline", @deadline},

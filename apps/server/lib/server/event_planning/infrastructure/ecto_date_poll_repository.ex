@@ -7,9 +7,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   records the domain events of an opening, a vote or a close in the
   outbox, in the same transaction, through
   `Server.DomainEvents.transact/2`. A date poll's domain events are about
-  its Event: the opening, the vote and the close advance the Event version in their first statement, which changes or
-  checks the event under the row's lock, and pair their domain events
-  with their versions (`Server.EventPlanning.Infrastructure.EventVersions`).
+  its Event: the opening, the vote and the close advance the Event
+  version in their first statement, which changes or checks the event
+  under the row's lock, and pair their domain events with their versions
+  (`Server.EventPlanning.Infrastructure.EventVersions`).
   """
 
   @behaviour Server.EventPlanning.Domain.DatePollRepository
