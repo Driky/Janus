@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.Application.SetDateTest do
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.LateEventRepository
 
@@ -145,6 +146,7 @@ defmodule Server.EventPlanning.Application.SetDateTest do
       result =
         SetDate.run(
           LateEventRepository,
+          EctoDatePollRepository,
           %{event_id: event_id, acting_person_id: @organizer_id, schedule: later_start},
           @now
         )
@@ -169,6 +171,7 @@ defmodule Server.EventPlanning.Application.SetDateTest do
     do:
       SetDate.run(
         EctoEventRepository,
+        EctoDatePollRepository,
         %{event_id: event_id, acting_person_id: acting_person_id, schedule: schedule},
         @now
       )

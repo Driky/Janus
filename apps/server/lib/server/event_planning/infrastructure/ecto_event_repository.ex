@@ -23,6 +23,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
   alias Server.DomainEvents
   alias Server.EventPlanning.Domain.ChannelId
+  alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
@@ -30,6 +31,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventRepository
+  alias Server.EventPlanning.Domain.EventScheduled
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.Participation
@@ -38,6 +40,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
+  alias Server.EventPlanning.Infrastructure.DatePollClosing
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.Infrastructure.EventVersions
@@ -231,13 +234,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # the first one's row lock, then finds the row scheduled, updates nothing
   # and rolls back, so exactly one EventScheduled is recorded; a cancel or
   # any other write that moved the status on since the caller read the
-  # event leaves the row out the same way, and is never overwritten. The
-  # statement returns the row it changed, so the event answered is the one
-  # stored, and the Event version it advanced to, under the row's lock,
-  # numbering the schedule it sets with its EventScheduled's.
+  # event leaves the row out the same way, and is never overwritten. Then,
+  # under the row's lock, the poll the caller closed is stored closed
+  # (`close_poll/1`). The statement returns the row it changed, so the
+  # event answered is the one stored, and the Event version it advanced to,
+  # under the row's lock, numbering the schedule it sets with its
+  # EventScheduled's, which a DatePollClosed may precede: the bot asks to
+  # confirm only for the EventScheduled with that number.
   @impl true
-  @spec set_date(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :date_not_settable}
-  def set_date(%Event{} = event, events) do
+  @spec set_date(Event.t(), DatePoll.t() | nil, [struct()]) ::
+          {:ok, Event.t()} | {:error, :changed_since_read}
+  def set_date(%Event{} = event, closed_poll, events) do
     result =
       DomainEvents.transact(fn ->
         query =
@@ -245,27 +252,34 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
             where: record.id == ^event.id.value and record.status in ^@takes_a_date,
             select: record
           )
-          |> number_schedule(:changed_since_publishing)
+          |> number_schedule(:changed_since_publishing, position(events, EventScheduled))
 
-        case Repo.update_all(query,
-               set:
-                 [
-                   status: event.status,
-                   date_set: event.date_set,
-                   updated_at: DateTime.utc_now()
-                 ] ++ schedule_columns(event.schedule),
-               inc: [version: EventVersions.advance_by(events)]
-             ) do
-          {1, [stored]} -> {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
-          {0, []} -> {:error, :date_not_settable}
+        with {1, [stored]} <-
+               Repo.update_all(query,
+                 set:
+                   [
+                     status: event.status,
+                     date_set: event.date_set,
+                     updated_at: DateTime.utc_now()
+                   ] ++ schedule_columns(event.schedule),
+                 inc: [version: EventVersions.advance_by(events)]
+               ),
+             :ok <- close_poll(closed_poll) do
+          {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
+        else
+          _changed -> {:error, :changed_since_read}
         end
       end)
 
     case result do
       {:ok, stored, _published} -> {:ok, stored}
-      {:error, :date_not_settable} -> {:error, :date_not_settable}
+      {:error, :changed_since_read} -> {:error, :changed_since_read}
     end
   end
+
+  # Under the event row's lock, which the caller's statement took.
+  defp close_poll(nil), do: :ok
+  defp close_poll(%DatePoll{} = closed_poll), do: DatePollClosing.store(closed_poll)
 
   # The schedule changes only while the stored event is scheduled with
   # the date the caller read, in one conditional statement that advances
@@ -352,27 +366,40 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   defp moved_or_kept(from, to),
     do: if(Schedule.same_moment?(from, to), do: :kept, else: :changed_since_publishing)
 
-  # Numbers the schedule a command sets with the Event version of the first
-  # domain event it records, the one that sets it: the row's version before
-  # the statement advances it, plus one, as Postgres reads every column of
-  # an UPDATE's SET from the row as it was. With it, whether a change after
+  # Numbers the schedule a command sets with the Event version of the
+  # domain event that sets it, the first one it records unless `position`,
+  # counted from 1, says otherwise: the row's version before the statement
+  # advances it, plus that position, as Postgres reads every column of an
+  # UPDATE's SET from the row as it was. With it, whether a change after
   # publishing set it: a publish that schedules the event sets the date it
   # was drafted with, a date set or a reschedule that moves the moment
   # changes it. A command that keeps the moment, a call for interest
   # published or a change of time zone alone, writes neither.
-  defp number_schedule(query, :kept), do: query
+  defp number_schedule(query, set_by, position \\ 1)
 
-  defp number_schedule(query, :set_by_publishing) do
+  defp number_schedule(query, :kept, _position), do: query
+
+  defp number_schedule(query, :set_by_publishing, position) do
     update(query, [record],
-      set: [schedule_event_version: record.version + 1, date_changed_since_publishing: false]
+      set: [
+        schedule_event_version: record.version + ^position,
+        date_changed_since_publishing: false
+      ]
     )
   end
 
-  defp number_schedule(query, :changed_since_publishing) do
+  defp number_schedule(query, :changed_since_publishing, position) do
     update(query, [record],
-      set: [schedule_event_version: record.version + 1, date_changed_since_publishing: true]
+      set: [
+        schedule_event_version: record.version + ^position,
+        date_changed_since_publishing: true
+      ]
     )
   end
+
+  # The position, from 1, of the domain event of the type `module` among
+  # those a command records.
+  defp position(events, module), do: Enum.find_index(events, &is_struct(&1, module)) + 1
 
   # The partial index events_scheduled_by_end_index serves it: the
   # expression of the end is the index's, word for word, and the status

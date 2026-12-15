@@ -729,7 +729,9 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     results =
       1..sets
       |> Enum.map(fn _n ->
-        Task.async(fn -> SetDate.run(EctoEventRepository, input, DateTime.utc_now()) end)
+        Task.async(fn ->
+          SetDate.run(EctoEventRepository, EctoDatePollRepository, input, DateTime.utc_now())
+        end)
       end)
       |> Task.await_many()
 

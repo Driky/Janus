@@ -335,7 +335,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     gauging_interest = gauging_interest!(Uniq.UUID.uuid7())
     {:ok, scheduled, event_scheduled} = Event.set_date(gauging_interest, @set_schedule, @drafter)
 
-    {:ok, _stored} = EctoEventRepository.set_date(scheduled, event_scheduled)
+    {:ok, _stored} = EctoEventRepository.set_date(scheduled, nil, event_scheduled)
 
     assert EctoEventRepository.fetch(scheduled.id) ==
              {:ok, %{scheduled | schedule_event_version: 3, date_changed_since_publishing: true}}
@@ -353,11 +353,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       {:ok, scheduled, event_scheduled} =
         Event.set_date(gauging_interest, @set_schedule, @drafter)
 
-      result = EctoEventRepository.set_date(scheduled, event_scheduled)
+      result = EctoEventRepository.set_date(scheduled, nil, event_scheduled)
 
       assert {result, Repo.aggregate(OutboxRow, :count),
               EctoEventRepository.fetch(gauging_interest.id)} ==
-               {{:error, :date_not_settable}, outbox_count, {:ok, competed}}
+               {{:error, :changed_since_read}, outbox_count, {:ok, competed}}
     end
   end
 
@@ -367,7 +367,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {:ok, scheduled, event_scheduled} = Event.set_date(gauging_interest, @set_schedule, @drafter)
     expected_versions = {3, [1, 2, 3]}
 
-    {:ok, _scheduled} = EctoEventRepository.set_date(scheduled, event_scheduled)
+    {:ok, _scheduled} = EctoEventRepository.set_date(scheduled, nil, event_scheduled)
 
     assert versions(event_id) == expected_versions
   end
@@ -377,7 +377,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {:ok, scheduled, event_scheduled} = Event.set_date(gauging_interest, @set_schedule, @drafter)
     expected_schedule_event_version = 3
 
-    {:ok, stored} = EctoEventRepository.set_date(scheduled, event_scheduled)
+    {:ok, stored} = EctoEventRepository.set_date(scheduled, nil, event_scheduled)
 
     assert {stored.schedule_event_version, EctoEventRepository.fetch(scheduled.id)} ==
              {expected_schedule_event_version, {:ok, stored}}
@@ -389,7 +389,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     gauging_interest = gauging_interest!(Uniq.UUID.uuid7())
     {:ok, scheduled, event_scheduled} = Event.set_date(gauging_interest, @set_schedule, @drafter)
 
-    {:ok, stored} = EctoEventRepository.set_date(scheduled, event_scheduled)
+    {:ok, stored} = EctoEventRepository.set_date(scheduled, nil, event_scheduled)
 
     assert {stored.date_changed_since_publishing, EctoEventRepository.fetch(scheduled.id)} ==
              {true, {:ok, stored}}
@@ -1367,7 +1367,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   defp compete!(:set_date, event) do
     other_schedule = %{@set_schedule | duration: EventDuration.new!(60)}
     {:ok, scheduled, event_scheduled} = Event.set_date(event, other_schedule, @drafter)
-    {:ok, stored} = EctoEventRepository.set_date(scheduled, event_scheduled)
+    {:ok, stored} = EctoEventRepository.set_date(scheduled, nil, event_scheduled)
     stored
   end
 

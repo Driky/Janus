@@ -137,13 +137,13 @@ defmodule Server.EventPlanning.LateEventRepository do
   end
 
   @impl true
-  def set_date(event, events) do
+  def set_date(event, closed_poll, events) do
     case Process.delete(:competing_set_date_write) do
       nil -> :ok
       write -> write.()
     end
 
-    EctoEventRepository.set_date(event, events)
+    EctoEventRepository.set_date(event, closed_poll, events)
   end
 
   @doc "Commits `write` before this process's next reschedule, once."
