@@ -2,11 +2,11 @@ defmodule Server.EventPlanning.Application.CloseDatePollTest do
   use Server.DataCase, async: true
 
   import Ecto.Query
+  import Server.EventPlanning.PollDeadlineJob
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.CloseDatePoll
-  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DatePollView
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
@@ -79,15 +79,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollTest do
   end
 
   defp compete(:deadline, _event_id),
-    do:
-      %{closed: 1} =
-        CloseDatePollsAtDeadline.run(
-          EctoEventRepository,
-          EctoDatePollRepository,
-          EctoParticipationRepository,
-          @after_the_deadline,
-          100
-        )
+    do: %{closed: 1} = run_poll_deadline_job(@after_the_deadline)
 
   defp compete(:organizer, event_id),
     do: {:ok, _view} = close(EctoDatePollRepository, event_id)

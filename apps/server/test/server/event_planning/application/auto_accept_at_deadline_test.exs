@@ -4,12 +4,12 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
   use Server.DataCase, async: true
 
   import Ecto.Query
+  import Server.EventPlanning.PollDeadlineJob
   import Server.EventVersionsFixture
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning
-  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PickDate
@@ -20,7 +20,6 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
-  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.LateDatePollRepository
   alias Server.EventPlanning.LateEventRepository
@@ -30,7 +29,6 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
   @ana "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
   @ben "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
   @cleo "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f"
-  @batch_size 100
   # 18:00 in Paris, in summer.
   @saturday ~U[2027-06-12 16:00:00Z]
   @after_the_deadline ~U[2027-06-09 16:00:01Z]
@@ -240,13 +238,7 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
   defp decided(:tie, options), do: {nil, {:tie, Enum.map(options, &DateOptionId.new!/1)}}
 
   defp run(options \\ []) do
-    CloseDatePollsAtDeadline.run(
-      Keyword.get(options, :events, EctoEventRepository),
-      Keyword.get(options, :polls, EctoDatePollRepository),
-      EctoParticipationRepository,
-      Keyword.get(options, :now, @after_the_deadline),
-      @batch_size
-    )
+    run_poll_deadline_job(Keyword.get(options, :now, @after_the_deadline), options)
   end
 
   defp acting(event_id, person_id), do: %{event_id: event_id, acting_person_id: person_id}

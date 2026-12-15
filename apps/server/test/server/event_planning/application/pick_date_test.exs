@@ -2,12 +2,12 @@ defmodule Server.EventPlanning.Application.PickDateTest do
   use Server.DataCase, async: true
 
   import Ecto.Query
+  import Server.EventPlanning.PollDeadlineJob
   import Server.EventVersionsFixture
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning
-  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PickDate
@@ -17,7 +17,6 @@ defmodule Server.EventPlanning.Application.PickDateTest do
   alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
-  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.LateEventRepository
   alias Server.EventPlanning.OlderServer
 
@@ -27,7 +26,6 @@ defmodule Server.EventPlanning.Application.PickDateTest do
   @other_voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
   @unknown_option_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a61"
   @after_the_deadline ~U[2999-06-09 16:00:01Z]
-  @batch_size 100
   # 18:00 in Paris on June 13, 2999, is 16:00 UTC (summer time).
   @saturday_start "2999-06-12T18:00"
   @sunday_start "2999-06-13T18:00"
@@ -278,14 +276,7 @@ defmodule Server.EventPlanning.Application.PickDateTest do
   end
 
   defp close_at_deadline! do
-    %{closed: 1} =
-      CloseDatePollsAtDeadline.run(
-        EctoEventRepository,
-        EctoDatePollRepository,
-        EctoParticipationRepository,
-        @after_the_deadline,
-        @batch_size
-      )
+    %{closed: 1} = run_poll_deadline_job(@after_the_deadline)
   end
 
   defp acting(event_id, person_id), do: %{event_id: event_id, acting_person_id: person_id}

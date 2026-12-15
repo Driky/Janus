@@ -6,6 +6,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   use ExUnit.Case, async: false
 
   import Ecto.Query
+  import Server.EventPlanning.PollDeadlineJob
 
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents.OutboxRow
@@ -13,7 +14,6 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Application.BumpDatePolls
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.CloseDatePoll
-  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DeclineParticipation
@@ -1110,7 +1110,6 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     event_id = draft!("call_for_interest")
     on_exit(fn -> delete_stored(event_id) end)
     after_the_deadline = ~U[2999-07-01 19:30:01Z]
-    batch_size = 100
 
     poll = publish_with_poll!(event_id)
     version_before = stored_version(event_id)
@@ -1123,13 +1122,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       1..runs
       |> Enum.map(fn _n ->
         Task.async(fn ->
-          CloseDatePollsAtDeadline.run(
-            EctoEventRepository,
-            EctoDatePollRepository,
-            EctoParticipationRepository,
-            after_the_deadline,
-            batch_size
-          )
+          run_poll_deadline_job(after_the_deadline)
         end)
       end)
       |> Task.await_many()
@@ -1222,13 +1215,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     jobs =
       for _run <- 1..runs do
         Task.async(fn ->
-          CloseDatePollsAtDeadline.run(
-            EctoEventRepository,
-            EctoDatePollRepository,
-            EctoParticipationRepository,
-            after_the_deadline,
-            100
-          ).failed
+          run_poll_deadline_job(after_the_deadline).failed
         end)
       end
 
@@ -1261,7 +1248,6 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       ] do
     test "a #{command} and runs of the poll deadline job at once close a poll once and record one DatePollClosed, then #{Enum.join(recorded_types, " and ")}" do
       runs = 5
-      batch_size = 100
       after_the_deadline = ~U[2999-07-01 19:30:01Z]
       event_id = draft!("call_for_interest")
       on_exit(fn -> delete_stored(event_id) end)
@@ -1271,13 +1257,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       jobs =
         for _run <- 1..runs do
           Task.async(fn ->
-            CloseDatePollsAtDeadline.run(
-              EctoEventRepository,
-              EctoDatePollRepository,
-              EctoParticipationRepository,
-              after_the_deadline,
-              batch_size
-            ).failed
+            run_poll_deadline_job(after_the_deadline).failed
           end)
         end
 
@@ -1318,7 +1298,6 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   # on a tie. A vote is either in that tally or refused.
   test "votes and runs of the poll deadline job at once choose the clear leader of the tally the close freezes, once" do
     runs = 4
-    batch_size = 100
     after_the_deadline = ~U[2999-07-01 19:30:01Z]
     first_voter = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a90"
     late_voters = for n <- 1..3, do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a9#{n}"
@@ -1344,13 +1323,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     jobs =
       for _run <- 1..runs do
         Task.async(fn ->
-          CloseDatePollsAtDeadline.run(
-            EctoEventRepository,
-            EctoDatePollRepository,
-            EctoParticipationRepository,
-            after_the_deadline,
-            batch_size
-          ).failed
+          run_poll_deadline_job(after_the_deadline).failed
         end)
       end
 

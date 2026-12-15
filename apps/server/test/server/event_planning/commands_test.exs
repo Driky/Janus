@@ -8,6 +8,7 @@ defmodule Server.EventPlanning.CommandsTest do
   use Server.DataCase, async: true
   use ExUnitProperties
 
+  import Server.EventPlanning.PollDeadlineJob
   import Server.SnowflakeFixture
 
   alias Server.EventPlanning
@@ -364,14 +365,7 @@ defmodule Server.EventPlanning.CommandsTest do
 
   # The scheduler's job too: what it left the event and its poll in.
   defp answer(event_id, :pass_poll_deadline) do
-    %{failed: [], stopped_by: nil} =
-      CloseDatePollsAtDeadline.run(
-        EctoEventRepository,
-        EctoDatePollRepository,
-        EctoParticipationRepository,
-        @after_the_deadline,
-        100
-      )
+    %{failed: [], stopped_by: nil} = run_poll_deadline_job(@after_the_deadline)
 
     {:ok, {event(event_id).status, poll_status(current_poll(event_id))}}
   end

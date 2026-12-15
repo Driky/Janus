@@ -3,13 +3,13 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   use Server.DataCase, async: true
 
   import Ecto.Query
+  import Server.EventPlanning.PollDeadlineJob
   import Server.EventVersionsFixture
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning
   alias Server.EventPlanning.Application.CancelEvent
-  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
@@ -19,7 +19,6 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
-  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.LateEventRepository
   alias Server.EventPlanning.OlderServer
@@ -29,7 +28,6 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   @voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
   @other_voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
   @after_the_deadline ~U[2999-06-09 16:00:01Z]
-  @batch_size 100
   @an_option_start "2999-06-12T18:00"
   @no_option_start "2999-06-20T18:00"
 
@@ -221,14 +219,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   defp compete_before(:cancel, write), do: LateEventRepository.compete_before_cancel(write)
 
   defp close_at_deadline! do
-    %{closed: 1} =
-      CloseDatePollsAtDeadline.run(
-        EctoEventRepository,
-        EctoDatePollRepository,
-        EctoParticipationRepository,
-        @after_the_deadline,
-        @batch_size
-      )
+    %{closed: 1} = run_poll_deadline_job(@after_the_deadline)
   end
 
   defp interested!(event_id, person_id),

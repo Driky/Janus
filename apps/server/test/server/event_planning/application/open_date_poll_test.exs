@@ -2,18 +2,17 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   use Server.DataCase, async: true
 
   import Ecto.Query
+  import Server.EventPlanning.PollDeadlineJob
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.CancelEvent
-  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
-  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.LateDatePollRepository
   alias Server.EventPlanning.OlderServer
 
@@ -34,7 +33,6 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   @sunday ~U[2027-06-13 16:00:00Z]
   @deadline ~U[2027-06-09 16:00:00Z]
   @after_the_deadline ~U[2027-06-09 16:00:01Z]
-  @batch_size 100
 
   # The poll, the event's status and the domain event commit together, so
   # the bot draws the post of an event that picks a date. The poll keeps
@@ -294,14 +292,7 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   end
 
   defp close_at_deadline! do
-    %{closed: 1} =
-      CloseDatePollsAtDeadline.run(
-        EctoEventRepository,
-        EctoDatePollRepository,
-        EctoParticipationRepository,
-        @after_the_deadline,
-        @batch_size
-      )
+    %{closed: 1} = run_poll_deadline_job(@after_the_deadline)
   end
 
   defp compete(:cancel, event_id),

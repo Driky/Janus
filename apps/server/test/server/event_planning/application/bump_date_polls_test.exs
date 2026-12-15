@@ -4,13 +4,13 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
 
   import Ecto.Query
   import Server.EventPlanning.BumpScheduleGenerators
+  import Server.EventPlanning.PollDeadlineJob
   import Server.EventVersionsFixture
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning
   alias Server.EventPlanning.Application.BumpDatePolls
-  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
@@ -21,7 +21,6 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
-  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.LateDatePollRepository
 
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -327,13 +326,7 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
   defp run(polls, now, batch_size \\ @batch_size), do: BumpDatePolls.run(polls, now, batch_size)
 
   defp pass_deadline(now) do
-    CloseDatePollsAtDeadline.run(
-      EctoEventRepository,
-      EctoDatePollRepository,
-      EctoParticipationRepository,
-      now,
-      @batch_size
-    )
+    run_poll_deadline_job(now)
   end
 
   defp move_on!(:auto_accept, _event_id, _poll_id),
