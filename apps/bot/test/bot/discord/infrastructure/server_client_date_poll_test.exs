@@ -485,6 +485,71 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
     end
   end
 
+  # The poll as it is afterwards, closed by this call or by whatever closed
+  # it first, which the server answers alike.
+  test "close_date_poll posts the acting Person, and returns the poll, closed", %{bypass: bypass} do
+    test_process = self()
+    expected_body = %{"acting_person_id" => @person_id}
+
+    closed_body =
+      @poll_body
+      |> JSON.decode!()
+      |> Map.merge(%{"status" => "closed", "closed_reason" => "organizer"})
+      |> JSON.encode!()
+
+    Bypass.expect_once(bypass, "POST", "/api/events/#{@event_id}/date-poll/close", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:sent, JSON.decode!(body)})
+      respond(conn, 200, closed_body)
+    end)
+
+    result = ServerClient.close_date_poll(@event_id, @person_id, @answer_timeout_ms)
+
+    assert_received {:sent, ^expected_body}
+    assert result == {:ok, %{@poll | status: "closed"}}
+  end
+
+  # Each refusal the organizer is told about gets its own reason.
+  for {label, status, body, expected_reason} <- [
+        {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+        {"a Person who does not organize the event", 403,
+         ~s({"errors":{"detail":"Only the event's organizers may close its date poll."}}),
+         :not_an_organizer},
+        {"a draft", 409, ~s({"errors":{"detail":"A draft.","reason":"not_published"}}),
+         :not_published},
+        {"an event with no poll", 409, ~s({"errors":{"detail":"None.","reason":"no_poll"}}),
+         :no_poll},
+        {"a field refused", 422,
+         ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/acting_person_id","message":"no Person has this ID"}]}}),
+         :rejected},
+        {"that it has not built the operation", 501,
+         ~s({"errors":{"detail":"This operation is not built yet."}}), :unavailable},
+        {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
+        {"a conflict reason it does not know", 409,
+         ~s({"errors":{"detail":"Archived.","reason":"archived"}}), :rejected}
+      ] do
+    test "close_date_poll gives a coarse reason and logs why when the server answers #{label}",
+         %{bypass: bypass, base_url: base_url} do
+      expected_line =
+        "[warning] Closing the date poll of event #{@event_id} for Person #{@person_id} " <>
+          "at #{base_url} failed: "
+
+      Bypass.expect_once(
+        bypass,
+        "POST",
+        "/api/events/#{@event_id}/date-poll/close",
+        &respond(&1, unquote(status), unquote(body))
+      )
+
+      {result, log} =
+        with_log(fn ->
+          ServerClient.close_date_poll(@event_id, @person_id, @answer_timeout_ms)
+        end)
+
+      assert {result, log =~ expected_line} == {{:error, unquote(expected_reason)}, true}
+    end
+  end
+
   defp respond(conn, status, body) do
     conn
     |> Plug.Conn.put_resp_content_type("application/json")
