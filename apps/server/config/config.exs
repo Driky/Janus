@@ -95,6 +95,21 @@ config :janus_server, Server.EventPlanning.Infrastructure.ArchivingScheduler,
   batch_size: 100,
   archive_after: :timer.hours(48)
 
+# The scheduler's closing of the open date polls whose deadline has passed
+# (Server.EventPlanning.Infrastructure.PollDeadlineScheduler), in
+# milliseconds unless said otherwise:
+# - interval: the time between two runs, so a poll is closed, and votes
+#   refused, within a minute of its deadline;
+# - first_run: the time from the server's start to the first run, so a
+#   poll whose deadline passed while the server was down is closed soon
+#   after;
+# - batch_size: the most polls one read takes, in polls.
+config :janus_server, Server.EventPlanning.Infrastructure.PollDeadlineScheduler,
+  enabled: true,
+  interval: :timer.minutes(1),
+  first_run: :timer.seconds(10),
+  batch_size: 100
+
 # How many crashes in a row of a consumer's stream process at one stream
 # message park it (Server.DomainEvents.StreamCrashes): the consumer then
 # moves past it, and a Janus admin lists, replays or dismisses it.

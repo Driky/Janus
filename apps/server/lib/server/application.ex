@@ -28,6 +28,7 @@ defmodule Server.Application do
         frozen_event_retries() ++
         took_place_scheduler() ++
         archiving_scheduler() ++
+        poll_deadline_scheduler() ++
         [
           # Start to serve requests, typically the last entry
           ServerWeb.Endpoint
@@ -79,6 +80,22 @@ defmodule Server.Application do
 
     {enabled?, options} = Keyword.pop!(options, :enabled)
     if enabled?, do: [{Server.EventPlanning.Infrastructure.ArchivingScheduler, options}], else: []
+  end
+
+  # Closes the open date polls whose deadline has passed. The tests run it
+  # themselves.
+  defp poll_deadline_scheduler do
+    options =
+      Application.fetch_env!(
+        :janus_server,
+        Server.EventPlanning.Infrastructure.PollDeadlineScheduler
+      )
+
+    {enabled?, options} = Keyword.pop!(options, :enabled)
+
+    if enabled?,
+      do: [{Server.EventPlanning.Infrastructure.PollDeadlineScheduler, options}],
+      else: []
   end
 
   # Tell Phoenix to update the endpoint configuration
