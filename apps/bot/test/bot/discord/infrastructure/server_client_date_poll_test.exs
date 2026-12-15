@@ -273,6 +273,18 @@ defmodule Bot.Discord.Infrastructure.ServerClientDatePollTest do
     assert {event.status, event.date_poll} == {"picking_a_date", nil}
   end
 
+  # A click on Open date poll reads the poll closed before, whose duration
+  # and time zone its form opens with, for no Person: they are resolved
+  # after the form is sent.
+  test "get_date_poll_briefly reads the current date poll for no Person", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}/date-poll", fn conn ->
+      assert conn.query_string == ""
+      respond(conn, 200, @poll_body)
+    end)
+
+    assert ServerClient.get_date_poll_briefly(@event_id) == {:ok, @poll}
+  end
+
   # A card drawn without the poll would show an event picking a date with
   # no date options, and the handler that draws the post would count it
   # drawn: the read fails instead, as a failed read of the event does.
