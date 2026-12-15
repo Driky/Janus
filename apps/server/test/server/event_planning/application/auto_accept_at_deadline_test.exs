@@ -141,17 +141,13 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
          {:decline, [@ana]}, :sunday}
       ] do
     test "decides again after #{label} between the run's read and its close" do
-      %{event_id: event_id, options: [saturday, sunday]} = picking!()
+      %{event_id: event_id, options: options} = picking!()
       # On the roster from the start, so a ballot is all that competes.
       {:ok, _interested} = EventPlanning.declare_interest(acting(event_id, @ben))
       for {person_id, answers} <- unquote(votes), do: voted!(event_id, person_id, answers)
       compete!(fn -> commit!(event_id, unquote(Macro.escape(competing))) end)
 
-      {expected_chosen, expected_leader} =
-        case unquote(outcome) do
-          :sunday -> {sunday, {:clear_leader, DateOptionId.new!(sunday)}}
-          :tie -> {nil, {:tie, Enum.map([saturday, sunday], &DateOptionId.new!/1)}}
-        end
+      {expected_chosen, expected_leader} = decided(unquote(outcome), options)
 
       outcome = run(events: LateEventRepository, polls: LateDatePollRepository)
 
@@ -235,6 +231,13 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
     assert {event(event_id).status, recorded_types(event_id)} ==
              {:picking_a_date, ["DatePollClosed"]}
   end
+
+  # The date option chosen, and what leads the tally, once Sunday leads, or
+  # ties with Saturday.
+  defp decided(:sunday, [_saturday, sunday]),
+    do: {sunday, {:clear_leader, DateOptionId.new!(sunday)}}
+
+  defp decided(:tie, options), do: {nil, {:tie, Enum.map(options, &DateOptionId.new!/1)}}
 
   defp run(options \\ []) do
     CloseDatePollsAtDeadline.run(

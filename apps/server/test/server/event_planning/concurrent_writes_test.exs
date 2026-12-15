@@ -1376,14 +1376,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
         %{event_id: event_id, acting_person_id: nil}
       )
 
-    {expected_chosen, expected_types} =
-      case view.tally.leader do
-        {:clear_leader, option_id} ->
-          {option_id, ["DatePollClosed", "DateChosen", "EventScheduled"]}
-
-        {:tie, _option_ids} ->
-          {nil, ["DatePollClosed"]}
-      end
+    {expected_chosen, expected_types} = decided_by(view.tally.leader)
 
     taken = Enum.count(answered, &match?({:ok, _view}, &1))
     refused = Enum.count(answered, &(&1 == {:error, :poll_closed}))
@@ -1394,6 +1387,13 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
             closing |> Enum.uniq_by(&elem(&1, 0)) |> length()} ==
              {expected_chosen, expected_types, 1}
   end
+
+  # What the close of a poll with auto-accept on chooses, and records, when
+  # its tally ends with that leader.
+  defp decided_by({:clear_leader, option_id}),
+    do: {option_id, ["DatePollClosed", "DateChosen", "EventScheduled"]}
+
+  defp decided_by({:tie, _option_ids}), do: {nil, ["DatePollClosed"]}
 
   # The ballot's answers in the order of the poll's date options.
   defp vote(event_id, person_id, poll, answers) do
