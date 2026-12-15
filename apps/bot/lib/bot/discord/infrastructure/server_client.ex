@@ -120,11 +120,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @max_error_length 8_000
   @cut_mark "[cut]"
 
-  # A new event's defaults, what drafting again prefills, and the event and
-  # the date poll read briefly fill a form, which is the click's first
-  # answer and must reach Discord within its 3 seconds: the server gets
-  # half of them.
-  @defaults_timeout_ms 1_500
+  # The reads an interaction's first answer waits for, which must reach
+  # Discord within its 3 seconds: what prefills a form (a new event's
+  # defaults, what drafting again prefills, the event, its date poll) and
+  # the events an autocomplete suggests. The server gets half of them.
+  @brief_timeout_ms 1_500
 
   @impl true
   def ping, do: ping(@timeout_ms)
@@ -527,10 +527,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp vote_failure(reason, _details), do: read_failure(reason)
 
   @impl true
-  def get_event_briefly(event_id), do: read_event(event_id, nil, @defaults_timeout_ms, [])
+  def get_event_briefly(event_id), do: read_event(event_id, nil, @brief_timeout_ms, [])
 
   @impl true
-  def get_date_poll_briefly(event_id), do: get_date_poll(event_id, nil, @defaults_timeout_ms)
+  def get_date_poll_briefly(event_id), do: get_date_poll(event_id, nil, @brief_timeout_ms)
 
   @impl true
   def open_date_poll(event_id, request), do: open_date_poll(event_id, request, @timeout_ms)
@@ -889,7 +889,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @impl true
   def find_events_by_name(user_id, server_id, name),
-    do: find_events_by_name(user_id, server_id, name, @defaults_timeout_ms)
+    do: find_events_by_name(user_id, server_id, name, @brief_timeout_ms)
 
   @doc """
   Finds events by name like `find_events_by_name/3`, giving up after
@@ -1598,7 +1598,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @impl true
   def new_event_defaults(user_id, server_id),
-    do: new_event_defaults(user_id, server_id, @defaults_timeout_ms)
+    do: new_event_defaults(user_id, server_id, @brief_timeout_ms)
 
   @doc """
   Reads a new event's defaults like `new_event_defaults/2`, giving up after
@@ -1626,7 +1626,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @impl true
   def draft_again_defaults(user_id, event_id),
-    do: draft_again_defaults(user_id, event_id, @defaults_timeout_ms)
+    do: draft_again_defaults(user_id, event_id, @brief_timeout_ms)
 
   @doc """
   Reads what drafting again prefills like `draft_again_defaults/2`, giving

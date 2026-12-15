@@ -167,9 +167,9 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
       Task.yield_many(tasks, :infinity)
     end
 
-    previous = Application.fetch_env!(:bot, :set_date_form)
-    Application.put_env(:bot, :set_date_form, read_wait: read_wait, yield_many: yield_many)
-    on_exit(fn -> Application.put_env(:bot, :set_date_form, previous) end)
+    previous = Application.fetch_env!(:bot, :date_prefill)
+    Application.put_env(:bot, :date_prefill, read_wait: read_wait, yield_many: yield_many)
+    on_exit(fn -> Application.put_env(:bot, :date_prefill, previous) end)
     stub(Bot.ServerMock, :get_event_briefly, fn @event_id -> {:ok, event(nil)} end)
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)

@@ -125,14 +125,14 @@ defmodule Bot.Discord.Infrastructure.DatePrefill do
   end
 
   # The reads' values, in order, once each answered or one wait shared by
-  # all is over (`:read_wait` under `:set_date_form` in
+  # all is over (`:read_wait` under `:date_prefill` in
   # `config/config.exs`), longer than any read's own timeout, which the
   # server client gives up at: a read still running then is given up too,
   # and reads as nothing. The waiting is a port, `:yield_many` there,
   # `Task.yield_many/2` unless a test gives its own, called once with
   # all the reads and the wait, which is what makes the wait shared.
   defp awaited(tasks) do
-    form = Application.fetch_env!(:bot, :set_date_form)
+    form = Application.fetch_env!(:bot, :date_prefill)
     read_wait = Keyword.fetch!(form, :read_wait)
     yield_many = Keyword.get(form, :yield_many, &Task.yield_many/2)
 

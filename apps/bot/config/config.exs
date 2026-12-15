@@ -137,7 +137,7 @@ end
 # form, the click's first answer, goes out within Discord's 3 seconds. The
 # waiting itself is Task.yield_many/2, which a test replaces with
 # :yield_many to see the reads share one wait.
-config :bot, :set_date_form, read_wait: :timer.seconds(2)
+config :bot, :date_prefill, read_wait: :timer.seconds(2)
 
 # How long the claim of a confirm request holds it, once the server
 # answered first or resumed (see Bot.Discord.Application.AskToConfirm):
