@@ -444,6 +444,28 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert Enum.take(card.fields, 3) == expected_fields
   end
 
+  test "says after the deadline of an open poll with auto-accept on that the leading date is chosen automatically then" do
+    expected_field = %{
+      name: "At the deadline",
+      value:
+        "The leading date is chosen automatically. On a tie, or if nobody is available, " <>
+          "the organizers pick the date."
+    }
+
+    card =
+      SetupCard.card(
+        event(%{
+          status: "picking_a_date",
+          mode: :call_for_interest,
+          schedule: nil,
+          date_poll: %{date_poll("open") | auto_accept: true}
+        }),
+        @drawn_at
+      )
+
+    assert Enum.at(card.fields, 2) == expected_field
+  end
+
   # Cancelling is public and cannot be undone: the button says so by its
   # colour, as Discord draws a danger button.
   test "draws Cancel event as a danger button" do
