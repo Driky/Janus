@@ -24,6 +24,7 @@ defmodule ServerWeb.DatePollControllerOpenTest do
     "duration_minutes" => 180,
     "time_zone" => "Europe/Paris",
     "bump_every_day" => false,
+    "auto_accept" => false,
     "chosen_option_id" => nil,
     "options" => [
       %{"starts_at" => "2099-06-13T16:00:00Z", "yes_count" => 0, "if_needed_count" => 0},
@@ -67,6 +68,23 @@ defmodule ServerWeb.DatePollControllerOpenTest do
     conn = post_json(conn, ~p"/api/events/#{published["event_id"]}/date-polls", request)
 
     assert json_response(conn, 201)["bump_every_day"] == true
+  end
+
+  test "POST /api/events/:event_id/date-polls keeps that the clear leader is auto-accepted, as everyone reads it",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish_call_for_interest!(conn, discord_server_id)
+    [organizer_id] = published["organizer_ids"]
+    event_id = published["event_id"]
+    request = open_request(organizer_id, %{"auto_accept" => true})
+
+    opened = post_json(conn, ~p"/api/events/#{event_id}/date-polls", request)
+    read = get(conn, ~p"/api/events/#{event_id}/date-poll")
+
+    assert {json_response(opened, 201)["auto_accept"], json_response(read, 200)["auto_accept"]} ==
+             {true, true}
+
+    assert_operation_response(opened, @open_operation_id)
+    assert_operation_response(read, @get_operation_id)
   end
 
   # A date option is a day and a time: lunch or dinner on the same day.

@@ -58,8 +58,8 @@ defmodule ServerWeb.DatePollControllerTest do
            "2099-06-10T18:00:00Z", "/deadline_at_local"},
           {"a duration of no minute", "duration_minutes", 0, "/duration_minutes"},
           {"a bump setting that is not a flag", "bump_every_day", "daily", "/bump_every_day"},
-          {"a field the spec does not describe, such as auto-accept before its story",
-           "auto_accept", true, "/auto_accept"}
+          {"an auto-accept setting that is not a flag", "auto_accept", "leader", "/auto_accept"},
+          {"a field the spec does not describe", "max_headcount", 12, "/max_headcount"}
         ] do
       test "POST /api/events/:event_id/date-polls answers the 422 the API spec describes, naming #{pointer}, to #{label}",
            %{conn: conn} do

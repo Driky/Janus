@@ -41,6 +41,7 @@ defmodule ServerWeb.Schemas.DatePollTest do
     "duration_minutes" => 180,
     "time_zone" => "Europe/Paris",
     "bump_every_day" => false,
+    "auto_accept" => true,
     "chosen_option_id" => nil,
     "options" => [
       %{
@@ -131,7 +132,7 @@ defmodule ServerWeb.Schemas.DatePollTest do
          :missing_field},
         {"a tie of one date option", ["leader"],
          %{"kind" => "tie", "option_ids" => [@saturday_id]}, :min_items},
-        {"an undeclared field", ["auto_accept"], true, :unexpected_field}
+        {"an undeclared field", ["max_headcount"], 12, :unexpected_field}
       ] do
     test "refuses a poll with #{label}" do
       expected_reason = unquote(expected_reason)
@@ -144,7 +145,13 @@ defmodule ServerWeb.Schemas.DatePollTest do
     end
   end
 
-  for field <- Map.keys(@open_poll) do
+  # A server older than auto-accept leaves it out, its polls choosing no
+  # date: the one field whose absence says something.
+  test "describes a poll without auto_accept, as an older server answers it" do
+    assert_schema(Map.delete(@open_poll, "auto_accept"), @schema_title, ApiSpec.spec())
+  end
+
+  for field <- Map.keys(@open_poll) -- ["auto_accept"] do
     test "refuses a poll without #{field}: null says none, an absent field says nothing" do
       expected_reason = :missing_field
       poll = Map.delete(@open_poll, unquote(field))
