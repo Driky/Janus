@@ -236,7 +236,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # any other write that moved the status on since the caller read the
   # event leaves the row out the same way, and is never overwritten. Then,
   # under the row's lock, the poll the caller closed is stored closed
-  # (`close_poll/1`). The statement returns the row it changed, so the
+  # (`DatePollClosing.store_with_event/2`). The statement returns the row it changed, so the
   # event answered is the one stored, and the Event version it advanced to,
   # under the row's lock, numbering the schedule it sets with its
   # EventScheduled's, which a DatePollClosed may precede: the bot asks to
@@ -264,7 +264,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
                    ] ++ schedule_columns(event.schedule),
                  inc: [version: EventVersions.advance_by(events)]
                ),
-             :ok <- close_poll(closed_poll) do
+             :ok <- DatePollClosing.store_with_event(event.id, closed_poll) do
           {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
         else
           _changed -> {:error, :changed_since_read}
@@ -276,10 +276,6 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       {:error, :changed_since_read} -> {:error, :changed_since_read}
     end
   end
-
-  # Under the event row's lock, which the caller's statement took.
-  defp close_poll(nil), do: :ok
-  defp close_poll(%DatePoll{} = closed_poll), do: DatePollClosing.store(closed_poll)
 
   # The schedule changes only while the stored event is scheduled with
   # the date the caller read, in one conditional statement that advances

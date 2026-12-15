@@ -18,6 +18,7 @@ defmodule Server.EventPlanning.Infrastructure.DatePollClosing do
 
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.DatePollId
+  alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Infrastructure.BallotRecord
   alias Server.EventPlanning.Infrastructure.DatePollRecord
@@ -46,6 +47,26 @@ defmodule Server.EventPlanning.Infrastructure.DatePollClosing do
       {1, nil} -> freeze_ballots(poll)
       {0, nil} -> {:error, :not_open}
     end
+  end
+
+  @doc """
+  Stores the close of `closed_poll`, the open poll a set date or a cancel of
+  the event `event_id` closed, as `store/1` does, or nothing when it is nil:
+  the event had no open poll. Refused (`:changed_since_read`), nothing being
+  stored, when the store disagrees: the poll was closed since it was read,
+  or, for nil, one was opened.
+  """
+  @spec store_with_event(EventId.t(), DatePoll.t() | nil) :: :ok | {:error, :changed_since_read}
+  def store_with_event(%EventId{value: event_id}, nil) do
+    open_poll =
+      from record in DatePollRecord,
+        where: record.event_id == ^event_id and record.status == :open
+
+    if Repo.exists?(open_poll), do: {:error, :changed_since_read}, else: :ok
+  end
+
+  def store_with_event(%EventId{} = event_id, %DatePoll{event_id: event_id} = closed_poll) do
+    with {:error, :not_open} <- store(closed_poll), do: {:error, :changed_since_read}
   end
 
   defp freeze_ballots(%DatePoll{id: %DatePollId{value: poll_id}, event_id: event_id}) do
