@@ -9,6 +9,7 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumTag
@@ -29,6 +30,29 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
   @picking_a_date_tag_id "1578694137836731002"
   @scheduled_tag_id "1578694137836731003"
   @option_id "0193f1a2-7b3c-7def-8123-456789abcd11"
+  # The poll that closed, and one opened on the event after it.
+  @date_poll %DatePoll{
+    date_poll_id: @date_poll_id,
+    status: "closed",
+    deadline_at: ~U[2026-12-06 10:00:00Z],
+    duration_minutes: 180,
+    time_zone: "Europe/Paris",
+    bump_every_day: false,
+    options: [
+      %{
+        option_id: @option_id,
+        starts_at: ~U[2099-06-13 16:00:00Z],
+        yes_count: 1,
+        if_needed_count: 0
+      }
+    ],
+    leader: {:clear_leader, @option_id}
+  }
+  @another_date_poll %{
+    @date_poll
+    | date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd02",
+      status: "open"
+  }
   # The run's name in its claim, and how long the claim holds the notice.
   @claimant "5b0f2d43-7c55-4a8e-9f5e-0c1d2e3f4a5b"
   @claim_lease 25_000
@@ -91,6 +115,35 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
              {:sent, @bea_channel, notice},
              :completed
            ]
+  end
+
+  # The domain event may be handled long after the poll closed (a replay,
+  # the retry of a frozen Event): the date is set, the event is off, or a
+  # new poll is open, and nobody has a date to pick any more. Nothing is
+  # claimed, and no direct message sent.
+  for {label, changes, outcome} <- [
+        {"the event is scheduled",
+         %{
+           status: "scheduled",
+           date_poll: nil,
+           schedule: %EventSchedule{
+             starts_at: ~U[2099-06-13 16:00:00Z],
+             ends_at: ~U[2099-06-13 19:00:00Z],
+             time_zone: "Europe/Paris",
+             duration_minutes: 180,
+             tentative: false
+           }
+         }, {:not_picking_a_date, "scheduled"}},
+        {"the event is cancelled", %{status: "cancelled", date_poll: nil},
+         {:not_picking_a_date, "cancelled"}},
+        {"another date poll replaced it", %{date_poll: @another_date_poll}, :poll_replaced}
+      ] do
+    test "tells nobody once #{label}" do
+      stub_draw(event(unquote(Macro.escape(changes))))
+      deny(Bot.ServerMock, :claim_one_time_effect, 3)
+
+      assert NotifyPollClosed.run(ports(), request()) == {:ok, unquote(outcome)}
+    end
   end
 
   # What the handler hands the use case of its DatePollClosed.
@@ -164,33 +217,13 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
         status: "picking_a_date",
         mode: :call_for_interest,
         schedule: nil,
-        date_poll: date_poll(@date_poll_id),
+        date_poll: @date_poll,
         discord_server_id: @guild_id,
         forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
         organizers: [@ada, @bea]
       },
       changes
     )
-  end
-
-  defp date_poll(date_poll_id) do
-    %DatePoll{
-      date_poll_id: date_poll_id,
-      status: "closed",
-      deadline_at: ~U[2026-12-06 10:00:00Z],
-      duration_minutes: 180,
-      time_zone: "Europe/Paris",
-      bump_every_day: false,
-      options: [
-        %{
-          option_id: @option_id,
-          starts_at: ~U[2099-06-13 16:00:00Z],
-          yes_count: 1,
-          if_needed_count: 0
-        }
-      ],
-      leader: {:clear_leader, @option_id}
-    }
   end
 
   defp forum do
