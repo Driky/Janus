@@ -16,9 +16,11 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
+  alias Server.EventPlanning.LateDatePollRepository
   alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
@@ -26,6 +28,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   @voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
   @other_voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
   @after_the_deadline ~U[2999-06-09 16:00:01Z]
+  @batch_size 100
   @an_option_start "2999-06-12T18:00"
   @no_option_start "2999-06-20T18:00"
 
@@ -33,9 +36,9 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   # chosen either way. The poll's close comes first, and the bot asks
   # everyone Interested to confirm only for the EventScheduled whose Event
   # version numbers the event's schedule.
-  for {label, start} <- [
-        {"a date option's", @an_option_start},
-        {"no date option's", @no_option_start}
+  for {label, start, starts_at} <- [
+        {"a date option's", @an_option_start, "2999-06-12T16:00:00Z"},
+        {"no date option's", @no_option_start, "2999-06-20T16:00:00Z"}
       ] do
     test "closes the open poll of an event whose date is set, the date being #{label}, recording DatePollClosed then EventScheduled" do
       %{event_id: event_id, poll_id: poll_id} = picking!()
@@ -51,7 +54,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
            "event_id" => event_id,
            "person_id" => @organizer_id,
            "schedule" => %{
-             "starts_at" => String.replace(unquote(start), "T18:00", "T16:00:00Z"),
+             "starts_at" => unquote(starts_at),
              "time_zone" => "Europe/Paris",
              "duration_minutes" => 180
            }
@@ -111,6 +114,29 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
       {:ok, _event} = run(unquote(command), event_id, LateEventRepository)
 
       assert poll_state(event_id) == {:closed, unquote(command), nil}
+    end
+  end
+
+  # An opening takes its poll's ID before the event's lock: while it waits,
+  # another one opens a poll with a later ID, which closes, then the first
+  # one commits. The open poll is then not the one with the last ID, and
+  # the command must close it all the same, rather than be decided again
+  # for ever.
+  for command <- [:set_date, :cancel] do
+    @tag timeout: 5_000
+    test "closes on a #{command} the open poll of an event whose last poll by ID is closed" do
+      event_id = gauging_interest!()
+
+      LateDatePollRepository.compete_before_open(fn ->
+        open!(event_id)
+        close_at_deadline!()
+      end)
+
+      stalled = open!(event_id, LateDatePollRepository)
+
+      {:ok, _event} = run(unquote(command), event_id)
+
+      assert stored_state(stalled) == {:closed, unquote(command)}
     end
   end
 
@@ -199,7 +225,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
 
   defp close_at_deadline! do
     %{closed: 1} =
-      CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, 100)
+      CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, @batch_size)
   end
 
   defp interested!(event_id, person_id),
@@ -230,6 +256,15 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   defp poll_state(event_id) do
     {:ok, poll} = EctoDatePollRepository.current(EventId.new!(event_id))
     {poll.status, poll.closed_reason, poll.chosen_option_id}
+  end
+
+  # The poll as stored, whichever poll of its event is the current one.
+  defp stored_state(poll) do
+    Repo.one!(
+      from record in DatePollRecord,
+        where: record.id == ^poll.id.value,
+        select: {record.status, record.closed_reason}
+    )
   end
 
   # The domain events recorded about the event past `version`, in outbox
@@ -282,7 +317,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
     event_id
   end
 
-  defp open!(event_id) do
+  defp open!(event_id, polls \\ EctoDatePollRepository) do
     stated_poll = %{
       options: [%{starts_at_local: @an_option_start}, %{starts_at_local: "2999-06-13T18:00"}],
       duration_minutes: 180,
@@ -294,7 +329,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
     {:ok, poll} =
       OpenDatePoll.run(
         EctoEventRepository,
-        EctoDatePollRepository,
+        polls,
         Map.put(acting(event_id, @organizer_id), :poll, stated_poll),
         @now
       )
