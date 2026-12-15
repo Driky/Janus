@@ -98,23 +98,28 @@ defmodule Server.EventPlanning.Domain.EventPickDateTest do
     end
   end
 
-  # As a set date in the past is: a start at now has not passed.
-  for {label, now, expected} <- [
-        {"refuses a date option whose start has passed", ~U[2027-06-12 16:00:01Z],
-         {:error, :option_passed}},
-        {"takes a date option that starts right now", @saturday, :scheduled}
-      ] do
-    test label do
-      now = unquote(Macro.escape(now))
+  # As a set date in the past is.
+  test "refuses a date option whose start has passed" do
+    just_after_saturday_started = ~U[2027-06-12 16:00:01Z]
 
-      result =
-        case Event.pick_date(event(), poll(), @saturday_id.value, @organizer_id, now) do
-          {:ok, event, _poll, _recorded} -> event.status
-          refused -> refused
-        end
+    result =
+      Event.pick_date(
+        event(),
+        poll(),
+        @saturday_id.value,
+        @organizer_id,
+        just_after_saturday_started
+      )
 
-      assert result == unquote(expected)
-    end
+    assert result == {:error, :option_passed}
+  end
+
+  # A start at the current instant has not passed.
+  test "takes a date option that starts right now" do
+    {:ok, picked, _poll, _recorded} =
+      Event.pick_date(event(), poll(), @saturday_id.value, @organizer_id, @saturday)
+
+    assert picked.status == :scheduled
   end
 
   defp ballots(:nobody), do: []
