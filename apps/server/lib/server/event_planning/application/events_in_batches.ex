@@ -3,8 +3,11 @@ defmodule Server.EventPlanning.Application.EventsInBatches do
   Changes, one at a time, every event a read of the repository finds, a
   batch at a time, for the use cases the scheduler runs, where no Person
   acts: the marking of the events that ended as took place
-  (`MarkEventsTookPlace`) and the archiving of the events whose archiving
-  delay has passed (`ArchiveDueEvents`).
+  (`MarkEventsTookPlace`), the archiving of the events whose archiving
+  delay has passed (`ArchiveDueEvents`) and the closing of the open date
+  polls whose deadline has passed (`CloseDatePollsAtDeadline`), which
+  reads and changes the open poll of each event, the one it has, in the
+  event's place.
 
   A run reads the events a batch at a time, each batch from the cursor
   where the one before stopped, until a batch reads fewer than its size,
@@ -22,6 +25,8 @@ defmodule Server.EventPlanning.Application.EventsInBatches do
   so nothing committed goes unreported.
   """
 
+  alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.DatePollRepository
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventRepository
 
@@ -64,16 +69,18 @@ defmodule Server.EventPlanning.Application.EventsInBatches do
   the last one read, nil when it read none.
   """
   @type read ::
-          (EventRepository.cursor() | nil, pos_integer() ->
-             {[EventRepository.read()], EventRepository.cursor() | nil})
+          (EventRepository.cursor() | DatePollRepository.cursor() | nil, pos_integer() ->
+             {[EventRepository.read() | DatePollRepository.read()],
+              EventRepository.cursor() | DatePollRepository.cursor() | nil})
 
   @typedoc """
-  Changes one event and stores the change: `:changed` once stored,
+  Changes one event, or its open poll, as read, and stores the change:
+  `:changed` once stored,
   `:skipped` when the store found the event changed since the read
   (another run, or another command, took it first) and stored nothing, or
   `{:refused, reason}` when the domain refused the change.
   """
-  @type change :: (Event.t() -> :changed | :skipped | {:refused, atom()})
+  @type change :: (Event.t() | DatePoll.t() -> :changed | :skipped | {:refused, atom()})
 
   @doc """
   Runs `change` over every event `read` finds, reading at most
@@ -141,14 +148,17 @@ defmodule Server.EventPlanning.Application.EventsInBatches do
   # The repository's read and the domain agree on which events to change,
   # so the domain refuses an event only when a repository reads otherwise:
   # that event is reported as failed, with the refusal's reason.
-  defp change_one(change, {:ok, event}) do
-    case change.(event) do
-      {:refused, reason} -> {:failed, %{event_id: event.id.value, kind: :refused, reason: reason}}
+  defp change_one(change, {:ok, read}) do
+    case change.(read) do
+      {:refused, reason} -> {:failed, %{event_id: event_id(read), kind: :refused, reason: reason}}
       changed_or_skipped -> changed_or_skipped
     end
   catch
     kind, reason ->
       {:failed,
-       %{event_id: event.id.value, kind: kind, reason: reason, stacktrace: __STACKTRACE__}}
+       %{event_id: event_id(read), kind: kind, reason: reason, stacktrace: __STACKTRACE__}}
   end
+
+  defp event_id(%Event{id: event_id}), do: event_id.value
+  defp event_id(%DatePoll{event_id: event_id}), do: event_id.value
 end
