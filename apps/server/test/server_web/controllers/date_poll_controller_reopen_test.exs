@@ -16,7 +16,10 @@ defmodule ServerWeb.DatePollControllerReopenTest do
   setup :set_forum_channel
 
   @poll stated_poll()
-  # The poll opened next, a week later.
+  # A second past its deadline, 18:00 in Paris.
+  @after_the_deadline ~U[2099-06-10 16:00:01Z]
+  @batch_size 100
+  # The poll opened next, a week later, and the starts of its date options.
   @next_poll %{
     @poll
     | "options" => [
@@ -25,6 +28,7 @@ defmodule ServerWeb.DatePollControllerReopenTest do
       ],
       "deadline_at_local" => "2099-06-17T18:00"
   }
+  @next_starts ["2099-06-20T16:00:00Z", "2099-06-21T16:00:00Z"]
 
   # However the poll closed with no date chosen, its organizers change the
   # dates or the deadline by opening another one.
@@ -53,8 +57,7 @@ defmodule ServerWeb.DatePollControllerReopenTest do
 
       assert {poll["id"] == replaced["id"], poll["status"], starts(poll), read(conn, event_id),
               event["status"], event["schedule"], recorded("DatePollOpened")} ==
-               {false, "open", ["2099-06-20T16:00:00Z", "2099-06-21T16:00:00Z"], poll,
-                "picking_a_date", nil, expected_recorded}
+               {false, "open", @next_starts, poll, "picking_a_date", nil, expected_recorded}
 
       assert_operation_response(opened, "openDatePoll")
     end
@@ -183,7 +186,9 @@ defmodule ServerWeb.DatePollControllerReopenTest do
   end
 
   defp close!(:deadline, _conn, _picking),
-    do: %{closed: 1} = PollDeadlineScheduler.close(now: ~U[2099-06-10 16:00:01Z], batch_size: 100)
+    do:
+      %{closed: 1} =
+        PollDeadlineScheduler.close(now: @after_the_deadline, batch_size: @batch_size)
 
   defp close!(:organizer, conn, %{event_id: event_id, organizer_id: organizer_id, poll: poll}) do
     conn
