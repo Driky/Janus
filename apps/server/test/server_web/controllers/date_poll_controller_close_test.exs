@@ -25,6 +25,7 @@ defmodule ServerWeb.DatePollControllerCloseTest do
   end
 
   @operation_id "closeDatePoll"
+  @unknown_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
   # Two evenings by the lake in Paris, voted on until the Wednesday before.
   @poll %{
     "options" => [
@@ -65,6 +66,71 @@ defmodule ServerWeb.DatePollControllerCloseTest do
     end
   end
 
+  # Every reader sees a published event, but only its organizers close its
+  # poll, as only they set its date.
+  test "POST /api/events/:event_id/date-poll/close answers the 403 the API spec describes to a Person who does not organize the event, leaving the poll open",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    %{event_id: event_id} = picking!(conn, discord_server_id)
+
+    expected_body = %{
+      "errors" => %{"detail" => "Only the event's organizers may close its date poll."}
+    }
+
+    refused = close(conn, event_id, register_person!())
+
+    assert {json_response(refused, 403), read(conn, event_id)["status"], recorded_closes()} ==
+             {expected_body, "open", []}
+
+    assert_operation_response(refused, @operation_id)
+  end
+
+  # A draft is private to its organizers; telling it apart from a missing
+  # event would reveal it.
+  for {label, arrange} <- [
+        {"no event has", :missing},
+        {"names a draft the Person does not organize", :draft}
+      ] do
+    test "POST /api/events/:event_id/date-poll/close answers the 404 the API spec describes to an ID that #{label}",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      event_id = event_id(unquote(arrange), conn, discord_server_id)
+      expected_body = %{"errors" => %{"detail" => "Not Found"}}
+
+      refused = close(conn, event_id, register_person!())
+
+      assert json_response(refused, 404) == expected_body
+      assert_operation_response(refused, @operation_id)
+    end
+  end
+
+  for {label, reason, detail} <- [
+        {"a draft", "not_published", "The event is a draft: it has no date poll to close."},
+        {"an event gauging interest with no poll", "no_poll",
+         "No date poll was ever opened on the event."}
+      ] do
+    test "POST /api/events/:event_id/date-poll/close answers an organizer the 409 the API spec describes for #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      event = arrange!(unquote(reason), conn, discord_server_id)
+      expected_body = %{"errors" => %{"detail" => unquote(detail), "reason" => unquote(reason)}}
+
+      refused = close(conn, event["event_id"], hd(event["organizer_ids"]))
+
+      assert {json_response(refused, 409), recorded_closes()} == {expected_body, []}
+      assert_operation_response(refused, @operation_id)
+    end
+  end
+
+  test "POST /api/events/:event_id/date-poll/close answers the 422 the API spec describes, naming /acting_person_id, to an acting Person ID no Person has",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    %{event_id: event_id} = picking!(conn, discord_server_id)
+
+    refused = close(conn, event_id, @unknown_person_id)
+
+    assert for(field <- json_response(refused, 422)["errors"]["fields"], do: field["pointer"]) ==
+             ["/acting_person_id"]
+
+    assert_operation_response(refused, @operation_id)
+  end
+
   defp close(conn, event_id, acting_person_id),
     do:
       post_json(conn, ~p"/api/events/#{event_id}/date-poll/close", %{
@@ -73,6 +139,18 @@ defmodule ServerWeb.DatePollControllerCloseTest do
 
   defp status(conn, event_id),
     do: (conn |> get(~p"/api/events/#{event_id}") |> json_response(200))["status"]
+
+  defp read(conn, event_id),
+    do: conn |> get(~p"/api/events/#{event_id}/date-poll") |> json_response(200)
+
+  defp event_id(:missing, _conn, _discord_server_id), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+  defp event_id(:draft, conn, discord_server_id), do: draft!(conn, discord_server_id)["event_id"]
+
+  # An event the conflict `reason` refuses a close on.
+  defp arrange!("not_published", conn, discord_server_id), do: draft!(conn, discord_server_id)
+
+  defp arrange!("no_poll", conn, discord_server_id),
+    do: publish_call_for_interest!(conn, discord_server_id)
 
   # The payloads of the DatePollClosed the outbox holds.
   defp recorded_closes do
