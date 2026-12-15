@@ -58,7 +58,8 @@ defmodule Server.EventPlanning.Application.CloseDatePoll do
          {:ok, poll, recorded} <-
            DatePoll.close_early(event, current(polls, event_id), acting_person_id) do
       store(polls, poll, recorded)
-      {:ok, view(polls, participations, event_id, acting_person_id)}
+      # A poll is never deleted, so the event still has one.
+      {:ok, _view} = DatePollView.read(polls, participations, event_id, acting_person_id)
     end
   end
 
@@ -82,14 +83,6 @@ defmodule Server.EventPlanning.Application.CloseDatePoll do
       {:ok, poll} -> poll
       {:error, :not_found} -> nil
     end
-  end
-
-  # The event's current poll as stored now, read as getDatePoll reads it. A
-  # poll is never deleted, so the event still has it.
-  defp view(polls, participations, event_id, person_id) do
-    {:ok, poll} = polls.current(event_id)
-    roster = Enum.map(participations.roster(event_id), & &1.person_id)
-    DatePollView.of(poll, roster, person_id)
   end
 
   # A draft the Person does not organize answers as a missing event would:

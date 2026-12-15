@@ -79,7 +79,8 @@ defmodule Server.EventPlanning.Application.VoteOnDatePoll do
          participation = participation(participations, event_id, person_id),
          {:ok, ballot, recorded} <- DatePoll.vote(event, poll, participation, person_id, answers) do
       case store(polls, poll, ballot, recorded) do
-        :ok -> {:ok, view(polls, participations, event_id, person_id)}
+        # A poll is never deleted, so the event still has one.
+        :ok -> {:ok, _view} = DatePollView.read(polls, participations, event_id, person_id)
         :stale -> vote(events, polls, participations, event_id, person_id, answers)
       end
     end
@@ -93,14 +94,6 @@ defmodule Server.EventPlanning.Application.VoteOnDatePoll do
       :ok -> :ok
       {:error, :stale} -> :stale
     end
-  end
-
-  # The poll as stored once the vote is, read as getDatePoll reads it. A
-  # poll is never deleted, so the event still has it.
-  defp view(polls, participations, event_id, person_id) do
-    {:ok, poll} = polls.current(event_id)
-    roster = Enum.map(participations.roster(event_id), & &1.person_id)
-    DatePollView.of(poll, roster, person_id)
   end
 
   defp current(polls, event_id) do
