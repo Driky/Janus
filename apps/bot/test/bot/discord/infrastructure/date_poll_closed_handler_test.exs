@@ -25,17 +25,14 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
   @picking_a_date_tag_id "1578694137836731002"
   @date_poll_id "0193f1a2-7b3c-7def-8123-456789abcd01"
 
-  # The event stays picking a date, so its post keeps its tag; its status
-  # card says the organizers pick the date where it said until when to
-  # vote, and offers no vote.
+  # The event stays picking a date, so its post keeps its tag and its
+  # title, and is not edited; its status card says the organizers pick the
+  # date where it said until when to vote, and offers no vote.
   test "redraws the post of the event whose date poll closed: its status card says it is closed and that the organizers pick the date, with nothing to vote from" do
     picking_a_date = event()
     card = StatusCard.card(picking_a_date)
 
-    expected_steps = [
-      {:card_redrawn, %{embed: card}},
-      {:retagged, [@picking_a_date_tag_id]}
-    ]
+    expected_steps = [{:card_redrawn, %{embed: card}}]
 
     expected_poll_field = %{name: "Date poll", value: "Closed: the organizers pick the date."}
     expected_controls = ["Interested", "Can't make it", "Details"]
@@ -53,14 +50,9 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
       :ok
     end)
 
-    expect(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, tag_ids ->
-      send(test_pid, {:retagged, tag_ids})
-      :ok
-    end)
-
     assert DatePollClosedHandler.handle_event(date_poll_closed()) == :ok
 
-    assert {received_in_order(2), Enum.at(card.fields, 1), Enum.map(card.controls, & &1.label)} ==
+    assert {received_in_order(1), Enum.at(card.fields, 1), Enum.map(card.controls, & &1.label)} ==
              {expected_steps, expected_poll_field, expected_controls}
   end
 
