@@ -18,7 +18,8 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   by an organizer before it (`close_early/4`), or by a pick, a set date or
   the event's cancel (`close_with_event/2`). Closing it chooses no date
   option: a pick chooses one (`choose/3`), whether it closes the poll or the
-  poll was closed already.
+  poll was closed already, and so does auto-accept at the deadline, when the
+  poll has it on (`choose_clear_leader/3`).
   Its options, deadline and settings are never changed.
 
   While it is open, it is bumped (`bump/2`) at whole days before its
@@ -243,8 +244,9 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   @doc """
   Closes `poll` by its deadline, which has passed at `now`, the current
   instant, and the `DatePollClosed` it records, reason `:deadline`. No
-  date is chosen: the event stays picking a date and waits for its
-  organizers. Refused, recording nothing: a poll closed already, by
+  date is chosen here: the event stays picking a date and waits for its
+  organizers, unless its clear leader is auto-accepted
+  (`Server.EventPlanning.Domain.Event.auto_accept/4`). Refused, recording nothing: a poll closed already, by
   whatever closed it first (`:not_open`), and one whose deadline has not
   passed (`:deadline_not_passed`), a deadline at `now` included.
   """
@@ -431,6 +433,33 @@ defmodule Server.EventPlanning.Domain.DatePoll do
 
       true ->
         {:error, :option_passed}
+    end
+  end
+
+  @doc """
+  Chooses the clear leader of `poll` at `now`, the current instant, when
+  its organizer chose auto-accept as they opened it: the one date option
+  ahead in the tally that counts the ballots of `roster`, the PersonIds of
+  the participants on the event's roster (`tally/2`). Answers as `choose/3`
+  does, or `:none`, the date being the organizers' to pick: with
+  auto-accept off, on a tie, with nobody available for any date option, and
+  when the leader's start has passed. The deadline comes before every date
+  option, so that last one takes a poll closed late, the server having been
+  down past the start.
+  """
+  @spec choose_clear_leader(t(), [PersonId.t()], DateTime.t()) ::
+          {:ok, t(), Schedule.t()} | :none
+  def choose_clear_leader(%__MODULE__{auto_accept: false}, roster, %DateTime{})
+      when is_list(roster),
+      do: :none
+
+  def choose_clear_leader(%__MODULE__{auto_accept: true} = poll, roster, %DateTime{} = now)
+      when is_list(roster) do
+    with {:clear_leader, option_id} <- tally(poll, roster).leader,
+         {:ok, chosen, schedule} <- choose(poll, option_id.value, now) do
+      {:ok, chosen, schedule}
+    else
+      _tie_or_none_or_passed -> :none
     end
   end
 
