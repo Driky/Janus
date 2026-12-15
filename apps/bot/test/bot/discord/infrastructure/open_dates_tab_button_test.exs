@@ -57,6 +57,54 @@ defmodule Bot.Discord.Infrastructure.OpenDatesTabButtonTest do
     assert_received {:edited, ^expected_edit}
   end
 
+  # The tab only reads, so the member may click again: the private reply
+  # says what may fix it, the public card staying as it is.
+  for {label, arrangement, reason} <- [
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the server refuses", :server_rejects, :rejected},
+        {"the Person could not be resolved", :person_unresolved, :unavailable},
+        {"resolving the Person crashed", :resolution_crashed, :crashed},
+        {"reading the poll crashes", :read_crashes, :crashed}
+      ] do
+    test "says privately that the Dates tab could not be shown, and ends refused, when #{label}" do
+      interaction = button_interaction(@custom_id)
+      reason = unquote(reason)
+      expected_edit = %{content: DatesTab.not_drawn(:open, reason)}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      refute log =~ "bad port"
+      assert ended == {:refused, reason}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :unavailable} end)
+
+  defp arrange(:server_rejects),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :rejected} end)
+
+  defp arrange(:read_crashes),
+    do:
+      stub(Bot.ServerMock, :get_event, fn _event_id, _person_id ->
+        raise ArgumentError, "bad port"
+      end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
   # An event picking a date, which comes with its poll.
   defp picking do
     %Event{
