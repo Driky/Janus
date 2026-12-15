@@ -1,4 +1,4 @@
-defmodule Bot.Discord.Application.ConfirmServer do
+defmodule Bot.Discord.Application.MentionServer do
   @moduledoc """
   The calls to the server that asking everyone Interested to confirm
   (`Bot.Discord.Application.AskToConfirm`) and bumping a date poll

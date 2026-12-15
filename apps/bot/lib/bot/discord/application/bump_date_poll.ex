@@ -106,7 +106,7 @@ defmodule Bot.Discord.Application.BumpDatePoll do
   @doc """
   Bumps the date poll of `request`, with `ports`, those of
   `Bot.Discord.Application.MentionInPost`, with a server that also reads the
-  event's roster (`Bot.Discord.Application.ConfirmServer`).
+  event's roster (`Bot.Discord.Application.MentionServer`).
   """
   @spec run(MentionInPost.ports(), request()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, request) do

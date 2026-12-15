@@ -73,8 +73,11 @@ defmodule Bot.Discord.Domain.PollBumpTest do
   # A post holds the bumps of every day of its poll: a run that resumes a
   # stopped one must not take another day's for its own.
   test "reads back by its marker whom it mentioned, not whom another day's bump did" do
-    [of_the_day] = PollBump.messages(@event_id, @poll, @event_version, ["111111111111111111"])
-    [another] = PollBump.messages(@event_id, @poll, 6, ["222222222222222222"])
+    mentioned_today = "111111111111111111"
+    mentioned_another_day = "222222222222222222"
+    another_days_version = @event_version - 1
+    [of_the_day] = PollBump.messages(@event_id, @poll, @event_version, [mentioned_today])
+    [another] = PollBump.messages(@event_id, @poll, another_days_version, [mentioned_another_day])
 
     posted =
       for message <- [of_the_day, another] do
@@ -87,6 +90,6 @@ defmodule Bot.Discord.Domain.PollBumpTest do
       end
 
     assert MentionReply.mentioned(posted, PollBump.marker(@event_version)) ==
-             MapSet.new(["111111111111111111"])
+             MapSet.new([mentioned_today])
   end
 end

@@ -72,32 +72,6 @@ defmodule Bot.Discord.Application.AskToConfirm do
   }
 
   @typedoc """
-  The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
-  with a server that also reads the event's roster and claims and
-  completes the request (`Bot.Discord.Application.ConfirmServer`), and
-  posts that also post a reply and read a post's messages
-  (`c:Bot.Discord.Application.ForumPosts.post_message/2`,
-  `c:Bot.Discord.Application.ForumPosts.read_messages_after/2`);
-  `claimant`, the name this run claims the request under, its own, and
-  `claim_lease`, how long a claim holds it, in milliseconds; `drawn`,
-  which gets how each drawing of the post ended; and `not_read_again`,
-  which gets why the event could not be read again once the request was
-  posted.
-  """
-  @type ports :: %{
-          server: module(),
-          forums: module(),
-          posts: module(),
-          retry_delay: non_neg_integer(),
-          deadline: integer(),
-          attempt_time: non_neg_integer(),
-          claimant: String.t(),
-          claim_lease: pos_integer(),
-          drawn: (DrawEventPost.outcome() -> term()),
-          not_read_again: (failure() -> term())
-        }
-
-  @typedoc """
   The domain event the request is for: why it asks
   (`t:Bot.Discord.Domain.ConfirmRequest.why/0`: the date set by an
   `EventScheduled`, or moved by an `EventRescheduled`), the event, and
@@ -134,8 +108,12 @@ defmodule Bot.Discord.Application.AskToConfirm do
              | :reopen_post, reason :: term()}
           | {:no_time_to_retry, failure()}
 
-  @doc "Asks those Interested in the event of `request` to confirm, with `ports`."
-  @spec run(ports(), request()) :: {:ok, outcome()} | {:error, failure()}
+  @doc """
+  Asks those Interested in the event of `request` to confirm, with `ports`,
+  those of `Bot.Discord.Application.MentionInPost`, with a server that also
+  reads the event's roster (`Bot.Discord.Application.MentionServer`).
+  """
+  @spec run(MentionInPost.ports(), request()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, request) do
     case DrawEventPost.run_reporting(ports, request.event_id) do
       # Nothing to ask in: a post a moderator deleted, which no other post
