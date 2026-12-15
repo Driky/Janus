@@ -5,7 +5,7 @@ defmodule Janus.Client.EventScheduledData do
 
   @type t :: %__MODULE__{
           event_id: String.t(),
-          person_id: String.t(),
+          person_id: String.t() | nil,
           schedule: Janus.Client.EventScheduledDataSchedule.t()
         }
 
@@ -18,7 +18,7 @@ defmodule Janus.Client.EventScheduledData do
   def __fields__(:t) do
     [
       event_id: {:string, "uuid"},
-      person_id: {:string, "uuid"},
+      person_id: {:union, [{:string, "uuid"}, :null]},
       schedule: {Janus.Client.EventScheduledDataSchedule, :t}
     ]
   end

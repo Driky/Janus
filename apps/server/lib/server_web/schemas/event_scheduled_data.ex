@@ -19,7 +19,9 @@ defmodule ServerWeb.Schemas.EventScheduledData do
         person_id: %Schema{
           type: :string,
           format: :uuid,
-          description: "The PersonId of the organizer who set the date."
+          nullable: true,
+          description:
+            "The PersonId of the organizer who set the date, directly or by picking a date option, or null when no Person acted: auto-accept chose the date poll's clear leader at the poll deadline."
         },
         schedule:
           DomainEvent.schedule_schema(

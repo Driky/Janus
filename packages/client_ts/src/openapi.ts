@@ -1988,7 +1988,7 @@ export interface components {
     } | null;
     /**
      * EventScheduled
-     * @description An organizer set the date of an event that was gauging interest or picking a date, fixing it for good: the event is scheduled.
+     * @description The date of an event that was gauging interest or picking a date was fixed for good, by an organizer or by auto-accept at the poll deadline: the event is scheduled.
      */
     EventScheduled: {
       data: components["schemas"]["EventScheduledData"];
@@ -2027,9 +2027,9 @@ export interface components {
       event_id: string;
       /**
        * Format: uuid
-       * @description The PersonId of the organizer who set the date.
+       * @description The PersonId of the organizer who set the date, directly or by picking a date option, or null when no Person acted: auto-accept chose the date poll's clear leader at the poll deadline.
        */
-      person_id: string;
+      person_id: string | null;
       /** @description The schedule set, fixed for good: a consumer compares it with the event's current schedule to tell whether a later change moved the date since. */
       schedule: {
         /** @description How long the event lasts, in minutes. */

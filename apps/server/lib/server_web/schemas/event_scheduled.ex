@@ -9,7 +9,7 @@ defmodule ServerWeb.Schemas.EventScheduled do
   OpenApiSpex.schema(
     DomainEvent.variant_schema(
       "EventScheduled",
-      "An organizer set the date of an event that was gauging interest or picking a date, fixing it for good: the event is scheduled.",
+      "The date of an event that was gauging interest or picking a date was fixed for good, by an organizer or by auto-accept at the poll deadline: the event is scheduled.",
       EventScheduledData,
       :event
     ),

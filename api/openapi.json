@@ -2325,7 +2325,7 @@
       },
       "EventScheduled": {
         "additionalProperties": false,
-        "description": "An organizer set the date of an event that was gauging interest or picking a date, fixing it for good: the event is scheduled.",
+        "description": "The date of an event that was gauging interest or picking a date was fixed for good, by an organizer or by auto-accept at the poll deadline: the event is scheduled.",
         "properties": {
           "data": {
             "$ref": "#/components/schemas/EventScheduledData"
@@ -2379,8 +2379,9 @@
             "type": "string"
           },
           "person_id": {
-            "description": "The PersonId of the organizer who set the date.",
+            "description": "The PersonId of the organizer who set the date, directly or by picking a date option, or null when no Person acted: auto-accept chose the date poll's clear leader at the poll deadline.",
             "format": "uuid",
+            "nullable": true,
             "type": "string"
           },
           "schedule": {
