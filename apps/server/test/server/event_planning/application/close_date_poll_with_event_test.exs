@@ -7,14 +7,15 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
-  alias Server.EventPlanning
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -58,13 +59,27 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
     end
   end
 
-  defp set_date(event_id, start) do
+  # An opening commits between the set date's read of the event, gauging
+  # interest with no poll, and its write: the poll it never read is open on
+  # the stored event all the same.
+  test "closes a poll opened between a set date's read and its write" do
+    event_id = gauging_interest!()
+    LateEventRepository.compete_before_set_date(fn -> open!(event_id) end)
+
+    {:ok, scheduled} = set_date(event_id, @no_option_start, LateEventRepository)
+
+    assert {scheduled.status, poll_state(event_id)} == {:scheduled, {:closed, :set_date, nil}}
+  end
+
+  defp set_date(event_id, start, events \\ EctoEventRepository) do
     schedule = %{starts_at_local: start, time_zone: "Europe/Paris", duration_minutes: 180}
 
-    event_id
-    |> acting(@organizer_id)
-    |> Map.put(:schedule, schedule)
-    |> EventPlanning.set_date()
+    SetDate.run(
+      events,
+      EctoDatePollRepository,
+      Map.put(acting(event_id, @organizer_id), :schedule, schedule),
+      @now
+    )
   end
 
   defp acting(event_id, person_id), do: %{event_id: event_id, acting_person_id: person_id}
@@ -89,6 +104,12 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
   # A published call for interest with a poll open on it: its ID, the
   # poll's and its date options'.
   defp picking! do
+    event_id = gauging_interest!()
+    poll = open!(event_id)
+    %{event_id: event_id, poll_id: poll.id.value, options: Enum.map(poll.options, & &1.id.value)}
+  end
+
+  defp gauging_interest! do
     {:ok, draft, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
@@ -115,8 +136,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
         @now
       )
 
-    poll = open!(event_id)
-    %{event_id: event_id, poll_id: poll.id.value, options: Enum.map(poll.options, & &1.id.value)}
+    event_id
   end
 
   defp open!(event_id) do
