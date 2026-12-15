@@ -60,6 +60,23 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
     end
   end
 
+  # Off unless the organizer chose it: the date is theirs to pick.
+  for {label, stated_setting, kept} <- [
+        {"stated off", %{auto_accept: false}, false},
+        {"stated on", %{auto_accept: true}, true},
+        {"left out", %{}, false}
+      ] do
+    test "keeps whether the clear leader is auto-accepted, #{label}" do
+      event = publish_call_for_interest!()
+      stated = Map.merge(@stated_poll, unquote(Macro.escape(stated_setting)))
+
+      {:ok, opened} = open(event.id.value, @organizer_id, stated)
+
+      {:ok, stored} = EctoDatePollRepository.current(event.id)
+      assert {opened.auto_accept, stored.auto_accept} == {unquote(kept), unquote(kept)}
+    end
+  end
+
   # The refusal is said of the field it names: a deadline is no start.
   test "refuses a deadline at a time the zone's clocks skip in the deadline's words" do
     no_event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
