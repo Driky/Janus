@@ -437,7 +437,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           }
         end,
       leader: to_leader(poll.leader),
-      own_answers: own_answers(poll.own_ballot)
+      own_answers: own_answers(poll.own_ballot),
+      voter_ids: Enum.map(poll.ballots, & &1.person_id)
     }
   end
 

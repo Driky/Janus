@@ -7,7 +7,9 @@ defmodule Bot.Discord.Domain.DatePoll do
   first, each with its ID, its start as a UTC instant and its tally: how
   many counted ballots answer yes and how many if needed. With them, what
   leads the tally, and the reader's own answers, nil for a reader acting
-  for no Person and for one who has not voted.
+  for no Person and for one who has not voted, and the PersonIds of those
+  who have voted, which no card shows: the bump
+  (`Bot.Discord.Domain.PollBump`) reminds the others.
 
   The cards show it where they show an event's date, while the event
   picks a date and so has no schedule.
@@ -22,7 +24,7 @@ defmodule Bot.Discord.Domain.DatePoll do
     :bump_every_day,
     :options
   ]
-  defstruct @enforce_keys ++ [leader: :none, own_answers: nil]
+  defstruct @enforce_keys ++ [leader: :none, own_answers: nil, voter_ids: []]
 
   @typedoc """
   A date option: its ID, the instant the event would start, and its
@@ -68,7 +70,8 @@ defmodule Bot.Discord.Domain.DatePoll do
           bump_every_day: boolean(),
           options: [option(), ...],
           leader: leader(),
-          own_answers: %{String.t() => answer()} | nil
+          own_answers: %{String.t() => answer()} | nil,
+          voter_ids: [String.t()]
         }
 
   @doc "Whether `poll` takes votes: it is open."
