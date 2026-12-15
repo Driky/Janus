@@ -454,6 +454,32 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert Enum.take(card.fields, 3) == expected_fields
   end
 
+  # A date option whose start has passed can no longer be picked. Once
+  # every one has, Pick date offers none, so the card says what the
+  # organizers can do instead, with the buttons it has. The poll's last
+  # option starts on 14 June at 16:00 UTC, and has not passed at its start.
+  for {label, now, expected_value} <- [
+        {"that the organizers pick the date while one is still ahead", ~U[2099-06-14 16:00:00Z],
+         "Closed: the organizers pick the date."},
+        {"what to do instead of picking once every one has passed", ~U[2099-06-14 16:00:01Z],
+         "Closed: the start of every date option has passed, so none can be picked. Open a new " <>
+           "date poll, or use Set date."}
+      ] do
+    test "says under the date options of a closed poll #{label}" do
+      picking =
+        event(%{
+          status: "picking_a_date",
+          mode: :call_for_interest,
+          schedule: nil,
+          date_poll: date_poll("closed")
+        })
+
+      card = SetupCard.card(picking, unquote(Macro.escape(now)))
+
+      assert Enum.at(card.fields, 1) == %{name: "Date poll", value: unquote(expected_value)}
+    end
+  end
+
   test "says after the deadline of an open poll with auto-accept on that the leading date is chosen automatically then" do
     expected_field = %{
       name: "At the deadline",
