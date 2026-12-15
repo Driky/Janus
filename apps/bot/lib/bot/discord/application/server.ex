@@ -463,7 +463,9 @@ defmodule Bot.Discord.Application.Server do
   Closes the current date poll of the event `event_id` early, for the
   Person `person_id`, one of its organizers, choosing no date: the event
   stays picking a date. A poll closed already is answered as it is, the
-  server recording nothing. Returns the poll, or a coarse reason, the
+  server recording nothing, and so is the poll of an event no longer
+  picking a date, or one opened while the server was closing: the poll
+  answered may be open. Returns the poll, or a coarse reason, the
   implementation having logged the whole cause. It is not tried again: an
   attempt whose answer was lost may have closed the poll, and a later one
   could close another poll, opened since.

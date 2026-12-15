@@ -275,13 +275,13 @@ defmodule ServerWeb.DatePollController do
     operation_id: "closeDatePoll",
     summary: "Close an event's open date poll early, once and for good, without picking a date",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless.",
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless. So is, recording nothing, the poll of an event no longer picking a date, open if a set date or a cancel left it so. A close that another write overtakes records nothing and answers the event's current poll as it is stored then, which is open if another poll was opened meanwhile.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person closing the poll", "application/json", CloseDatePollRequest, required: true},
     responses: [
       ok:
-        {"The event's current poll, closed, as getDatePoll answers it to the acting Person",
+        {"The event's current poll, as getDatePoll answers it to the acting Person: closed, except where the description says it may be open",
          "application/json", DatePoll},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden: EventResponses.not_an_organizer("close its date poll"),
