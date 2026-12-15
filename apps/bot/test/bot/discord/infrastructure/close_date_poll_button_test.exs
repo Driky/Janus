@@ -101,7 +101,8 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
         {:no_poll, "Could not close the date poll: none was ever opened on this event."},
         {:poll_changed,
          "Could not close the date poll: another one was opened since this card was drawn. " <>
-           "Refresh this card to see it, and click Close poll again if you want to close it."},
+           "Refresh this card to see where it stands. If the card still offers Close poll, " <>
+           "that closes the new one."},
         {:unavailable,
          "Could not confirm that the date poll closed: the server could not be reached or " <>
            "failed. Refresh this card in a moment, and click Close poll again if it still " <>
