@@ -1,5 +1,8 @@
 defmodule Server.EventPlanning.Domain.DatePollBumpTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
+
+  import Server.EventPlanning.BumpScheduleGenerators
 
   alias Server.EventPlanning.Domain.DateOption
   alias Server.EventPlanning.Domain.DateOptionId
@@ -113,6 +116,40 @@ defmodule Server.EventPlanning.Domain.DatePollBumpTest do
 
       assert DatePoll.bump(poll, bump_at) == {:ok, %{poll | last_bump_at: bump_at}, @recorded}
     end
+  end
+
+  # The bot relies on it: it lets go of a bump recorded more than an hour
+  # ago, so two it posts are at least 22 hours apart.
+  property "records two bumps of a poll at least 23 hours apart, each for an instant of its own, whenever it runs" do
+    least_apart_us = 23 * 60 * 60 * 1_000_000
+
+    check all schedule <- bump_schedule(),
+              runs <- list_of(run_instant(schedule), min_length: 2, max_length: 40) do
+      {_poll, bumps} =
+        runs
+        |> Enum.sort(DateTime)
+        |> Enum.reduce({poll(Map.to_list(schedule)), []}, &run/2)
+
+      {recorded_at, bump_instants} = Enum.unzip(bumps)
+
+      assert Enum.all?(gaps_us(recorded_at), &(&1 >= least_apart_us))
+      assert bump_instants == Enum.uniq(bump_instants)
+    end
+  end
+
+  # One run of the job at `now`, on the poll the runs before it left and
+  # the bumps they recorded, the last first.
+  defp run(now, {poll, bumps}) do
+    case DatePoll.bump(poll, now) do
+      {:ok, bumped, _recorded} -> {bumped, [{now, bumped.last_bump_at} | bumps]}
+      {:error, :no_bump_due} -> {poll, bumps}
+    end
+  end
+
+  defp gaps_us(latest_first) do
+    latest_first
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.map(fn [later, earlier] -> DateTime.diff(later, earlier, :microsecond) end)
   end
 
   defp poll(overrides \\ []) do

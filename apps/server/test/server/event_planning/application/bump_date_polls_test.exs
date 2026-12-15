@@ -1,7 +1,9 @@
 defmodule Server.EventPlanning.Application.BumpDatePollsTest do
   use Server.DataCase, async: true
+  use ExUnitProperties
 
   import Ecto.Query
+  import Server.EventPlanning.BumpScheduleGenerators
   import Server.EventVersionsFixture
   import Server.SnowflakeFixture
 
@@ -12,6 +14,7 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.DomainError
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.FailingDatePollRepository
@@ -216,6 +219,55 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
     outcome = run(FailingDatePollRepository, just_before)
 
     assert {outcome, recorded()} == {%{@nothing_bumped | failed: expected_failed}, []}
+  end
+
+  # The read states the domain's rule in SQL, so that a run reads only the
+  # polls it bumps: the two must not drift apart.
+  property "reads a poll as due exactly when the domain bumps it" do
+    %{event_id: event_id, poll_id: poll_id} = picking!()
+
+    check all schedule <- bump_schedule(),
+              last_bumped_days_before <- one_of([constant(nil), integer(1..12)]),
+              now <- run_instant(schedule),
+              max_runs: 400 do
+      :ok = store_schedule!(poll_id, schedule, last_bumped_days_before)
+      poll = current_poll(event_id)
+
+      {read, _cursor} = EctoDatePollRepository.due_to_bump(now, nil, @batch_size)
+
+      assert read == bumped_by_the_domain(poll, now)
+    end
+  end
+
+  # What the read should answer: the poll, when the domain bumps it.
+  defp bumped_by_the_domain(poll, now) do
+    case DatePoll.bump(poll, now) do
+      {:ok, _bumped, _recorded} -> [{:ok, poll}]
+      {:error, :no_bump_due} -> []
+    end
+  end
+
+  # Written with SQL: no use case moves a poll's opening or deadline.
+  defp store_schedule!(poll_id, schedule, last_bumped_days_before) do
+    last_bump_at =
+      last_bumped_days_before &&
+        DateTime.add(schedule.deadline_at, -last_bumped_days_before, :day)
+
+    {1, nil} =
+      Repo.update_all(
+        from(poll in "date_polls",
+          prefix: "event_planning",
+          where: poll.id == type(^poll_id, :binary_id)
+        ),
+        set: [
+          opened_at: schedule.opened_at,
+          deadline_at: schedule.deadline_at,
+          bump_every_day: schedule.bump_every_day,
+          last_bump_at: last_bump_at
+        ]
+      )
+
+    :ok
   end
 
   defp run(polls, now, batch_size \\ @batch_size), do: BumpDatePolls.run(polls, now, batch_size)
