@@ -20,7 +20,10 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   `Bot.Discord.Application.NotifyWithdrawal`, which tells the organizers
   in the post that a participant withdrew, drawing it first when none is
   recorded, for the `ParticipantWithdrew` handler, which logs how it
-  went.
+  went. `notify_poll_closed/1` runs
+  `Bot.Discord.Application.NotifyPollClosed`, which draws the post, then
+  tells the organizers by direct message that their date poll closed, for
+  the `DatePollClosed` handler, which logs how it went.
 
   It logs, once for every caller, what only the log can say: a post
   recorded that a moderator deleted, which the bot leaves be;
@@ -41,6 +44,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   alias Bot.Discord.Application.AskToConfirm
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Application.FollowEventPost
+  alias Bot.Discord.Application.NotifyPollClosed
   alias Bot.Discord.Application.NotifyWithdrawal
   alias Bot.Discord.Application.UpdateStatusCard
   alias Bot.Discord.Infrastructure.RedrawTally
@@ -108,14 +112,9 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   @spec ask_to_confirm(AskToConfirm.request()) ::
           {:ok, AskToConfirm.outcome()} | {:error, AskToConfirm.failure()}
   def ask_to_confirm(request) do
-    lease = Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :confirm_request_lease)
-
     ports =
-      Map.merge(ports(), %{
-        drawn: &log_outcome(request.event_id, &1),
-        not_read_again: &log_not_read_again(request.event_id, &1),
-        claimant: claimant(),
-        claim_lease: lease
+      Map.merge(claiming_ports(request.event_id), %{
+        not_read_again: &log_not_read_again(request.event_id, &1)
       })
 
     AskToConfirm.run(ports, request)
@@ -128,6 +127,36 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "or done meanwhile: if it was, and posting the request reopened its post, the post " <>
         "may stay open until a later drawing of it closes it."
     )
+  end
+
+  @doc """
+  Tells the organizers of the event of `request`, by direct message, that
+  its date poll closed at its deadline (see
+  `Bot.Discord.Application.NotifyPollClosed`), with the ports a drawing of
+  the post runs with, since it draws the post first, and logs how that
+  drawing ended, as `draw/1` does.
+  """
+  @spec notify_poll_closed(NotifyPollClosed.request()) ::
+          {:ok, NotifyPollClosed.outcome()} | {:error, NotifyPollClosed.failure()}
+  def notify_poll_closed(request) do
+    direct_messages =
+      Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :direct_messages)
+
+    request.event_id
+    |> claiming_ports()
+    |> Map.put(:direct_messages, direct_messages)
+    |> NotifyPollClosed.run(request)
+  end
+
+  # The ports of a run that draws the post of the event `event_id`, then
+  # claims a one-time effect of its domain event.
+  defp claiming_ports(event_id) do
+    Map.merge(ports(), %{
+      drawn: &log_outcome(event_id, &1),
+      claimant: claimant(),
+      claim_lease:
+        Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :one_time_effect_lease)
+    })
   end
 
   # The name a run gives itself in its claims: random, so two runs, of one
@@ -250,6 +279,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
           DrawEventPost.failure()
           | FollowEventPost.failure()
           | AskToConfirm.failure()
+          | NotifyPollClosed.notice_failure()
           | NotifyWithdrawal.failure()
         ) :: String.t()
   def describe({:tag_missing, name}),
@@ -275,6 +305,11 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
       "too little time was left before the handler timeout to start making the Person follow " <>
         "the post; the retry of the frozen event follows again"
 
+  def describe(:no_post_recorded),
+    do:
+      "the event has no forum post yet, which the notice links to; the retry of the frozen " <>
+        "event tells its organizers once its post is recorded"
+
   def describe(:post_not_recorded),
     do:
       "the server named no post for the event once its post was drawn and recorded; the " <>
@@ -287,6 +322,13 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "the retry of the frozen event asks nobody once that run completed the request, or " <>
         "posts what is missing once its claim lapsed"
 
+  def describe({:claim_notice, :held}),
+    do:
+      "another run holds the claim of its notice and may be sending it now (a second bot of " <>
+        "an overlapping deploy, or a run that failed less than its lease ago); the retry of " <>
+        "the frozen event tells nobody once that run completed the notice, or whom it did " <>
+        "not once its claim lapsed"
+
   def describe({step, reason})
       when step in [
              :read_event,
@@ -296,9 +338,21 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
              :read_roster,
              :record_post,
              :claim_request,
-             :complete_request
+             :complete_request,
+             :claim_notice,
+             :complete_notice
            ],
       do: "the server failed at #{step}: #{inspect(reason)}"
+
+  # Not always Discord's refusal: the bot may not know its own user yet,
+  # or Discord may be out of reach.
+  def describe({:read_messages, reason}),
+    do: "reading the channel's messages failed: #{inspect(reason)}"
+
+  # Never Discord refusing the message for an organizer, which does not
+  # fail a run.
+  def describe({step, reason}) when step in [:open_channel, :send_notice],
+    do: "the direct message failed at #{step}: #{inspect(reason)}"
 
   def describe({step, reason}), do: "Discord refused at #{step}: #{inspect(reason)}"
 

@@ -12,6 +12,7 @@ defmodule Bot.Discord.Application do
       AskToConfirm,
       ClosedForGoodPost,
       ConfirmServer,
+      DirectMessages,
       DraftEvent,
       DrawEventPost,
       EventPostServer,
@@ -19,8 +20,10 @@ defmodule Bot.Discord.Application do
       FollowServer,
       ForumPosts,
       Forums,
+      NotifyPollClosed,
       NotifyWithdrawal,
       PingServer,
+      PollClosedNoticeServer,
       PostMessages,
       PostStartHere,
       ReadDatesTab,
@@ -29,6 +32,7 @@ defmodule Bot.Discord.Application do
       ResolveActingPerson,
       Server,
       SetUpForum,
+      StoppedRunMessages,
       UpdateStatusCard,
       WithdrawalNoticeServer
     ]

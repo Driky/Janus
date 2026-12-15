@@ -18,10 +18,9 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
-  alias Bot.Discord.Domain.PostMessage
+  alias Bot.Discord.Infrastructure.ChannelMessages
   alias Bot.Discord.Infrastructure.DiscordRefusal
   alias Nostrum.Error.ApiError
-  alias Nostrum.Struct.Embed
   alias Nostrum.Struct.Message
 
   require Logger
@@ -111,11 +110,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     id = String.to_integer(post_id)
 
     case discord_api().fetch_message(id, id) do
-      {:ok, %Message{embeds: [%Embed{footer: %Embed.Footer{text: text}} | _more]}} ->
-        {:ok, %{footer: text}}
-
-      {:ok, %Message{}} ->
-        {:ok, %{footer: nil}}
+      {:ok, message} ->
+        {:ok, %{footer: ChannelMessages.footer(message)}}
 
       {:error, error} ->
         {:error, DiscordRefusal.from_error(error)}
@@ -162,11 +158,12 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   end
 
   defp posted_message(%Message{id: id, author: author} = message) do
-    %{id: Integer.to_string(id), author_id: Integer.to_string(author.id), footer: footer(message)}
+    %{
+      id: Integer.to_string(id),
+      author_id: Integer.to_string(author.id),
+      footer: ChannelMessages.footer(message)
+    }
   end
-
-  defp footer(%Message{embeds: [%Embed{footer: %Embed.Footer{text: text}} | _more]}), do: text
-  defp footer(%Message{}), do: nil
 
   # The thread goes to Discord as it takes it, not through Nostrum's
   # message options, so its first message resolves no mention with
@@ -238,34 +235,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     post_id |> String.to_integer() |> discord_api().create_message(reply) |> written()
   end
 
-  # One page of 100, the most Discord gives: the caller decides whether to
-  # read on. A message is the bot's own when its author is the bot's user.
   @impl Bot.Discord.Application.ForumPosts
-  def read_messages_after(post_id, after_id) do
-    case discord_api().bot_user_id() do
-      # Before READY: no message can be told the bot's own.
-      nil ->
-        {:error, :bot_user_unknown}
-
-      bot_user_id ->
-        post_id
-        |> String.to_integer()
-        |> discord_api().list_messages_after(String.to_integer(after_id), @page)
-        |> case do
-          {:ok, messages} -> {:ok, Enum.map(messages, &to_post_message(&1, bot_user_id))}
-          {:error, error} -> {:error, DiscordRefusal.from_error(error)}
-        end
-    end
-  end
-
-  defp to_post_message(%Message{} = message, bot_user_id) do
-    %PostMessage{
-      id: Integer.to_string(message.id),
-      own?: message.author != nil and message.author.id == bot_user_id,
-      content: message.content || "",
-      footer: footer(message)
-    }
-  end
+  def read_messages_after(post_id, after_id), do: ChannelMessages.read_after(post_id, after_id)
 
   @impl true
   def member_of_post(post_id, user_id) do

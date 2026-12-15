@@ -8,7 +8,8 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusal do
   post, that no longer exists (10003) and for an operation on a post
   Discord closed, such as an edit of a message in it (50083), become
   refusals, and a failure on Discord's side that may pass (a 5xx, a 429
-  Nostrum did not wait out, a connection that died, a timeout) becomes
+  Nostrum did not wait out, direct message channels opened too fast
+  (40003), a connection that died, a timeout) becomes
   `{:discord_unavailable, error}`, which a use case may try again, the
   error kept for the log; anything else comes back as it is, for the log.
   """
@@ -21,6 +22,7 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusal do
   @unknown_message 10_008
   @unknown_channel 10_003
   @post_closed 50_083
+  @direct_messages_too_fast 40_003
 
   @doc "The refusal Discord's `error` stands for."
   @spec from_error(term()) ::
@@ -38,6 +40,9 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusal do
   def from_error(%ApiError{response: %{code: @unknown_message}}), do: :unknown_message
   def from_error(%ApiError{response: %{code: @unknown_channel}}), do: :unknown_channel
   def from_error(%ApiError{response: %{code: @post_closed}}), do: :post_closed
+
+  def from_error(%ApiError{response: %{code: @direct_messages_too_fast}} = error),
+    do: {:discord_unavailable, error}
 
   def from_error(%ApiError{status_code: status} = error)
       when is_integer(status) and (status >= 500 or status == 429),

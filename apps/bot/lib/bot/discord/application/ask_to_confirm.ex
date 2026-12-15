@@ -47,14 +47,11 @@ defmodule Bot.Discord.Application.AskToConfirm do
        they did not ask; everyone asked already asks nobody
        (`:asked_already`). The server answers when a run first claimed the
        request, at the database's time, the earliest any of it can have
-       been posted, however long its Event was frozen before: the lookup
-       reads the post from a minute before then
-       (`ConfirmRequest.lookup_after/1`), a page of 100 at a time, on past
-       a full page, and at most 5 pages, the 500 messages posted first
-       after it. A first run posts seconds after its claim, so in the first
-       page, unless 500 messages were posted between that claim and the
-       resume, in practice never. Past the bound the run cannot tell whom it
-       asked, and asks everyone it did not find asked
+       been posted, and the lookup reads the post from a minute before
+       then, at most the 500 messages posted first after it
+       (`Bot.Discord.Application.StoppedRunMessages`). Past that bound, in
+       practice never met, the run cannot tell whom it asked, and asks
+       everyone it did not find asked
        (`{:asked_past_cut, count}`, which the caller logs): a mention twice
        is better than a request lost for good. A request a moderator
        deleted is not found, and those it asked are asked again.
@@ -100,19 +97,13 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Application.Retry
+  alias Bot.Discord.Application.StoppedRunMessages
   alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.Event
 
   # The name the server records the confirm request of a domain event
   # under, as one of the bot's one-time effects.
   @effect "confirm_request"
-
-  # The most messages Discord gives in a page.
-  @page 100
-
-  # The most pages a lookup for the request reads: the 500 messages posted
-  # first after the domain event.
-  @max_pages 5
 
   @typedoc """
   The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
@@ -269,9 +260,11 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   defp ask_missing(ports, event, user_ids, request, first_claimed_at) do
     post_id = event.forum_post.post_id
-    after_id = ConfirmRequest.lookup_after(first_claimed_at)
 
-    case posted_since(ports, post_id, after_id, @max_pages, []) do
+    case StoppedRunMessages.since(
+           first_claimed_at,
+           &ports.posts.read_messages_after(post_id, &1)
+         ) do
       {:ok, posted} -> ask_not_asked(ports, event, request, user_ids, posted, :asked)
       # Past its bound the lookup cannot tell whom the request asked: it
       # asks everyone not found asked, a mention twice being better than
@@ -279,8 +272,8 @@ defmodule Bot.Discord.Application.AskToConfirm do
       {:cut, read} -> ask_not_asked(ports, event, request, user_ids, read, :asked_past_cut)
       # A moderator deleted the post: nobody can be asked in it, now or on
       # a retry.
-      {:error, {_step, :unknown_channel}} -> {:ok, {:post_gone, post_id}}
-      {:error, _failure} = failed -> failed
+      {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
+      {:error, reason} -> {:error, {:read_messages, reason}}
     end
   end
 
@@ -292,30 +285,6 @@ defmodule Bot.Discord.Application.AskToConfirm do
       to_ask -> post(ports, event, request, to_ask, asked_as)
     end
   end
-
-  # The post's messages after `after_id`, a page at a time: a full page
-  # may have more after it, read from its greatest ID on. At most
-  # `pages_left` pages are read: past them, the lookup is cut, with the
-  # messages it read.
-  defp posted_since(_ports, _post_id, _after_id, 0 = _pages_left, read), do: {:cut, read}
-
-  defp posted_since(ports, post_id, after_id, pages_left, read) do
-    case ports.posts.read_messages_after(post_id, after_id) do
-      {:ok, page} when length(page) == @page ->
-        posted_since(ports, post_id, greatest_id(page), pages_left - 1, page ++ read)
-
-      {:ok, page} ->
-        {:ok, page ++ read}
-
-      {:error, reason} ->
-        {:error, {:read_messages, reason}}
-    end
-  end
-
-  # Snowflakes grow with time, compared as numbers, since one with more
-  # digits is greater.
-  defp greatest_id(page),
-    do: page |> Enum.map(&String.to_integer(&1.id)) |> Enum.max() |> Integer.to_string()
 
   defp post(ports, event, request, user_ids, asked_as) do
     messages =

@@ -432,8 +432,16 @@ defmodule Bot.Discord.Domain.SetupCard do
   @spec open_again() :: String.t()
   def open_again,
     do:
-      "If the card is gone, click Details on the event's post, or use /event view, then " <>
-        "Setup card, to open it again."
+      "If the card is gone, #{ways_to_open("the event's post", "/event view")}, to open it again."
+
+  @doc """
+  The ways to a setup card, for a message that sends its organizer there:
+  Details on the event's post, named as `post`, or `/event view`, named as
+  `event_view`, when there is no post to click on.
+  """
+  @spec ways_to_open(String.t(), String.t()) :: String.t()
+  def ways_to_open(post, event_view),
+    do: "click Details on #{post}, or use #{event_view}, then Setup card"
 
   @doc """
   What the member is told, privately, when a refresh failed and the card

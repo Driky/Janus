@@ -14,7 +14,8 @@ defmodule Bot.ConfigTest do
   # its post drawn with the new date and everyone Interested asked to
   # confirm again, an event whose date poll was opened has its post drawn
   # with the poll and the Picking a date tag, one whose date poll closed
-  # has its post drawn saying so, and each ballot cast or changed redraws
+  # has its post drawn saying so, its organizers told by direct message
+  # when the deadline closed it, and each ballot cast or changed redraws
   # the tally on its status card. The RosterChanged that follows
   # AttendanceConfirmed in its transaction redraws the post, once per
   # click.
@@ -58,16 +59,17 @@ defmodule Bot.ConfigTest do
              expected_timeout
   end
 
-  # A claim of a confirm request outlasts the run, which the handler
-  # timeout ends, by 10 seconds for its last Discord requests to land
-  # (Nostrum holds a request up to 5 seconds on a 429), and ends before
-  # the server's first retry of a frozen Event, 30 seconds after a
-  # failure, so that retry resumes it rather than being held off.
-  test "holds a confirm request's claim 10 seconds past the handler timeout" do
+  # A claim of a one-time effect, such as a confirm request, outlasts the
+  # run, which the handler timeout ends, by 10 seconds for its last
+  # Discord requests to land (Nostrum holds a request up to 5 seconds on
+  # a 429), and ends before the server's first retry of a frozen Event, 30
+  # seconds after a failure, so that retry resumes it rather than being
+  # held off.
+  test "holds a one-time effect's claim 10 seconds past the handler timeout" do
     margin = 10_000
     handler_timeout = Application.fetch_env!(:bot, :domain_event_stream)[:handler_timeout]
 
-    assert Application.fetch_env!(:bot, :event_post)[:confirm_request_lease] ==
+    assert Application.fetch_env!(:bot, :event_post)[:one_time_effect_lease] ==
              handler_timeout + margin
   end
 

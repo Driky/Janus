@@ -93,9 +93,11 @@ config :bot, :domain_event_stream,
   recent_event_versions: 10_000,
   max_pending_bytes: 1_048_576
 
-# How the bot draws an event's forum post (Bot.Discord.Infrastructure.
-# EventPosts): through the forums and forum posts ports, and, for the one
-# retry of a run a failure that may pass stopped (the server or Discord
+# The ports and timing of the runs that draw an event's forum post
+# (Bot.Discord.Infrastructure.EventPosts): the forums and forum posts
+# ports they draw it through, the ports of the messages some post in it
+# (post_messages) or send its organizers (direct_messages), and, for the
+# one retry of a run a failure that may pass stopped (the server or Discord
 # away for a moment), after retry_delay milliseconds. A run must be over
 # by the stream's handler_timeout, which kills a handler that runs past
 # it, maybe between creating a post and recording it: an attempt starts
@@ -118,6 +120,7 @@ if config_env() == :test do
     forums: Bot.ForumsMock,
     forum_posts: Bot.ForumPostsMock,
     post_messages: Bot.PostMessagesMock,
+    direct_messages: Bot.DirectMessagesMock,
     retry_delay: 0,
     attempt_time: 0
 else
@@ -125,6 +128,7 @@ else
     forums: Bot.Discord.Infrastructure.ForumChannels,
     forum_posts: Bot.Discord.Infrastructure.ForumThreads,
     post_messages: Bot.Discord.Infrastructure.ForumThreads,
+    direct_messages: Bot.Discord.Infrastructure.DirectMessageChannels,
     retry_delay: :timer.seconds(1),
     attempt_time: :timer.seconds(5)
 end
@@ -139,15 +143,16 @@ end
 # :yield_many to see the reads share one wait.
 config :bot, :date_prefill, read_wait: :timer.seconds(2)
 
-# How long the claim of a confirm request holds it, once the server
-# answered first or resumed (see Bot.Discord.Application.AskToConfirm):
-# another run, such as the one of a second bot of an overlapping deploy,
-# is answered held until then. It outlasts the run, which handler_timeout
+# How long the claim of a one-time effect, such as a confirm request,
+# holds it, once the server answered first or resumed (see
+# Bot.Discord.Application.AskToConfirm): another run, such as the one of
+# a second bot of an overlapping deploy, is answered held until then. It
+# outlasts the run, which handler_timeout
 # ends, by 10 seconds, for its last Discord requests to land (Nostrum
 # holds a request for up to 5 seconds on a 429), and stays under the 30
 # seconds after which the server first retries a frozen Event, so the
-# retry of a run that failed finds the lease over and resumes the request.
-config :bot, :event_post, confirm_request_lease: :timer.seconds(25)
+# retry of a run that failed finds the lease over and resumes the effect.
+config :bot, :event_post, one_time_effect_lease: :timer.seconds(25)
 
 # How often the bot edits a status card (Bot.Discord.Infrastructure.
 # StatusCardEdits), as the rate-limit spike found safe
@@ -204,7 +209,7 @@ config :bot, :status_card_edits,
 # with the Done tag, then closes and locks it; an EventScheduled draws the
 # event's whole post, now Scheduled, then asks everyone Interested to
 # confirm, in a reply in it, once it claimed that confirm request on the
-# server (see :confirm_request_lease under :event_post above); a
+# server (see :one_time_effect_lease under :event_post above); a
 # ParticipantWithdrew posts a notice in the post that mentions the
 # organizers; and an EventRescheduled draws the event's whole post, with
 # its new date, then asks everyone Interested to confirm again, as an
@@ -240,10 +245,12 @@ config :bot, :status_card_edits,
 # its drawing gives the post the Picking a date tag, which no later
 # domain event redraws. So is the DatePollClosed handler: the event then
 # waits for its organizers, so no later domain event is sure to stop its
-# card asking for votes. The RosterChanged, ParticipationDeclined,
-# PlaceSet, AvailabilitySubmitted and AvailabilityChanged handlers are
-# not: the next change, a Refresh or a cancel redraws the counts, the place
-# and the tally, so their failure is logged and moved past.
+# card asking for votes, and its notice to them, once the deadline closed
+# the poll, is a one-time direct message. The RosterChanged,
+# ParticipationDeclined, PlaceSet, AvailabilitySubmitted and
+# AvailabilityChanged handlers are not: the next change, a Refresh or a
+# cancel redraws the counts, the place and the tally, so their failure is
+# logged and moved past.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
