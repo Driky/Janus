@@ -1,0 +1,208 @@
+defmodule Server.EventPlanning.Application.BumpDatePollsTest do
+  use Server.DataCase, async: true
+
+  import Ecto.Query
+  import Server.EventVersionsFixture
+  import Server.SnowflakeFixture
+
+  alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning
+  alias Server.EventPlanning.Application.BumpDatePolls
+  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.OpenDatePoll
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+
+  @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @batch_size 100
+  # The poll is open from ten days and an hour before its deadline, 18:00
+  # in Paris, in summer.
+  @opened_at ~U[2027-05-30 15:00:00Z]
+  @deadline_at_local "2027-06-09T18:00"
+  @two_days_before ~U[2027-06-07 16:00:00Z]
+  @nothing_bumped %{bumped: 0, failed: [], stopped_by: nil}
+
+  # The bump and its domain event commit together.
+  test "bumps an open poll at its bump instant, recording DatePollBumpDue with the event's next version" do
+    %{event_id: event_id, poll_id: poll_id} = picking!()
+    {version_before, _recorded} = versions(event_id)
+    expected_version = version_before + 1
+
+    outcome = run(EctoDatePollRepository, @two_days_before)
+
+    poll = current_poll(event_id)
+    {version, recorded_versions} = versions(event_id)
+
+    assert {outcome, {poll.status, poll.last_bump_at}, recorded(),
+            {version, List.last(recorded_versions)}} ==
+             {%{bumped: 1, failed: [], stopped_by: nil}, {:open, @two_days_before},
+              [%{"event_id" => event_id, "date_poll_id" => poll_id}],
+              {expected_version, expected_version}}
+  end
+
+  # The job runs every minute from the opening to the deadline: here a run
+  # every 30 minutes, which meets every bump instant and its hour of grace.
+  for {label, bump_every_day, opened_at, expected} <- [
+        {"on the last 3 days", false, @opened_at, 3},
+        {"on every day from 24 hours after it opened, with Bump every day,", true, @opened_at, 9},
+        {"never when it opened less than 24 hours before its deadline", true,
+         ~U[2027-06-08 16:00:01Z], 0},
+        {"once when it opened 48 hours before its deadline", false, ~U[2027-06-07 16:00:00Z], 1}
+      ] do
+    test "bumps a poll #{label}, once an instant, however often it runs" do
+      opened_at = unquote(Macro.escape(opened_at))
+      _picking = picking!(bump_every_day: unquote(bump_every_day), now: opened_at)
+      half_hours = 0..(11 * 48)
+
+      outcomes =
+        for half_hour <- half_hours,
+            now = DateTime.add(opened_at, half_hour * 30, :minute),
+            do: run(EctoDatePollRepository, now)
+
+      assert {Enum.sum_by(outcomes, & &1.bumped), Enum.flat_map(outcomes, & &1.failed),
+              length(recorded())} == {unquote(expected), [], unquote(expected)}
+    end
+  end
+
+  # The server was down across the bump instant: back within the hour, it
+  # bumps late, and later it skips that bump, the next one coming as usual.
+  for {label, now, expected} <- [
+        {"an hour after a bump instant", ~U[2027-06-07 17:00:00.000000Z], 1},
+        {"more than an hour after it", ~U[2027-06-07 17:00:00.000001Z], 0},
+        {"just before it", ~U[2027-06-07 15:59:59.999999Z], 0}
+      ] do
+    test "bumps #{expected} polls when it first runs #{label}" do
+      _picking = picking!()
+
+      outcome = run(EctoDatePollRepository, unquote(Macro.escape(now)))
+
+      assert {outcome, length(recorded())} ==
+               {%{@nothing_bumped | bumped: unquote(expected)}, unquote(expected)}
+    end
+  end
+
+  # What closed the poll ended the vote. The deadline closes it later than
+  # any bump instant.
+  for {label, command} <- [
+        {"closed early", :close_date_poll},
+        {"whose event was cancelled", :cancel_event}
+      ] do
+    test "leaves a poll #{label} alone, recording nothing" do
+      %{event_id: event_id, poll_id: poll_id} = picking!()
+      move_on!(unquote(command), event_id, poll_id)
+
+      outcome = run(EctoDatePollRepository, @two_days_before)
+
+      assert {outcome, recorded()} == {@nothing_bumped, []}
+    end
+  end
+
+  # The first poll was bumped until its deadline closed it: the next one
+  # counts from its own opening and deadline.
+  test "bumps a second poll of an event at its own bump instants" do
+    %{event_id: event_id, poll_id: first_poll_id} = picking!()
+    %{bumped: 1} = run(EctoDatePollRepository, @two_days_before)
+    after_the_deadline = ~U[2027-06-09 16:00:01Z]
+
+    %{closed: 1} =
+      CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, @batch_size)
+
+    second_poll_id =
+      open_poll!(event_id,
+        now: after_the_deadline,
+        deadline_at_local: "2027-06-11T20:00",
+        option_days: ["2027-06-19", "2027-06-20"]
+      )
+
+    outcome = run(EctoDatePollRepository, ~U[2027-06-10 18:00:00Z])
+
+    assert {outcome.bumped, Enum.map(recorded(), & &1["date_poll_id"])} ==
+             {1, [first_poll_id, second_poll_id]}
+  end
+
+  defp run(polls, now, batch_size \\ @batch_size), do: BumpDatePolls.run(polls, now, batch_size)
+
+  defp move_on!(:close_date_poll, event_id, poll_id) do
+    {:ok, _closed} =
+      event_id |> acting() |> Map.put(:date_poll_id, poll_id) |> EventPlanning.close_date_poll()
+  end
+
+  defp move_on!(:cancel_event, event_id, _poll_id),
+    do: {:ok, _cancelled} = event_id |> acting() |> EventPlanning.cancel_event()
+
+  defp acting(event_id), do: %{event_id: event_id, acting_person_id: @organizer_id}
+
+  defp current_poll(event_id) do
+    {:ok, poll} = EctoDatePollRepository.current(EventId.new!(event_id))
+    poll
+  end
+
+  defp recorded do
+    Repo.all(
+      from row in OutboxRow,
+        where: row.type == "DatePollBumpDue",
+        order_by: [row.transaction_id, row.sequence],
+        select: row.payload
+    )
+  end
+
+  # A published call for interest with a poll open on it until the
+  # deadline: its ID and the poll's.
+  defp picking!(options \\ []) do
+    now = Keyword.get(options, :now, @opened_at)
+
+    {:ok, draft, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          acting_person_id: @organizer_id,
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
+          discord_server_id: "1100000000000000001",
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          mode: "call_for_interest",
+          schedule: nil
+        },
+        now
+      )
+
+    event_id = draft.id.value
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        acting(event_id),
+        now
+      )
+
+    %{event_id: event_id, poll_id: open_poll!(event_id, options)}
+  end
+
+  defp open_poll!(event_id, options) do
+    option_days = Keyword.get(options, :option_days, ["2027-06-12", "2027-06-13"])
+
+    stated_poll = %{
+      options: Enum.map(option_days, &%{starts_at_local: &1 <> "T18:00"}),
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      deadline_at_local: Keyword.get(options, :deadline_at_local, @deadline_at_local),
+      bump_every_day: Keyword.get(options, :bump_every_day, false)
+    }
+
+    {:ok, poll} =
+      OpenDatePoll.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        event_id |> acting() |> Map.put(:poll, stated_poll),
+        Keyword.get(options, :now, @opened_at)
+      )
+
+    poll.id.value
+  end
+end
