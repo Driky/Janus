@@ -64,4 +64,27 @@ defmodule Server.EventPlanning.Infrastructure.EventScheduledContractTest do
                  }
                }}}
   end
+
+  # The clear leader of a date poll is auto-accepted at its deadline:
+  # nobody acted.
+  test "maps an EventScheduled that names no Person to a null person_id, which the spec's EventScheduledData takes" do
+    event_scheduled = %EventScheduled{
+      event_id: EventId.new!(@event_id),
+      person_id: nil,
+      schedule: %Schedule{
+        starts_at: ~U[2027-07-03 17:30:00Z],
+        time_zone: TimeZone.new!("Europe/Paris"),
+        duration: EventDuration.new!(240)
+      }
+    }
+
+    data_schema = %Reference{"$ref": "#/components/schemas/EventScheduledData"}
+
+    payload = event_scheduled |> Contract.payload() |> JSON.encode!() |> JSON.decode!()
+
+    assert %{"person_id" => nil} = payload
+
+    assert {:ok, %{person_id: nil}} =
+             OpenApiSpex.cast_value(payload, data_schema, ApiSpec.spec())
+  end
 end
