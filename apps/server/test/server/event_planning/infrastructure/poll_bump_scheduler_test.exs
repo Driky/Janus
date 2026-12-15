@@ -1,0 +1,219 @@
+defmodule Server.EventPlanning.Infrastructure.PollBumpSchedulerTest do
+  # Runs apart from the async tests (async: false): the scheduler's process
+  # reads and writes through the test's own transaction, in shared sandbox
+  # mode, and the log handler that forwards lines is global.
+  use Server.DataCase, async: false
+
+  import ExUnit.CaptureLog
+  import Server.SnowflakeFixture
+
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.OpenDatePoll
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.FailingDatePollRepository
+  alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.PollBumpScheduler
+  alias Server.Test.LogForwarder
+
+  @opened_at ~U[2026-11-01 12:00:00Z]
+  @deadline ~U[2026-11-10 17:00:00Z]
+  @day_before_the_deadline ~U[2026-11-09 17:00:00Z]
+  @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @batch_size 100
+  @bumped_event [:server, :event_planning, :poll_bump, :bumped]
+
+  describe "bump/1" do
+    test "emits a telemetry event with how many polls it bumped" do
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [@bumped_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      _event_ids = [picking!(), picking!()]
+
+      _outcome = bump()
+
+      assert_received {@bumped_event, ^telemetry_ref, %{count: 2}, _metadata}
+    end
+
+    test "logs at info how many polls it bumped, and at what instant" do
+      log_at_info!()
+      _event_ids = [picking!(), picking!()]
+
+      expected_line =
+        "[info] recorded a bump due for 2 date polls, at " <>
+          DateTime.to_iso8601(@day_before_the_deadline)
+
+      log = capture_log([level: :info], fn -> bump() end)
+
+      assert log =~ expected_line
+    end
+
+    # The job runs every minute: a line for every run that found nothing
+    # to bump would bury the ones that say something.
+    test "logs nothing at info when no bump is due" do
+      log_at_info!()
+
+      log = capture_log([level: :info], fn -> bump() end)
+
+      refute log =~ "date poll"
+    end
+
+    test "logs an error naming the event of each poll it could not bump, and bumps the others" do
+      failing = picking!()
+      _other = picking!()
+      :ok = FailingDatePollRepository.fail_bumping(failing)
+
+      expected_line =
+        "[error] bumping the date poll of event #{failing} failed; the next run tries it again:"
+
+      log =
+        capture_log(fn ->
+          assert %{bumped: 1} = bump(polls: FailingDatePollRepository)
+        end)
+
+      assert log =~ expected_line
+    end
+
+    # Every poll after it would fail the same way, so the run stops there,
+    # with one warning, and the next run tries them all again.
+    test "stops a run at the first poll it could not bump because the database is away, warning once" do
+      failing = picking!()
+      left = picking!()
+      lost = %DBConnection.ConnectionError{message: "the connection to Postgres was lost"}
+      :ok = FailingDatePollRepository.fail_bumping(failing, fn -> raise lost end)
+
+      expected_line =
+        "[warning] bumping the date poll of event #{failing} could not run, the database is " <>
+          "away; the run stops there, and the next one tries again:"
+
+      log = capture_log(fn -> bump(polls: FailingDatePollRepository) end)
+
+      warnings = Regex.scan(~r/\[warning\] bumping .* could not run, the database is away/, log)
+
+      assert {length(warnings), log =~ expected_line, last_bump_at(left)} == {1, true, nil}
+    end
+  end
+
+  describe "the scheduler's process" do
+    # The bump instant came a few minutes ago, the server starting: the
+    # first run bumps the poll it finds, and a later run the next.
+    test "bumps a poll whose bump instant came a few minutes before its first run, then runs again at every interval" do
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [@bumped_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      wait = 2_000
+      now = DateTime.utc_now()
+      opened_at = DateTime.add(now, -2, :day)
+      deadline = now |> DateTime.add(1, :day) |> DateTime.add(-10, :minute)
+      _first = picking!(opened_at, deadline)
+
+      start_supervised!({PollBumpScheduler, interval: 50, first_run: 0, batch_size: @batch_size})
+
+      assert_receive {@bumped_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+      _second = picking!(opened_at, deadline)
+      assert_receive {@bumped_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+    end
+
+    # A failure the database will give again, such as a missing table or
+    # grant, is no reason to restart the process: it logs it at each run.
+    # Two failures logged by the process first started show it outlived
+    # the first.
+    @tag :takes_a_table_away
+    test "logs an error when a run fails otherwise, and keeps running" do
+      :ok = LogForwarder.forward_to_self()
+      wait = 2_000
+      interval = 10
+      expected_line = "bumping date polls failed; the next run tries again:"
+      _renamed = Repo.query!("ALTER TABLE event_planning.date_polls RENAME TO date_polls_gone")
+
+      log =
+        capture_log(fn ->
+          scheduler =
+            start_supervised!(
+              {PollBumpScheduler, interval: interval, first_run: 0, batch_size: @batch_size}
+            )
+
+          assert_receive {:log, :error, ^expected_line <> _first_cause, ^scheduler}, wait
+          assert_receive {:log, :error, ^expected_line <> _second_cause, ^scheduler}, wait
+        end)
+
+      refute log =~ "terminating"
+    end
+  end
+
+  describe "configuration" do
+    # A bump is recorded within a minute of its bump instant, and soon
+    # after a start. The tests turn the process off and call bump/1
+    # themselves.
+    test "runs every minute, first 10 seconds after the start, 100 polls a read, and is off in the tests" do
+      expected = [batch_size: 100, enabled: false, first_run: 10_000, interval: 60_000]
+
+      options = Application.fetch_env!(:janus_server, PollBumpScheduler)
+
+      assert Enum.sort(options) == expected
+    end
+  end
+
+  defp bump(options \\ []) do
+    [now: @day_before_the_deadline, batch_size: @batch_size]
+    |> Keyword.merge(options)
+    |> PollBumpScheduler.bump()
+  end
+
+  defp log_at_info! do
+    previous_level = Logger.level()
+    Logger.configure(level: :info)
+    on_exit(fn -> Logger.configure(level: previous_level) end)
+  end
+
+  defp last_bump_at(event_id) do
+    {:ok, poll} = EctoDatePollRepository.current(EventId.new!(event_id))
+    poll.last_bump_at
+  end
+
+  # The ID of a published call for interest with a poll open on it from
+  # `opened_at` until `deadline`, to the minute, its date options later.
+  defp picking!(opened_at \\ @opened_at, deadline \\ @deadline) do
+    {:ok, draft, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          acting_person_id: @organizer_id,
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
+          discord_server_id: "1100000000000000001",
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          mode: "call_for_interest",
+          schedule: nil
+        },
+        opened_at
+      )
+
+    acting = %{event_id: draft.id.value, acting_person_id: @organizer_id}
+
+    {:ok, _published} =
+      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, acting, opened_at)
+
+    stated_poll = %{
+      options:
+        for(days <- [4, 5], do: %{starts_at_local: local(DateTime.add(deadline, days, :day))}),
+      duration_minutes: 180,
+      time_zone: "Etc/UTC",
+      deadline_at_local: local(deadline),
+      bump_every_day: false
+    }
+
+    {:ok, _poll} =
+      OpenDatePoll.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        Map.put(acting, :poll, stated_poll),
+        opened_at
+      )
+
+    draft.id.value
+  end
+
+  defp local(instant), do: Calendar.strftime(instant, "%Y-%m-%dT%H:%M")
+end
