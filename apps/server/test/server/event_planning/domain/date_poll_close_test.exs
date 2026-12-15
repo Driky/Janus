@@ -138,6 +138,38 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
     end
   end
 
+  describe "close_with_event/2" do
+    # The date set need not be one of its options, and a cancelled event has
+    # none: no date option is chosen.
+    for reason <- [:set_date, :cancel] do
+      test "closes an open poll by its event's #{reason}, choosing no date option" do
+        poll = poll()
+        reason = unquote(reason)
+
+        expected_recorded = [
+          %DatePollClosed{event_id: @event_id, date_poll_id: @poll_id, reason: reason}
+        ]
+
+        expected_poll = %{poll | status: :closed, closed_reason: reason, chosen_option_id: nil}
+
+        assert DatePoll.close_with_event(poll, reason) == {expected_poll, expected_recorded}
+      end
+    end
+
+    # A poll closes once and for good, and an event gauging interest has
+    # none to close.
+    for {label, poll_status} <- [{"a poll closed already", :closed}, {"no poll", :none}] do
+      test "closes nothing given #{label}, recording nothing" do
+        poll =
+          %{closed: poll(status: :closed, closed_reason: :deadline), none: nil}[
+            unquote(poll_status)
+          ]
+
+        assert DatePoll.close_with_event(poll, :set_date) == {nil, []}
+      end
+    end
+  end
+
   # Closing freezes which ballots count: one whose Person left the roster
   # since still counts, and one whose Person came back since does not.
   test "the tally of a closed poll counts the ballots counted when it closed, whatever the roster is now" do
