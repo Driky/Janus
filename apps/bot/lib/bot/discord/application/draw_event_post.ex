@@ -22,22 +22,35 @@ defmodule Bot.Discord.Application.DrawEventPost do
      Such a post never stays open after a run: once the post is open, as
      read or reopened, it is closed and locked on every way out, its
      status card gone or a step of the redraw refused included. A closed
-     one the run stopped before reopening is left closed. A run that read
-     the event before the cancel or the archiving (a second bot during an
-     overlapping deploy, a Refresh racing it) may reopen the post that
-     run closed and locked, or find it still open and edit its card after
-     that run edited it and before it closes it, and so redraw the status
-     it read under the Cancelled or Done tag: so a run that redrew the
-     post of an event it read not closed for good, reopened or not, reads
-     the event again once done with the post (a server call, not a
-     Discord request), and one cancelled or done since has its post drawn
-     again, as it now is, which closes and locks it. The cancel and the
-     archiving are stored before their run edits the card, so a run whose
-     edit landed after that one reads the event as it now is; their run
-     that comes after this run's edits draws the post itself. A read that fails fails the
-     run, which runs again when the failure may pass; one that fails for
-     good, or with no time left to retry, leaves the post to the next run
-     for the event.
+     one the run stopped before reopening is left closed.
+
+     The event may move on during the drawing (a second bot during an
+     overlapping deploy, a Refresh racing a change), and the run's edits
+     land after those of the run that drew the change. After a cancel or
+     an archiving, it may reopen the post that run closed and locked, or
+     find it still open and edit its card before that run closes it, and
+     so redraw the status it read under the Cancelled or Done tag. After a
+     date set, or a date poll opened, closed or replaced, it would leave
+     what is over, such as a Vote button or the Picking a date tag, with no
+     later domain event sure to redraw it. So a run that redrew the post of
+     an event it read not closed for good, reopened or not, reads the event
+     again once done with the post (a server call, not a Discord request),
+     and one whose status or current date poll changed since
+     (`Bot.Discord.Domain.Event.same_state?/2`) has its post drawn again,
+     as it now is. Each change is stored before its run edits the card, so
+     a run whose edit landed after that one reads the event as it now is;
+     their run that comes after this run's edits draws the post itself. A
+     read that fails fails the run, which runs again when the failure may
+     pass; one that fails for good, or with no time left to retry, leaves
+     the post to the next run for the event.
+
+     An event may move on again during that drawing, so each one is checked
+     the same way. Another drawing starts only with `attempt_time` left
+     before the deadline, so that an event that keeps moving on does not
+     keep the run going until it is killed: short of it, the run fails (`:out_of_time`), and the
+     next run for the event draws the post. That of a cancelled or done
+     event starts whatever time is left, since its post must not stay open;
+     it is the last one.
   3. With none recorded, it looks in Discord first: the bot's posts titled
      as the event and created since the event was, open or among the most
      recently closed (one page, newest first; a post closed long ago is
@@ -82,8 +95,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
   once, its retry included. It makes about eight Discord and server calls
   (one more to close a cancelled or done event's post, one more, to the
   server, to read the event again once it redrew a post of an event it
-  read not closed for good, and a second drawing when the event was
-  cancelled or archived since it read it),
+  read not closed for good, and another drawing each time its status or
+  date poll changed since it read it),
   whether it creates the post or redraws it, and up to about fifteen when
   another run's post won the record, plus a read for each of the bot's
   posts titled as the event and created since it other than the recorded
@@ -155,7 +168,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
   tag (Took place), while a locked forum requires one on every post
   (`{:no_status_tag, status}`); or the step the server or Discord
   refused, and why. A run past its deadline before it started, or that
-  ran out of time while it looked for the post, before creating one, is
+  ran out of time while it looked for the post, before creating one, or
+  before it drew again an event that moved on since it read it, is
   `:out_of_time`; one whose retry would not have finished in time ends
   with `{:no_time_to_retry, failure}`, the failure that stopped it.
   """
@@ -228,7 +242,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
           {:ok, :drawn} -> sweep(ports, event, scan)
           {:ok, {:post_gone, _post_id}} = gone -> {gone, scan}
           {:error, _failure} = failed -> {failed, scan}
-          {:closed_since, current} -> ensure_post(ports, current, scan)
+          {:moved_on, current} -> draw_again(ports, current, scan)
         end
 
       # A moderator deleted it. The reference is first writer wins, so no
@@ -260,18 +274,31 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
-  # A run that read the event before it was cancelled or archived may
-  # have reopened the post that run had closed and locked, or found it
-  # still open and edited its card after that run did and before it
-  # closed it, then redrawn it as it read it, whatever its redraw did
-  # after: so a run that drew the post of an event it read not closed for
-  # good reads the event again once done with the post, and one cancelled
-  # or done since has its post drawn again, as it now is, which closes and
-  # locks it. The cancel and the archiving are stored before their run
-  # edits the card, so a run whose edit landed after that one reads the
-  # event as it now is. Their run that comes after this run's edits draws
-  # the post itself. A read that
-  # fails fails the run, which runs again when the failure may pass.
+  # The event moved on since the run read it: its post is drawn as it now
+  # is. An event that moves on again during each drawing would keep the run
+  # going until its caller kills it, so another drawing starts only with an
+  # attempt's time left. One cancelled or done is drawn whatever time is
+  # left: its post must not stay open, and no drawing follows it.
+  defp draw_again(ports, %Event{} = current, scan) do
+    if Event.post_closed_for_good?(current) or time_left(ports) >= ports.attempt_time,
+      do: ensure_post(ports, current, scan),
+      else: {{:error, :out_of_time}, scan}
+  end
+
+  # The event may have moved on since the run read it, and the run's edits
+  # have landed after those of the run that drew the change, whatever its
+  # redraw did after. After a cancel or an archiving, it may have reopened
+  # the post that run had closed and locked, or edited its card before that
+  # run closed it. After a date set, or a date poll opened, closed or
+  # replaced, the post shows what is over, a Vote button or the Picking a
+  # date tag, with no later domain event sure to redraw it. So a run that
+  # drew the post of an event it read not closed for good reads the event
+  # again once done with the post, and one whose status or date poll
+  # changed since has its post drawn again, as it now is. Each change is
+  # stored before its run edits the card, so a run whose edit landed after
+  # that one reads the event as it now is. Their run that comes after this
+  # run's edits draws the post itself. A read that fails fails the run,
+  # which runs again when the failure may pass.
   defp read_again(drawn, ports, %Event{} = event) do
     if Event.post_closed_for_good?(event),
       do: drawn,
@@ -281,7 +308,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp read_current(drawn, ports, event) do
     case ports.server.get_event(event.event_id, nil) do
       {:ok, %Event{} = current} ->
-        if Event.post_closed_for_good?(current), do: {:closed_since, current}, else: drawn
+        if Event.same_state?(event, current), do: drawn, else: {:moved_on, current}
 
       {:error, reason} ->
         {:error, {:read_event, reason}}
