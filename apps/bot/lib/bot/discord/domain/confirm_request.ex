@@ -18,13 +18,13 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   posted.
 
   Its messages are those of a `Bot.Discord.Domain.MentionReply`, which
-  splits the mentions over them and reads back whom a posted request asked.
+  splits the mentions over them and reads back, by the marker, whom a posted
+  request asked.
   """
 
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.MentionReply
-  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.StatusCard
 
   # What a request says, and its embed's title, by why it asks.
@@ -109,15 +109,4 @@ defmodule Bot.Discord.Domain.ConfirmRequest do
   """
   @spec marker(pos_integer()) :: String.t()
   def marker(event_version), do: "Confirm request, Event version #{event_version}"
-
-  @doc """
-  The Discord users whom the confirm request of Event version
-  `event_version` asked, as `posted`, messages of the event post, holds
-  it: those its messages mention, of the messages the bot posted itself
-  and that carry its marker, never a member's message copying them, nor
-  the request of another domain event.
-  """
-  @spec asked([PostMessage.t()], pos_integer()) :: MapSet.t(String.t())
-  def asked(posted, event_version),
-    do: MentionReply.mentioned(posted, marker(event_version))
 end

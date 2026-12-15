@@ -5,6 +5,7 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.MentionReply
   alias Bot.Discord.Domain.PostMessage
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -154,7 +155,7 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
       %PostMessage{id: "4", own?: true, content: "<@444444444444444444>", footer: nil}
     ]
 
-    assert ConfirmRequest.asked(posted, @event_version) == MapSet.new(["111111111111111111"])
+    assert asked(posted) == MapSet.new(["111111111111111111"])
   end
 
   # Whatever the bot posts, it reads back whom it asked: the format is
@@ -169,9 +170,13 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
         |> ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids)
         |> Enum.map(&posted(&1, true))
 
-      assert ConfirmRequest.asked(posted, @event_version) == MapSet.new(user_ids)
+      assert asked(posted) == MapSet.new(user_ids)
     end
   end
+
+  # Whom the request of this Event version asked, as a resumed run reads it.
+  defp asked(posted),
+    do: MentionReply.mentioned(posted, ConfirmRequest.marker(@event_version))
 
   # A message as Discord gives it back once posted, by the bot or not.
   defp posted(message, own?),

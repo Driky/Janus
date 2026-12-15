@@ -32,60 +32,21 @@ defmodule Bot.Discord.Application.AskToConfirm do
      Interested with a Discord account asks nobody (`:nobody_to_ask`).
   4. A replay of the same domain event must never ask twice, nor may two
      runs at once (two bots of an overlapping deploy, both live on the
-     stream), so the server records each confirm request, a one-time
-     effect of the bot's consumer named by the domain event's Event and
-     Event version (`Bot.Discord.Application.OneTimeEffect`).
-     The run claims it, as `claimant`, for `claim_lease`, and the server
-     answers in one statement, so two claims at once never both take it:
-     - `:first`: no run claimed it, so none posted any of it: the run asks
-       everyone, reading no message of the post.
-     - `:resumed`: a run claimed it and never completed it (killed at its
-       timeout, its bot stopped, a failure), its lease over, or the run is
-       this one trying once more: it may have posted part of the request,
-       so the run looks in the post for the bot's own messages carrying
-       the marker of the domain event's Event version and asks only those
-       they did not ask; everyone asked already asks nobody
-       (`:asked_already`). The server answers when a run first claimed the
-       request, at the database's time, the earliest any of it can have
-       been posted, and the lookup reads the post from a minute before
-       then, at most the 500 messages posted first after it
-       (`Bot.Discord.Application.StoppedRunMessages`). Past that bound, in
-       practice never met, the run cannot tell whom it asked, and asks
-       everyone it did not find asked
-       (`{:asked_past_cut, count}`, which the caller logs): a mention twice
-       is better than a request lost for good. A request a moderator
-       deleted is not found, and those it asked are asked again.
-     - `:held`: another run holds it, its lease not over, and may be
-       posting it now: the run posts nothing and fails
-       (`{:claim_request, :held}`), which freezes the Event; the server's
-       retry comes after the lease is over, and finds the request
-       completed or resumes it.
-     - `:completed`: a run posted it whole: the run asks nobody
-       (`:asked_already`).
-  5. It posts the request, split over as many messages as Discord's 2000
-     characters need, each a whole request: `{:asked, count}`, how many it
-     asked. Discord refuses a message in a post closed for quiet: the post
-     is reopened, its lock left as a moderator set it, and the message
-     posted once more, a second refusal failing the run. A post a moderator
-     deleted meanwhile, met by the lookup or the posting, asks nobody,
-     failing nothing. Once the last message is posted, or the lookup found
-     everyone asked, the request is completed on the server, so no later
-     run posts any of it; a completion that fails fails the run, whose
-     retry completes it.
-  6. A cancel or an archiving may have closed and locked the post after the
-     run read the event, and its posting or reopening may have opened it
-     again: the event is read again once the request is posted and
-     completed, whatever the posting answered, and the whole post of one
-     cancelled or done since is drawn, which closes and locks it. A read
-     that fails for good, or again after the one retry of a failure that
-     may pass, keeps the run's outcome: the request is asked, and only the
-     check is missing, which goes to the ports' `not_read_again`, for the
-     caller to warn. After a posting that failed, the event is read once
-     and not retried, the run's own retry reading it anew, so that the
-     read's retry cannot spend the time the run's needs.
+     stream), so the request is a one-time effect, posted by
+     `Bot.Discord.Application.MentionInPost`, split over as many messages
+     as Discord's 2000 characters need, each a whole request:
+     `{:asked, count}`, how many it asked. A run that resumes a stopped one
+     asks only those that one did not (`{:asked_past_cut, count}` when it
+     could not tell); a run that finds everyone asked, or the request
+     completed, asks nobody (`:asked_already`); one that finds it held by
+     another run fails (`{:claim_request, :held}`), which freezes the
+     Event until the server's retry; and a post a moderator deleted
+     meanwhile asks nobody, failing nothing. Once the request is posted, it
+     closes and locks again the post of an event cancelled or done
+     meanwhile.
 
   A step the server or Discord refuses fails the run with the step and why;
-  one that may pass runs steps 2 to 6 once more, whole, after
+  one that may pass runs steps 2 to 4 once more, whole, after
   `retry_delay` (`Bot.Discord.Application.Retry`): its claim, by the same
   claimant, is resumed, and the lookup makes that retry post only what the
   first attempt did not. A run killed between two messages leaves part of
@@ -96,9 +57,8 @@ defmodule Bot.Discord.Application.AskToConfirm do
   """
 
   alias Bot.Discord.Application.DrawEventPost
-  alias Bot.Discord.Application.OneTimeEffect
+  alias Bot.Discord.Application.MentionInPost
   alias Bot.Discord.Application.Retry
-  alias Bot.Discord.Application.StoppedRunMessages
   alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.Event
 
@@ -226,147 +186,26 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp ask(_ports, _event, _request, []), do: {:ok, :nobody_to_ask}
 
   defp ask(ports, event, request, user_ids) do
-    OneTimeEffect.claimed(ports, @effect, request, fn
-      # No run claimed it before: none can have posted any of it.
-      :first ->
-        post(ports, event, request, user_ids, :asked)
+    reply = %{
+      kind: @effect,
+      post_step: :post_request,
+      event: event,
+      user_ids: user_ids,
+      marker: ConfirmRequest.marker(request.event_version),
+      messages:
+        &ConfirmRequest.messages(
+          request.why,
+          event.event_id,
+          event.schedule,
+          request.event_version,
+          &1
+        )
+    }
 
-      # A run claimed it and never completed it: it may have posted part.
-      {:resumed, first_claimed_at} ->
-        ask_missing(ports, event, user_ids, request, first_claimed_at)
-    end)
-  end
-
-  defp ask_missing(ports, event, user_ids, request, first_claimed_at) do
-    post_id = event.forum_post.post_id
-
-    case StoppedRunMessages.since(
-           first_claimed_at,
-           &ports.posts.read_messages_after(post_id, &1)
-         ) do
-      {:ok, posted} -> ask_not_asked(ports, event, request, user_ids, posted, :asked)
-      # Past its bound the lookup cannot tell whom the request asked: it
-      # asks everyone not found asked, a mention twice being better than
-      # a request lost for good.
-      {:cut, read} -> ask_not_asked(ports, event, request, user_ids, read, :asked_past_cut)
-      # A moderator deleted the post: nobody can be asked in it, now or on
-      # a retry.
-      {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
-      {:error, reason} -> {:error, {:read_messages, reason}}
-    end
-  end
-
-  defp ask_not_asked(ports, event, request, user_ids, posted, asked_as) do
-    asked = ConfirmRequest.asked(posted, request.event_version)
-
-    case Enum.reject(user_ids, &MapSet.member?(asked, &1)) do
-      [] -> OneTimeEffect.completed(ports, @effect, request, :asked_already)
-      to_ask -> post(ports, event, request, to_ask, asked_as)
-    end
-  end
-
-  defp post(ports, event, request, user_ids, asked_as) do
-    messages =
-      ConfirmRequest.messages(
-        request.why,
-        event.event_id,
-        event.schedule,
-        request.event_version,
-        user_ids
-      )
-
-    posted =
-      case post_each(ports, event.forum_post.post_id, messages) do
-        :ok ->
-          OneTimeEffect.completed(ports, @effect, request, {asked_as, length(user_ids)})
-
-        # A moderator deleted the post: nobody can be asked in it, now or
-        # on a retry.
-        {:error, {_step, :unknown_channel}} ->
-          {:ok, {:post_gone, event.forum_post.post_id}}
-
-        {:error, _failure} = failed ->
-          failed
-      end
-
-    read_again(ports, event, posted)
-  end
-
-  # A cancel or an archiving may have closed and locked the post after
-  # this run read the event, and this run's posting, or its reopening of
-  # the post, may have opened it again: the event is read again once the
-  # request is posted, with one retry of a failure that may pass, and the
-  # whole post of one cancelled or done since is drawn, which closes and
-  # locks it.
-  defp read_again(ports, event, {:ok, _outcome} = posted) do
-    case Retry.once(ports, read_event(ports, event), fn -> read_event(ports, event) end) do
-      {:ok, %Event{} = current} ->
-        if Event.post_closed_for_good?(current),
-          do: drawn_again(ports, event, posted),
-          else: posted
-
-      # Whatever the posting did stays done, the request completed when
-      # it was asked whole: only whether a cancel meanwhile needs the post
-      # closed again is left unchecked, which the caller logs.
-      {:error, failure} ->
-        ports.not_read_again.(failure)
-        posted
-    end
-  end
-
-  # A posting that failed fails the run, which its caller may try once
-  # more, whole: the event is read once, not retried, lest that retry
-  # spend the time the run's needs. The read is still made, since the
-  # failure may have come after the post was reopened; a read that fails
-  # leaves the run's failure as it is, its retry reading the event anew.
-  defp read_again(ports, event, {:error, _failure} = posted) do
-    case read_event(ports, event) do
-      {:ok, %Event{} = current} ->
-        if Event.post_closed_for_good?(current),
-          do: drawn_again(ports, event, posted),
-          else: posted
-
-      {:error, _not_read} ->
-        posted
-    end
-  end
-
-  # A read of the event, a refusal named by its step, for the one retry
-  # of a failure that may pass.
-  defp read_event(ports, event) do
-    with {:error, reason} <- ports.server.get_event(event.event_id, nil),
-         do: {:error, {:read_event, reason}}
-  end
-
-  defp drawn_again(ports, event, posted) do
-    with {:ok, _outcome} <- DrawEventPost.run_reporting(ports, event.event_id), do: posted
-  end
-
-  defp post_each(_ports, _post_id, []), do: :ok
-
-  defp post_each(ports, post_id, [message | more] = messages) do
-    case ports.posts.post_message(post_id, message) do
-      :ok ->
-        post_each(ports, post_id, more)
-
-      # Discord closes a post that goes quiet, and refuses a message in it:
-      # reopened, its lock left as a moderator set it, then posted in once
-      # more; refused again, the run fails rather than reopen it again.
-      {:error, :post_closed} ->
-        case ports.posts.reopen_closed_post(post_id) do
-          :ok -> post_after_reopen(ports, post_id, messages)
-          {:error, reason} -> {:error, {:reopen_post, reason}}
-        end
-
-      {:error, reason} ->
-        {:error, {:post_request, reason}}
-    end
-  end
-
-  defp post_after_reopen(ports, post_id, [message | more]) do
-    case ports.posts.post_message(post_id, message) do
-      :ok -> post_each(ports, post_id, more)
-      {:error, reason} -> {:error, {:post_request, reason}}
+    case MentionInPost.run(ports, reply, request) do
+      {:ok, {:mentioned, count}} -> {:ok, {:asked, count}}
+      {:ok, {:mentioned_past_cut, count}} -> {:ok, {:asked_past_cut, count}}
+      other -> other
     end
   end
 end
