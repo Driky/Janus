@@ -47,6 +47,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.CancelEventRequest
   alias Janus.Client.ClaimOneTimeEffectRequest
   alias Janus.Client.ClaimOneTimeEffectResponse
+  alias Janus.Client.CloseDatePollConflict
+  alias Janus.Client.CloseDatePollRequest
   alias Janus.Client.CompleteOneTimeEffectRequest
   alias Janus.Client.ConfirmAttendanceConflict
   alias Janus.Client.ConfirmAttendanceRequest
@@ -605,6 +607,54 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       _other_pointer -> :rejected
     end
   end
+
+  @impl true
+  def close_date_poll(event_id, person_id), do: close_date_poll(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Closes a date poll like `close_date_poll/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. A
+  failure is logged.
+  """
+  @spec close_date_poll(String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, DatePoll.t()} | {:error, Server.close_date_poll_failure()}
+  def close_date_poll(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %CloseDatePollRequest{acting_person_id: person_id}
+
+    case Operations.close_date_poll(event_id, body, options) do
+      {:ok, poll} ->
+        {:ok, to_date_poll(poll)}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Closing the date poll of event #{event_id} for Person #{person_id}",
+          response: "DatePoll"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, close_date_poll_failure(reason, details)}
+    end
+  end
+
+  # The 403 is the one the spec describes: the Person does not organize
+  # the event. The 409 says why there is no poll to close, machine
+  # readably; one without a reason the spec describes is refused otherwise.
+  defp close_date_poll_failure({:error_response, 403}, _details), do: :not_an_organizer
+
+  defp close_date_poll_failure(
+         {:error_response, 409},
+         %CloseDatePollConflict{errors: %{reason: "not_published"}}
+       ),
+       do: :not_published
+
+  defp close_date_poll_failure(
+         {:error_response, 409},
+         %CloseDatePollConflict{errors: %{reason: "no_poll"}}
+       ),
+       do: :no_poll
+
+  defp close_date_poll_failure(reason, _details), do: read_failure(reason)
 
   @impl true
   def get_personal_event_view(event_id, person_id),

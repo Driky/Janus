@@ -443,6 +443,35 @@ defmodule Bot.Discord.Application.Server do
               {:ok, DatePoll.t()} | {:error, open_date_poll_failure()}
 
   @typedoc """
+  Why the server closed no date poll: no event the Person may see
+  (`:not_found`); the Person does not organize the event
+  (`:not_an_organizer`); the event is a draft (`:not_published`), or no
+  date poll was ever opened on it (`:no_poll`); the server could not be
+  reached, timed out, failed, gave up waiting for the request or limited
+  the bot's rate (`:unavailable`); or it refused the request otherwise
+  (`:rejected`).
+  """
+  @type close_date_poll_failure ::
+          :not_found
+          | :not_an_organizer
+          | :not_published
+          | :no_poll
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Closes the current date poll of the event `event_id` early, for the
+  Person `person_id`, one of its organizers, choosing no date: the event
+  stays picking a date. A poll closed already is answered as it is, the
+  server recording nothing. Returns the poll, or a coarse reason, the
+  implementation having logged the whole cause. It is not tried again: an
+  attempt whose answer was lost may have closed the poll, and a later one
+  could close another poll, opened since.
+  """
+  @callback close_date_poll(event_id :: String.t(), person_id :: String.t()) ::
+              {:ok, DatePoll.t()} | {:error, close_date_poll_failure()}
+
+  @typedoc """
   Who sets the date, and the date: the acting Person, and the schedule as
   the Set date form reads it (`t:Bot.Discord.Domain.DraftEventForm.schedule/0`).
   Only the event's organizers set it, whatever their role in its Discord
