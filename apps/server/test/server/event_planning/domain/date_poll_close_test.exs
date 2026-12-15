@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.DatePollClosed
   alias Server.EventPlanning.Domain.DatePollId
+  alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
@@ -14,6 +15,7 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
 
   @poll_id DatePollId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a01")
   @event_id EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+  @organizer_id PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
   @saturday_id DateOptionId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a02")
   @sunday_id DateOptionId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a03")
   @deadline ~U[2027-06-09 16:00:00Z]
@@ -55,6 +57,22 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
     end
   end
 
+  describe "close_early/3" do
+    # No date is chosen: the event waits for its organizers.
+    test "closes the open poll of an event picking a date for one of its organizers, choosing no date" do
+      poll = poll()
+
+      expected_recorded = [
+        %DatePollClosed{event_id: @event_id, date_poll_id: @poll_id, reason: :organizer}
+      ]
+
+      expected_poll = %{poll | status: :closed, closed_reason: :organizer, chosen_option_id: nil}
+
+      assert DatePoll.close_early(event(), poll, @organizer_id) ==
+               {:ok, expected_poll, expected_recorded}
+    end
+  end
+
   # Closing freezes which ballots count: one whose Person left the roster
   # since still counts, and one whose Person came back since does not.
   test "the tally of a closed poll counts the ballots counted when it closed, whatever the roster is now" do
@@ -90,6 +108,19 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
 
     assert {DatePoll.tally(closed, roster_now), DatePoll.counted?(closed, counted, roster_now),
             DatePoll.counted?(closed, uncounted, roster_now)} == {expected_tally, true, false}
+  end
+
+  defp event(status \\ :picking_a_date) do
+    %Event{
+      id: @event_id,
+      discord_server_id: nil,
+      status: status,
+      title: nil,
+      description: nil,
+      mode: :call_for_interest,
+      schedule: nil,
+      organizer_ids: [@organizer_id]
+    }
   end
 
   defp poll(overrides \\ []) do
