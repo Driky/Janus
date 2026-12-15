@@ -69,6 +69,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonalEventViewTest do
       })
 
     expected_view = %PersonalEventView{
+      person_id: @person_id,
       event: %Event{
         event_id: @event_id,
         title: "Picnic by the lake",
