@@ -6317,16 +6317,6 @@
               }
             },
             "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the date option is not one of the event's current poll's (/option_id). A date stated freely (schedule) is a field described nowhere here, refused like any other: any date is set with setDate. Nothing is recorded"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing"
           }
         },
         "summary": "Pick one date option of an event's current date poll as its date, fixing it for good: the event is scheduled",
