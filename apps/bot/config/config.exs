@@ -145,7 +145,7 @@ config :bot, :date_prefill, read_wait: :timer.seconds(2)
 
 # How long the claim of a one-time effect, such as a confirm request,
 # holds it, once the server answered first or resumed (see
-# Bot.Discord.Application.AskToConfirm): another run, such as the one of
+# Bot.Discord.Application.OneTimeEffect): another run, such as the one of
 # a second bot of an overlapping deploy, is answered held until then. It
 # outlasts the run, which handler_timeout
 # ends, by 10 seconds, for its last Discord requests to land (Nostrum
