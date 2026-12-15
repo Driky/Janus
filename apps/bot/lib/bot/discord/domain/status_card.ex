@@ -40,7 +40,12 @@ defmodule Bot.Discord.Domain.StatusCard do
   no longer has records nothing: Going is open once the date is
   fixed for good, so a card of an event gauging interest, picking a date
   or past Scheduled does not offer it, and the server refuses a click on
-  a card drawn before the event moved on. Each other control comes with
+  a card drawn before the event moved on. The card of an event picking a
+  date with its date poll open also offers Vote, between Can't make it and
+  Details, which opens the clicker's Dates tab (`open_dates_tab:<event_id>`);
+  once the poll is closed or the event no longer picks a date there is
+  nothing to vote on, so the card has no Vote, and a click on one drawn
+  before opens the Dates tab, which says where the poll stands. Each other control comes with
   the feature that adds it, since a button with no handler would answer
   that it no longer works.
 
@@ -79,6 +84,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   @confirm_attendance "confirm_attendance"
   @decline_participation "decline_participation"
   @open_event_view "open_event_view"
+  @open_dates_tab "open_dates_tab"
 
   # Discord takes a post's name of at most 100 characters, counted as
   # Unicode code points.
@@ -108,6 +114,15 @@ defmodule Bot.Discord.Domain.StatusCard do
   """
   @spec open_event_view_action() :: String.t()
   def open_event_view_action, do: @open_event_view
+
+  @doc """
+  The action of the Vote button, tied to the event, which opens the
+  clicker's Dates tab in a private reply, where the Overview tab's Dates
+  (`Bot.Discord.Domain.DatesTab.open_action/0`) draws it in that tab's
+  place. Never renamed.
+  """
+  @spec open_dates_tab_action() :: String.t()
+  def open_dates_tab_action, do: @open_dates_tab
 
   @doc "The status card of `event`, as the server says it is now."
   @spec card(Event.t()) :: t()
@@ -158,12 +173,23 @@ defmodule Bot.Discord.Domain.StatusCard do
       control("Details", @open_event_view, event_id)
     ]
 
-  defp controls(%Event{event_id: event_id}),
-    do: [
+  # Vote is offered while the poll takes votes: the event picks a date and
+  # its date poll is open.
+  defp controls(%Event{status: "picking_a_date", date_poll: %DatePoll{} = poll} = event) do
+    if DatePoll.open?(poll),
+      do: undated_controls(event.event_id, [control("Vote", @open_dates_tab, event.event_id)]),
+      else: undated_controls(event.event_id, [])
+  end
+
+  defp controls(%Event{event_id: event_id}), do: undated_controls(event_id, [])
+
+  # The controls of an event with no fixed date, `votes` before Details.
+  defp undated_controls(event_id, votes) do
+    [
       control("Interested", @declare_interest, event_id),
-      control("Can't make it", @decline_participation, event_id),
-      control("Details", @open_event_view, event_id)
-    ]
+      control("Can't make it", @decline_participation, event_id)
+    ] ++ votes ++ [control("Details", @open_event_view, event_id)]
+  end
 
   @doc """
   The name of the tag the event's post carries, the status's tag as the
