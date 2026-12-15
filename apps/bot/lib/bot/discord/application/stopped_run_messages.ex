@@ -46,6 +46,13 @@ defmodule Bot.Discord.Application.StoppedRunMessages do
           (after_id :: String.t() -> {:ok, [PostMessage.t()]} | {:error, reason :: term()})
 
   @doc """
+  The most messages a lookup reads before it is cut, for a caller to say
+  what it did not look past.
+  """
+  @spec most_read() :: pos_integer()
+  def most_read, do: @page * @max_pages
+
+  @doc """
   The messages of a channel, read with `read_page`, posted since a run
   first claimed the effect, at `first_claimed_at`: `{:ok, messages}`, all
   of them, `{:cut, messages}`, those of the 5 pages it read, or the first

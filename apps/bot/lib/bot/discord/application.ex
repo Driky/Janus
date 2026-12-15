@@ -32,6 +32,7 @@ defmodule Bot.Discord.Application do
       ResolveActingPerson,
       Server,
       SetUpForum,
+      StoppedRunMessages,
       UpdateStatusCard,
       WithdrawalNoticeServer
     ]

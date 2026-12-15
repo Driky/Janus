@@ -42,7 +42,12 @@ defmodule Bot.Discord.Application.StoppedRunMessagesTest do
     end
 
     assert {:cut, read} = StoppedRunMessages.since(@first_claimed_at, read_page)
-    assert length(read) == 500
+    assert length(read) == StoppedRunMessages.most_read()
+  end
+
+  # What the log says of a lookup that was cut.
+  test "reads at most 500 messages" do
+    assert StoppedRunMessages.most_read() == 500
   end
 
   test "gives back the refusal of a page" do

@@ -43,6 +43,7 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandler do
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
 
+  alias Bot.Discord.Application.StoppedRunMessages
   alias Bot.Discord.Infrastructure.EventPosts
   alias Janus.Client.DatePollClosed
 
@@ -136,7 +137,7 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandler do
   defp log_told(event_id, person_id, :sent_past_cut) do
     Logger.warning(
       "Organizer #{person_id} of event #{event_id} may be told twice that its date poll " <>
-        "closed: the first 500 messages of their direct message channel since the notice was " <>
+        "closed: the first #{StoppedRunMessages.most_read()} messages of their direct message channel since the notice was " <>
         "first claimed do not say whether a stopped run sent it, so it was sent, rather than " <>
         "lost."
     )
