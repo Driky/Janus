@@ -29,6 +29,8 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
       {:ok, %{time_zone: "America/New_York", forum_channel?: true}}
     end)
 
+    stub(Bot.ServerMock, :get_date_poll_briefly, fn @event_id -> {:error, :no_poll} end)
+
     stub_guild_without_admin_rights()
   end
 

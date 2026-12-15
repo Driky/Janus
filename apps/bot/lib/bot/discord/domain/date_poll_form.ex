@@ -18,6 +18,7 @@ defmodule Bot.Discord.Domain.DatePollForm do
   alias Bot.Discord.Domain.DateForm
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DraftEventForm
+  alias Bot.Discord.Domain.EventSchedule
 
   # Never renamed: a form a member has open carries it, and Discord hands
   # it back with the submission (see the README's "Buttons"). A form's
@@ -111,11 +112,27 @@ defmodule Bot.Discord.Domain.DatePollForm do
         }
 
   @doc """
+  What the form is prefilled with for an event whose current date poll is
+  `poll` and whose schedule is `schedule`, its tentative date, each nil
+  for none: the duration and time zone of its poll, closed with no date
+  chosen, which the new one replaces, the date options left to type, the
+  old ones having settled nothing; or, for an event on which no poll was
+  ever opened, what the Set date form is prefilled with
+  (`Bot.Discord.Domain.DateForm.prefill/2`), `suggested_zone` being the
+  zone the server suggests for the member, nil for none.
+  """
+  @spec prefill(DatePoll.t() | nil, EventSchedule.t() | nil, String.t() | nil) ::
+          DateForm.prefill()
+  def prefill(%DatePoll{} = poll, _schedule, _suggested_zone),
+    do: %{duration_minutes: poll.duration_minutes, time_zone: poll.time_zone}
+
+  def prefill(nil, schedule, suggested_zone), do: DateForm.prefill(schedule, suggested_zone)
+
+  @doc """
   The form that opens a date poll on the event `event_id`, prefilled with
-  `prefill`, what the Set date form is prefilled with
-  (`Bot.Discord.Domain.DateForm.prefill/2`): the event's tentative date
-  as the first line of the date options, with its duration and time zone,
-  or, for an event with no date, the zone the server suggests alone.
+  `prefill` (`prefill/3`): its start as the first line of the date
+  options, its duration and its time zone, each left empty when it has
+  none.
   """
   @spec form(String.t(), DateForm.prefill()) :: t()
   def form(event_id, prefill) do

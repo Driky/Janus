@@ -121,8 +121,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @cut_mark "[cut]"
 
   # A new event's defaults, what drafting again prefills, and the event and
-  # date poll read briefly fill a form, which is the click's first answer and must reach Discord within
-  # its 3 seconds: the server gets half of them.
+  # the date poll read briefly fill a form, which is the click's first
+  # answer and must reach Discord within its 3 seconds: the server gets
+  # half of them.
   @defaults_timeout_ms 1_500
 
   @impl true

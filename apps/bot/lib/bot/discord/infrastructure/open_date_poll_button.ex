@@ -1,8 +1,8 @@
 defmodule Bot.Discord.Infrastructure.OpenDatePollButton do
   @moduledoc """
   The handler of the Open date poll button on the setup card of an event
-  gauging interest (`open_date_poll:<event_id>`, see
-  `Bot.Discord.Domain.SetupCard`), and of the Try again button under a
+  gauging interest, or picking a date with its poll closed
+  (`open_date_poll:<event_id>`, see `Bot.Discord.Domain.SetupCard`), and of the Try again button under a
   refused submission of its form (`open_date_poll_again:<event_id>`, see
   `Bot.Discord.Domain.DatePollForm.failure_controls/2`). A click is
   acknowledged with the Open date poll form itself (interaction response
@@ -10,15 +10,16 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButton do
   since Discord opens a form only as an interaction's first answer,
   within its 3 seconds.
 
-  From Open date poll, the form is prefilled as the Set date form is
-  (`Bot.Discord.Infrastructure.DatePrefill`): the event's tentative date
-  is the first line of its date options, with its duration and time
-  zone, and an event with no date gets the zone the server suggests for
-  the member. A read that fails leaves what it would prefill empty: the
-  server checks the submission
+  From Open date poll, the form is prefilled from what the server says of
+  the event (`Bot.Discord.Infrastructure.DatePrefill`): its tentative date
+  is the first line of the date options, with its duration and time zone;
+  an event picking a date gives the duration and time zone of its closed
+  date poll, the options left to type; and an event with neither gets the
+  zone the server suggests for the member. A read that fails leaves what
+  it would prefill empty: the server checks the submission
   (`Bot.Discord.Infrastructure.OpenDatePollSubmission`) whatever the form
-  held, so a card drawn before the event stopped gauging interest still
-  opens the form, and its submission is refused.
+  held, so a card drawn before the event's date was set, or another poll
+  opened, still opens the form, and its submission is refused.
 
   From Try again, the form holds what the member entered in the refused
   submission, which the refusal shows: Discord hands the message a button
@@ -46,8 +47,7 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButton do
     form =
       case entered(interaction, ButtonId.action(button_id)) do
         [] ->
-          prefill = DatePrefill.read(interaction, event_id, "Open date poll")
-          DatePollForm.form(event_id, prefill)
+          DatePollForm.form(event_id, DatePrefill.read_for_date_poll(interaction, event_id))
 
         fields ->
           DatePollForm.form_again(event_id, fields)
