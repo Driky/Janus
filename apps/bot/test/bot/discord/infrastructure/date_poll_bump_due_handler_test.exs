@@ -60,7 +60,7 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
     expected =
       PollBump.messages(@event_id, event.date_poll, @event_version, [@bea.discord_user_id])
 
-    assert DatePollBumpDueHandler.handle_event(bump_due()) == :ok
+    assert handle(bump_due()) == :ok
     assert received_in_order(1) == Enum.map(expected, &{:posted, &1})
   end
 
@@ -74,7 +74,7 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
 
     {result, _log} =
       with_log(fn ->
-        DomainEventDispatcher.dispatch(bump_due(), position,
+        DomainEventDispatcher.dispatch(bump_due(DateTime.utc_now()), position,
           handlers: [DatePollBumpDueHandler],
           task_supervisor: task_supervisor,
           timeout: 15_000
@@ -93,7 +93,7 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
     stub_draw(event())
     stub(Bot.ServerMock, :get_event_roster, fn @event_id -> {:error, :rejected} end)
 
-    {result, log} = with_log(fn -> DatePollBumpDueHandler.handle_event(bump_due()) end)
+    {result, log} = with_log(fn -> handle(bump_due()) end)
 
     assert {result, log =~ expected_line} == {{:error, {:read_roster, :rejected}}, true}
   end
@@ -109,7 +109,7 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
     stub_roster([@bea])
     stub_claim(:held)
 
-    {result, log} = with_log(fn -> DatePollBumpDueHandler.handle_event(bump_due()) end)
+    {result, log} = with_log(fn -> handle(bump_due()) end)
 
     assert {result, log =~ expected_line} == {{:error, {:claim_bump, :held}}, true}
   end
@@ -136,7 +136,7 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
         "[info] No bump is posted for the date poll #{@date_poll_id} of event #{@event_id}: " <>
           "#{unquote(why)}."
 
-      {result, log} = with_log(fn -> DatePollBumpDueHandler.handle_event(bump_due()) end)
+      {result, log} = with_log(fn -> handle(bump_due()) end)
 
       assert {result, log =~ expected_line} == {:ok, true}
     end
@@ -149,7 +149,7 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
       "[info] No bump is posted for the date poll #{@date_poll_id} of event #{@event_id}: " <>
         "the event is scheduled."
 
-    {result, log} = with_log(fn -> DatePollBumpDueHandler.handle_event(bump_due()) end)
+    {result, log} = with_log(fn -> handle(bump_due()) end)
 
     assert {result, log =~ expected_line} == {:ok, true}
   end
@@ -166,7 +166,7 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
       "[warning] No bump is posted for the date poll #{@date_poll_id} of event #{@event_id}: " <>
         "its forum post #{@post_id} is gone from Discord"
 
-    {result, log} = with_log(fn -> DatePollBumpDueHandler.handle_event(bump_due()) end)
+    {result, log} = with_log(fn -> handle(bump_due()) end)
 
     assert {result, log =~ expected_line} == {:ok, true}
   end
@@ -187,7 +187,7 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
         "#{@event_version}) may mention some of 1 twice: the first 500 messages posted in " <>
         "its post since the bump was first claimed do not say whom a stopped run mentioned"
 
-    {result, log} = with_log(fn -> DatePollBumpDueHandler.handle_event(bump_due()) end)
+    {result, log} = with_log(fn -> handle(bump_due()) end)
 
     assert {result, log =~ expected_line} == {:ok, true}
   end
@@ -200,17 +200,30 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
     stub_claim(:first)
     stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
 
-    # The drawing reads the event twice and the bump once before it posts.
-    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
-      reads = Process.get(:event_reads, 0) + 1
-      Process.put(:event_reads, reads)
-      if reads > 3, do: {:error, :rejected}, else: {:ok, event()}
-    end)
+    # The drawing reads the event twice and the bump once before it posts:
+    # the reads after those three fail.
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :rejected} end)
+    expect(Bot.ServerMock, :get_event, 3, fn @event_id, nil -> {:ok, event()} end)
 
     expected_line =
       "[warning] Posted the bump of event #{@event_id}, but could not read the event again"
 
-    {result, log} = with_log(fn -> DatePollBumpDueHandler.handle_event(bump_due()) end)
+    {result, log} = with_log(fn -> handle(bump_due()) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
+  # It waited in the stream, the bot down or the Event frozen: the next
+  # bump may be close, so this one is let go. No mock is set to answer:
+  # the post is not drawn, and nothing is claimed.
+  test "posts nothing, saying why at info, for a bump recorded more than an hour ago" do
+    over_an_hour_later = ~U[2026-12-06 11:00:30.000001Z]
+
+    expected_line =
+      "[info] No bump is posted for the date poll #{@date_poll_id} of event #{@event_id}: " <>
+        "it was recorded more than an hour ago."
+
+    {result, log} = with_log(fn -> handle(bump_due(), over_an_hour_later) end)
 
     assert {result, log =~ expected_line} == {:ok, true}
   end
@@ -227,13 +240,17 @@ defmodule Bot.Discord.Infrastructure.DatePollBumpDueHandlerTest do
     assert DatePollBumpDueHandler.handle_event(published) == :ok
   end
 
-  defp bump_due do
+  # Handles `bump_due` at `now`, by default a minute after it was recorded.
+  defp handle(bump_due, now \\ ~U[2026-12-06 10:01:30Z]),
+    do: DatePollBumpDueHandler.handle_event(bump_due, fn -> now end)
+
+  defp bump_due(occurred_at \\ ~U[2026-12-06 10:00:30Z]) do
     %DatePollBumpDue{
       id: "0193f1a2-7b3c-7def-8123-000000000003",
       type: "DatePollBumpDue",
       event_id: @event_id,
       event_version: @event_version,
-      occurred_at: ~U[2026-12-06 10:00:30Z],
+      occurred_at: occurred_at,
       data: %DatePollBumpDueData{event_id: @event_id, date_poll_id: @date_poll_id}
     }
   end

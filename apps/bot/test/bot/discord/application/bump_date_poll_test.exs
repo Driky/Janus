@@ -119,6 +119,24 @@ defmodule Bot.Discord.Application.BumpDatePollTest do
     assert received_in_order(2) == [:posted, :completed]
   end
 
+  # It waited in the stream, the bot down or the Event frozen, or a run
+  # failed for that long. No mock is set to answer: the post is not drawn,
+  # and nothing is claimed.
+  test "posts nothing for a bump recorded more than an hour ago" do
+    over_an_hour_later = ~U[2026-12-01 00:30:00.000001Z]
+
+    assert BumpDatePoll.run(ports(), request(over_an_hour_later)) == {:ok, :too_late}
+  end
+
+  test "posts a bump recorded an hour ago" do
+    an_hour_later = ~U[2026-12-01 00:30:00.000000Z]
+    stub_draw(event(%{}))
+    stub_roster([@bea])
+    trace_posted()
+
+    assert BumpDatePoll.run(ports(), request(an_hour_later)) == {:ok, {:mentioned, 1}}
+  end
+
   # Nothing is claimed nor posted.
   for {label, roster, outcome} <- [
         {"everyone on the roster has voted", [@ada], :everyone_voted},
@@ -269,8 +287,16 @@ defmodule Bot.Discord.Application.BumpDatePollTest do
     assert BumpDatePoll.run(ports(), request()) == {:ok, {:mentioned, 1}}
   end
 
-  defp request,
-    do: %{event_id: @event_id, event_version: @event_version, date_poll_id: @date_poll_id}
+  # The request of a bump recorded at 23:30, handled at `now`.
+  defp request(now \\ ~U[2026-11-30 23:30:05Z]) do
+    %{
+      event_id: @event_id,
+      event_version: @event_version,
+      date_poll_id: @date_poll_id,
+      occurred_at: ~U[2026-11-30 23:30:00Z],
+      now: now
+    }
+  end
 
   defp trace_posted do
     test_pid = self()
