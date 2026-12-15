@@ -109,6 +109,50 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
              {%{"duration" => "4h", "time_zone" => "Europe/Lisbon"}, :done}
   end
 
+  # The closed poll's zone may not be the member's: the one the server
+  # suggests would pass for it, and shift every date option.
+  for {label, poll_read} <- [{"fails", :fails}, {"crashes", :crashes}] do
+    test "leaves Time zone empty when the read of the date poll #{label} and the event has no date" do
+      interaction = button_interaction("open_date_poll:#{@event_id}")
+      test_pid = self()
+      picking_a_date = %{event(nil) | status: "picking_a_date"}
+      poll_read = unquote(poll_read)
+
+      stub(Bot.ServerMock, :get_event_briefly, fn @event_id -> {:ok, picking_a_date} end)
+      stub(Bot.ServerMock, :get_date_poll_briefly, fn @event_id -> failed_read(poll_read) end)
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+        send(test_pid, {:answered, response})
+        {:ok}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:answered, %{type: 9, data: form}}
+      assert {input_values(form), ended} == {%{}, :done}
+    end
+  end
+
+  # An event's tentative date has its own zone, whatever its poll's read
+  # answers.
+  test "prefills the tentative date when the read of the date poll fails" do
+    interaction = button_interaction("open_date_poll:#{@event_id}")
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event_briefly, fn @event_id -> {:ok, event(tentative())} end)
+    stub(Bot.ServerMock, :get_date_poll_briefly, fn @event_id -> failed_read(:fails) end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {_ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:answered, %{type: 9, data: form}}
+    assert input_values(form)["time_zone"] == "Europe/Paris"
+  end
+
   # The form is the click's first answer, due within Discord's 3 seconds:
   # the poll is read beside the event and the defaults, under the same one
   # wait, never after them.
@@ -223,6 +267,9 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
     assert_received {:answered, %{type: 9, data: form}}
     assert input_values(form)["options"] == "2026-12-12 19:00"
   end
+
+  defp failed_read(:fails), do: {:error, :unavailable}
+  defp failed_read(:crashes), do: raise("the read of the date poll crashed")
 
   # Closed by its deadline, 20:00 in Lisbon, its bumps posted every day.
   defp closed_poll do
