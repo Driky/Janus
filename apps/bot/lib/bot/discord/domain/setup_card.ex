@@ -11,8 +11,11 @@ defmodule Bot.Discord.Domain.SetupCard do
   Refresh, then Set date while the event gauges interest or picks a date,
   which opens the Set date form (`Bot.Discord.Domain.DateForm`), then
   Open date poll while it gauges interest, which opens the Open date poll
-  form (`Bot.Discord.Domain.DatePollForm`), or Close poll while the event
-  picks a date and its date poll is open, which closes the poll for good
+  form (`Bot.Discord.Domain.DatePollForm`), or Pick date while the event
+  picks a date, its date poll open or closed, which answers privately
+  with the date options to pick one from
+  (`Bot.Discord.Domain.PickDateChoice`), then Close poll while that poll
+  is open, which closes the poll for good
   before its deadline, choosing no date, or
   Reschedule in Set date's place while the event is scheduled, which opens the
   Reschedule form, the Set date form's fields prefilled with its current
@@ -84,6 +87,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   @set_date "set_date"
   @reschedule "reschedule"
   @open_date_poll "open_date_poll"
+  @pick_date "pick_date"
   @close_date_poll "close_date_poll"
   @confirm_cancel "confirm_cancel_event"
   @confirm_cancel_draft "confirm_cancel_draft"
@@ -124,6 +128,13 @@ defmodule Bot.Discord.Domain.SetupCard do
   """
   @spec open_date_poll_action() :: String.t()
   def open_date_poll_action, do: @open_date_poll
+
+  @doc """
+  The action of the Pick date button, tied to the event, which answers
+  with the date options of its date poll to pick one from. Never renamed.
+  """
+  @spec pick_date_action() :: String.t()
+  def pick_date_action, do: @pick_date
 
   @doc """
   The action of the Close poll button, tied to the event and the date poll
@@ -590,10 +601,15 @@ defmodule Bot.Discord.Domain.SetupCard do
     ]
 
   # An event picking a date has its date poll, and still takes a date set
-  # directly. Close poll follows Set date while the poll is open: it closes
-  # once, so a closed one offers it no more.
+  # directly. Pick date follows Set date, its poll open or closed: the
+  # other way to its date, for good too. Close poll comes next while the
+  # poll is open: it closes once, so a closed one offers it no more.
   defp controls(%Event{status: "picking_a_date", event_id: event_id} = event, _now) do
-    [control("Refresh", @refresh, event_id), control("Set date", @set_date, event_id)] ++
+    [
+      control("Refresh", @refresh, event_id),
+      control("Set date", @set_date, event_id),
+      control("Pick date", @pick_date, event_id)
+    ] ++
       close_poll_controls(event) ++
       [control("Set place", @set_place, event_id), cancel_control(event_id)]
   end
