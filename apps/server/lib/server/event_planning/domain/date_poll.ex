@@ -14,7 +14,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
 
   It is open from the moment it is opened (`open/2`) until it is closed,
   once and for good, keeping why: so far by its deadline
-  (`close_at_deadline/2`) or by an organizer before it (`close_early/3`),
+  (`close_at_deadline/2`) or by an organizer before it (`close_early/4`),
   neither of which chooses a date. The other ways to close it, and the
   date option chosen, come with the stories that build them.
   Its options, deadline and settings are never changed.
