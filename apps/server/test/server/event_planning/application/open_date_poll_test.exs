@@ -31,6 +31,8 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   @saturday ~U[2027-06-12 16:00:00Z]
   @sunday ~U[2027-06-13 16:00:00Z]
   @deadline ~U[2027-06-09 16:00:00Z]
+  @after_the_deadline ~U[2027-06-09 16:00:01Z]
+  @batch_size 100
 
   # The poll, the event's status and the domain event commit together, so
   # the bot draws the post of an event that picks a date. The poll keeps
@@ -222,25 +224,22 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   end
 
   # An opening takes its poll's ID before the event's lock: while it waits,
-  # another one opens a poll with a later ID, which closes, then the first
-  # one commits. The event's current poll is then closed and another one
-  # open: the store alone refuses the next opening.
-  test "refuses an opening while a poll that is not the current one is open, recording nothing" do
+  # another one opens a poll with a later ID, which closes. The poll it
+  # opens then is the one opened last, and everyone reads it as such.
+  test "makes the poll of an opening that another one, closed since, overtook the event's current poll" do
     event = publish_call_for_interest!()
-    event_id = event.id.value
 
     LateDatePollRepository.compete_before_open(fn ->
-      {:ok, _poll} = open(event_id, @organizer_id, @stated_poll)
+      {:ok, _overtaking} = open(event.id.value, @organizer_id, @stated_poll)
 
       %{closed: 1} =
-        CloseDatePollsAtDeadline.run(EctoDatePollRepository, ~U[2027-06-09 16:00:01Z], 100)
+        CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, @batch_size)
     end)
 
-    {:ok, _stalled} = open(event_id, @organizer_id, @stated_poll, LateDatePollRepository)
+    {:ok, poll} = open(event.id.value, @organizer_id, @stated_poll, LateDatePollRepository)
 
-    result = open(event_id, @organizer_id, @stated_poll)
-
-    assert {result, length(recorded("DatePollOpened"))} == {{:error, :poll_already_open}, 2}
+    assert {poll.status, EctoDatePollRepository.current(event.id),
+            length(recorded("DatePollOpened"))} == {:open, {:ok, poll}, 2}
   end
 
   defp compete(:cancel, event_id),
