@@ -9,9 +9,10 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButton do
   `POST /api/events/{id}/date-poll/close`, `closeDatePoll`), which answers
   the poll, then reads the event again for that Person and redraws the
   card from it (see `Bot.Discord.Infrastructure.SetupCardChange`): still
-  picking a date, its poll closed, with no Close poll. Only the event's
-  organizers close it, whatever their role in its Discord server, so no
-  Discord server context goes with it. The server records
+  picking a date, its poll closed, with Open date poll in Close poll's
+  place. Only the event's organizers close it, whatever their role in its
+  Discord server, so no Discord server context goes with it. The server
+  records
   `DatePollClosed`, from which the bot draws the event's post
   (`Bot.Discord.Infrastructure.DatePollClosedHandler`).
 
