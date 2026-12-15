@@ -1,7 +1,52 @@
 defmodule Bot.Discord.Application.NotifyPollClosed do
   @moduledoc """
-  Tells the organizers of an event by direct message that its date poll
-  closed at its deadline with no date chosen.
+  Tells the organizers of an event that its date poll closed at its
+  deadline with no date chosen, once its `DatePollClosed` reaches the bot:
+  each organizer with a Discord account gets the poll-closed notice
+  (`Bot.Discord.Domain.PollClosedNotice`), a direct message, whether or not
+  they opted in to others. Nothing is posted in the event post. A web-only
+  Person is not told here: email reaches them once it exists.
+
+  1. It draws the whole post first (`Bot.Discord.Application.DrawEventPost`),
+     whose status card says the poll is closed. A drawing that fails fails
+     the run. A post a moderator deleted is no reason to keep the notice
+     from the organizers, who still have a date to pick.
+  2. The domain event may be handled long after the poll closed (a replay,
+     the retry of a frozen Event, a bot down or lagging), so it reads the
+     event again as it is now: one that no longer picks a date
+     (`{:not_picking_a_date, status}`), whose poll another one replaced
+     (`:poll_replaced`) or that the server no longer shows (`:event_gone`)
+     leaves nobody a date to pick from this poll, and tells nobody.
+  3. No organizer gets the notice twice, whatever handles the domain event
+     again: the notice, to every organizer, is one one-time effect of the
+     bot's consumer, named by the domain event's Event and Event version,
+     which the run claims on the server before it sends any
+     (`c:Bot.Discord.Application.PollClosedNoticeServer.claim_one_time_effect/3`):
+     - `:first`: no run claimed it, so none sent any: the run tells every
+       organizer, reading no direct message.
+     - `:resumed`: a run claimed it and never completed it, so it may have
+       told some: the run looks in each organizer's direct message channel
+       for the bot's notice of this domain event
+       (`Bot.Discord.Application.StoppedRunMessages`) and tells only those
+       it finds none for. A lookup cut at its bound, in practice never,
+       cannot tell, and the notice is sent: twice is better than lost.
+     - `:held`: another run may be sending it now: the run sends nothing
+       and fails (`{:claim_notice, :held}`), which freezes the Event; the
+       server's retry comes after the claim's lease, and finds the notice
+       completed or resumes it.
+     - `:completed`: a run told everyone: nobody is told (`:told_already`).
+  4. It tells the organizers one after another, and one it cannot tell
+     keeps nobody else from the notice. One Discord refuses it for, such as
+     one who blocks direct messages, is left untold, for the caller to log:
+     no retry gets past that. One Discord failed for is told by a retry:
+     the notice is not completed, and the run fails once it tried the
+     others. Otherwise the notice is completed, so no later run sends any
+     of it.
+
+  A step the server or Discord fails at fails the run with the step and why;
+  one that may pass runs steps 2 to 4 once more, whole, after `retry_delay`
+  (`Bot.Discord.Application.Retry`): its claim, by the same claimant, is
+  resumed, so that retry tells only whom the first attempt did not.
   """
 
   alias Bot.Discord.Application.DrawEventPost
@@ -15,6 +60,76 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   # of the bot's one-time effects.
   @effect "poll_closed_notice"
 
+  @typedoc """
+  The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
+  with a server that also claims and completes the notice
+  (`Bot.Discord.Application.PollClosedNoticeServer`); `direct_messages`,
+  which sends it (`Bot.Discord.Application.DirectMessages`); `claimant`,
+  the name this run claims the notice under, its own, and `claim_lease`,
+  how long a claim holds it, in milliseconds; and `drawn`, which gets how
+  the drawing of the post ended.
+  """
+  @type ports :: %{
+          server: module(),
+          forums: module(),
+          posts: module(),
+          direct_messages: module(),
+          retry_delay: non_neg_integer(),
+          deadline: integer(),
+          attempt_time: non_neg_integer(),
+          claimant: String.t(),
+          claim_lease: pos_integer(),
+          drawn: (DrawEventPost.outcome() -> term())
+        }
+
+  @typedoc """
+  The `DatePollClosed` the notice is for: its envelope ID, which the
+  notice's marker names, the event, the Event version it produced, and the
+  date poll that closed.
+  """
+  @type request :: %{
+          envelope_id: String.t(),
+          event_id: String.t(),
+          event_version: pos_integer(),
+          date_poll_id: String.t()
+        }
+
+  @typedoc """
+  How it went for one organizer: the notice is sent (`:sent_past_cut` when
+  the run could not tell whether a stopped run had sent it), a stopped run
+  had sent it already, or Discord refuses it for them, with why.
+  """
+  @type told :: :sent | :sent_past_cut | :sent_already | {:refused, reason :: term()}
+
+  @typedoc """
+  How a run ended with nothing failed: how it went for each organizer with
+  a Discord account, by PersonId, and the PersonIds of those with none; or
+  why nobody was told (see the steps above).
+  """
+  @type outcome ::
+          {:told, [{person_id :: String.t(), told()}], without_account :: [String.t()]}
+          | :told_already
+          | :poll_replaced
+          | :event_gone
+          | {:not_picking_a_date, status :: String.t()}
+
+  @typedoc """
+  Why a run failed: the drawing's failure, the step the server or Discord
+  failed at, and why, or a failure that may pass with no time left to
+  retry.
+  """
+  @type failure ::
+          DrawEventPost.failure()
+          | {:read_event
+             | :claim_notice
+             | :open_channel
+             | :read_messages
+             | :send_notice
+             | :complete_notice, reason :: term()}
+          | {:no_time_to_retry, failure()}
+
+  @doc "Tells the organizers of the event of `request` that its date poll closed, with `ports`."
+  @spec run(ports(), request()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, request) do
     with {:ok, _drawn} <- draw(ports, request.event_id) do
       Retry.once(ports, notify_if_waiting(ports, request), fn ->
@@ -44,12 +159,27 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
       {:ok, %Event{status: status}} ->
         {:ok, {:not_picking_a_date, status}}
 
+      {:error, :not_found} ->
+        {:ok, :event_gone}
+
       {:error, reason} ->
         {:error, {:read_event, reason}}
     end
   end
 
   defp notify(ports, event, request) do
+    {reachable, unreachable} = Enum.split_with(event.organizers, & &1.discord_user_id)
+    without_account = Enum.map(unreachable, & &1.person_id)
+
+    with {:ok, {:told, told}} <- claim_and_tell(ports, event, request, reachable),
+         do: {:ok, {:told, told, without_account}}
+  end
+
+  defp claim_and_tell(_ports, _event, _request, []), do: {:ok, {:told, []}}
+
+  defp claim_and_tell(ports, event, request, organizers) do
+    notice = PollClosedNotice.notice(event, request.envelope_id)
+
     case ports.server.claim_one_time_effect(
            effect_of(request),
            ports.claimant,
@@ -57,16 +187,16 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
          ) do
       # No run claimed it before: none can have sent any of it.
       {:ok, :first} ->
-        tell_each(ports, event, request, fn _channel_id -> {:ok, []} end)
+        tell_each(ports, request, organizers, &send_notice(ports, &1, notice, :sent))
 
       # A run claimed it and never completed it: it may have told some.
       {:ok, {:resumed, first_claimed_at}} ->
-        tell_each(ports, event, request, fn channel_id ->
-          StoppedRunMessages.since(
-            first_claimed_at,
-            &ports.direct_messages.read_messages_after(channel_id, &1)
-          )
-        end)
+        tell_each(
+          ports,
+          request,
+          organizers,
+          &send_if_missing(ports, &1, notice, request.envelope_id, first_claimed_at)
+        )
 
       # Another run may be sending it right now.
       {:ok, :held} ->
@@ -84,46 +214,59 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   defp effect_of(request),
     do: %{effect: @effect, event_id: request.event_id, event_version: request.event_version}
 
-  # `posted_in` gives what a stopped run may have sent in a direct message
-  # channel.
-  defp tell_each(ports, event, request, posted_in) do
-    {reachable, unreachable} = Enum.split_with(event.organizers, & &1.discord_user_id)
-    notice = PollClosedNotice.notice(event, request.envelope_id)
+  # Tells each organizer with `send_in`, given their direct message channel.
+  # One a retry may still tell keeps the notice claimed and not completed,
+  # for the run that resumes it.
+  defp tell_each(ports, request, organizers, send_in) do
+    told = Enum.map(organizers, &{&1.person_id, tell(ports, &1, send_in)})
 
-    told =
-      Enum.map(
-        reachable,
-        &{&1.person_id, tell(ports, &1, notice, request.envelope_id, posted_in)}
-      )
-
-    # An organizer the notice could not be sent to, for a failure a retry
-    # may get past, keeps it claimed and not completed: the others are told,
-    # and the run that resumes it tells them.
-    case for {_person_id, {:failed, failure}} <- told, do: failure do
-      [] ->
-        case ports.server.complete_one_time_effect(effect_of(request)) do
-          :ok -> {:ok, {:told, told, Enum.map(unreachable, & &1.person_id)}}
-          {:error, reason} -> {:error, {:complete_notice, reason}}
-        end
-
-      [failure | _more] ->
-        {:error, failure}
+    case for {_person_id, {:error, failure}} <- told, do: failure do
+      [] -> completed(ports, request, {:told, told})
+      [failure | _more] -> {:error, failure}
     end
   end
 
-  defp tell(ports, organizer, notice, envelope_id, posted_in) do
-    %{direct_messages: direct_messages} = ports
+  # A completion that fails fails the run, which a retry completes, its
+  # lookups finding every notice sent.
+  defp completed(ports, request, outcome) do
+    case ports.server.complete_one_time_effect(effect_of(request)) do
+      :ok -> {:ok, outcome}
+      {:error, reason} -> {:error, {:complete_notice, reason}}
+    end
+  end
 
-    with {:open_channel, {:ok, channel_id}} <-
-           {:open_channel, direct_messages.open_channel(organizer.discord_user_id)},
-         {:read_messages, {:ok, posted}} <- {:read_messages, posted_in.(channel_id)},
-         false <- PollClosedNotice.sent?(posted, envelope_id),
-         {:send_notice, :ok} <- {:send_notice, direct_messages.send_notice(channel_id, notice)} do
-      :sent
+  # How it went for `organizer`: a step Discord refuses for them is an
+  # answer, and any other failure the run's.
+  defp tell(ports, organizer, send_in) do
+    with {:ok, channel_id} <-
+           step(:open_channel, ports.direct_messages.open_channel(organizer.discord_user_id)),
+         {:ok, told} <- send_in.(channel_id) do
+      told
     else
-      true -> :sent_already
-      {_step, {:error, {:refused, _reason} = refused}} -> refused
-      {step, {:error, reason}} -> {:failed, {step, reason}}
+      {:error, {_step, {:refused, _reason} = refused}} -> refused
+      {:error, _failure} = failed -> failed
     end
   end
+
+  defp send_if_missing(ports, channel_id, notice, envelope_id, first_claimed_at) do
+    read_page = &ports.direct_messages.read_messages_after(channel_id, &1)
+
+    with {read, messages} when read in [:ok, :cut] <-
+           step(:read_messages, StoppedRunMessages.since(first_claimed_at, read_page)) do
+      cond do
+        PollClosedNotice.sent?(messages, envelope_id) -> {:ok, :sent_already}
+        read == :cut -> send_notice(ports, channel_id, notice, :sent_past_cut)
+        true -> send_notice(ports, channel_id, notice, :sent)
+      end
+    end
+  end
+
+  defp send_notice(ports, channel_id, notice, sent_as) do
+    with :ok <- step(:send_notice, ports.direct_messages.send_notice(channel_id, notice)),
+         do: {:ok, sent_as}
+  end
+
+  # The answer of a call to Discord, its failure named by `step`.
+  defp step(step, {:error, reason}), do: {:error, {step, reason}}
+  defp step(_step, answer), do: answer
 end
