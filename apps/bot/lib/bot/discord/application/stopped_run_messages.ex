@@ -2,8 +2,8 @@ defmodule Bot.Discord.Application.StoppedRunMessages do
   @moduledoc """
   Looks in a channel for the messages a stopped run of a one-time effect
   may have posted there, so the run that resumes the effect posts only what
-  is missing: the confirm request's in the event post
-  (`Bot.Discord.Application.AskToConfirm`), and the poll-closed notice in
+  is missing: the confirm request's and a date poll's bump in the event post
+  (`Bot.Discord.Application.MentionInPost`), and the poll-closed notice in
   an organizer's direct message channel
   (`Bot.Discord.Application.NotifyPollClosed`).
 

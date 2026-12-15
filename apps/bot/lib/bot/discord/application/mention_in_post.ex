@@ -3,7 +3,8 @@ defmodule Bot.Discord.Application.MentionInPost do
   Posts a reply that mentions people in the event post
   (`Bot.Discord.Domain.MentionReply`) as a one-time effect, for the use
   cases that decide whom it mentions and what it says
-  (`Bot.Discord.Application.AskToConfirm`).
+  (`Bot.Discord.Application.AskToConfirm`,
+  `Bot.Discord.Application.BumpDatePoll`).
 
   1. It claims the reply on the server
      (`Bot.Discord.Application.OneTimeEffect`). One never claimed before is

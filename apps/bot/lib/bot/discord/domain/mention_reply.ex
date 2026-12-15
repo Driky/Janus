@@ -1,8 +1,8 @@
 defmodule Bot.Discord.Domain.MentionReply do
   @moduledoc """
   A reply the bot posts in the event post to mention some people at once,
-  such as the confirm request (`Bot.Discord.Domain.ConfirmRequest`): a line
-  that introduces it, then the mentions, over as many messages as Discord's
+  the confirm request (`Bot.Discord.Domain.ConfirmRequest`) or the bump of a
+  date poll (`Bot.Discord.Domain.PollBump`): a line that introduces it, then the mentions, over as many messages as Discord's
   limit on a message's text needs, each a whole reply, with the same embed
   and buttons, so whoever opens any of them can act on it. The embed's
   footer is the reply's marker, which names the domain event it is for, so

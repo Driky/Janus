@@ -2,8 +2,9 @@ defmodule Bot.Discord.Application.OneTimeEffect do
   @moduledoc """
   Runs a one-time effect of the bot's consumer, so that no one gets it
   twice, whatever handles its domain event again: the confirm request
-  (`Bot.Discord.Application.AskToConfirm`) and the poll-closed notice
-  (`Bot.Discord.Application.NotifyPollClosed`).
+  (`Bot.Discord.Application.AskToConfirm`), the poll-closed notice
+  (`Bot.Discord.Application.NotifyPollClosed`) and the bump of a date poll
+  (`Bot.Discord.Application.BumpDatePoll`).
 
   The server records each effect of a domain event, named by its Event and
   Event version. A run claims the effect before it does any of it
