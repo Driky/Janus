@@ -21,6 +21,7 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.LateDatePollRepository
 
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -124,8 +125,7 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
     a_day_before_the_second = ~U[2027-06-10 18:00:00Z]
     second_option_days = ["2027-06-19", "2027-06-20"]
 
-    %{closed: 1} =
-      CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, @batch_size)
+    %{closed: 1} = pass_deadline(after_the_deadline)
 
     second_poll_id =
       open_poll!(event_id,
@@ -300,6 +300,16 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
   end
 
   defp run(polls, now, batch_size \\ @batch_size), do: BumpDatePolls.run(polls, now, batch_size)
+
+  defp pass_deadline(now) do
+    CloseDatePollsAtDeadline.run(
+      EctoEventRepository,
+      EctoDatePollRepository,
+      EctoParticipationRepository,
+      now,
+      @batch_size
+    )
+  end
 
   defp move_on!(:bump, _event_id, _poll_id),
     do: %{bumped: 1} = run(EctoDatePollRepository, @two_days_before)
