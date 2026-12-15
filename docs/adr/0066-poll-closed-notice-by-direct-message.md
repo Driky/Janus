@@ -8,7 +8,7 @@ A poll closed at its deadline with no date chosen waits for its organizers ([ADR
 
 ## Decision
 
-The bot sends each organizer with a Discord account a direct message, the poll-closed notice, with the tally, the clear leader or the tie, and a link to the event post. It takes no opt-in: it goes to organizers, about an event they run, and only when the deadline closed the poll with no date chosen. It is the bot's first direct message.
+The bot sends each organizer with a Discord account a direct message, the poll-closed notice, with the tally, the clear leader or the tie, a link to the event post, and `/event view` as the other way to the setup card. It takes no opt-in: it goes to organizers, about an event they run, and only when the deadline closed the poll with no date chosen. It is the bot's first direct message.
 
 ## Considered options
 
