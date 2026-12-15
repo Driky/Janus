@@ -6,6 +6,7 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
@@ -13,6 +14,7 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.LateDatePollRepository
+  alias Server.EventPlanning.OlderServer
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -30,6 +32,8 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   @saturday ~U[2027-06-12 16:00:00Z]
   @sunday ~U[2027-06-13 16:00:00Z]
   @deadline ~U[2027-06-09 16:00:00Z]
+  @after_the_deadline ~U[2027-06-09 16:00:01Z]
+  @batch_size 100
 
   # The poll, the event's status and the domain event commit together, so
   # the bot draws the post of an event that picks a date. The poll keeps
@@ -220,6 +224,62 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
     end
   end
 
+  # An opening takes its poll's ID before the event's lock: while it waits,
+  # another one opens a poll with a later ID, which closes. The poll it
+  # opens then is the one opened last, and everyone reads it as such.
+  test "makes the poll of an opening that another one, closed since, overtook the event's current poll" do
+    event = publish_call_for_interest!()
+
+    LateDatePollRepository.compete_before_open(fn ->
+      {:ok, _overtaking} = open(event.id.value, @organizer_id, @stated_poll)
+      close_at_deadline!()
+    end)
+
+    {:ok, poll} = open(event.id.value, @organizer_id, @stated_poll, LateDatePollRepository)
+
+    assert {poll.status, EctoDatePollRepository.current(event.id),
+            length(recorded("DatePollOpened"))} == {:open, {:ok, poll}, 2}
+  end
+
+  # The last poll was opened by a server whose clock is ahead, or before
+  # this one's stepped back: no new ID comes after that poll's until the
+  # clock has caught up.
+  @tag timeout: 5_000
+  test "gives up an opening whose IDs all come before the last poll's, recording nothing" do
+    event = publish_call_for_interest!()
+    {:ok, closed} = open(event.id.value, @organizer_id, @stated_poll)
+    close_at_deadline!()
+    LateDatePollRepository.put_clock_behind()
+
+    result = open(event.id.value, @organizer_id, @stated_poll, LateDatePollRepository)
+
+    {:ok, current} = EctoDatePollRepository.current(event.id)
+
+    assert {result, current.id, current.status, length(recorded("DatePollOpened"))} ==
+             {{:error, :overtaken}, closed.id, :closed, 1}
+  end
+
+  # An older server can leave a poll open behind the event's current one,
+  # closed: the store alone meets it.
+  test "refuses an opening while a poll an older server left open behind the current one is, recording nothing" do
+    event = publish_call_for_interest!()
+    event_id = event.id.value
+    {:ok, behind} = open(event_id, @organizer_id, @stated_poll)
+    close_at_deadline!()
+    {:ok, _current} = open(event_id, @organizer_id, @stated_poll)
+    close_at_deadline!()
+    OlderServer.leave_open!(behind)
+
+    result = open(event_id, @organizer_id, @stated_poll)
+
+    assert {result, length(recorded("DatePollOpened"))} == {{:error, :poll_already_open}, 2}
+  end
+
+  defp close_at_deadline! do
+    %{closed: 1} =
+      CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, @batch_size)
+  end
+
   defp compete(:cancel, event_id),
     do:
       CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
@@ -233,11 +293,11 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   defp competing_events(:cancel), do: 0
   defp competing_events(:open), do: 1
 
-  defp open(event_id, acting_person_id, stated_poll),
+  defp open(event_id, acting_person_id, stated_poll, polls \\ EctoDatePollRepository),
     do:
       OpenDatePoll.run(
         EctoEventRepository,
-        EctoDatePollRepository,
+        polls,
         %{event_id: event_id, acting_person_id: acting_person_id, poll: stated_poll},
         @now
       )

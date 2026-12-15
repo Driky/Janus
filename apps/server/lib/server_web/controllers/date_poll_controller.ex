@@ -7,6 +7,8 @@ defmodule ServerWeb.DatePollController do
   use ServerWeb, :controller
   use OpenApiSpex.ControllerSpecs
 
+  require Logger
+
   alias OpenApiSpex.Schema
   alias Server.EventPlanning.Application.DatePollView
   alias ServerWeb.DatePollBody
@@ -113,11 +115,14 @@ defmodule ServerWeb.DatePollController do
       forbidden: EventResponses.not_an_organizer("open a date poll"),
       not_found: EventResponses.hidden_event(),
       conflict:
-        {"No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), its current poll is still open (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
+        {"No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), a poll is open on it still, or was when this one was to be stored (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)",
          "application/json", OpenDatePollConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the poll breaks a rule: fewer than 2 or more than 25 date options (/options); a date option that repeats an earlier one, is before the current instant, falls on a day the calendar does not have or at a time the zone's clocks skip (/options/{index}/starts_at_local); a time zone the server does not know (/time_zone); a deadline before the current instant, not before the earliest date option, on a day the calendar does not have or at a time the zone's clocks skip (/deadline_at_local). Nothing is recorded",
-         "application/json", ValidationErrorResponse}
+         "application/json", ValidationErrorResponse},
+      service_unavailable:
+        {"No poll is opened, and nothing is recorded: the server could not make the poll the event's current one, the one with the last ID, its clock being behind the one that made the last poll's ID. The same request succeeds once that clock has caught up, so the client may send it again",
+         "application/json", ErrorResponse}
     ]
 
   def open(%{body_params: request} = conn, _params) do
@@ -141,9 +146,32 @@ defmodule ServerWeb.DatePollController do
         pointer = "/" <> Enum.join(field_path, "/")
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
 
+      {:error, :overtaken} ->
+        overtaken(conn, event_id)
+
       {:error, reason} ->
         not_opened(conn, reason)
     end
+  end
+
+  # The client hears what to do; the log adds what to look at, since only
+  # clocks far apart keep it going.
+  defp overtaken(conn, event_id) do
+    Logger.warning(
+      "Could not open a date poll on event #{event_id}: every ID made for it comes before its " <>
+        "last poll's, so this server's clock is behind the one that made that ID. Openings on " <>
+        "this event fail until it has caught up."
+    )
+
+    conn
+    |> put_status(:service_unavailable)
+    |> json(%{
+      errors: %{
+        detail:
+          "The server could not make the poll the event's current one: its clock is behind the " <>
+            "one that made the last poll's ID. Nothing is recorded: try again in a moment."
+      }
+    })
   end
 
   defp not_opened(conn, :not_found) do

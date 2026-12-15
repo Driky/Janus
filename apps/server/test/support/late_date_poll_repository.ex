@@ -8,7 +8,8 @@ defmodule Server.EventPlanning.LateDatePollRepository do
   process's first vote first runs the one it gave `compete_before_cast/1`,
   and its first close the one it gave `compete_before_close/1`, the same
   way. Later openings, votes and closes, and a process that gave none,
-  write at once.
+  write at once. `put_clock_behind/0` makes the process's poll IDs earlier
+  than those of any poll stored, as a server whose clock is behind.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -16,10 +17,25 @@ defmodule Server.EventPlanning.LateDatePollRepository do
 
   @behaviour Server.EventPlanning.Domain.DatePollRepository
 
+  alias Server.EventPlanning.Domain.DatePollId
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
 
+  @doc "Makes this process's next poll IDs those of a clock years behind."
+  @spec put_clock_behind() :: :ok
+  def put_clock_behind do
+    Process.put(:clock_behind, true)
+    :ok
+  end
+
+  # A UUIDv7 starts with its instant, in milliseconds: these, with the
+  # first 32 of its 48 bits, are of January 2020.
   @impl true
-  def next_id, do: EctoDatePollRepository.next_id()
+  def next_id do
+    %DatePollId{value: <<_instant::binary-size(8), rest::binary>>} =
+      id = EctoDatePollRepository.next_id()
+
+    if Process.get(:clock_behind), do: DatePollId.new!("016f6000" <> rest), else: id
+  end
 
   @impl true
   def next_option_id, do: EctoDatePollRepository.next_option_id()

@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepositoryTest do
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.DateOption
   alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.DatePollId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
@@ -24,6 +25,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepositoryTest do
   @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
   @forum_channel_id ChannelId.new!("1578694137836732426")
   @now ~U[2026-12-06 12:00:00Z]
+  # Both earlier than any ID made now: two made in the same millisecond come
+  # in no set order.
+  @overtaken_poll_id DatePollId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a00")
+  @competing_poll_id DatePollId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a01")
   @saturday ~U[2027-06-12 16:00:00Z]
   @sunday ~U[2027-06-13 16:00:00Z]
   @deadline ~U[2027-06-09 16:00:00Z]
@@ -65,9 +70,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepositoryTest do
       ] do
     test "refuses to open a poll on an event once another write #{label}, storing nothing of it" do
       gauging_interest = gauging_interest!()
+      {competed, current} = compete!(unquote(competing), gauging_interest)
       poll = poll(gauging_interest)
       {:ok, picking, recorded} = Event.open_date_poll(gauging_interest, poll, @drafter, nil)
-      {competed, current} = compete!(unquote(competing), gauging_interest)
       outbox_count = Repo.aggregate(OutboxRow, :count)
 
       result = EctoDatePollRepository.open(picking, poll, recorded)
@@ -79,10 +84,27 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepositoryTest do
     end
   end
 
+  # The current poll is the one with the last ID, and an opening takes its
+  # poll's ID before it waits for the event's lock.
+  test "refuses to open a poll whose ID is earlier than a stored poll's as overtaken, storing nothing of it" do
+    gauging_interest = gauging_interest!()
+    poll = poll(gauging_interest, @overtaken_poll_id)
+    {:ok, picking, recorded} = Event.open_date_poll(gauging_interest, poll, @drafter, nil)
+    {competed, current} = compete!(:open, gauging_interest)
+    outbox_count = Repo.aggregate(OutboxRow, :count)
+
+    result = EctoDatePollRepository.open(picking, poll, recorded)
+
+    assert {result, Repo.aggregate(OutboxRow, :count),
+            EctoEventRepository.fetch(gauging_interest.id),
+            EctoDatePollRepository.current(gauging_interest.id)} ==
+             {{:error, :overtaken}, outbox_count, {:ok, competed}, current}
+  end
+
   # The write that commits between an opening's read of `event` and its
   # store: the event as it then stands, and its current poll.
   defp compete!(:open, event) do
-    other = poll(event)
+    other = poll(event, @competing_poll_id)
     {:ok, picking, recorded} = Event.open_date_poll(event, other, @drafter, nil)
     {:ok, ^other} = EctoDatePollRepository.open(picking, other, recorded)
     {picking, {:ok, other}}
@@ -111,11 +133,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepositoryTest do
       )
 
   # A poll of two evenings, typed latest first, on `event`.
-  defp poll(event) do
+  defp poll(event, poll_id \\ EctoDatePollRepository.next_id()) do
     {:ok, poll} =
       DatePoll.open(
         %{
-          id: EctoDatePollRepository.next_id(),
+          id: poll_id,
           event_id: event.id,
           options: [
             %DateOption{id: EctoDatePollRepository.next_option_id(), starts_at: @sunday},

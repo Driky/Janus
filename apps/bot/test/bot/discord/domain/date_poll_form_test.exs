@@ -160,8 +160,12 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
              "The deadline must be in the future and before the first date option."
   end
 
-  test "says a poll is already open when one is" do
-    assert DatePollForm.failure(:poll_already_open) =~ "a date poll is already open"
+  # A form left open from a card drawn before another organizer opened a
+  # poll: the poll's options and deadline change only by closing it first.
+  test "says to close the open poll first when one is open" do
+    assert DatePollForm.failure(:poll_already_open) ==
+             "Could not open the date poll: a date poll is already open on this event. Refresh " <>
+               "the setup card and close it there first, if you want another one."
   end
 
   # What another submission cannot put right offers none.

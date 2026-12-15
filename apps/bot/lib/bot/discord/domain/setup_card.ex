@@ -15,11 +15,11 @@ defmodule Bot.Discord.Domain.SetupCard do
   picks a date, its date poll open or closed, which answers privately
   with the date options to pick one from
   (`Bot.Discord.Domain.PickDateChoice`), then Close poll while that poll
-  is open, which closes the poll for good
-  before its deadline, choosing no date, or
-  Reschedule in Set date's place while the event is scheduled, which opens the
-  Reschedule form, the Set date form's fields prefilled with its current
-  date, then Set place, which opens the Set place form
+  is open, which closes the poll for good before its deadline, choosing
+  no date, or Open date poll again once it is closed, whose new poll
+  replaces it, or Reschedule in Set date's place while the event is
+  scheduled, which opens the Reschedule form, the Set date form's fields
+  prefilled with its current date, then Set place, which opens the Set place form
   (`Bot.Discord.Domain.PlaceForm`), then Cancel event, a danger button,
   both while the event is a draft, gauging interest, picking a date or
   scheduled; Cancel event asks the
@@ -603,14 +603,15 @@ defmodule Bot.Discord.Domain.SetupCard do
   # An event picking a date has its date poll, and still takes a date set
   # directly. Pick date follows Set date, its poll open or closed: the
   # other way to its date, for good too. Close poll comes next while the
-  # poll is open: it closes once, so a closed one offers it no more.
+  # poll is open: it closes once, so a closed one offers Open date poll in
+  # its place, to vote again on other dates.
   defp controls(%Event{status: "picking_a_date", event_id: event_id} = event, _now) do
     [
       control("Refresh", @refresh, event_id),
       control("Set date", @set_date, event_id),
       control("Pick date", @pick_date, event_id)
     ] ++
-      close_poll_controls(event) ++
+      poll_controls(event) ++
       [control("Set place", @set_place, event_id), cancel_control(event_id)]
   end
 
@@ -636,16 +637,16 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   defp controls(%Event{event_id: event_id}, _now), do: [control("Refresh", @refresh, event_id)]
 
-  defp close_poll_controls(%Event{date_poll: %DatePoll{} = poll, event_id: event_id}) do
+  defp poll_controls(%Event{date_poll: %DatePoll{} = poll, event_id: event_id}) do
     if DatePoll.open?(poll) do
       {:ok, button_id} = ButtonId.new_for_date_poll(@close_date_poll, event_id, poll.date_poll_id)
       [%{label: "Close poll", button_id: button_id}]
     else
-      []
+      [control("Open date poll", @open_date_poll, event_id)]
     end
   end
 
-  defp close_poll_controls(%Event{date_poll: nil}), do: []
+  defp poll_controls(%Event{date_poll: nil}), do: []
 
   # The server's rule: a start before the current instant has passed, one
   # at it has not. A draft with no start has none to pass.

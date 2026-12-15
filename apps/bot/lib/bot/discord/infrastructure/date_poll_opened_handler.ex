@@ -2,7 +2,8 @@ defmodule Bot.Discord.Infrastructure.DatePollOpenedHandler do
   @moduledoc """
   The handler of `DatePollOpened`: an organizer opened a date poll on an
   event gauging interest, which cleared its tentative date and made it
-  picking a date, so the bot draws its whole post
+  picking a date, or on one picking a date whose poll closed, which the
+  new one replaces, so the bot draws its whole post
   (`Bot.Discord.Application.DrawEventPost`, run by
   `Bot.Discord.Infrastructure.EventPosts`): the post gets the Picking a
   date tag, and its status card shows the poll where it showed the date,

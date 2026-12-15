@@ -30,10 +30,16 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
 
   # The click updates the card it sits on (a deferred update, type 6). The
   # server answers the poll, not the event, so the event is read again for
-  # the card: still picking a date, its poll closed, with no Close poll.
-  test "closes the poll for the Person who clicked, redraws the setup card with the poll closed and no Close poll, and ends done" do
+  # the card: still picking a date, its poll closed, with Open date poll in
+  # Close poll's place, six buttons over two rows.
+  test "closes the poll for the Person who clicked, redraws the setup card with the poll closed and Open date poll in Close poll's place, and ends done" do
     expected_poll_field = %{name: "Date poll", value: "Closed: the organizers pick the date."}
-    expected_labels = ["Refresh", "Set date", "Pick date", "Set place", "Cancel event"]
+
+    expected_labels = [
+      ["Refresh", "Set date", "Pick date", "Open date poll", "Set place"],
+      ["Cancel event"]
+    ]
+
     test_pid = self()
 
     expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
@@ -56,11 +62,10 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
 
     assert_received {:acknowledged, %{type: 6}}
 
-    assert_received {:edited,
-                     %{embeds: [%{fields: fields}], components: [%{components: buttons}]}}
+    assert_received {:edited, %{embeds: [%{fields: fields}], components: rows}}
+    labels = for row <- rows, do: Enum.map(row.components, & &1.label)
 
-    assert {expected_poll_field in fields, Enum.map(buttons, & &1.label), ended} ==
-             {true, expected_labels, :done}
+    assert {expected_poll_field in fields, labels, ended} == {true, expected_labels, :done}
   end
 
   # The poll is closed whatever this read answers: the organizer is told

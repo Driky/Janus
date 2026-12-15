@@ -18,7 +18,7 @@ defmodule ServerWeb.Schemas.OpenDatePollConflict do
         "already_took_place",
         "already_cancelled"
       ],
-      "not_published: the event is a draft, which takes no poll until it is published. poll_already_open: the event is picking a date and its current poll is still open; the organizers close it before they open another. already_scheduled: the event's date is fixed already. already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A poll is opened only on an event gauging interest, or picking a date with its poll closed."
+      "not_published: the event is a draft, which takes no poll until it is published. poll_already_open: the event is picking a date and a poll is open on it still, or was when this one was to be stored; the organizers close it before they open another. already_scheduled: the event's date is fixed already. already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A poll is opened only on an event gauging interest, or picking a date with its poll closed."
     ),
     struct?: false,
     derive?: false

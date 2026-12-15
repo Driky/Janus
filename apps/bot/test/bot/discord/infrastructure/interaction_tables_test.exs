@@ -84,6 +84,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, event()} end)
     stub(Bot.ServerMock, :get_event_briefly, fn _event_id -> {:ok, event()} end)
+    stub(Bot.ServerMock, :get_date_poll_briefly, fn _event_id -> {:error, :no_poll} end)
     stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :cancel_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :set_place, fn _event_id, _request -> {:ok, event()} end)

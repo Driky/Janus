@@ -3,42 +3,19 @@ defmodule ServerWeb.DatePollControllerVoteTest do
 
   import Ecto.Query
   import OpenApiSpex.TestAssertions
-  import Server.SnowflakeFixture
+  import ServerWeb.DatePollFixture
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Infrastructure.PollDeadlineScheduler
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
-  # Drafting asks for a forum channel in the Discord server: a Discord
-  # server admin set one with /setup there. Its ID is fresh, so no other
-  # test writes its server settings.
-  setup do
-    discord_server_id = unique_snowflake()
-
-    {:ok, _settings} =
-      Server.DiscordIntegration.set_forum_channel(%{
-        discord_server_id: discord_server_id,
-        forum_channel_id: "1578694137836732426"
-      })
-
-    {:ok, discord_server_id: discord_server_id}
-  end
+  setup :set_forum_channel
 
   @operation_id "voteOnDatePoll"
   @unknown_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
   @other_option_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a09"
-  # Two evenings by the lake in Paris, voted on until the Wednesday before.
-  @poll %{
-    "options" => [
-      %{"starts_at_local" => "2099-06-13T18:00"},
-      %{"starts_at_local" => "2099-06-14T18:00"}
-    ],
-    "duration_minutes" => 180,
-    "time_zone" => "Europe/Paris",
-    "deadline_at_local" => "2099-06-10T18:00",
-    "bump_every_day" => false
-  }
+  @poll stated_poll()
 
   # Both clients vote for a Person: the web app for the Person of its
   # session, the bot for the Person its interaction resolved.
@@ -486,90 +463,5 @@ defmodule ServerWeb.DatePollControllerVoteTest do
     conn
     |> post_json(~p"/api/events/#{event_id}/withdraw", %{"acting_person_id" => person_id})
     |> json_response(200)
-  end
-
-  # A Person who clicked Interested on the event: a new one by default.
-  defp interested!(conn, event_id, person_id \\ register_person!()) do
-    conn
-    |> post_json(~p"/api/events/#{event_id}/declare-interest", %{"acting_person_id" => person_id})
-    |> json_response(200)
-
-    person_id
-  end
-
-  # A published call for interest with a poll open on it: the event, its
-  # organizer and the IDs of its two date options, Saturday then Sunday.
-  defp picking!(conn, discord_server_id, poll \\ @poll) do
-    published = publish_call_for_interest!(conn, discord_server_id)
-    [organizer_id] = published["organizer_ids"]
-    event_id = published["event_id"]
-
-    opened =
-      conn
-      |> post_json(
-        ~p"/api/events/#{event_id}/date-polls",
-        Map.put(poll, "acting_person_id", organizer_id)
-      )
-      |> json_response(201)
-
-    %{
-      event_id: event_id,
-      organizer_id: organizer_id,
-      options: Enum.map(opened["options"], & &1["id"])
-    }
-  end
-
-  defp publish_call_for_interest!(conn, discord_server_id) do
-    drafted = draft!(conn, discord_server_id)
-    [organizer_id] = drafted["organizer_ids"]
-
-    conn
-    |> post_json(
-      ~p"/api/events/#{drafted["event_id"]}/publish",
-      %{"acting_person_id" => organizer_id}
-    )
-    |> json_response(200)
-  end
-
-  defp draft!(conn, discord_server_id) do
-    request = %{
-      "acting_person_id" => register_person!(),
-      "server" => %{"discord_server_id" => discord_server_id, "administrator" => false},
-      "title" => "Picnic by the lake",
-      "description" => "Bring something to share.",
-      "mode" => "call_for_interest",
-      "schedule" => %{
-        "starts_at_local" => "2099-06-12T18:00",
-        "time_zone" => "Europe/Paris",
-        "duration_minutes" => 180
-      },
-      "idempotency_key" => "discord-interaction:" <> unique_snowflake()
-    }
-
-    conn
-    |> post_json(~p"/api/events", request)
-    |> json_response(201)
-  end
-
-  defp put_json(conn, path, request) do
-    conn
-    |> put_req_header("content-type", "application/json")
-    |> put(path, Jason.encode!(request))
-  end
-
-  defp post_json(conn, path, request) do
-    conn
-    |> put_req_header("content-type", "application/json")
-    |> post(path, Jason.encode!(request))
-  end
-
-  defp register_person!(discord_user_id \\ unique_snowflake()) do
-    {:ok, %{person: person}} =
-      Server.Identity.resolve_discord_person(%{
-        discord_user_id: discord_user_id,
-        display_name: "Ada"
-      })
-
-    person.id.value
   end
 end

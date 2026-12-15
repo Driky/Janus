@@ -815,67 +815,79 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   end
 
   # Two clicks on the form's Submit at once, or two organizers: every
-  # opening reads an event gauging interest with no poll, but an event has
-  # one open poll at most, so one is stored with one DatePollOpened, and
-  # the others are refused as the poll is open already.
-  test "openings of a date poll on one event at once open one poll and record one DatePollOpened" do
-    openings = 10
-    event_id = draft!("call_for_interest")
-    on_exit(fn -> delete_stored(event_id) end)
+  # opening reads an event with no poll open, gauging interest or picking a
+  # date with its poll closed, but an event has one open poll at most, so
+  # one is stored with one DatePollOpened, and the others are refused as
+  # the poll is open already.
+  for {label, arrange} <- [
+        {"gauging interest", :gauging_interest},
+        {"whose poll is closed", :poll_closed}
+      ] do
+    test "openings of a date poll on one event #{label} at once open one poll and record one DatePollOpened" do
+      openings = 10
+      event_id = draft!("call_for_interest")
+      on_exit(fn -> delete_stored(event_id) end)
 
-    {:ok, _published} =
-      PublishEvent.run(
-        EctoEventRepository,
-        ForumChannelsStubs.WithForum,
-        %{event_id: event_id, acting_person_id: @organizer_id},
-        DateTime.utc_now()
-      )
+      arrange_opening!(unquote(arrange), event_id)
+      version_before = stored_version(event_id)
 
-    input = %{
-      event_id: event_id,
-      acting_person_id: @organizer_id,
-      poll: %{
-        options: [
-          %{starts_at_local: "2999-07-03T19:30"},
-          %{starts_at_local: "2999-07-04T19:30"}
-        ],
-        duration_minutes: 90,
-        time_zone: "Etc/UTC",
-        deadline_at_local: "2999-07-01T19:30",
-        bump_every_day: false
+      input = %{
+        event_id: event_id,
+        acting_person_id: @organizer_id,
+        poll: %{
+          options: [
+            %{starts_at_local: "2999-07-03T19:30"},
+            %{starts_at_local: "2999-07-04T19:30"}
+          ],
+          duration_minutes: 90,
+          time_zone: "Etc/UTC",
+          deadline_at_local: "2999-07-01T19:30",
+          bump_every_day: false
+        }
       }
-    }
 
-    expected_results = %{open: 1, poll_already_open: openings - 1}
+      expected_results = %{open: 1, poll_already_open: openings - 1}
 
-    results =
-      1..openings
-      |> Enum.map(fn _n ->
-        Task.async(fn ->
-          OpenDatePoll.run(EctoEventRepository, EctoDatePollRepository, input, DateTime.utc_now())
+      results =
+        1..openings
+        |> Enum.map(fn _n ->
+          Task.async(fn ->
+            OpenDatePoll.run(
+              EctoEventRepository,
+              EctoDatePollRepository,
+              input,
+              DateTime.utc_now()
+            )
+          end)
         end)
-      end)
-      |> Task.await_many()
+        |> Task.await_many()
 
-    tally =
-      Enum.frequencies_by(results, fn
-        {:ok, poll} -> poll.status
-        {:error, reason} -> reason
-      end)
+      tally =
+        Enum.frequencies_by(results, fn
+          {:ok, poll} -> poll.status
+          {:error, reason} -> reason
+        end)
 
-    stored =
-      Repo.aggregate(from(poll in DatePollRecord, where: poll.event_id == ^event_id), :count)
+      stored =
+        Repo.aggregate(
+          from(poll in DatePollRecord,
+            where: poll.event_id == ^event_id and poll.status == :open
+          ),
+          :count
+        )
 
-    recorded =
-      Repo.aggregate(
-        from(row in OutboxRow,
-          where:
-            row.type == "DatePollOpened" and fragment("?->>'event_id'", row.payload) == ^event_id
-        ),
-        :count
-      )
+      recorded =
+        Repo.aggregate(
+          from(row in OutboxRow,
+            where:
+              row.type == "DatePollOpened" and row.event_version > ^version_before and
+                fragment("?->>'event_id'", row.payload) == ^event_id
+          ),
+          :count
+        )
 
-    assert {tally, stored, recorded} == {expected_results, 1, 1}
+      assert {tally, stored, recorded} == {expected_results, 1, 1}
+    end
   end
 
   # Organizers rescheduling while participants click Going at once: every reschedule stores, each EventRescheduled
@@ -1263,6 +1275,34 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     }
 
     SetDate.run(EctoEventRepository, EctoDatePollRepository, input, DateTime.utc_now())
+  end
+
+  # The call for interest `event_id` published, gauging interest, or with a
+  # poll an organizer opened on it then closed.
+  defp arrange_opening!(:gauging_interest, event_id) do
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+  end
+
+  defp arrange_opening!(:poll_closed, event_id) do
+    poll = publish_with_poll!(event_id)
+
+    {:ok, _closed} =
+      CloseDatePoll.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        EctoParticipationRepository,
+        %{
+          event_id: event_id,
+          date_poll_id: poll.id.value,
+          acting_person_id: @organizer_id
+        }
+      )
   end
 
   # The call for interest `event_id` published, then a poll opened on it,

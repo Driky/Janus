@@ -360,12 +360,13 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # not fixed yet, as the server's rule has it: before Set place, the date
   # being the bigger decision, and before Cancel event, kept last. A date
   # poll is opened on an event gauging interest, the other way to its
-  # date, so Open date poll follows Set date there, and only there: an
-  # event picking a date has its poll already, one of whose date options
-  # Pick date fixes, its poll open or closed, and which Close poll closes
-  # early, offered only while it is open, and tied to the poll it was drawn
-  # for, so a card left behind never closes a poll opened since. The custom
-  # IDs already posted keep their action, so this pins them.
+  # date, so Open date poll follows Set date there. An event picking a date
+  # has its poll already, one of whose date options Pick date fixes, its
+  # poll open or closed. Close poll closes it early, offered only while it
+  # is open, and tied to the poll it was drawn for, so a card left behind
+  # never closes a poll opened since. Once the poll is closed, Open date
+  # poll takes Close poll's place: the group votes again on other dates.
+  # The custom IDs already posted keep their action, so this pins them.
   for {status, poll_status, date_controls} <- [
         {"gauging_interest", nil,
          [
@@ -381,7 +382,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
         {"picking_a_date", "closed",
          [
            {"Set date", "set_date:#{@event_id}"},
-           {"Pick date", "pick_date:#{@event_id}"}
+           {"Pick date", "pick_date:#{@event_id}"},
+           {"Open date poll", "open_date_poll:#{@event_id}"}
          ]}
       ] do
     test "has #{Enum.map_join(date_controls, " then ", &elem(&1, 0))} after Refresh and before Set place for an event that is #{status}#{poll_status && ", its poll #{poll_status}"}" do

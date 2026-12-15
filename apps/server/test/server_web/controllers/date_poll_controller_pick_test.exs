@@ -3,43 +3,19 @@ defmodule ServerWeb.DatePollControllerPickTest do
 
   import Ecto.Query
   import OpenApiSpex.TestAssertions
-  import Server.SnowflakeFixture
+  import ServerWeb.DatePollFixture
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Infrastructure.DateOptionRecord
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
-  # Drafting asks for a forum channel in the Discord server: a Discord
-  # server admin set one with /setup there. Its ID is fresh, so no other
-  # test writes its server settings.
-  setup do
-    discord_server_id = unique_snowflake()
-
-    {:ok, _settings} =
-      Server.DiscordIntegration.set_forum_channel(%{
-        discord_server_id: discord_server_id,
-        forum_channel_id: "1578694137836732426"
-      })
-
-    {:ok, discord_server_id: discord_server_id}
-  end
+  setup :set_forum_channel
 
   @operation_id "pickDate"
   @unknown_event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @unknown_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
   @unknown_option_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
-  # Two evenings by the lake in Paris, voted on until the Wednesday before.
-  @poll %{
-    "options" => [
-      %{"starts_at_local" => "2099-06-13T18:00"},
-      %{"starts_at_local" => "2099-06-14T18:00"}
-    ],
-    "duration_minutes" => 180,
-    "time_zone" => "Europe/Paris",
-    "deadline_at_local" => "2099-06-10T18:00",
-    "bump_every_day" => false
-  }
   # What a pick records, whether taken whole or not at all.
   @pick_types ["DatePollClosed", "DateChosen", "EventScheduled"]
 
@@ -256,81 +232,5 @@ defmodule ServerWeb.DatePollControllerPickTest do
         order_by: [row.transaction_id, row.sequence],
         select: row.type
     )
-  end
-
-  # A published call for interest with a poll open on it: the event, its
-  # organizer, the poll and the IDs of its two date options, Saturday then
-  # Sunday.
-  defp picking!(conn, discord_server_id) do
-    published = publish_call_for_interest!(conn, discord_server_id)
-    [organizer_id] = published["organizer_ids"]
-    event_id = published["event_id"]
-
-    opened = open!(conn, event_id, organizer_id)
-
-    %{
-      event_id: event_id,
-      organizer_id: organizer_id,
-      poll_id: opened["id"],
-      options: Enum.map(opened["options"], & &1["id"])
-    }
-  end
-
-  defp open!(conn, event_id, organizer_id) do
-    conn
-    |> post_json(
-      ~p"/api/events/#{event_id}/date-polls",
-      Map.put(@poll, "acting_person_id", organizer_id)
-    )
-    |> json_response(201)
-  end
-
-  defp publish_call_for_interest!(conn, discord_server_id) do
-    drafted = draft!(conn, discord_server_id)
-    [organizer_id] = drafted["organizer_ids"]
-
-    conn
-    |> post_json(
-      ~p"/api/events/#{drafted["event_id"]}/publish",
-      %{"acting_person_id" => organizer_id}
-    )
-    |> json_response(200)
-  end
-
-  # A call for interest with a tentative date, which opening a poll clears.
-  defp draft!(conn, discord_server_id) do
-    request = %{
-      "acting_person_id" => register_person!(),
-      "server" => %{"discord_server_id" => discord_server_id, "administrator" => false},
-      "title" => "Picnic by the lake",
-      "description" => "Bring something to share.",
-      "mode" => "call_for_interest",
-      "schedule" => %{
-        "starts_at_local" => "2099-06-12T18:00",
-        "time_zone" => "Europe/Paris",
-        "duration_minutes" => 180
-      },
-      "idempotency_key" => "discord-interaction:" <> unique_snowflake()
-    }
-
-    conn
-    |> post_json(~p"/api/events", request)
-    |> json_response(201)
-  end
-
-  defp post_json(conn, path, request) do
-    conn
-    |> put_req_header("content-type", "application/json")
-    |> post(path, Jason.encode!(request))
-  end
-
-  defp register_person! do
-    {:ok, %{person: person}} =
-      Server.Identity.resolve_discord_person(%{
-        discord_user_id: unique_snowflake(),
-        display_name: "Ada"
-      })
-
-    person.id.value
   end
 end

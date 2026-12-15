@@ -112,9 +112,9 @@ defmodule Bot.Discord.Infrastructure.SetDateButtonTest do
       Enum.map(tasks, &{&1, nil})
     end
 
-    previous = Application.get_env(:bot, :set_date_form)
-    Application.put_env(:bot, :set_date_form, read_wait: read_wait, yield_many: yield_many)
-    on_exit(fn -> restore_env(:set_date_form, previous) end)
+    previous = Application.get_env(:bot, :date_prefill)
+    Application.put_env(:bot, :date_prefill, read_wait: read_wait, yield_many: yield_many)
+    on_exit(fn -> restore_env(:date_prefill, previous) end)
     stub(Bot.ServerMock, :get_event_briefly, fn @event_id -> hang() end)
     stub(Bot.ServerMock, :new_event_defaults, fn @user_id, @guild_id -> hang() end)
 
