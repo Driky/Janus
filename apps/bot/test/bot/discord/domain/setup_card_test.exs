@@ -360,13 +360,18 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # being the bigger decision, and before Cancel event, kept last. A date
   # poll is opened on an event gauging interest, the other way to its
   # date, so Open date poll follows Set date there, and only there: an
-  # event picking a date has its poll already. The custom IDs already
-  # posted keep their action, so this pins them.
-  for {status, date_controls} <- [
-        {"gauging_interest", [{"Set date", "set_date"}, {"Open date poll", "open_date_poll"}]},
-        {"picking_a_date", [{"Set date", "set_date"}]}
+  # event picking a date has its poll already, which Close poll closes
+  # early, offered only while it is open. The custom IDs already posted
+  # keep their action, so this pins them.
+  for {status, poll_status, date_controls} <- [
+        {"gauging_interest", nil,
+         [{"Set date", "set_date"}, {"Open date poll", "open_date_poll"}]},
+        {"picking_a_date", "open", [{"Set date", "set_date"}, {"Close poll", "close_date_poll"}]},
+        {"picking_a_date", "closed", [{"Set date", "set_date"}]}
       ] do
-    test "has #{Enum.map_join(date_controls, " then ", &elem(&1, 0))} after Refresh and before Set place for an event that is #{status}" do
+    test "has #{Enum.map_join(date_controls, " then ", &elem(&1, 0))} after Refresh and before Set place for an event that is #{status}#{poll_status && ", its poll #{poll_status}"}" do
+      date_poll = if unquote(poll_status), do: date_poll(unquote(poll_status))
+
       date_controls =
         for {label, action} <- unquote(date_controls), do: {label, "#{action}:#{@event_id}"}
 
@@ -381,7 +386,11 @@ defmodule Bot.Discord.Domain.SetupCardTest do
       controls =
         for control <-
               SetupCard.card(
-                event(%{status: unquote(status), mode: :call_for_interest}),
+                event(%{
+                  status: unquote(status),
+                  mode: :call_for_interest,
+                  date_poll: date_poll
+                }),
                 @drawn_at
               ).controls,
             do: {control.label, ButtonId.encode(control.button_id)}
@@ -393,19 +402,6 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # An event picking a date has no schedule: its organizer sees its date
   # poll where the card showed the date. Paris is on UTC+2 in June.
   test "shows the date poll of an event picking a date where it showed the date" do
-    poll = %DatePoll{
-      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
-      status: "open",
-      deadline_at: ~U[2099-06-10 16:00:00Z],
-      duration_minutes: 180,
-      time_zone: "Europe/Paris",
-      bump_every_day: false,
-      options: [
-        %{option_id: "0193f1a2-7b3c-7def-8123-456789abcd11", starts_at: ~U[2099-06-13 16:00:00Z]},
-        %{option_id: "0193f1a2-7b3c-7def-8123-456789abcd12", starts_at: ~U[2099-06-14 16:00:00Z]}
-      ]
-    }
-
     expected_fields = [
       %{
         name: "Date options (Europe/Paris, then your time zone)",
@@ -428,7 +424,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
           status: "picking_a_date",
           mode: :call_for_interest,
           schedule: nil,
-          date_poll: poll
+          date_poll: date_poll("open")
         }),
         @drawn_at
       )
@@ -675,6 +671,22 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     test "says why the form to draft again could not be opened: #{reason}" do
       assert SetupCard.draft_again_failure(unquote(reason)) == unquote(expected)
     end
+  end
+
+  # 18:00 in Paris is 16:00 UTC in June.
+  defp date_poll(status) do
+    %DatePoll{
+      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      status: status,
+      deadline_at: ~U[2099-06-10 16:00:00Z],
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      bump_every_day: false,
+      options: [
+        %{option_id: "0193f1a2-7b3c-7def-8123-456789abcd11", starts_at: ~U[2099-06-13 16:00:00Z]},
+        %{option_id: "0193f1a2-7b3c-7def-8123-456789abcd12", starts_at: ~U[2099-06-14 16:00:00Z]}
+      ]
+    }
   end
 
   defp event(changes \\ %{}) do
