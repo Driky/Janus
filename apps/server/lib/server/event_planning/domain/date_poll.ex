@@ -20,6 +20,10 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   poll was closed already.
   Its options, deadline and settings are never changed.
 
+  While it is open, it is bumped (`bump/2`) at whole days before its
+  deadline, by its bump setting, once for each such instant, for the
+  participants who have not voted yet.
+
   While it is open, a participant on the event's roster votes (`vote/5`):
   the poll holds one ballot per Person, in the order they first voted,
   replaced whole by each vote. Its tally (`tally/2`) counts the ballots of
@@ -251,15 +255,63 @@ defmodule Server.EventPlanning.Domain.DatePoll do
 
   def close_at_deadline(%__MODULE__{status: :closed}, %DateTime{}), do: {:error, :not_open}
 
+  # A poll's bump instants are whole days before its deadline, a day being
+  # 24 elapsed hours, whatever the clocks of its time zone do. By default
+  # it is bumped at the last 3 only. A missed one may be recorded late, by
+  # at most the grace.
+  @day_s 24 * 60 * 60
+  @last_days 3
+  @bump_grace_s 60 * 60
+
   @doc """
-  Bumps `poll` at `now`, the current instant, and the `DatePollBumpDue` it
-  records.
+  Bumps `poll` at `now`, the current instant: the poll with the bump
+  instant it is bumped for, and the `DatePollBumpDue` it records.
+
+  Its bump instants are whole days before its deadline (24 hours before,
+  48 hours before, and so on), never less than 24 hours after it opened:
+  the last 3 only by default, all of them with Bump every day. A poll is
+  bumped once for each, at that instant or up to an hour after it, as when
+  the server was down: one missed by more is skipped, so two bumps of a
+  poll are always at least 23 hours apart.
+
+  Refused, recording nothing: a closed poll (`:not_open`), and one with no
+  bump due at `now` (`:no_bump_due`), its last one bumped already included.
   """
-  @spec bump(t(), DateTime.t()) :: {:ok, t(), [DatePollBumpDue.t(), ...]}
+  @spec bump(t(), DateTime.t()) ::
+          {:ok, t(), [DatePollBumpDue.t(), ...]} | {:error, :not_open | :no_bump_due}
+  def bump(%__MODULE__{status: :closed}, %DateTime{}), do: {:error, :not_open}
+
   def bump(%__MODULE__{status: :open} = poll, %DateTime{} = now) do
-    {:ok, %{poll | last_bump_at: now},
-     [%DatePollBumpDue{event_id: poll.event_id, date_poll_id: poll.id}]}
+    days_left = days_left(poll, now)
+    bump_at = DateTime.add(poll.deadline_at, -days_left * @day_s, :second)
+
+    if days_left >= 1 and (days_left <= @last_days or poll.bump_every_day) and
+         within_grace?(bump_at, now) and a_day_after_opening?(poll, bump_at) and
+         not bumped_for?(poll, bump_at),
+       do:
+         {:ok, %{poll | last_bump_at: bump_at},
+          [%DatePollBumpDue{event_id: poll.event_id, date_poll_id: poll.id}]},
+       else: {:error, :no_bump_due}
   end
+
+  # How many days before the deadline the latest bump instant at or before
+  # `now` is: the days left, a started one counting whole; 0 or less once
+  # the deadline came.
+  defp days_left(%__MODULE__{deadline_at: deadline_at}, now) do
+    left = DateTime.diff(deadline_at, now, :microsecond)
+    -Integer.floor_div(-left, @day_s * 1_000_000)
+  end
+
+  defp within_grace?(bump_at, now),
+    do: not DateTime.after?(now, DateTime.add(bump_at, @bump_grace_s, :second))
+
+  defp a_day_after_opening?(%__MODULE__{opened_at: opened_at}, bump_at),
+    do: not DateTime.before?(bump_at, DateTime.add(opened_at, @day_s, :second))
+
+  defp bumped_for?(%__MODULE__{last_bump_at: nil}, _bump_at), do: false
+
+  defp bumped_for?(%__MODULE__{last_bump_at: last_bump_at}, bump_at),
+    do: not DateTime.before?(last_bump_at, bump_at)
 
   @typedoc "Why an early close was refused, nothing being recorded."
   @type close_early_error :: :not_an_organizer | :not_published | :no_poll | :poll_changed
