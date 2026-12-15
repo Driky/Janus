@@ -18,6 +18,7 @@ A date poll is closed once and for good, by whichever comes first: its deadline,
 
 ## Consequences
 
+- With auto-accept on and a clear leader, the deadline closes the poll and schedules the event in one transaction, so nothing ever finds the poll closed and its date still to choose. The deadline may be acted on late, by a server that was down past it, and past the start of the clear leader: that date is not chosen, since no date is ever set in the past, and the event waits for its organizers as after a tie.
 - An event can stay Picking a date for good if its organizers never act; the poll-closed notice ([ADR 0066](0066-poll-closed-notice-by-direct-message.md)) is what tells them.
 - No poll is left open on an event that is scheduled or cancelled, so "open" never has to be read together with the event's status.
 - An event holds several polls over time, one open at most; the ballots of a replaced poll are kept and count for nothing.
