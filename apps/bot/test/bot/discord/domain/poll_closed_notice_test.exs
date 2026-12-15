@@ -16,7 +16,9 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
 
   # Sent on its own, outside the event post: it names the event, gives
   # each date option with its tally, what leads, and where to pick the
-  # date, from the setup card that Details opens on the event post. Its
+  # date, from the setup card that Details opens on the event post, or
+  # /event view once a moderator deleted that post, in the event's Discord
+  # server since the bot's commands are not offered in direct messages. Its
   # footer marks it as the notice of this domain event, so a run that
   # resumes a stopped one finds it.
   test "tells the organizer that the poll closed and the date is theirs to pick, with the tally and the clear leader" do
@@ -34,9 +36,9 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
         title: "Picnic by the lake",
         description:
           "Sat 13 Jun 2099, 18:00 (Europe/Paris) leads.\n\n" <>
-            "Pick the date from the event's setup card: on " <>
-            "[the event post](https://discord.com/channels/1100000000000000001/1578694137836750001), " <>
-            "click Details, then Setup card.",
+            "Pick the date from the event's setup card: click Details on " <>
+            "[the event's post](https://discord.com/channels/1100000000000000001/1578694137836750001), " <>
+            "or use /event view in its Discord server, then Setup card.",
         fields: [
           %{
             name: "Date options (Europe/Paris, then your time zone)",
