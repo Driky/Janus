@@ -31,7 +31,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   paused while a problem is fixed and nothing anyone does is lost. A call for
   interest with no date shows that it has no date yet in place of its
   start, end and duration, and an event picking a date its date poll: its
-  date options, its deadline and its duration. Only the organizer sees it, so it is a
+  date options, its deadline, with whether the leading date is chosen
+  automatically at it, and its duration. Only the organizer sees it, so it is a
   snapshot. Discord lets the bot edit it for 15 minutes after the
   interaction that drew it, and each Refresh click is a new one, so it
   stays refreshable for as long as the organizer still sees it. It is an
