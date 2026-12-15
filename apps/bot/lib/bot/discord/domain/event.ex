@@ -77,6 +77,11 @@ defmodule Bot.Discord.Domain.Event do
   @spec post_closed_for_good?(t()) :: boolean()
   def post_closed_for_good?(%__MODULE__{status: status}), do: status in @closed_for_good
 
+  @doc "Whether the Person `person_id` is one of the organizers of `event`."
+  @spec organized_by?(t(), String.t()) :: boolean()
+  def organized_by?(%__MODULE__{organizers: organizers}, person_id),
+    do: Enum.any?(organizers, &(&1.person_id == person_id))
+
   @doc """
   When the event was created, in Unix milliseconds: the server's EventId
   is a UUIDv7, whose first 48 bits are its creation time.

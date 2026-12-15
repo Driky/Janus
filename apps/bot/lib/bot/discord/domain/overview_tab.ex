@@ -22,10 +22,19 @@ defmodule Bot.Discord.Domain.OverviewTab do
   the Dates tab (`Bot.Discord.Domain.DatesTab`) in its place: the
   event's current date poll, or that none was opened.
 
+  After it, one of the event's organizers, whether or not they drafted it,
+  is offered Setup card (`open_setup_card:<event_id>`) once the event is
+  published, whatever its status since: a click answers with the event's
+  setup card (`Bot.Discord.Domain.SetupCard`) in a private message of its
+  own, this tab left as it is. The setup card is an ephemeral message,
+  gone once dismissed or once Discord reloads, and this is the way back
+  to it. A draft, which its organizers open here from the event list or
+  `/event view`, offers none: its card is the one drafting drew.
+
   The tab is a private card, a snapshot, so it offers Refresh
   (`refresh_event_view:<event_id>`) on every status, a cancelled event's
   included, since its view is still readable: a click reads the view
-  again and redraws the tab in place. Before it, a viewer Interested or
+  again and redraws the tab in place. Just before it, a viewer Interested or
   Going is offered Withdraw (`withdraw:<event_id>`), in the danger style,
   while the event is gauging interest, picking a date or scheduled: a
   click withdraws them, which tells the organizers, and redraws the tab in
@@ -37,6 +46,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
   alias Bot.Discord.Domain.DatesTab
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
+  alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.RosterParticipant
 
@@ -53,6 +63,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # "Buttons").
   @refresh "refresh_event_view"
   @withdraw "withdraw"
+  @open_setup_card "open_setup_card"
 
   @typedoc """
   A button under the tab: its label, the ID it carries, and the danger
@@ -87,6 +98,14 @@ defmodule Bot.Discord.Domain.OverviewTab do
   @spec withdraw_action() :: String.t()
   def withdraw_action, do: @withdraw
 
+  @doc """
+  The action of the tab's Setup card button, tied to the event, which
+  answers an organizer with the event's setup card in a private message of
+  its own. Never renamed.
+  """
+  @spec open_setup_card_action() :: String.t()
+  def open_setup_card_action, do: @open_setup_card
+
   # Discord refuses an embed whose title, field names, field values and
   # footer add up to more than 6000 characters, and nothing here checks
   # the total: each part is bounded instead. Worst cases today: the title
@@ -114,6 +133,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
       footer: "Overview",
       controls:
         [control("Dates", DatesTab.open_action(), event.event_id)] ++
+          setup_card_controls(event, view.person_id) ++
           withdraw_controls(view.participation_status, event) ++
           [control("Refresh", @refresh, event.event_id)]
     }
@@ -239,6 +259,17 @@ defmodule Bot.Discord.Domain.OverviewTab do
     do: "You withdrew. Click Interested on the event's status card to come back."
 
   defp your_status(status), do: in_words(status)
+
+  # Setup card is for the event's organizers alone, the only ones who act on
+  # it, once it is published: a draft, and one cancelled before it was
+  # published, has no forum post reference.
+  defp setup_card_controls(%Event{forum_post: %EventForumPost{}} = event, person_id) do
+    if Event.organized_by?(event, person_id),
+      do: [control("Setup card", @open_setup_card, event.event_id)],
+      else: []
+  end
+
+  defp setup_card_controls(%Event{forum_post: nil}, _person_id), do: []
 
   # Withdraw is for a viewer on the roster, of an event that still takes a
   # withdrawal: one off the roster has nothing to withdraw from, and an
