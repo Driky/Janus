@@ -127,11 +127,11 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadline do
 
     stored =
       case Event.auto_accept(event, closed, roster, now) do
-        {:ok, _event, _closed, []} ->
-          stores.polls.close_counting(closed, counted, closes)
-
         {:ok, scheduled, chosen, recorded} ->
           stores.events.auto_accept(scheduled, chosen, counted, closes ++ recorded)
+
+        :none ->
+          stores.polls.close_counting(closed, counted, closes)
 
         {:error, :not_picking_a_date} ->
           :moved_on

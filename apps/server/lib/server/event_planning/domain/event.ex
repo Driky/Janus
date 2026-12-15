@@ -485,15 +485,16 @@ defmodule Server.EventPlanning.Domain.Event do
   PersonIds of the participants on its roster
   (`Server.EventPlanning.Domain.DatePoll.choose_clear_leader/3`). As for a
   pick (`pick_date/5`), it records `DateChosen`, then `EventScheduled`, but
-  with no Person: nobody acted. When there is no such date option, the date
-  is the organizers' to pick: the event and the poll are answered as they
-  are, with nothing recorded.
+  with no Person: nobody acted. Answers `:none` when there is no such date
+  option, as `choose_clear_leader/3` does: the date is the organizers' to
+  pick.
 
   Refused, recording nothing: an event that no longer picks a date
   (`:not_picking_a_date`).
   """
   @spec auto_accept(t(), DatePoll.t(), [PersonId.t()], DateTime.t()) ::
-          {:ok, t(), DatePoll.t(), [DateChosen.t() | EventScheduled.t()]}
+          {:ok, t(), DatePoll.t(), [DateChosen.t() | EventScheduled.t(), ...]}
+          | :none
           | {:error, :not_picking_a_date}
   def auto_accept(
         %__MODULE__{status: :picking_a_date} = event,
@@ -501,10 +502,8 @@ defmodule Server.EventPlanning.Domain.Event do
         roster,
         %DateTime{} = now
       ) do
-    case DatePoll.choose_clear_leader(poll, roster, now) do
-      {:ok, poll, schedule} -> chosen(event, poll, schedule, nil)
-      :none -> {:ok, event, poll, []}
-    end
+    with {:ok, poll, schedule} <- DatePoll.choose_clear_leader(poll, roster, now),
+         do: chosen(event, poll, schedule, nil)
   end
 
   def auto_accept(%__MODULE__{}, %DatePoll{}, _roster, %DateTime{}),

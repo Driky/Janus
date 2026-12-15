@@ -546,10 +546,12 @@ defmodule Server.EventPlanning.CommandsTest do
     roster = Enum.map(EctoParticipationRepository.roster(event.id), & &1.person_id)
 
     with %DatePoll{} <- poll,
-         {:ok, closed, _closes} <- DatePoll.close_at_deadline(poll, @after_the_deadline),
-         {:ok, left, poll, _recorded} <-
-           Event.auto_accept(event, closed, roster, @after_the_deadline) do
-      {:ok, {left.status, poll.status}}
+         {:ok, closed, _closes} <- DatePoll.close_at_deadline(poll, @after_the_deadline) do
+      case Event.auto_accept(event, closed, roster, @after_the_deadline) do
+        {:ok, scheduled, chosen, _recorded} -> {:ok, {scheduled.status, chosen.status}}
+        :none -> {:ok, {event.status, closed.status}}
+        {:error, :not_picking_a_date} -> {:ok, {event.status, poll_status(poll)}}
+      end
     else
       _nothing_to_close -> {:ok, {event.status, poll_status(poll)}}
     end
