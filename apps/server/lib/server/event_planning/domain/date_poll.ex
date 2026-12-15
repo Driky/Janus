@@ -36,6 +36,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.DateOption
   alias Server.EventPlanning.Domain.DateOptionId
+  alias Server.EventPlanning.Domain.DatePollBumpDue
   alias Server.EventPlanning.Domain.DatePollClosed
   alias Server.EventPlanning.Domain.DatePollId
   alias Server.EventPlanning.Domain.Event
@@ -58,7 +59,13 @@ defmodule Server.EventPlanning.Domain.DatePoll do
     :options
   ]
   defstruct @enforce_keys ++
-              [closed_reason: nil, chosen_option_id: nil, ballots: [], counted_at_close: nil]
+              [
+                closed_reason: nil,
+                chosen_option_id: nil,
+                ballots: [],
+                counted_at_close: nil,
+                last_bump_at: nil
+              ]
 
   @typedoc """
   Why a poll closed, whichever came first: its deadline, an organizer
@@ -72,6 +79,9 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   store takes them from the roster under the event's lock, so no change to
   the roster slips between them and the close
   (`c:Server.EventPlanning.Domain.DatePollRepository.close/2`).
+  `last_bump_at` is the last bump instant a `DatePollBumpDue` was recorded
+  for, or nil while none was: the instant the bump was due, not the one it
+  was recorded at.
   """
   @type t :: %__MODULE__{
           id: DatePollId.t(),
@@ -86,7 +96,8 @@ defmodule Server.EventPlanning.Domain.DatePoll do
           chosen_option_id: DateOptionId.t() | nil,
           options: [DateOption.t(), ...],
           ballots: [Ballot.t()],
-          counted_at_close: [PersonId.t()] | nil
+          counted_at_close: [PersonId.t()] | nil,
+          last_bump_at: DateTime.t() | nil
         }
 
   @typedoc """
@@ -239,6 +250,16 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   end
 
   def close_at_deadline(%__MODULE__{status: :closed}, %DateTime{}), do: {:error, :not_open}
+
+  @doc """
+  Bumps `poll` at `now`, the current instant, and the `DatePollBumpDue` it
+  records.
+  """
+  @spec bump(t(), DateTime.t()) :: {:ok, t(), [DatePollBumpDue.t(), ...]}
+  def bump(%__MODULE__{status: :open} = poll, %DateTime{} = now) do
+    {:ok, %{poll | last_bump_at: now},
+     [%DatePollBumpDue{event_id: poll.event_id, date_poll_id: poll.id}]}
+  end
 
   @typedoc "Why an early close was refused, nothing being recorded."
   @type close_early_error :: :not_an_organizer | :not_published | :no_poll | :poll_changed
