@@ -54,6 +54,29 @@ defmodule Server.EventPlanning.Application.VoteOnDatePollTest do
     end
   end
 
+  # A change overtaken the same way leaves the ballot cast before whole.
+  for {label, competing_write, refusal} <- [
+        {"a withdrawal of the voter", :withdraw, :not_on_roster},
+        {"a decline of the voter", :decline, :not_on_roster},
+        {"a cancel of the event", :cancel, :no_longer_open},
+        {"the close of the poll at its deadline", :close, :poll_closed}
+      ] do
+    test "refuses a change of ballot that #{label} overtook, keeping the ballot cast before" do
+      %{event_id: event_id, options: [saturday, sunday]} = picking!()
+      interested!(event_id)
+      competing_write = unquote(competing_write)
+
+      {:ok, _view} = vote(EctoDatePollRepository, event_id, [{saturday, :yes}, {sunday, :no}])
+      cast_before = ballots(event_id)
+      LateDatePollRepository.compete_before_cast(fn -> compete(competing_write, event_id) end)
+
+      result = vote(LateDatePollRepository, event_id, [{saturday, :no}, {sunday, :yes}])
+
+      assert {result, votes_recorded(), ballots(event_id)} ==
+               {{:error, unquote(refusal)}, ["AvailabilitySubmitted"], cast_before}
+    end
+  end
+
   # Two votes of one Person racing: the second, decided as a first ballot,
   # is decided again as a change of the ballot the first stored.
   test "decides a first ballot again as a change when another vote of the Person overtook it" do

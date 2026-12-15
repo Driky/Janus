@@ -258,6 +258,44 @@ defmodule ServerWeb.DatePollControllerVoteTest do
     end
   end
 
+  # A change refused leaves the ballot cast before whole: counted as it
+  # was once the poll closed, uncounted for a voter off the roster.
+  for {label, overtake, reason, counted, tally} <- [
+        {"the poll closed", :poll_closed, "poll_closed", true, [{1, 0}, {0, 0}]},
+        {"the voter declined", :declined, "not_on_roster", false, [{0, 0}, {0, 0}]},
+        {"the voter withdrew", :withdrawn, "not_on_roster", false, [{0, 0}, {0, 0}]}
+      ] do
+    test "PUT /api/events/:event_id/date-poll/ballot refuses a change of ballot once #{label}, keeping the ballot cast before",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      %{event_id: event_id, options: [saturday, sunday]} = picking!(conn, discord_server_id)
+      voter = interested!(conn, event_id)
+      path = ~p"/api/events/#{event_id}/date-poll/ballot"
+
+      expected_ballot = %{
+        "person_id" => voter,
+        "counted" => unquote(counted),
+        "answers" => [
+          %{"option_id" => saturday, "answer" => "yes"},
+          %{"option_id" => sunday, "answer" => "no"}
+        ]
+      }
+
+      vote!(conn, path, voter, [{saturday, "yes"}, {sunday, "no"}])
+      overtake!(unquote(overtake), conn, event_id, voter)
+
+      refused =
+        conn
+        |> put_json(path, vote_request(voter, [{saturday, "no"}, {sunday, "yes"}]))
+        |> json_response(409)
+
+      kept = read(conn, event_id, voter)
+
+      assert {refused["errors"]["reason"], kept["own_ballot"], tally(kept),
+              recorded("AvailabilityChanged")} ==
+               {unquote(reason), expected_ballot, unquote(tally), []}
+    end
+  end
+
   # A dropdown drawn for a poll replaced since sends the options of that
   # poll: the ballot is checked against the current poll, once every
   # conflict is ruled out.
@@ -404,12 +442,7 @@ defmodule ServerWeb.DatePollControllerVoteTest do
   defp arrange!("poll_closed", conn, discord_server_id) do
     %{event_id: event_id, options: options} = picking!(conn, discord_server_id)
     voter = interested!(conn, event_id)
-
-    %{closed: 1} =
-      PollDeadlineScheduler.close(
-        now: ~U[2099-06-10 16:00:01Z],
-        batch_size: 100
-      )
+    close_at_deadline!()
 
     %{event_id: event_id, voter: voter, options: options}
   end
@@ -426,22 +459,36 @@ defmodule ServerWeb.DatePollControllerVoteTest do
 
   defp off_roster!(:declined, conn, event_id, _organizer_id) do
     voter = register_person!()
-
-    conn
-    |> post_json(~p"/api/events/#{event_id}/decline-participation", %{"acting_person_id" => voter})
-    |> json_response(200)
-
+    decline!(conn, event_id, voter)
     voter
   end
 
   defp off_roster!(:withdrawn, conn, event_id, _organizer_id) do
     voter = interested!(conn, event_id)
-
-    conn
-    |> post_json(~p"/api/events/#{event_id}/withdraw", %{"acting_person_id" => voter})
-    |> json_response(200)
-
+    withdraw!(conn, event_id, voter)
     voter
+  end
+
+  # What happened since the voter cast their ballot.
+  defp overtake!(:poll_closed, _conn, _event_id, _voter), do: close_at_deadline!()
+  defp overtake!(:declined, conn, event_id, voter), do: decline!(conn, event_id, voter)
+  defp overtake!(:withdrawn, conn, event_id, voter), do: withdraw!(conn, event_id, voter)
+
+  defp close_at_deadline!,
+    do: %{closed: 1} = PollDeadlineScheduler.close(now: ~U[2099-06-10 16:00:01Z], batch_size: 100)
+
+  defp decline!(conn, event_id, person_id) do
+    conn
+    |> post_json(~p"/api/events/#{event_id}/decline-participation", %{
+      "acting_person_id" => person_id
+    })
+    |> json_response(200)
+  end
+
+  defp withdraw!(conn, event_id, person_id) do
+    conn
+    |> post_json(~p"/api/events/#{event_id}/withdraw", %{"acting_person_id" => person_id})
+    |> json_response(200)
   end
 
   # A Person who clicked Interested on the event: a new one by default.
