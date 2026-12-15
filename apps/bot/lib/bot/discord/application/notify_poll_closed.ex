@@ -43,6 +43,9 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
 
       {:ok, %Event{status: status}} ->
         {:ok, {:not_picking_a_date, status}}
+
+      {:error, reason} ->
+        {:error, {:read_event, reason}}
     end
   end
 
@@ -71,6 +74,9 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
 
       {:ok, :completed} ->
         {:ok, :told_already}
+
+      {:error, reason} ->
+        {:error, {:claim_notice, reason}}
     end
   end
 
@@ -95,8 +101,10 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
     # and the run that resumes it tells them.
     case for {_person_id, {:failed, failure}} <- told, do: failure do
       [] ->
-        :ok = ports.server.complete_one_time_effect(effect_of(request))
-        {:ok, {:told, told, Enum.map(unreachable, & &1.person_id)}}
+        case ports.server.complete_one_time_effect(effect_of(request)) do
+          :ok -> {:ok, {:told, told, Enum.map(unreachable, & &1.person_id)}}
+          {:error, reason} -> {:error, {:complete_notice, reason}}
+        end
 
       [failure | _more] ->
         {:error, failure}
