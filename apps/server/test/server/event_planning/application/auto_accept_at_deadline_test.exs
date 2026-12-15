@@ -12,13 +12,16 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
   alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
+  alias Server.EventPlanning.Application.PickDate
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.Domain.DateOptionId
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+  alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.LateDatePollRepository
   alias Server.EventPlanning.LateEventRepository
 
@@ -31,6 +34,7 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
   # 18:00 in Paris, in summer.
   @saturday ~U[2027-06-12 16:00:00Z]
   @after_the_deadline ~U[2027-06-09 16:00:01Z]
+  @skipped %{closed: 0, failed: [], stopped_by: nil}
   @closed_one %{closed: 1, failed: [], stopped_by: nil}
 
   # The schedule is numbered with its EventScheduled's version, the third
@@ -159,6 +163,79 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
     end
   end
 
+  # An organizer, or another server's run, in the instant of the deadline:
+  # whatever commits first closes the poll, and the run leaves it at that.
+  for {label, competing, reason, types} <- [
+        {"another run", :run, "deadline", ["DatePollClosed", "DateChosen", "EventScheduled"]},
+        {"a pick", :pick_date, "pick", ["DatePollClosed", "DateChosen", "EventScheduled"]},
+        {"an early close", :close, "organizer", ["DatePollClosed"]},
+        {"a set date", :set_date, "set_date", ["DatePollClosed", "EventScheduled"]},
+        {"a cancel", :cancel, "cancel", ["DatePollClosed"]}
+      ],
+      {decision, votes} <- [
+        {"a clear leader", [{@ana, [:yes, :no]}]},
+        {"a tie", [{@ana, [:yes, :no]}, {@ben, [:no, :yes]}]}
+      ],
+      # With a tie, the other run chooses nothing either.
+      not (competing == :run and decision == "a tie") do
+    test "records nothing more on a poll with #{decision} that #{label} closed between the run's read and its close" do
+      %{event_id: event_id} = picking!()
+      for {person_id, answers} <- unquote(votes), do: voted!(event_id, person_id, answers)
+      compete!(fn -> commit!(event_id, unquote(competing)) end)
+
+      outcome = run(events: LateEventRepository, polls: LateDatePollRepository)
+
+      assert {outcome, Atom.to_string(current_poll(event_id).closed_reason),
+              recorded_types(event_id)} == {@skipped, unquote(reason), unquote(types)}
+    end
+  end
+
+  # The poll of the read was closed early and replaced: the one open now has
+  # a deadline of its own, still ahead.
+  test "leaves alone the poll an organizer opened in the place of the one read" do
+    %{event_id: event_id, poll_id: poll_id} = picking!()
+    voted!(event_id, @ana, [:yes, :no])
+
+    compete!(fn ->
+      commit!(event_id, :close)
+      {:ok, _replacing} = open_poll(event_id, %{deadline_at_local: "2027-06-10T18:00"})
+    end)
+
+    outcome = run(events: LateEventRepository, polls: LateDatePollRepository)
+
+    poll = current_poll(event_id)
+    assert {outcome, poll.id.value == poll_id, poll.status} == {@skipped, false, :open}
+  end
+
+  # During a rolling deploy, or after a rollback: a server older than the
+  # close of the poll by a set date leaves it open on an event it schedules.
+  test "leaves alone the poll of an event an older server scheduled since the read, its poll left open" do
+    %{event_id: event_id} = picking!()
+    voted!(event_id, @ana, [:yes, :no])
+    compete!(fn -> schedule_leaving_the_poll_open!(event_id) end)
+
+    outcome = run(events: LateEventRepository, polls: LateDatePollRepository)
+
+    assert {outcome, current_poll(event_id).status, recorded_types(event_id)} ==
+             {@skipped, :open, []}
+  end
+
+  # An older server opens polls without naming the column, and closes one
+  # with auto-accept on as any other.
+  test "chooses nothing for a poll stored with no auto-accept, as an older server opens one" do
+    %{event_id: event_id, poll_id: poll_id} = picking!()
+    voted!(event_id, @ana, [:yes, :no])
+
+    Repo.query!("UPDATE event_planning.date_polls SET auto_accept = DEFAULT WHERE id = $1", [
+      Ecto.UUID.dump!(poll_id)
+    ])
+
+    _outcome = run()
+
+    assert {event(event_id).status, recorded_types(event_id)} ==
+             {:picking_a_date, ["DatePollClosed"]}
+  end
+
   defp run(options \\ []) do
     CloseDatePollsAtDeadline.run(
       Keyword.get(options, :events, EctoEventRepository),
@@ -200,9 +277,52 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
 
   defp commit!(event_id, {:vote, person_id, answers}), do: vote!(event_id, person_id, answers)
 
+  defp commit!(_event_id, :run), do: @closed_one = run()
+
+  defp commit!(event_id, :cancel),
+    do: {:ok, _cancelled} = EventPlanning.cancel_event(acting(event_id, @organizer_id))
+
+  defp commit!(event_id, :close) do
+    input =
+      Map.put(acting(event_id, @organizer_id), :date_poll_id, current_poll(event_id).id.value)
+
+    {:ok, _closed} = EventPlanning.close_date_poll(input)
+  end
+
+  defp commit!(event_id, :pick_date) do
+    [option | _others] = current_poll(event_id).options
+    input = Map.put(acting(event_id, @organizer_id), :option_id, option.id.value)
+    {:ok, _scheduled} = PickDate.run(EctoEventRepository, EctoDatePollRepository, input, @now)
+  end
+
+  defp commit!(event_id, :set_date) do
+    schedule = %{
+      starts_at_local: "2027-06-20T18:00",
+      time_zone: "Europe/Paris",
+      duration_minutes: 180
+    }
+
+    input = Map.put(acting(event_id, @organizer_id), :schedule, schedule)
+    {:ok, _scheduled} = SetDate.run(EctoEventRepository, EctoDatePollRepository, input, @now)
+  end
+
   defp commit!(event_id, {:decline, person_ids}) do
     for person_id <- person_ids,
         do: {:ok, _declined} = EventPlanning.decline_participation(acting(event_id, person_id))
+  end
+
+  # The event as an older server stores it, past the repositories.
+  defp schedule_leaving_the_poll_open!(event_id) do
+    {1, nil} =
+      Repo.update_all(
+        from(event in EventRecord, where: event.id == ^event_id),
+        set: [
+          status: :scheduled,
+          starts_at: ~U[2027-06-20 16:00:00Z],
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        ]
+      )
   end
 
   defp current_poll(event_id) do
@@ -262,23 +382,33 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
         @now
       )
 
-    stated_poll = %{
-      options: [%{starts_at_local: "2027-06-12T18:00"}, %{starts_at_local: "2027-06-13T18:00"}],
-      duration_minutes: 180,
-      time_zone: "Europe/Paris",
-      deadline_at_local: "2027-06-09T18:00",
-      bump_every_day: false,
-      auto_accept: auto_accept
-    }
-
-    {:ok, poll} =
-      OpenDatePoll.run(
-        EctoEventRepository,
-        EctoDatePollRepository,
-        %{event_id: event_id, acting_person_id: @organizer_id, poll: stated_poll},
-        @now
-      )
+    {:ok, poll} = open_poll(event_id, %{auto_accept: auto_accept})
 
     %{event_id: event_id, poll_id: poll.id.value, options: Enum.map(poll.options, & &1.id.value)}
+  end
+
+  defp open_poll(event_id, stated) do
+    poll =
+      Map.merge(
+        %{
+          options: [
+            %{starts_at_local: "2027-06-12T18:00"},
+            %{starts_at_local: "2027-06-13T18:00"}
+          ],
+          duration_minutes: 180,
+          time_zone: "Europe/Paris",
+          deadline_at_local: "2027-06-09T18:00",
+          bump_every_day: false,
+          auto_accept: true
+        },
+        stated
+      )
+
+    OpenDatePoll.run(
+      EctoEventRepository,
+      EctoDatePollRepository,
+      %{event_id: event_id, acting_person_id: @organizer_id, poll: poll},
+      @now
+    )
   end
 end
