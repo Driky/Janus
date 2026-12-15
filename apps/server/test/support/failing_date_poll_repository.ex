@@ -8,10 +8,11 @@ defmodule Server.EventPlanning.FailingDatePollRepository do
     alone would, or fails as the test says; storing the bump of one, the
     event the test gave `fail_bumping/2`, does alike.
   - the reads of the polls due to close or to bump after the first ones the
-    test gave `fail_reading/2` fail as it says, as when Postgres goes away between
-    two batches.
-  - those reads read at the instant the test gave `read_at/1`, not the run's, as a repository whose read disagrees with
-    the domain on which deadlines passed would.
+    test gave `fail_reading/2` fail as it says, as when Postgres goes away
+    between two batches.
+  - those reads read at the instant the test gave `read_at/1`, not the
+    run's, as a repository whose read disagrees with the domain on which
+    polls are due would.
   """
 
   # Test support, outside the layers, like the other case templates.

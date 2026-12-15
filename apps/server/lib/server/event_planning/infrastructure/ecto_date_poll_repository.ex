@@ -208,9 +208,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
           id: poll.id,
           days_left:
             fragment(
-              "ceil(extract(epoch FROM ? - ?) / 86400)",
+              "ceil(extract(epoch FROM ? - ?) / ?)",
               poll.deadline_at,
-              type(^now, :utc_datetime_usec)
+              type(^now, :utc_datetime_usec),
+              type(^DatePoll.bump_day_s(), :integer)
             )
         }
 
@@ -220,14 +221,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
         on: ahead.id == poll.id,
         cross_lateral_join:
           bump in fragment(
-            "SELECT ? - ? * interval '86400 seconds' AS due_at",
+            "SELECT ? - ? * make_interval(secs => ?) AS due_at",
             poll.deadline_at,
-            ahead.days_left
+            ahead.days_left,
+            type(^DatePoll.bump_day_s(), :integer)
           ),
         where:
           (poll.bump_every_day or ahead.days_left <= ^DatePoll.last_bump_days()) and
             bump.due_at >= ^DateTime.add(now, -DatePoll.bump_grace_s(), :second) and
-            bump.due_at >= fragment("? + interval '86400 seconds'", poll.opened_at) and
+            bump.due_at >=
+              fragment(
+                "? + make_interval(secs => ?)",
+                poll.opened_at,
+                type(^DatePoll.bump_day_s(), :integer)
+              ) and
             (is_nil(poll.last_bump_at) or poll.last_bump_at < bump.due_at),
         order_by: [poll.deadline_at, poll.id],
         limit: ^limit

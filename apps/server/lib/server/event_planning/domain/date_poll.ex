@@ -264,6 +264,14 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   @bump_grace_s 60 * 60
 
   @doc """
+  The time between two bump instants of a poll, and the least between its
+  opening and its first, in seconds, for the repository's read of the polls
+  due.
+  """
+  @spec bump_day_s() :: 86_400
+  def bump_day_s, do: @day_s
+
+  @doc """
   How many bump instants before its deadline a poll is bumped at by
   default, for the repository's read of the polls due.
   """
@@ -286,7 +294,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   the last 3 only by default, all of them with Bump every day. A poll is
   bumped once for each, at that instant or up to an hour after it, as when
   the server was down: one missed by more is skipped, so two bumps of a
-  poll are always at least 23 hours apart.
+  poll are recorded at least 23 hours apart.
 
   Refused, recording nothing: a closed poll (`:not_open`), and one with no
   bump due at `now` (`:no_bump_due`), its last one bumped already included.

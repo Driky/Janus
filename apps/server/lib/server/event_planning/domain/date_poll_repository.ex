@@ -81,16 +81,16 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
             ) :: :ok | {:error, :stale}
 
   @typedoc """
-  Where a read of the polls due to close or to bump stopped: the deadline and the ID
-  of the last poll it read, as the store ordered them. Only the repository
-  looks inside it; the caller hands it back to read on.
+  Where a read of the polls due to close or to bump stopped: the deadline
+  and the ID of the last poll it read, as the store ordered them. Only the
+  repository looks inside it; the caller hands it back to read on.
   """
   @type cursor :: term()
 
   @typedoc """
-  A poll a read of the polls due to close or to bump read: the poll, or, for one
-  stored as the domain no longer takes it (a rule tightened since it was
-  written, or a row written past the repository), the ID of the event it
+  A poll a read of the polls due to close or to bump read: the poll, or,
+  for one stored as the domain no longer takes it (a rule tightened since it
+  was written, or a row written past the repository), the ID of the event it
   was opened on and what mapping it raised.
   """
   @type read :: {:ok, DatePoll.t()} | {:error, String.t(), Exception.t()}

@@ -27,6 +27,9 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
   @opened_at ~U[2027-05-30 15:00:00Z]
   @deadline_at_local "2027-06-09T18:00"
   @two_days_before ~U[2027-06-07 16:00:00Z]
+  # A poll half an hour later, whose bump instant is in the other's hour.
+  @later_deadline_at_local "2027-06-09T18:30"
+  @two_days_before_the_later ~U[2027-06-07 16:30:00Z]
   @nothing_bumped %{bumped: 0, failed: [], stopped_by: nil}
 
   # The bump and its domain event commit together.
@@ -111,6 +114,10 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
     %{event_id: event_id, poll_id: first_poll_id} = picking!()
     %{bumped: 1} = run(EctoDatePollRepository, @two_days_before)
     after_the_deadline = ~U[2027-06-09 16:00:01Z]
+    # 20:00 in Paris, and 24 hours before.
+    second_deadline_at_local = "2027-06-11T20:00"
+    a_day_before_the_second = ~U[2027-06-10 18:00:00Z]
+    second_option_days = ["2027-06-19", "2027-06-20"]
 
     %{closed: 1} =
       CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, @batch_size)
@@ -118,11 +125,11 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
     second_poll_id =
       open_poll!(event_id,
         now: after_the_deadline,
-        deadline_at_local: "2027-06-11T20:00",
-        option_days: ["2027-06-19", "2027-06-20"]
+        deadline_at_local: second_deadline_at_local,
+        option_days: second_option_days
       )
 
-    outcome = run(EctoDatePollRepository, ~U[2027-06-10 18:00:00Z])
+    outcome = run(EctoDatePollRepository, a_day_before_the_second)
 
     assert {outcome.bumped, Enum.map(recorded(), & &1["date_poll_id"])} ==
              {1, [first_poll_id, second_poll_id]}
@@ -152,10 +159,10 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
 
   test "bumps every poll due, batch after batch, the earliest deadline first" do
     batch_size = 1
-    later = picking!(deadline_at_local: "2027-06-09T18:30")
+    later = picking!(deadline_at_local: @later_deadline_at_local)
     earlier = picking!()
 
-    outcome = run(EctoDatePollRepository, ~U[2027-06-07 16:30:00Z], batch_size)
+    outcome = run(EctoDatePollRepository, @two_days_before_the_later, batch_size)
 
     assert {outcome.bumped, Enum.map(recorded(), & &1["date_poll_id"])} ==
              {2, [earlier.poll_id, later.poll_id]}
@@ -182,7 +189,7 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
   test "reports a stored poll the domain no longer takes as failed, and bumps those after it" do
     batch_size = 1
     unreadable = picking!()
-    _other = picking!(deadline_at_local: "2027-06-09T18:30")
+    _other = picking!(deadline_at_local: @later_deadline_at_local)
     unreadable_event_id = unreadable.event_id
 
     Repo.query!(
@@ -194,7 +201,7 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
              bumped: 1,
              failed: [%{event_id: ^unreadable_event_id, kind: :error, reason: %DomainError{}}],
              stopped_by: nil
-           } = run(EctoDatePollRepository, ~U[2027-06-07 16:30:00Z], batch_size)
+           } = run(EctoDatePollRepository, @two_days_before_the_later, batch_size)
   end
 
   # The read and the domain agree on which polls a bump is due for, so only

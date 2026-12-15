@@ -46,7 +46,7 @@ defmodule Server.EventPlanning.Domain.DatePollBumpTest do
       end
     end
 
-    # With an hour of grace, two bumps of a poll are always at least 23
+    # With an hour of grace, two bumps of a poll are recorded at least 23
     # hours apart.
     for {label, overrides, now} <- [
           {"over an hour after its bump instant", [], ~U[2027-06-07 17:00:00.000001Z]},
@@ -69,8 +69,9 @@ defmodule Server.EventPlanning.Domain.DatePollBumpTest do
 
     test "refuses a closed poll at its bump instant" do
       closed = poll(status: :closed, closed_reason: :organizer)
+      bump_at = ~U[2027-06-07 16:00:00Z]
 
-      assert DatePoll.bump(closed, ~U[2027-06-07 16:00:00Z]) == {:error, :not_open}
+      assert DatePoll.bump(closed, bump_at) == {:error, :not_open}
     end
 
     test "bumps a poll 24 hours after it opened, not earlier" do
