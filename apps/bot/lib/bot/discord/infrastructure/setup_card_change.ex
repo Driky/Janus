@@ -1,11 +1,13 @@
 defmodule Bot.Discord.Infrastructure.SetupCardChange do
   @moduledoc """
-  How a form opened from a setup card answers its submission once the
-  interaction handling resolved the acting Person, for every form that
-  changes one thing of the event, its place (`SetPlaceSubmission`), its
-  date (`SetDateSubmission`) or its date poll
-  (`OpenDatePollSubmission`): the change is asked of the server for that
-  Person, then the setup card the form was opened from is redrawn from the
+  How an interaction that changes one thing of the event from its setup
+  card is answered once the interaction handling resolved the acting
+  Person: the submission of a form opened from the card, for its place
+  (`SetPlaceSubmission`), its date (`SetDateSubmission`,
+  `RescheduleSubmission`) or the opening of its date poll
+  (`OpenDatePollSubmission`), or the click on a button of the card, for
+  the close of that poll (`CloseDatePollButton`). The change is asked of
+  the server for that Person, then the setup card is redrawn from the
   event the server answered, or, when the change was not made, the card is
   left as it was, still true as of its last draw, and a private message
   beside it says why, with the buttons the change offers under it, if
@@ -40,20 +42,25 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   @text_input 4
   @label 18
 
+  # Discord's interaction types for a click on a message component and for
+  # the submission of a form, as the log names them.
+  @subjects %{3 => "button interaction", 5 => "form submission"}
+
   @typedoc """
-  The change a form makes: `what` it changes, in words for the log and the
-  answers (`"place"`, `"date"`); `doing`, the change in words for the log
-  (`"setting the place"`, `"setting the date"`, `"rescheduling"`), and
-  `done`, what was done to it (`"set"`, `"moved"`), so an operator tells
-  the forms apart; `make`, which reads what the member typed
-  in the form and asks the server for it for the Person, and answers the
-  event as stored, why not, or `:made_event_unread` when the change is
-  made but the event it left could not be read; `failure`, what
-  the member is told when it was not made, `failure_controls`, the
-  buttons under it, none when left out, and `failure_shows`, an embed
-  under it, such as what the member entered, for a Try again to read
-  back, none when left out or nil; and `card_not_redrawn`, what
-  they are told when it was made but the card could not be drawn.
+  The change an interaction makes: `what` it changes, in words for the
+  log and the answers (`"place"`, `"date"`); `doing`, the change in
+  words for the log (`"setting the place"`, `"setting the date"`,
+  `"rescheduling"`, `"closing the date poll"`), and `done`, what was
+  done to it (`"set"`, `"moved"`), so an operator tells the changes
+  apart; `make`, which reads what the member typed in the form, if any,
+  and asks the server for it for the Person, and answers the event as
+  stored, why not, or `:made_event_unread` when the change is made but
+  the event it left could not be read; `failure`, what the member is
+  told when it was not made, `failure_controls`, the buttons under it,
+  none when left out, and `failure_shows`, an embed under it, such as
+  what the member entered, for a Try again to read back, none when left
+  out or nil; and `card_not_redrawn`, what they are told when it was
+  made but the card could not be drawn.
   """
   @type change :: %{
           required(:what) => String.t(),
@@ -70,7 +77,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
         }
 
   @doc """
-  Makes `change` for the Person `person_id`, whose submission is
+  Makes `change` for the Person `person_id`, whose submission or click is
   `interaction`, and answers it.
   """
   @spec make(Interaction.t(), String.t(), change()) :: InteractionOutcome.t()
@@ -147,12 +154,14 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
 
       Logger.error(
-        "#{capitalized(change.doing)} of the event of the form submission #{interaction.id} " <>
-          "crashed: " <> crash
+        "#{capitalized(change.doing)} of the event of the #{subject(interaction)} crashed: " <>
+          crash
       )
 
       {:error, :crashed}
   end
+
+  defp subject(interaction), do: "#{@subjects[interaction.type]} #{interaction.id}"
 
   defp capitalized(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
 
@@ -163,8 +172,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
 
       Logger.error(
-        "Drawing the setup card of event #{event.event_id}, whose #{change.what} the form " <>
-          "submission #{interaction.id} #{change.done}, crashed: #{crash}"
+        "Drawing the setup card of event #{event.event_id}, whose #{change.what} the " <>
+          "#{subject(interaction)} #{change.done}, crashed: #{crash}"
       )
 
       :crashed
@@ -197,7 +206,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
 
       {:error, why} ->
         Logger.error(
-          "Could not say that the #{change.what} of the form submission #{interaction.id} " <>
+          "Could not say that the #{change.what} of the #{subject(interaction)} " <>
             "#{how}: #{inspect(why)}"
         )
 
@@ -205,8 +214,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
 
       {:crashed, crash} ->
         Logger.error(
-          "The call to Discord that says the #{change.what} of the form submission " <>
-            "#{interaction.id} #{how} crashed, so whether Discord got it is unknown: " <>
+          "The call to Discord that says the #{change.what} of the " <>
+            "#{subject(interaction)} #{how} crashed, so whether Discord got it is unknown: " <>
             crash
         )
 
@@ -214,8 +223,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
     end
   end
 
-  # The submission is a new interaction, so Discord lets the bot edit the
-  # card the form was opened from for 15 minutes from now.
+  # The submission or click is a new interaction, so Discord lets the bot
+  # edit the card it came from for 15 minutes from now.
   defp redraw_card(interaction, edit, change, answer) do
     case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
       {:ok, _message} ->
@@ -223,7 +232,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
 
       {:error, why} ->
         Logger.error(
-          "Could not redraw the setup card of the form submission #{interaction.id} " <>
+          "Could not redraw the setup card of the #{subject(interaction)} " <>
             "after #{change.doing}: #{inspect(why)}"
         )
 
@@ -231,8 +240,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
 
       {:crashed, crash} ->
         Logger.error(
-          "The call to Discord that redraws the setup card of the form submission " <>
-            "#{interaction.id} after #{change.doing} crashed, so whether Discord " <>
+          "The call to Discord that redraws the setup card of the " <>
+            "#{subject(interaction)} after #{change.doing} crashed, so whether Discord " <>
             "got it is unknown: " <> crash
         )
 
@@ -249,12 +258,23 @@ defmodule Bot.Discord.Infrastructure.SetupCardChange do
   is `:made_event_unread`: the change is made all the same.
   """
   @spec with_date_poll(Event.t(), String.t()) :: {:ok, Event.t()} | :made_event_unread
-  def with_date_poll(%Event{status: "picking_a_date", event_id: event_id}, person_id) do
+  def with_date_poll(%Event{status: "picking_a_date", event_id: event_id}, person_id),
+    do: event_read_again(event_id, person_id)
+
+  def with_date_poll(%Event{} = event, _person_id), do: {:ok, event}
+
+  @doc """
+  The event `event_id` read again, as the Person `person_id` may see it,
+  for the card of a change the server answered without the event, such as
+  the opening or the close of its date poll. One that cannot be read,
+  which the server client logged, is `:made_event_unread`: the change is
+  made all the same.
+  """
+  @spec event_read_again(String.t(), String.t()) :: {:ok, Event.t()} | :made_event_unread
+  def event_read_again(event_id, person_id) do
     with {:error, _logged} <- server().get_event(event_id, person_id),
          do: :made_event_unread
   end
-
-  def with_date_poll(%Event{} = event, _person_id), do: {:ok, event}
 
   @doc """
   What the member typed in the form of `interaction`, by each text input's

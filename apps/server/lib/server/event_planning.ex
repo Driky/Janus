@@ -14,7 +14,7 @@ defmodule Server.EventPlanning do
   # on them. The web layer reads the Event this API returns, with its
   # forum post reference, asks its Schedule for the instant it ends, reads
   # the DatePoll an opening returns, the DatePollView a read of an
-  # event's poll or a vote returns, with its Ballots, reads
+  # event's poll, a vote or an early close returns, with its Ballots, reads
   # the Participation a declaration of interest or a confirmation of
   # attendance returns, checks the cursor of a page of the event list with
   # Domain.EventId's new/1, and
@@ -36,6 +36,7 @@ defmodule Server.EventPlanning do
     ]
 
   alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.CloseDatePoll
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.CountParticipations
   alias Server.EventPlanning.Application.DatePollView
@@ -283,6 +284,23 @@ defmodule Server.EventPlanning do
         EctoParticipationRepository,
         input,
         DateTime.utc_now()
+      )
+
+  @doc """
+  Closes an event's open date poll before its deadline, for one of its
+  organizers, choosing no date, and records `DatePollClosed`, or answers a
+  poll closed already as it is, recording nothing; see
+  `Server.EventPlanning.Application.CloseDatePoll`.
+  """
+  @spec close_date_poll(CloseDatePoll.input()) ::
+          {:ok, DatePollView.t()} | {:error, CloseDatePoll.error()}
+  def close_date_poll(input),
+    do:
+      CloseDatePoll.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        EctoParticipationRepository,
+        input
       )
 
   @doc """

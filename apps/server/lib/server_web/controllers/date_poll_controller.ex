@@ -1,11 +1,10 @@
 defmodule ServerWeb.DatePollController do
   @moduledoc """
-  The date poll's operations. A poll is opened, read and voted on;
-  closing it and picking its date are in the contract before they are
-  built: each of those actions answers 501 until the story that builds it
-  replaces it, so both clients are generated from the operation's shape
-  meanwhile. The cast runs already, so a request the spec refuses gets
-  its 422.
+  The date poll's operations. A poll is opened, read, voted on and closed
+  early; picking its date is in the contract before it is built: the
+  action answers 501 until the story that builds it replaces it, so both
+  clients are generated from the operation's shape meanwhile. The cast
+  runs already, so a request the spec refuses gets its 422.
   """
 
   use ServerWeb, :controller
@@ -276,27 +275,74 @@ defmodule ServerWeb.DatePollController do
     operation_id: "closeDatePoll",
     summary: "Close an event's open date poll early, once and for good, without picking a date",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless.",
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. The request names the poll the Person saw (date_poll_id): once another one replaced it, the close is refused (poll_changed), since a poll closes for good. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless. So is, recording nothing, the poll of an event no longer picking a date, open if a set date or a cancel left it so. A close that another write overtakes is decided again on the poll stored then.",
     parameters: [event_id: @event_id_parameter],
     request_body:
-      {"The Person closing the poll", "application/json", CloseDatePollRequest, required: true},
+      {"The Person closing the poll, and the poll", "application/json", CloseDatePollRequest,
+       required: true},
     responses: [
       ok:
-        {"The event's current poll, closed, as getDatePoll answers it to the acting Person",
+        {"The event's current poll, as getDatePoll answers it to the acting Person: closed, except where the description says it may be open",
          "application/json", DatePoll},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden: EventResponses.not_an_organizer("close its date poll"),
       not_found: EventResponses.hidden_event(),
       conflict:
-        {"No poll is closed, and nothing is recorded: the event is a draft (reason not_published), or no date poll was ever opened on it (reason no_poll)",
+        {"No poll is closed, and nothing is recorded: the event is a draft (reason not_published), no date poll was ever opened on it (reason no_poll), or the poll named is not its current one (reason poll_changed)",
          "application/json", CloseDatePollConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A date option (option_id) is a field described nowhere here, refused like any other: closing picks no date. Nothing is recorded",
-         "application/json", ValidationErrorResponse},
-      not_implemented: @not_built
+         "application/json", ValidationErrorResponse}
     ]
 
-  def close(conn, _params), do: not_built(conn)
+  def close(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    input = %{
+      event_id: event_id,
+      date_poll_id: request.date_poll_id,
+      acting_person_id: request.acting_person_id
+    }
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, view} <- Server.EventPlanning.close_date_poll(input) do
+      json(conn, DatePollBody.date_poll(view))
+    else
+      {:error, {:invalid, [:acting_person_id], message}} ->
+        ServerWeb.RenderValidationErrors.call(conn, [
+          %{pointer: "/acting_person_id", message: message}
+        ])
+
+      {:error, reason} ->
+        not_closed(conn, reason)
+    end
+  end
+
+  defp not_closed(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp not_closed(conn, :not_an_organizer) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{errors: %{detail: "Only the event's organizers may close its date poll."}})
+  end
+
+  defp not_closed(conn, reason) when reason in [:not_published, :no_poll, :poll_changed] do
+    conn
+    |> put_status(:conflict)
+    |> json(%{errors: %{detail: close_conflict_detail(reason), reason: Atom.to_string(reason)}})
+  end
+
+  defp close_conflict_detail(:not_published),
+    do: "The event is a draft: it has no date poll to close."
+
+  defp close_conflict_detail(:no_poll), do: "No date poll was ever opened on the event."
+
+  defp close_conflict_detail(:poll_changed),
+    do: "The date poll to close is not the event's current one."
 
   operation :pick,
     operation_id: "pickDate",

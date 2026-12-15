@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Application.DatePollView do
 
   alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
 
   @enforce_keys [:poll, :tally, :counted, :own_ballot]
@@ -37,6 +38,22 @@ defmodule Server.EventPlanning.Application.DatePollView do
         for(ballot <- poll.ballots, DatePoll.counted?(poll, ballot, roster), do: ballot.person_id),
       own_ballot: DatePoll.own_ballot(poll, reader)
     }
+  end
+
+  @doc """
+  The current poll of the event `event_id` as stored now and as `reader`
+  reads it, or `{:error, :not_found}` while none was ever opened on it.
+  `polls` and `participations` implement
+  `Server.EventPlanning.Domain.DatePollRepository` and
+  `Server.EventPlanning.Domain.ParticipationRepository`.
+  """
+  @spec read(module(), module(), EventId.t(), PersonId.t() | nil) ::
+          {:ok, t()} | {:error, :not_found}
+  def read(polls, participations, event_id, reader) do
+    with {:ok, poll} <- polls.current(event_id) do
+      roster = Enum.map(participations.roster(event_id), & &1.person_id)
+      {:ok, of(poll, roster, reader)}
+    end
   end
 
   @doc "Whether the tally of `view` counts `ballot`."

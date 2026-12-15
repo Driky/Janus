@@ -39,13 +39,9 @@ defmodule Server.EventPlanning.Application.GetDatePoll do
   end
 
   defp current(polls, participations, event_id, reader) do
-    case polls.current(event_id) do
-      {:ok, poll} ->
-        roster = Enum.map(participations.roster(event_id), & &1.person_id)
-        {:ok, DatePollView.of(poll, roster, reader)}
-
-      {:error, :not_found} ->
-        {:error, :no_poll}
+    case DatePollView.read(polls, participations, event_id, reader) do
+      {:ok, view} -> {:ok, view}
+      {:error, :not_found} -> {:error, :no_poll}
     end
   end
 

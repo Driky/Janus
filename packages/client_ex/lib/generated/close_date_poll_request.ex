@@ -3,16 +3,16 @@ defmodule Janus.Client.CloseDatePollRequest do
   Provides struct and type for a CloseDatePollRequest
   """
 
-  @type t :: %__MODULE__{acting_person_id: String.t()}
+  @type t :: %__MODULE__{acting_person_id: String.t(), date_poll_id: String.t()}
 
-  defstruct [:acting_person_id]
+  defstruct [:acting_person_id, :date_poll_id]
 
   @doc false
   @spec __fields__(atom) :: keyword
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [acting_person_id: {:string, "uuid"}]
+    [acting_person_id: {:string, "uuid"}, date_poll_id: {:string, "uuid"}]
   end
 
   @doc false
@@ -20,6 +20,6 @@ defmodule Janus.Client.CloseDatePollRequest do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:acting_person_id]
+    [:acting_person_id, :date_poll_id]
   end
 end

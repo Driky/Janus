@@ -12,7 +12,7 @@ defmodule Janus.Client.CloseDatePollConflictErrors do
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [detail: :string, reason: {:enum, ["not_published", "no_poll"]}]
+    [detail: :string, reason: {:enum, ["not_published", "no_poll", "poll_changed"]}]
   end
 
   @doc false

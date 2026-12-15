@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.DatePollClosed
   alias Server.EventPlanning.Domain.DatePollId
+  alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
@@ -14,6 +15,8 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
 
   @poll_id DatePollId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a01")
   @event_id EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+  @organizer_id PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
+  @other_id PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f")
   @saturday_id DateOptionId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a02")
   @sunday_id DateOptionId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a03")
   @deadline ~U[2027-06-09 16:00:00Z]
@@ -55,6 +58,86 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
     end
   end
 
+  describe "close_early/4" do
+    # No date is chosen: the event waits for its organizers.
+    test "closes the open poll of an event picking a date for one of its organizers, choosing no date" do
+      poll = poll()
+
+      expected_recorded = [
+        %DatePollClosed{event_id: @event_id, date_poll_id: @poll_id, reason: :organizer}
+      ]
+
+      expected_poll = %{poll | status: :closed, closed_reason: :organizer, chosen_option_id: nil}
+
+      assert DatePoll.close_early(event(), poll, @poll_id.value, @organizer_id) ==
+               {:ok, expected_poll, expected_recorded}
+    end
+
+    # Checked in this order: who acts, then the event, then its poll.
+    for {label, status, poll, person, reason} <- [
+          {"a Person who does not organize the event, whatever its poll", :draft, :none, :other,
+           :not_an_organizer},
+          {"a Person who does not organize the event, its poll closed already", :picking_a_date,
+           :closed, :other, :not_an_organizer},
+          {"a draft", :draft, :none, :organizer, :not_published},
+          {"an event gauging interest on which no poll was opened", :gauging_interest, :none,
+           :organizer, :no_poll},
+          {"an event scheduled without a poll", :scheduled, :none, :organizer, :no_poll}
+        ] do
+      test "refuses #{label}" do
+        person_id = %{organizer: @organizer_id, other: @other_id}[unquote(person)]
+        poll = %{none: nil, closed: poll(status: :closed)}[unquote(poll)]
+
+        assert DatePoll.close_early(event(unquote(status)), poll, @poll_id.value, person_id) ==
+                 {:error, unquote(reason)}
+      end
+    end
+
+    # The organizer meant the poll they saw, which another one replaced: the
+    # current one is theirs to close only once they have seen it.
+    for {label, status, person, reason} <- [
+          {"open", :open, :organizer, :poll_changed},
+          {"closed too", :closed, :organizer, :poll_changed},
+          {"open, for a Person who does not organize the event", :open, :other, :not_an_organizer}
+        ] do
+      test "refuses a poll that is not the event's current one, the current one #{label}, as #{reason}" do
+        replaced_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a00"
+        person_id = %{organizer: @organizer_id, other: @other_id}[unquote(person)]
+        current = poll(status: unquote(status))
+
+        assert DatePoll.close_early(event(), current, replaced_id, person_id) ==
+                 {:error, unquote(reason)}
+      end
+    end
+
+    # A card drawn before, or the second of two clicks: whatever closed
+    # the poll first stays why it closed.
+    for closed_reason <- [:deadline, :organizer, :pick, :set_date, :cancel] do
+      test "answers a poll closed already, reason #{closed_reason}, as it is, recording nothing" do
+        closed = poll(status: :closed, closed_reason: unquote(closed_reason))
+
+        assert DatePoll.close_early(event(), closed, @poll_id.value, @organizer_id) ==
+                 {:ok, closed, []}
+      end
+    end
+
+    # A set date or a cancel moves the event on and leaves its poll stored
+    # open: that ended the vote, not this organizer.
+    for status <- [:scheduled, :took_place, :settling_up, :done, :cancelled] do
+      test "answers the poll of an event that is #{status} as it is, recording nothing" do
+        left_open = poll()
+
+        assert DatePoll.close_early(
+                 event(unquote(status)),
+                 left_open,
+                 @poll_id.value,
+                 @organizer_id
+               ) ==
+                 {:ok, left_open, []}
+      end
+    end
+  end
+
   # Closing freezes which ballots count: one whose Person left the roster
   # since still counts, and one whose Person came back since does not.
   test "the tally of a closed poll counts the ballots counted when it closed, whatever the roster is now" do
@@ -90,6 +173,19 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
 
     assert {DatePoll.tally(closed, roster_now), DatePoll.counted?(closed, counted, roster_now),
             DatePoll.counted?(closed, uncounted, roster_now)} == {expected_tally, true, false}
+  end
+
+  defp event(status \\ :picking_a_date) do
+    %Event{
+      id: @event_id,
+      discord_server_id: nil,
+      status: status,
+      title: nil,
+      description: nil,
+      mode: :call_for_interest,
+      schedule: nil,
+      organizer_ids: [@organizer_id]
+    }
   end
 
   defp poll(overrides \\ []) do

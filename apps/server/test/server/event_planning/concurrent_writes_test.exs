@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.ArchiveDueEvents
   alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.CloseDatePoll
   alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
@@ -1031,35 +1032,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     after_the_deadline = ~U[2999-07-01 19:30:01Z]
     batch_size = 100
 
-    {:ok, _published} =
-      PublishEvent.run(
-        EctoEventRepository,
-        ForumChannelsStubs.WithForum,
-        %{event_id: event_id, acting_person_id: @organizer_id},
-        DateTime.utc_now()
-      )
-
-    {:ok, poll} =
-      OpenDatePoll.run(
-        EctoEventRepository,
-        EctoDatePollRepository,
-        %{
-          event_id: event_id,
-          acting_person_id: @organizer_id,
-          poll: %{
-            options: [
-              %{starts_at_local: "2999-07-03T19:30"},
-              %{starts_at_local: "2999-07-04T19:30"}
-            ],
-            duration_minutes: 90,
-            time_zone: "Etc/UTC",
-            deadline_at_local: "2999-07-01T19:30",
-            bump_every_day: false
-          }
-        },
-        DateTime.utc_now()
-      )
-
+    poll = publish_with_poll!(event_id)
     version_before = stored_version(event_id)
 
     expected_recorded = [
@@ -1089,6 +1062,94 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
     assert {stored.status, failed, recorded, stored_version(event_id)} ==
              {:closed, [], expected_recorded, version_before + 1}
+  end
+
+  # Organizers clicking Close poll while the deadline job runs: whichever
+  # takes the event row's lock first closes the poll, every click is
+  # answered the poll closed, and one DatePollClosed is recorded, its
+  # reason the one stored.
+  test "early closes and runs of the poll deadline job at once close a poll once and record one DatePollClosed" do
+    closes = 5
+    runs = 5
+    after_the_deadline = ~U[2999-07-01 19:30:01Z]
+    event_id = draft!("call_for_interest")
+    on_exit(fn -> delete_stored(event_id) end)
+    poll = publish_with_poll!(event_id)
+    version_before = stored_version(event_id)
+    input = %{event_id: event_id, date_poll_id: poll.id.value, acting_person_id: @organizer_id}
+
+    clicks =
+      for _click <- 1..closes do
+        Task.async(fn ->
+          {:ok, view} =
+            CloseDatePoll.run(
+              EctoEventRepository,
+              EctoDatePollRepository,
+              EctoParticipationRepository,
+              input
+            )
+
+          view.poll.status
+        end)
+      end
+
+    jobs =
+      for _run <- 1..runs do
+        Task.async(fn ->
+          CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, 100).failed
+        end)
+      end
+
+    answered = Task.await_many(clicks)
+    failed = jobs |> Task.await_many() |> List.flatten()
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type == "DatePollClosed" and fragment("?->>'event_id'", row.payload) == ^event_id,
+          select: fragment("?->>'reason'", row.payload)
+      )
+
+    {:ok, stored} = EctoDatePollRepository.current(EventId.new!(event_id))
+
+    assert {Enum.uniq(answered), failed, recorded, stored_version(event_id)} ==
+             {[:closed], [], [Atom.to_string(stored.closed_reason)], version_before + 1}
+  end
+
+  # The call for interest `event_id` published, then a poll opened on it,
+  # whose deadline is 2999-07-01 at 19:30 UTC.
+  defp publish_with_poll!(event_id) do
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    {:ok, poll} =
+      OpenDatePoll.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        %{
+          event_id: event_id,
+          acting_person_id: @organizer_id,
+          poll: %{
+            options: [
+              %{starts_at_local: "2999-07-03T19:30"},
+              %{starts_at_local: "2999-07-04T19:30"}
+            ],
+            duration_minutes: 90,
+            time_zone: "Etc/UTC",
+            deadline_at_local: "2999-07-01T19:30",
+            bump_every_day: false
+          }
+        },
+        DateTime.utc_now()
+      )
+
+    poll
   end
 
   defp stored_version(event_id),

@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Application do
     exports: [
       ArchiveDueEvents,
       CancelEvent,
+      CloseDatePoll,
       CloseDatePollsAtDeadline,
       ConfirmAttendance,
       CountParticipations,

@@ -39,6 +39,23 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
              {expected_custom_id, schedule_event_version}
   end
 
+  # Close poll is drawn for one poll, so a click on it once another poll
+  # replaced that one is told apart.
+  test "encodes an event's button drawn for a date poll as its action, the event ID and the poll's ID joined by colons, and decodes it back" do
+    action = "close_date_poll"
+    event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+    date_poll_id = "0193f1a2-7b3c-7def-8123-456789abcd01"
+
+    expected_custom_id =
+      "close_date_poll:0193f1a2-7b3c-7def-8123-456789abcdef:0193f1a2-7b3c-7def-8123-456789abcd01"
+
+    {:ok, button_id} = ButtonId.new_for_date_poll(action, event_id, date_poll_id)
+
+    assert {ButtonId.encode(button_id), ButtonId.date_poll_id(button_id),
+            ButtonId.decode(expected_custom_id)} ==
+             {expected_custom_id, date_poll_id, {:ok, button_id}}
+  end
+
   # The colon separates the action from the event ID, so an action never
   # holds one.
   for {label, action} <- [
@@ -80,6 +97,22 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
     end
   end
 
+  # A poll loaded without its ID would draw a button that closes none.
+  for {label, date_poll_id} <- [
+        {"no value at all", nil},
+        {"no character", ""},
+        {"uppercase hex", "0193F1A2-7B3C-7DEF-8123-456789ABCD01"},
+        {"a date's number", "12"}
+      ] do
+    test "rejects a date poll ID with #{label}" do
+      action = "close_date_poll"
+      event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+
+      assert ButtonId.new_for_date_poll(action, event_id, unquote(date_poll_id)) ==
+               {:error, :invalid_date_poll_id}
+    end
+  end
+
   # Discord hands back whatever custom ID a message carries, and the bot
   # trusts none of it: it never posted any of these.
   for {label, custom_id} <- [
@@ -88,6 +121,8 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
         {"a date numbered zero", "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef:0"},
         {"a number with a leading zero",
          "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef:012"},
+        {"a fourth segment after a date poll's ID",
+         "close_date_poll:0193f1a2-7b3c-7def-8123-456789abcdef:0193f1a2-7b3c-7def-8123-456789abcd01:3"},
         {"a fourth segment", "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef:12:3"},
         {"more than 100 characters", String.duplicate("a", 101)},
         {"no string at all", nil}
@@ -167,14 +202,19 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
                                                                                        event_id,
                                                                                        version} ->
         ButtonId.new(action, event_id, version)
+      end),
+      map(tuple({action(max_length: 100), event_id(), event_id()}), fn {action, event_id,
+                                                                        date_poll_id} ->
+        ButtonId.new_for_date_poll(action, event_id, date_poll_id)
       end)
     ])
   end
 
-  # What new/1, new/2 or new/3 returns for a valid action and, two times
-  # in three, a valid event ID, and, one time in three, the number of a
-  # date: the only way the bot builds a button ID. A number makes the
-  # longest actions too long, so new/3 is drawn with actions short enough.
+  # What new/1, new/2, new/3 or new_for_date_poll/3 returns for a valid
+  # action and, three times in four, a valid event ID, with, one time in
+  # four each, the number of a date or the ID of a date poll: the only way
+  # the bot builds a button ID. Either makes the longest actions too long,
+  # so those are drawn with actions short enough.
   defp built_button_id do
     one_of([
       map(action(), &ButtonId.new/1),
@@ -184,6 +224,10 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
       map(tuple({action(max_length: 40), event_id(), positive_integer()}), fn {action, event_id,
                                                                                version} ->
         ButtonId.new(action, event_id, version)
+      end),
+      map(tuple({action(max_length: 26), event_id(), event_id()}), fn {action, event_id,
+                                                                       date_poll_id} ->
+        ButtonId.new_for_date_poll(action, event_id, date_poll_id)
       end)
     ])
   end
