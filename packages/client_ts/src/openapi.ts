@@ -2236,7 +2236,7 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description not_published: the event is a draft, which takes no poll until it is published. poll_already_open: the event is picking a date and its current poll is still open; the organizers close it before they open another. already_scheduled: the event's date is fixed already. already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A poll is opened only on an event gauging interest, or picking a date with its poll closed.
+         * @description not_published: the event is a draft, which takes no poll until it is published. poll_already_open: the event is picking a date and a poll is open on it still, or was when this one was to be stored; the organizers close it before they open another. already_scheduled: the event's date is fixed already. already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A poll is opened only on an event gauging interest, or picking a date with its poll closed.
          * @enum {string}
          */
         reason:
@@ -4721,7 +4721,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), its current poll is still open (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled) */
+      /** @description No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), a poll is open on it still, or was when this one was to be stored (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -4746,6 +4746,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description No poll is opened, and nothing is recorded: the server could not make the poll the event's current one, the one with the last ID, its clock being behind the one that made the last poll's ID. The same request succeeds once that clock has caught up, so the client may send it again */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };

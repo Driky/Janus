@@ -2736,7 +2736,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "not_published: the event is a draft, which takes no poll until it is published. poll_already_open: the event is picking a date and its current poll is still open; the organizers close it before they open another. already_scheduled: the event's date is fixed already. already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A poll is opened only on an event gauging interest, or picking a date with its poll closed.",
+                "description": "not_published: the event is a draft, which takes no poll until it is published. poll_already_open: the event is picking a date and a poll is open on it still, or was when this one was to be stored; the organizers close it before they open another. already_scheduled: the event's date is fixed already. already_took_place: the event took place, is settling up or done. already_cancelled: the event is cancelled. A poll is opened only on an event gauging interest, or picking a date with its poll closed.",
                 "enum": [
                   "not_published",
                   "poll_already_open",
@@ -6429,7 +6429,7 @@
                 }
               }
             },
-            "description": "No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), its current poll is still open (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)"
+            "description": "No poll can be opened, and nothing is recorded: the event is a draft (reason not_published), a poll is open on it still, or was when this one was to be stored (reason poll_already_open), its date is fixed already (reason already_scheduled), it took place, is settling up or done (reason already_took_place), or it is cancelled (reason already_cancelled)"
           },
           "413": {
             "content": {
@@ -6450,6 +6450,16 @@
               }
             },
             "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the poll breaks a rule: fewer than 2 or more than 25 date options (/options); a date option that repeats an earlier one, is before the current instant, falls on a day the calendar does not have or at a time the zone's clocks skip (/options/{index}/starts_at_local); a time zone the server does not know (/time_zone); a deadline before the current instant, not before the earliest date option, on a day the calendar does not have or at a time the zone's clocks skip (/deadline_at_local). Nothing is recorded"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No poll is opened, and nothing is recorded: the server could not make the poll the event's current one, the one with the last ID, its clock being behind the one that made the last poll's ID. The same request succeeds once that clock has caught up, so the client may send it again"
           }
         },
         "summary": "Open a date poll on an event gauging interest, or picking a date with its poll closed: the event is picking a date",
