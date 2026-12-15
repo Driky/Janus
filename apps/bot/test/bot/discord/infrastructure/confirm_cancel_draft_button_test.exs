@@ -39,7 +39,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
     expected_edit = %{
       content:
         "Picnic by the lake is cancelled: it was a draft, and nobody but its organizers " <>
-          "ever sees it. Refresh the setup card to see it.",
+          "ever sees it. Refresh the setup card to see it. " <> SetupCard.open_again(),
       components: []
     }
 

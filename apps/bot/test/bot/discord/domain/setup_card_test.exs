@@ -586,11 +586,12 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   end
 
   # The end of every answer that sends an organizer to the card from another
-  # message, after which the card may be gone.
+  # message, after which the card may be gone. A draft, or an event whose
+  # post is not recorded yet, has no post to click Details on.
   test "says how to open the card again" do
     assert SetupCard.open_again() ==
-             "If the card is gone, click Details on the event's post, then Setup card, to " <>
-               "open it again."
+             "If the card is gone, click Details on the event's post, or use /event view, then " <>
+               "Setup card, to open it again."
   end
 
   # The confirmation becomes the answer: the setup card is another message,
@@ -629,12 +630,12 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   end
 
   # A draft cancelled before it was published keeps no forum post
-  # reference, and stays private to its organizers: with no post, it has no
-  # Details to open its card again from.
+  # reference, and stays private to its organizers, who can still open its
+  # card again.
   test "says a draft is cancelled and seen by nobody but its organizers" do
     expected =
       "Picnic by the lake is cancelled: it was a draft, and nobody but its organizers " <>
-        "ever sees it. Refresh the setup card to see it."
+        "ever sees it. Refresh the setup card to see it. " <> SetupCard.open_again()
 
     assert SetupCard.cancelled(event(%{status: "cancelled"})) == expected
   end
