@@ -13,11 +13,14 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.DateOptionId
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+  alias Server.EventPlanning.LateDatePollRepository
+  alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -115,6 +118,47 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
     assert current_poll(event_id).chosen_option_id.value == sunday
   end
 
+  # A ballot or a change of the roster commits between the run's read and
+  # its close, which freezes the tally with it: what is chosen, or left to
+  # the organizers, is what that tally says.
+  for {label, votes, competing, outcome} <- [
+        {"a ballot that makes another date option lead", [{@ana, [:yes, :if_needed]}],
+         {:vote, @ben, [:no, :yes]}, :sunday},
+        {"a ballot changed for another date option", [{@ana, [:yes, :no]}],
+         {:vote, @ana, [:no, :yes]}, :sunday},
+        {"a ballot that makes a tie", [{@ana, [:yes, :no]}], {:vote, @ben, [:no, :yes]}, :tie},
+        {"a ballot that breaks a tie", [{@ana, [:yes, :yes]}], {:vote, @ben, [:no, :yes]},
+         :sunday},
+        {"the first ballot", [], {:vote, @ben, [:no, :yes]}, :sunday},
+        {"a decline that makes another date option lead",
+         [{@ana, [:yes, :no]}, {@ben, [:yes, :no]}, {@cleo, [:no, :yes]}],
+         {:decline, [@ana, @ben]}, :sunday},
+        {"a decline that breaks a tie", [{@ana, [:yes, :no]}, {@cleo, [:no, :yes]}],
+         {:decline, [@ana]}, :sunday}
+      ] do
+    test "decides again after #{label} between the run's read and its close" do
+      %{event_id: event_id, options: [saturday, sunday]} = picking!()
+      # On the roster from the start, so a ballot is all that competes.
+      {:ok, _interested} = EventPlanning.declare_interest(acting(event_id, @ben))
+      for {person_id, answers} <- unquote(votes), do: voted!(event_id, person_id, answers)
+      compete!(fn -> commit!(event_id, unquote(Macro.escape(competing))) end)
+
+      {expected_chosen, expected_leader} =
+        case unquote(outcome) do
+          :sunday -> {sunday, {:clear_leader, DateOptionId.new!(sunday)}}
+          :tie -> {nil, {:tie, Enum.map([saturday, sunday], &DateOptionId.new!/1)}}
+        end
+
+      outcome = run(events: LateEventRepository, polls: LateDatePollRepository)
+
+      {:ok, view} = EventPlanning.get_date_poll(acting(event_id, nil))
+      chosen = view.poll.chosen_option_id && view.poll.chosen_option_id.value
+
+      assert {outcome, chosen, view.tally.leader} ==
+               {@closed_one, expected_chosen, expected_leader}
+    end
+  end
+
   defp run(options \\ []) do
     CloseDatePollsAtDeadline.run(
       Keyword.get(options, :events, EctoEventRepository),
@@ -145,6 +189,20 @@ defmodule Server.EventPlanning.Application.AutoAcceptAtDeadlineTest do
       |> acting(person_id)
       |> Map.put(:answers, answers)
       |> EventPlanning.vote_on_date_poll()
+  end
+
+  # Commits `write` before the run's first store, whichever it is.
+  defp compete!(write) do
+    once = fn -> if Process.put(:competed?, true) == nil, do: write.() end
+    :ok = LateEventRepository.compete_before_auto_accept(once)
+    :ok = LateDatePollRepository.compete_before_close(once)
+  end
+
+  defp commit!(event_id, {:vote, person_id, answers}), do: vote!(event_id, person_id, answers)
+
+  defp commit!(event_id, {:decline, person_ids}) do
+    for person_id <- person_ids,
+        do: {:ok, _declined} = EventPlanning.decline_participation(acting(event_id, person_id))
   end
 
   defp current_poll(event_id) do
