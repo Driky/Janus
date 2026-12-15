@@ -10,6 +10,7 @@ defmodule Bot.Discord.Infrastructure.OpenSetupCardButtonTest do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.SetupCardMessage
@@ -68,6 +69,33 @@ defmodule Bot.Discord.Infrastructure.OpenSetupCardButtonTest do
 
     assert Enum.map(expected_edit.components, fn row -> Enum.map(row.components, & &1.label) end) ==
              expected_labels
+  end
+
+  # A draft's card is the only place to publish it from. Once its start has
+  # passed, it can only be drafted again.
+  for {label, starts_at, first_label} <- [
+        {"a draft, with Publish", ~U[2099-12-12 18:00:00Z], "Publish"},
+        {"a draft whose start has passed, with Draft again", ~U[2020-12-12 18:00:00Z],
+         "Draft again"}
+      ] do
+    test "answers an organizer with the setup card of #{label}" do
+      interaction = button_interaction(@custom_id)
+      draft = draft(unquote(Macro.escape(starts_at)))
+      expected_labels = [unquote(first_label), "Refresh", "Set place", "Cancel event"]
+      test_pid = self()
+
+      stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, draft} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, %{components: [%{components: buttons}]}}
+      assert {Enum.map(buttons, & &1.label), ended} == {expected_labels, :done}
+    end
   end
 
   # The button was drawn while the Person organized the event, which they
@@ -274,6 +302,21 @@ defmodule Bot.Discord.Infrastructure.OpenSetupCardButtonTest do
       }
     }
   end
+
+  defp draft(starts_at),
+    do: %{
+      event()
+      | status: "draft",
+        mode: :fixed_date,
+        forum_post: nil,
+        date_poll: nil,
+        schedule: %EventSchedule{
+          starts_at: starts_at,
+          ends_at: DateTime.add(starts_at, 3, :hour),
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        }
+    }
 
   defp organizer(person_id),
     do: %EventOrganizer{
