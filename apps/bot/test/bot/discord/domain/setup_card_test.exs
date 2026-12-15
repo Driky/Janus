@@ -112,10 +112,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
   end
 
-  # A draft has no post and no Overview tab: the setup card is where its
-  # organizer sees the place they set, after its date. Discord refuses a
-  # field whose value is empty once trimmed, so a blank place reads as
-  # none, as on the Overview tab.
+  # Discord refuses a field whose value is empty once trimmed, so a blank
+  # place reads as none, as on the Overview tab.
   for {label, place, expected_value} <- [
         {"its place", "The boathouse, north shore", "The boathouse, north shore"},
         {"that no place is set yet, with none", nil, "No place set yet."},
