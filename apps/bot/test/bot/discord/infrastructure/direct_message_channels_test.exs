@@ -88,4 +88,45 @@ defmodule Bot.Discord.Infrastructure.DirectMessageChannelsTest do
 
     assert DirectMessageChannels.read_messages_after(@channel_id, after_id) == {:ok, expected}
   end
+
+  # Discord's answer that it does nothing for this user is told apart from
+  # Discord failing, or limiting the bot's rate, which a retry may get
+  # past.
+  for {label, error, expected} <- [
+        {"blocking the bot's direct messages",
+         %ApiError{
+           status_code: 403,
+           response: %{code: 50_007, message: "Cannot send messages to this user"}
+         }, :refused},
+        {"sharing no Discord server with the bot",
+         %ApiError{
+           status_code: 403,
+           response: %{
+             code: 50_278,
+             message: "Cannot send messages to this user due to having no mutual guilds"
+           }
+         }, :refused},
+        {"no longer existing",
+         %ApiError{status_code: 404, response: %{code: 10_013, message: "Unknown User"}},
+         :refused},
+        {"whom Discord fails for a moment",
+         %ApiError{status_code: 503, response: "Service Unavailable"}, :discord_unavailable}
+      ] do
+    test "answers #{expected} for a user #{label}, whichever call meets it" do
+      error = unquote(Macro.escape(error))
+      expected = {:error, {unquote(expected), error}}
+
+      stub(Bot.DiscordApiMock, :bot_user_id, fn -> @bot_user_id end)
+      stub(Bot.DiscordApiMock, :create_dm, fn _user_id -> {:error, error} end)
+      stub(Bot.DiscordApiMock, :create_message, fn _channel_id, _message -> {:error, error} end)
+
+      stub(Bot.DiscordApiMock, :list_messages_after, fn _channel_id, _after_id, _limit ->
+        {:error, error}
+      end)
+
+      assert DirectMessageChannels.open_channel(@user_id) == expected
+      assert DirectMessageChannels.send_notice(@channel_id, @notice) == expected
+      assert DirectMessageChannels.read_messages_after(@channel_id, "1") == expected
+    end
+  end
 end
