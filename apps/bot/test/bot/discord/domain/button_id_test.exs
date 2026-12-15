@@ -39,6 +39,23 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
              {expected_custom_id, schedule_event_version}
   end
 
+  # Close poll is drawn for one poll, so a click on it once another poll
+  # replaced that one is told apart.
+  test "encodes an event's button drawn for a date poll as its action, the event ID and the poll's ID joined by colons, and decodes it back" do
+    action = "close_date_poll"
+    event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+    date_poll_id = "0193f1a2-7b3c-7def-8123-456789abcd01"
+
+    expected_custom_id =
+      "close_date_poll:0193f1a2-7b3c-7def-8123-456789abcdef:0193f1a2-7b3c-7def-8123-456789abcd01"
+
+    {:ok, button_id} = ButtonId.new_for_date_poll(action, event_id, date_poll_id)
+
+    assert {ButtonId.encode(button_id), ButtonId.date_poll_id(button_id),
+            ButtonId.decode(expected_custom_id)} ==
+             {expected_custom_id, date_poll_id, {:ok, button_id}}
+  end
+
   # The colon separates the action from the event ID, so an action never
   # holds one.
   for {label, action} <- [
