@@ -297,6 +297,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
     while_picking(poll, events, fn -> DatePollClosing.store(poll) end, :not_open)
   end
 
+  # As a close, whose tally must count the ballots the caller decided from:
+  # they are compared under the event row's lock, which every vote and every
+  # change of the roster takes too.
+  @impl true
+  @spec close_counting(DatePoll.t(), [Ballot.t()], [struct(), ...]) ::
+          :ok | {:error, :changed_since_read}
+  def close_counting(%DatePoll{status: :closed} = poll, counted, [_first | _more] = events) do
+    while_picking(
+      poll,
+      events,
+      fn -> DatePollClosing.store_counting(poll, counted) end,
+      :changed_since_read
+    )
+  end
+
   # The bump and its domain event, in one transaction, which starts as a
   # close does, under the event row's lock: of two runs bumping one poll at
   # once (two servers side by side during a rolling deploy), the second

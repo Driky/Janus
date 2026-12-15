@@ -34,9 +34,17 @@ defmodule Server.EventPlanning.FailingDatePollRepository do
   end
 
   @impl true
-  def close(poll, events) do
+  def close(poll, events),
+    do: unless_failing(poll, fn -> EctoDatePollRepository.close(poll, events) end)
+
+  @impl true
+  def close_counting(poll, counted, events) do
+    unless_failing(poll, fn -> EctoDatePollRepository.close_counting(poll, counted, events) end)
+  end
+
+  defp unless_failing(poll, close) do
     case {poll.event_id.value == Process.get(:failing_event_id), Process.get(:closing_failure)} do
-      {false, _failure} -> EctoDatePollRepository.close(poll, events)
+      {false, _failure} -> close.()
       {true, nil} -> raise "closing the date poll of event #{poll.event_id.value} failed"
       {true, failure} -> failure.()
     end

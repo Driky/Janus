@@ -84,12 +84,21 @@ defmodule Server.EventPlanning.LateDatePollRepository do
 
   @impl true
   def close(poll, events) do
+    compete_with_close()
+    EctoDatePollRepository.close(poll, events)
+  end
+
+  @impl true
+  def close_counting(poll, counted, events) do
+    compete_with_close()
+    EctoDatePollRepository.close_counting(poll, counted, events)
+  end
+
+  defp compete_with_close do
     case Process.delete(:competing_close_write) do
       nil -> :ok
       write -> write.()
     end
-
-    EctoDatePollRepository.close(poll, events)
   end
 
   @impl true

@@ -22,6 +22,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   import Ecto.Query
 
   alias Server.DomainEvents
+  alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.Description
@@ -286,11 +287,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # open behind a later one has auto-accept off, which that server does not
   # know.
   @impl true
-  @spec auto_accept(Event.t(), DatePoll.t(), [struct(), ...]) ::
+  @spec auto_accept(Event.t(), DatePoll.t(), [Ballot.t()], [struct(), ...]) ::
           {:ok, Event.t()} | {:error, :changed_since_read}
-  def auto_accept(%Event{} = event, %DatePoll{} = poll, events) do
+  def auto_accept(%Event{} = event, %DatePoll{} = poll, counted, events) do
     store_scheduled(event, events, fn ->
-      with :ok <- DatePollClosing.store(poll), do: write_choice(poll)
+      with :ok <- DatePollClosing.store_counting(poll, counted), do: write_choice(poll)
     end)
   end
 

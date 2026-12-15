@@ -16,10 +16,12 @@ defmodule Server.EventPlanning.Infrastructure.DatePollClosing do
 
   import Ecto.Query
 
+  alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.DatePollId
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.Participation
+  alias Server.EventPlanning.Infrastructure.BallotAnswerRecord
   alias Server.EventPlanning.Infrastructure.BallotRecord
   alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.ParticipationRecord
@@ -47,6 +49,45 @@ defmodule Server.EventPlanning.Infrastructure.DatePollClosing do
       {1, nil} -> freeze_ballots(poll)
       {0, nil} -> {:error, :not_open}
     end
+  end
+
+  @doc """
+  Stores the close of `poll` as `store/1` does, provided the ballots its
+  tally counts from then on are exactly `counted`, the ones the caller
+  decided from, in any order. Refused (`:changed_since_read`) when they are
+  not, a vote or a change of the roster having committed since the caller
+  read them, and when the stored poll is closed already: the caller rolls
+  back, storing nothing.
+  """
+  @spec store_counting(DatePoll.t(), [Ballot.t()]) :: :ok | {:error, :changed_since_read}
+  def store_counting(%DatePoll{} = poll, counted) do
+    with :ok <- store(poll),
+         true <- counted_answers(poll) == answers(counted) do
+      :ok
+    else
+      _closed_or_other_ballots -> {:error, :changed_since_read}
+    end
+  end
+
+  # The ballots frozen as counted, answer by answer, as a set: their order
+  # decides nothing.
+  defp counted_answers(%DatePoll{id: %DatePollId{value: poll_id}}) do
+    MapSet.new(
+      Repo.all(
+        from answer in BallotAnswerRecord,
+          join: ballot in BallotRecord,
+          on: ballot.date_poll_id == answer.date_poll_id and ballot.person_id == answer.person_id,
+          where: answer.date_poll_id == ^poll_id and ballot.counted,
+          select: {answer.person_id, answer.option_id, answer.answer}
+      )
+    )
+  end
+
+  defp answers(ballots) do
+    for ballot <- ballots,
+        {option_id, answer} <- ballot.answers,
+        into: MapSet.new(),
+        do: {ballot.person_id.value, option_id.value, answer}
   end
 
   @doc """

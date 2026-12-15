@@ -5,6 +5,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   storage only through it.
   """
 
+  alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.DateChosen
   alias Server.EventPlanning.Domain.DatePoll
@@ -129,13 +130,18 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   @doc """
   Stores the date auto-accepted for an event at the deadline of `poll`, its
   open poll, closed by the domain and keeping the date option chosen, as
-  `c:pick_date/4` stores a picked one. Refused (`:changed_since_read`),
-  nothing being stored, when the stored poll is closed already, or the
-  stored event no longer takes a date.
+  `c:pick_date/4` stores a picked one, provided the ballots the poll's tally
+  counts from then on are exactly `counted`, the ones the choice was decided
+  from, in any order. Refused (`:changed_since_read`), nothing being stored,
+  when they are not, which happens when a vote or a change of the roster
+  committed since the caller read them, when the stored poll is closed
+  already, or when the stored event no longer takes a date: the caller
+  decides again from what is stored.
   """
   @callback auto_accept(
               Event.t(),
               poll :: DatePoll.t(),
+              counted :: [Ballot.t()],
               [DatePollClosed.t() | DateChosen.t() | EventScheduled.t(), ...]
             ) :: {:ok, Event.t()} | {:error, :changed_since_read}
 

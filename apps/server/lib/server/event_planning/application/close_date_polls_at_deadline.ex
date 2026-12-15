@@ -103,22 +103,43 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadline do
     end
   end
 
+  # Whether a date is chosen depends on the ballots counted, so either way
+  # the close is stored only while it freezes the ones this was decided
+  # from.
   defp choose(stores, closed, closes, now) do
     {:ok, event} = stores.events.fetch(closed.event_id)
     roster = Enum.map(stores.participations.roster(closed.event_id), & &1.person_id)
+    counted = Enum.filter(closed.ballots, &DatePoll.counted?(closed, &1, roster))
 
-    case Event.auto_accept(event, closed, roster, now) do
-      {:ok, _event, _closed, []} ->
-        store_close(stores, closed, closes)
+    stored =
+      case Event.auto_accept(event, closed, roster, now) do
+        {:ok, _event, _closed, []} ->
+          stores.polls.close_counting(closed, counted, closes)
 
-      {:ok, scheduled, chosen, recorded} ->
-        case stores.events.auto_accept(scheduled, chosen, closes ++ recorded) do
-          {:ok, _stored} -> :changed
-          {:error, :changed_since_read} -> :skipped
-        end
+        {:ok, scheduled, chosen, recorded} ->
+          stores.events.auto_accept(scheduled, chosen, counted, closes ++ recorded)
 
-      {:error, :not_picking_a_date} ->
-        :skipped
+        {:error, :not_picking_a_date} ->
+          :moved_on
+      end
+
+    case stored do
+      :ok -> :changed
+      {:ok, _scheduled} -> :changed
+      {:error, :changed_since_read} -> close_again(stores, closed, now)
+      :moved_on -> :skipped
+    end
+  end
+
+  # Something committed since the read: a ballot or a change of the roster,
+  # and the poll is decided again from what is stored, or something else
+  # closed the poll, whose event may have another one open by now. Each
+  # round follows a change another request committed, so this ends, with no
+  # cap, as for a pick.
+  defp close_again(stores, %DatePoll{id: poll_id, event_id: event_id}, now) do
+    case stores.polls.open_on(event_id) do
+      %DatePoll{id: ^poll_id} = poll -> close(stores, poll, now)
+      _closed_or_replaced -> :skipped
     end
   end
 

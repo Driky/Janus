@@ -179,13 +179,13 @@ defmodule Server.EventPlanning.LateEventRepository do
   end
 
   @impl true
-  def auto_accept(event, poll, events) do
+  def auto_accept(event, poll, counted, events) do
     case Process.delete(:competing_auto_accept_write) do
       nil -> :ok
       write -> write.()
     end
 
-    EctoEventRepository.auto_accept(event, poll, events)
+    EctoEventRepository.auto_accept(event, poll, counted, events)
   end
 
   @doc "Commits `write` before this process's next reschedule, once."
