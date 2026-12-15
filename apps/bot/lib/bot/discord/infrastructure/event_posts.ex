@@ -108,14 +108,9 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   @spec ask_to_confirm(AskToConfirm.request()) ::
           {:ok, AskToConfirm.outcome()} | {:error, AskToConfirm.failure()}
   def ask_to_confirm(request) do
-    lease = Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :confirm_request_lease)
-
     ports =
-      Map.merge(ports(), %{
-        drawn: &log_outcome(request.event_id, &1),
-        not_read_again: &log_not_read_again(request.event_id, &1),
-        claimant: claimant(),
-        claim_lease: lease
+      Map.merge(claiming_ports(request.event_id), %{
+        not_read_again: &log_not_read_again(request.event_id, &1)
       })
 
     AskToConfirm.run(ports, request)
@@ -128,6 +123,17 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "or done meanwhile: if it was, and posting the request reopened its post, the post " <>
         "may stay open until a later drawing of it closes it."
     )
+  end
+
+  # The ports of a run that draws the post of the event `event_id`, then
+  # claims a one-time effect of its domain event.
+  defp claiming_ports(event_id) do
+    Map.merge(ports(), %{
+      drawn: &log_outcome(event_id, &1),
+      claimant: claimant(),
+      claim_lease:
+        Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :one_time_effect_lease)
+    })
   end
 
   # The name a run gives itself in its claims: random, so two runs, of one
