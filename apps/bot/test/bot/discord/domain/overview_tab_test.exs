@@ -415,6 +415,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   defp view(changes) do
     struct!(
       %PersonalEventView{
+        person_id: @viewer_person_id,
         event: event(),
         participation_status: "interested",
         roster: [participant(@viewer_person_id, @viewer_discord_user_id, "interested")]

@@ -26,7 +26,13 @@ defmodule Bot.Discord.Infrastructure.AttendanceConfirmedHandlerTest do
   # The Person is on the event's roster, Going.
   setup do
     stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-      {:ok, %PersonalEventView{event: event(), participation_status: "going", roster: []}}
+      {:ok,
+       %PersonalEventView{
+         person_id: @person_id,
+         event: event(),
+         participation_status: "going",
+         roster: []
+       }}
     end)
 
     # Not a member of the post's thread yet, so the follow edits it.
@@ -63,7 +69,12 @@ defmodule Bot.Discord.Infrastructure.AttendanceConfirmedHandlerTest do
   # comes back only on their own: their post is not followed. Any edit of
   # the post fails the test, since the mock has no expectation.
   test "follows nothing for a Person who withdrew since they confirmed Going" do
-    withdrawn = %PersonalEventView{event: event(), participation_status: "withdrawn", roster: []}
+    withdrawn = %PersonalEventView{
+      person_id: @person_id,
+      event: event(),
+      participation_status: "withdrawn",
+      roster: []
+    }
 
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
 

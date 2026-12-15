@@ -32,7 +32,13 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   # otherwise.
   setup do
     stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-      {:ok, %PersonalEventView{event: event(%{}), participation_status: "interested", roster: []}}
+      {:ok,
+       %PersonalEventView{
+         person_id: @person_id,
+         event: event(%{}),
+         participation_status: "interested",
+         roster: []
+       }}
     end)
 
     # Not a member of the post's thread yet, so the follow edits it.
@@ -791,7 +797,13 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     end)
 
     expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-      {:ok, %PersonalEventView{event: event(%{}), participation_status: nil, roster: []}}
+      {:ok,
+       %PersonalEventView{
+         person_id: @person_id,
+         event: event(%{}),
+         participation_status: nil,
+         roster: []
+       }}
     end)
 
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :not_on_roster}
@@ -808,7 +820,13 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     end)
 
     expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-      {:ok, %PersonalEventView{event: event(%{}), participation_status: "declined", roster: []}}
+      {:ok,
+       %PersonalEventView{
+         person_id: @person_id,
+         event: event(%{}),
+         participation_status: "declined",
+         roster: []
+       }}
     end)
 
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :not_on_roster}
@@ -829,7 +847,13 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     end)
 
     expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-      {:ok, %PersonalEventView{event: event(%{}), participation_status: "going", roster: []}}
+      {:ok,
+       %PersonalEventView{
+         person_id: @person_id,
+         event: event(%{}),
+         participation_status: "going",
+         roster: []
+       }}
     end)
 
     expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->

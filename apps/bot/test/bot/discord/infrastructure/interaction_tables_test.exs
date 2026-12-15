@@ -111,7 +111,13 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     end)
 
     stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
-      {:ok, %PersonalEventView{event: event(), participation_status: nil, roster: []}}
+      {:ok,
+       %PersonalEventView{
+         person_id: @person_id,
+         event: event(),
+         participation_status: nil,
+         roster: []
+       }}
     end)
 
     :ok

@@ -38,7 +38,13 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
     end)
 
     stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-      {:ok, %PersonalEventView{event: event(), participation_status: "withdrawn", roster: []}}
+      {:ok,
+       %PersonalEventView{
+         person_id: @person_id,
+         event: event(),
+         participation_status: "withdrawn",
+         roster: []
+       }}
     end)
 
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
@@ -171,7 +177,13 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
   defp arrange(:came_back),
     do:
       stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-        {:ok, %PersonalEventView{event: event(), participation_status: "going", roster: []}}
+        {:ok,
+         %PersonalEventView{
+           person_id: @person_id,
+           event: event(),
+           participation_status: "going",
+           roster: []
+         }}
       end)
 
   # Two bots of an overlapping deploy both posted; this run's sweep finds

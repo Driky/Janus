@@ -386,6 +386,7 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
   # server gives it to the member, who has no participation in it.
   defp view(event_id, discord_server_id) do
     %PersonalEventView{
+      person_id: @person_id,
       event: %Event{
         event_id: event_id,
         title: "Board games night",
