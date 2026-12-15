@@ -235,6 +235,23 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
              [{:tried, @bea_channel}, {:tried, @ada_channel}, {:tried, @bea_channel}, :nothing]
   end
 
+  # Another run holds the notice, such as the one of a second bot of an
+  # overlapping deploy, and may be sending it now: this one fails, so the
+  # Event freezes and the server's retry resumes it or finds it completed,
+  # as a replay does.
+  for {claim, outcome} <- [
+        {:held, {:error, {:claim_notice, :held}}},
+        {:completed, {:ok, :told_already}}
+      ] do
+    test "sends nothing when the claim answers #{claim}" do
+      stub_draw(event(%{}))
+      stub_claim(unquote(claim))
+      deny(Bot.DirectMessagesMock, :open_channel, 1)
+
+      assert NotifyPollClosed.run(ports(), request()) == unquote(Macro.escape(outcome))
+    end
+  end
+
   # What the handler hands the use case of its DatePollClosed.
   defp request do
     %{
