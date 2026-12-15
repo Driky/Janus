@@ -1,10 +1,10 @@
 defmodule Bot.Discord.Domain.SetupCard do
   @moduledoc """
-  The private setup card an organizer sees once they drafted an event, and
-  each time they refresh or publish it or set its place: the event as it
-  is, where it takes place (or that no place is set yet: a draft has no
-  post and no Overview tab, so this is where its organizer sees the place
-  they set), where its forum post is once it is published, and the
+  The private setup card an organizer sees once they drafted an event,
+  each time they refresh or publish it or set its place, and whenever one
+  of its organizers opens it again, from Setup card on the Overview tab
+  (`Bot.Discord.Domain.OverviewTab`): the event as it
+  is, where it takes place (or that no place is set yet), where its forum post is once it is published, and the
   controls to set it up, Publish while it is a draft (Draft again in its
   place once its start has passed, a call for interest's tentative one
   included, which a call for interest with no date never has), then
@@ -34,7 +34,9 @@ defmodule Bot.Discord.Domain.SetupCard do
   date options, its deadline and its duration. Only the organizer sees it, so it is a
   snapshot. Discord lets the bot edit it for 15 minutes after the
   interaction that drew it, and each Refresh click is a new one, so it
-  stays refreshable for as long as the organizer still sees it.
+  stays refreshable for as long as the organizer still sees it. It is an
+  ephemeral message, gone once dismissed or once Discord reloads: Setup
+  card opens a new one.
   """
 
   alias Bot.Discord.Domain.ButtonId
@@ -281,7 +283,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   Cancel event on the setup card asks again.
   """
   @spec published_since() :: String.t()
-  def published_since, do: @published_since <> " Cancel event on the setup card asks again."
+  def published_since,
+    do: @published_since <> " Cancel event on the setup card asks again. " <> open_again()
 
   defp cancel_consequence(%Event{status: "draft"}),
     do:
@@ -295,15 +298,16 @@ defmodule Bot.Discord.Domain.SetupCard do
   off, which everyone will see once it was published, while a draft
   cancelled before it was published, which keeps no forum post
   reference, is kept, cancelled, and nobody but its organizers ever sees
-  it; and the setup card, another message, shows it once refreshed. It
-  names the event by its title escaped, as the confirmation does.
+  it; and the setup card, another message, shows it once refreshed, or
+  opened again (`open_again/0`). It names the event by its title escaped, as the confirmation does.
   """
   @spec cancelled(Event.t()) :: String.t()
   def cancelled(%Event{title: title} = event) do
     escaped_title = DiscordText.escape_markdown(title)
     seen_by = seen_by(event)
 
-    "#{escaped_title} is cancelled: #{seen_by} Refresh the setup card to see it."
+    "#{escaped_title} is cancelled: #{seen_by} Refresh the setup card to see it. " <>
+      open_again()
   end
 
   defp seen_by(%Event{forum_post: nil}),
@@ -418,6 +422,20 @@ defmodule Bot.Discord.Domain.SetupCard do
   def no_longer_available, do: "This event is no longer available to you."
 
   @doc """
+  The way back to a setup card, for the end of an answer that sends its
+  organizer to the card from another private message: the card is an
+  ephemeral message, gone once dismissed or once Discord reloads. Setup
+  card is on the event's Overview tab, which Details on the event's post
+  opens, or `/event view`, for a draft, or an event whose post is not
+  recorded yet, which have no Details.
+  """
+  @spec open_again() :: String.t()
+  def open_again,
+    do:
+      "If the card is gone, click Details on the event's post, or use /event view, then " <>
+        "Setup card, to open it again."
+
+  @doc """
   What the member is told, privately, when a refresh failed and the card
   was left as it was: the server could not be reached, failed, or could
   not say who acts (`:unavailable`), refused (`:rejected`), or the bot
@@ -437,6 +455,37 @@ defmodule Bot.Discord.Domain.SetupCard do
   def refresh_failure(:crashed),
     do:
       "Could not refresh this card: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
+  @doc """
+  What the member is told, privately, in place of the card, when the
+  Overview tab's Setup card could not open it: there is no event they may
+  see (`:not_found`), they do not organize it, or no more since the button
+  was drawn (`:not_an_organizer`), or the server could not be reached or
+  failed, or could not say who acts (`:unavailable`), refused
+  (`:rejected`), or the bot failed (`:crashed`). Clicking again is safe,
+  since it only reads.
+  """
+  @spec open_failure(:not_found | :not_an_organizer | :unavailable | :rejected | :crashed) ::
+          String.t()
+  def open_failure(:not_found), do: no_longer_available()
+
+  def open_failure(:not_an_organizer),
+    do: "Could not open the setup card: only the event's organizers can open it."
+
+  def open_failure(:unavailable),
+    do:
+      "Could not open the setup card: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def open_failure(:rejected),
+    do:
+      "Could not open the setup card: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def open_failure(:crashed),
+    do:
+      "Could not open the setup card: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
 
   @doc """

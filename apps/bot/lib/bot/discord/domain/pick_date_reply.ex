@@ -8,6 +8,7 @@ defmodule Bot.Discord.Domain.PickDateReply do
   """
 
   alias Bot.Discord.Domain.PickDateChoice
+  alias Bot.Discord.Domain.SetupCard
 
   @typedoc """
   Why a click on Pick date offered no date option: there is nothing to
@@ -88,7 +89,7 @@ defmodule Bot.Discord.Domain.PickDateReply do
     do:
       @not_picked <>
         "the date poll changed since these date options were drawn. Click Pick date on the " <>
-        "setup card again to pick from the new one."
+        "setup card again to pick from the new one. " <> SetupCard.open_again()
 
   def not_picked(:not_an_organizer),
     do: @not_picked <> "only the event's organizers can pick it."
@@ -97,13 +98,13 @@ defmodule Bot.Discord.Domain.PickDateReply do
     do:
       @not_confirmed <>
         "the server could not be reached or failed. Refresh the setup card in a moment, and " <>
-        "if it shows no date, pick again."
+        "if it shows no date, pick again. " <> SetupCard.open_again()
 
   def not_picked(:crashed),
     do:
       @not_confirmed <>
         "something went wrong in the bot. Refresh the setup card, and if it shows no date, " <>
-        "pick again. If it happens again, ask whoever runs the bot."
+        "pick again. If it happens again, ask whoever runs the bot. " <> SetupCard.open_again()
 
   def not_picked(reason), do: @not_picked <> why(reason)
 
@@ -116,14 +117,16 @@ defmodule Bot.Discord.Domain.PickDateReply do
   def card_not_drawn,
     do:
       "The date is picked, but the bot could not draw the setup card here. Refresh the setup " <>
-        "card to see the date."
+        "card to see the date. " <> SetupCard.open_again()
 
   # The reasons a click and a pick share, in the same words.
   defp why(:no_poll), do: "the event has no date poll. Open one, or use Set date."
   defp why(:not_published), do: "the event is a draft, which has no date poll."
 
   defp why(:already_scheduled),
-    do: "the event is scheduled already, its date fixed. Refresh the setup card to see it."
+    do:
+      "the event is scheduled already, its date fixed. Refresh the setup card to see it. " <>
+        SetupCard.open_again()
 
   defp why(:already_took_place), do: "the event already took place."
   defp why(:already_cancelled), do: "the event is cancelled."

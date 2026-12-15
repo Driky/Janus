@@ -28,8 +28,9 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   `RosterChanged`, or an `InterestDeclared` whose follow draws a post
   with none recorded, needs a click on its Interested button (no web
   client declares interest yet), so only the organizer's Refresh on the setup
-  card, while they still have that ephemeral card, or a cancel would
-  draw it. A failure is logged here, with what fixes it, and returned,
+  card, or a cancel, would draw it, and that card may be gone: it is
+  ephemeral, and with no post there is no Details to open it again from,
+  only `/event view` or the event list. A failure is logged here, with what fixes it, and returned,
   so the dispatcher logs and counts it and the stream freezes the Event:
   it holds back the Event's later stream messages while the server
   retries this domain event with a growing delay, and alerts the Janus

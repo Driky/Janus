@@ -5,6 +5,8 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DatesTab
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Domain.PersonalEventView
@@ -13,6 +15,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @viewer_person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
   @viewer_discord_user_id "80351110224678912"
+  @other_organizer_person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e20"
 
   # Paris is on UTC+1 in December. The roster lists the viewer too, in
   # the order its participants joined.
@@ -395,6 +398,84 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     end
   end
 
+  # The setup card is an ephemeral message, gone once dismissed or once
+  # Discord reloads, and an organizer may not be the one who drafted the
+  # event: the tab draws the card for any of them, on every status a
+  # published event has, a cancelled or done one's card included. The
+  # custom ID is posted on the tab and kept by Discord, so this pins it.
+  for status <-
+        ~w(gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
+    test "offers an organizer Setup card, open_setup_card:<event_id>, between Dates and Refresh, while the event is #{status}" do
+      {:ok, setup_card_button_id} = ButtonId.decode("open_setup_card:#{@event_id}")
+      {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
+      drafter = organizer(@other_organizer_person_id)
+
+      expected_controls = [
+        dates_control(),
+        %{label: "Setup card", button_id: setup_card_button_id},
+        %{label: "Refresh", button_id: refresh_button_id}
+      ]
+
+      published = %{
+        event()
+        | status: unquote(status),
+          forum_post: forum_post(),
+          organizers: [drafter, organizer(@viewer_person_id)]
+      }
+
+      card =
+        OverviewTab.card(view(%{event: published, participation_status: nil, roster: []}))
+
+      assert card.controls == expected_controls
+    end
+  end
+
+  # An organizer may be on the roster too.
+  test "offers an organizer Interested in the event Dates, Setup card, Withdraw and Refresh, in this order" do
+    published = %{
+      event()
+      | forum_post: forum_post(),
+        organizers: [organizer(@viewer_person_id)]
+    }
+
+    card = OverviewTab.card(view(%{event: published}))
+
+    assert Enum.map(card.controls, & &1.label) == ["Dates", "Setup card", "Withdraw", "Refresh"]
+  end
+
+  # Only the event's organizers act on it, so nobody else is offered its
+  # setup card, a participant included.
+  test "offers no Setup card to a viewer who does not organize the event" do
+    organized_by_another = %{
+      event()
+      | forum_post: forum_post(),
+        organizers: [organizer(@other_organizer_person_id)]
+    }
+
+    card = OverviewTab.card(view(%{event: organized_by_another}))
+
+    assert Enum.map(card.controls, & &1.label) == ["Dates", "Withdraw", "Refresh"]
+  end
+
+  # The event list and /event view open an organizer's own drafts on this
+  # tab too, the only way back to the card that publishes them. A draft
+  # cancelled before it was published has no forum post reference either.
+  for status <- ~w(draft cancelled) do
+    test "offers an organizer Setup card while the event, never published, is #{status}" do
+      never_published = %{
+        event()
+        | status: unquote(status),
+          forum_post: nil,
+          organizers: [organizer(@viewer_person_id)]
+      }
+
+      card =
+        OverviewTab.card(view(%{event: never_published, participation_status: nil, roster: []}))
+
+      assert Enum.map(card.controls, & &1.label) == ["Dates", "Setup card", "Refresh"]
+    end
+  end
+
   # Dates, show_dates_tab:<event_id>, on every status: the Dates tab says
   # when no poll was opened. The custom ID is posted on the tab and kept
   # by Discord, so this pins it.
@@ -402,6 +483,19 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     {:ok, button_id} = ButtonId.decode("show_dates_tab:#{@event_id}")
     %{label: "Dates", button_id: button_id}
   end
+
+  defp organizer(person_id),
+    do: %EventOrganizer{
+      person_id: person_id,
+      display_name: "Ada",
+      discord_user_id: @viewer_discord_user_id
+    }
+
+  defp forum_post,
+    do: %EventForumPost{
+      forum_channel_id: "1578694137836732426",
+      post_id: "1578694137836750001"
+    }
 
   defp participant(person_id, discord_user_id, status) do
     %RosterParticipant{
@@ -415,6 +509,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   defp view(changes) do
     struct!(
       %PersonalEventView{
+        person_id: @viewer_person_id,
         event: event(),
         participation_status: "interested",
         roster: [participant(@viewer_person_id, @viewer_discord_user_id, "interested")]

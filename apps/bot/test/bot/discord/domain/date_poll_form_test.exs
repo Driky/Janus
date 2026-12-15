@@ -3,6 +3,7 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DatePollForm
+  alias Bot.Discord.Domain.SetupCard
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @typed %{
@@ -165,7 +166,8 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
   test "says to close the open poll first when one is open" do
     assert DatePollForm.failure(:poll_already_open) ==
              "Could not open the date poll: a date poll is already open on this event. Refresh " <>
-               "the setup card and close it there first, if you want another one."
+               "the setup card and close it there first, if you want another one. " <>
+               SetupCard.open_again()
   end
 
   # What another submission cannot put right offers none.

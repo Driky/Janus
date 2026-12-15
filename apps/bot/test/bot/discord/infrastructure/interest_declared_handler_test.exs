@@ -28,7 +28,13 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
   # The Person is on the event's roster, Interested.
   setup do
     stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-      {:ok, %PersonalEventView{event: event(), participation_status: "interested", roster: []}}
+      {:ok,
+       %PersonalEventView{
+         person_id: @person_id,
+         event: event(),
+         participation_status: "interested",
+         roster: []
+       }}
     end)
 
     # Not a member of the post's thread yet, so the follow edits it.
@@ -211,6 +217,7 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
       stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
         {:ok,
          %PersonalEventView{
+           person_id: @person_id,
            event: event(),
            participation_status: unquote(participation_status),
            roster: []

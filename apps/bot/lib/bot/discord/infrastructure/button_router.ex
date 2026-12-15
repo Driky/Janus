@@ -45,6 +45,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.NewEventButton
   alias Bot.Discord.Infrastructure.OpenDatePollButton
   alias Bot.Discord.Infrastructure.OpenEventViewButton
+  alias Bot.Discord.Infrastructure.OpenSetupCardButton
   alias Bot.Discord.Infrastructure.PickDateButton
   alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.PublishEventButton
@@ -110,6 +111,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     StatusCard.open_event_view_action() => {OpenEventViewButton, :event},
     OverviewTab.refresh_action() => {RefreshEventViewButton, :event},
     OverviewTab.withdraw_action() => {WithdrawParticipationButton, :event},
+    OverviewTab.open_setup_card_action() => {OpenSetupCardButton, :event},
     DatesTab.open_action() => {DatesTabButton, :event},
     DatesTab.refresh_action() => {DatesTabButton, :event},
     DatesTab.overview_action() => {RefreshEventViewButton, :event},

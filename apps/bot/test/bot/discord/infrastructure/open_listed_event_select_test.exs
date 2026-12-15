@@ -246,6 +246,7 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
 
   defp view(discord_server_id) do
     %PersonalEventView{
+      person_id: @person_id,
       event: %Event{
         event_id: @event_id,
         discord_server_id: discord_server_id,

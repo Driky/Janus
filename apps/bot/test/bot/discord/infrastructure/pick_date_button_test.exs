@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.PickDateButtonTest do
 
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRouter
 
   setup :set_mox_private
@@ -98,7 +99,7 @@ defmodule Bot.Discord.Infrastructure.PickDateButtonTest do
          "Could not offer the date options: the event is a draft, which has no date poll."},
         {:already_scheduled, %{status: "scheduled", date_poll: nil},
          "Could not offer the date options: the event is scheduled already, its date fixed. " <>
-           "Refresh the setup card to see it."},
+           "Refresh the setup card to see it. " <> SetupCard.open_again()},
         {:already_took_place, %{status: "took_place", date_poll: nil},
          "Could not offer the date options: the event already took place."},
         {:already_cancelled, %{status: "cancelled", date_poll: nil},

@@ -112,10 +112,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
   end
 
-  # A draft has no post and no Overview tab: the setup card is where its
-  # organizer sees the place they set, after its date. Discord refuses a
-  # field whose value is empty once trimmed, so a blank place reads as
-  # none, as on the Overview tab.
+  # Discord refuses a field whose value is empty once trimmed, so a blank
+  # place reads as none, as on the Overview tab.
   for {label, place, expected_value} <- [
         {"its place", "The boathouse, north shore", "The boathouse, north shore"},
         {"that no place is set yet, with none", nil, "No place set yet."},
@@ -585,6 +583,15 @@ defmodule Bot.Discord.Domain.SetupCardTest do
            ) == expected_controls
   end
 
+  # The end of every answer that sends an organizer to the card from another
+  # message, after which the card may be gone. A draft, or an event whose
+  # post is not recorded yet, has no post to click Details on.
+  test "says how to open the card again" do
+    assert SetupCard.open_again() ==
+             "If the card is gone, click Details on the event's post, or use /event view, then " <>
+               "Setup card, to open it again."
+  end
+
   # The confirmation becomes the answer: the setup card is another message,
   # which the organizer refreshes to see the event as it is now.
   test "says the event is cancelled, naming it" do
@@ -595,7 +602,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
     expected =
       "Picnic by the lake is cancelled: everyone will see it is off. " <>
-        "Refresh the setup card to see it."
+        "Refresh the setup card to see it. " <> SetupCard.open_again()
 
     assert SetupCard.cancelled(event(%{status: "cancelled", forum_post: forum_post})) == expected
   end
@@ -608,7 +615,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
     expected =
       "\\# \\*\\*Big\\*\\* night is cancelled: everyone will see it is off. " <>
-        "Refresh the setup card to see it."
+        "Refresh the setup card to see it. " <> SetupCard.open_again()
 
     forum_post = %EventForumPost{
       forum_channel_id: "1578694137836732426",
@@ -621,11 +628,12 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   end
 
   # A draft cancelled before it was published keeps no forum post
-  # reference, and stays private to its organizers.
+  # reference, and stays private to its organizers, who can still open its
+  # card again.
   test "says a draft is cancelled and seen by nobody but its organizers" do
     expected =
       "Picnic by the lake is cancelled: it was a draft, and nobody but its organizers " <>
-        "ever sees it. Refresh the setup card to see it."
+        "ever sees it. Refresh the setup card to see it. " <> SetupCard.open_again()
 
     assert SetupCard.cancelled(event(%{status: "cancelled"})) == expected
   end

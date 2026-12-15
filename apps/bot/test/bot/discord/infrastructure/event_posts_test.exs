@@ -294,7 +294,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     expected_line =
       "[warning] The forum keeps duplicates of the post of event #{@event_id} that Discord " <>
         "refused to delete: #{duplicate_id} (:missing_permissions). The organizer's Refresh " <>
-        "of the event's setup card, while they still have the card, tries them again; a " <>
+        "of the event's setup card tries them again; a " <>
         "refusal for a lasting reason, such as a missing permission, which /setup run again " <>
         "gives back, repeats until then. Until a sweep deletes them, or a moderator does, " <>
         "they stay."
@@ -357,7 +357,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     expected_line =
       "[warning] The sweep for duplicates of the post of event #{@event_id} stopped: Discord " <>
         "refused at list_open_posts: :missing_access. The organizer's Refresh of the event's " <>
-        "setup card, while they still have the card, sweeps again; a refusal for a lasting " <>
+        "setup card sweeps again; a refusal for a lasting " <>
         "reason, such as a missing permission, which /setup run again gives back, repeats " <>
         "until then. Until a sweep deletes it, or a moderator does, a duplicate it left stays."
 

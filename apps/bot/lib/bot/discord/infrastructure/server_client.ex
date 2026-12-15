@@ -748,6 +748,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
                with_date_poll(to_event(view.event), person_id, timeout_ms, client_options) do
           {:ok,
            %PersonalEventView{
+             person_id: person_id,
              event: event,
              participation_status: view.participation_status,
              roster: Enum.map(view.roster, &to_roster_participant/1)

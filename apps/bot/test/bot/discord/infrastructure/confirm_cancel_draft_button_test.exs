@@ -39,7 +39,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
     expected_edit = %{
       content:
         "Picnic by the lake is cancelled: it was a draft, and nobody but its organizers " <>
-          "ever sees it. Refresh the setup card to see it.",
+          "ever sees it. Refresh the setup card to see it. " <> SetupCard.open_again(),
       components: []
     }
 
@@ -143,7 +143,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
       expected_edit = %{
         content:
           "Nothing was cancelled: this event was published since you were asked. " <>
-            "Cancel event on the setup card asks again.",
+            "Cancel event on the setup card asks again. " <> SetupCard.open_again(),
         components: []
       }
 
@@ -202,7 +202,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
     expected_edit = %{
       content:
         "Nothing was cancelled: this event was published since you were asked. " <>
-          "Cancel event on the setup card asks again.",
+          "Cancel event on the setup card asks again. " <> SetupCard.open_again(),
       components: []
     }
 

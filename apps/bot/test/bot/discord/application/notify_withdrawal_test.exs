@@ -43,7 +43,13 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     end)
 
     stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-      {:ok, %PersonalEventView{event: event(%{}), participation_status: "withdrawn", roster: []}}
+      {:ok,
+       %PersonalEventView{
+         person_id: @person_id,
+         event: event(%{}),
+         participation_status: "withdrawn",
+         roster: []
+       }}
     end)
 
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
@@ -1117,7 +1123,12 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     do:
       stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
         {:ok,
-         %PersonalEventView{event: event(%{}), participation_status: "interested", roster: []}}
+         %PersonalEventView{
+           person_id: @person_id,
+           event: event(%{}),
+           participation_status: "interested",
+           roster: []
+         }}
       end)
 
   defp arrange(:view_not_found),

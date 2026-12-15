@@ -331,6 +331,7 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButtonTest do
 
   defp view do
     %PersonalEventView{
+      person_id: @person_id,
       event: %Event{
         event_id: @event_id,
         title: "Picnic by the lake",
