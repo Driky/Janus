@@ -458,10 +458,10 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   end
 
   # The event list and /event view open an organizer's own drafts on this
-  # tab too. A draft cancelled before it was published is cancelled, with
-  # no forum post reference, as a draft has none.
+  # tab too, the only way back to the card that publishes them. A draft
+  # cancelled before it was published has no forum post reference either.
   for status <- ~w(draft cancelled) do
-    test "offers an organizer no Setup card while the event, never published, is #{status}" do
+    test "offers an organizer Setup card while the event, never published, is #{status}" do
       never_published = %{
         event()
         | status: unquote(status),
@@ -472,7 +472,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
       card =
         OverviewTab.card(view(%{event: never_published, participation_status: nil, roster: []}))
 
-      assert Enum.map(card.controls, & &1.label) == ["Dates", "Refresh"]
+      assert Enum.map(card.controls, & &1.label) == ["Dates", "Setup card", "Refresh"]
     end
   end
 
