@@ -1,0 +1,225 @@
+defmodule Bot.Discord.Application.NotifyPollClosedTest do
+  use ExUnit.Case, async: true
+
+  import Bot.Test.Mailbox
+  import Mox
+
+  alias Bot.Discord.Application.NotifyPollClosed
+  alias Bot.Discord.Domain.DatePoll
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventOrganizer
+  alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.ForumTag
+  alias Bot.Discord.Domain.PollClosedNotice
+  alias Bot.Discord.Domain.PostMessage
+
+  setup :set_mox_private
+  setup :verify_on_exit!
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @event_version 4
+  @envelope_id "0193f1a2-7b3c-7def-8123-000000000003"
+  @date_poll_id "0193f1a2-7b3c-7def-8123-456789abcd01"
+  @guild_id "1100000000000000001"
+  @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
+  @bot_user_id "1578564390074974320"
+  @picking_a_date_tag_id "1578694137836731002"
+  @scheduled_tag_id "1578694137836731003"
+  @option_id "0193f1a2-7b3c-7def-8123-456789abcd11"
+  # The run's name in its claim, and how long the claim holds the notice.
+  @claimant "5b0f2d43-7c55-4a8e-9f5e-0c1d2e3f4a5b"
+  @claim_lease 25_000
+  # The notice of this domain event, as the server records it.
+  @effect %{effect: "poll_closed_notice", event_id: @event_id, event_version: @event_version}
+  # Two organizers with a Discord account, and the direct message channel
+  # of each.
+  @ada %EventOrganizer{
+    person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+    display_name: "Ada",
+    discord_user_id: "80351110224678913"
+  }
+  @bea %EventOrganizer{
+    person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e11",
+    display_name: "Bea",
+    discord_user_id: "80351110224678914"
+  }
+  @ada_channel "1578694137836790001"
+  @bea_channel "1578694137836790002"
+  # An organizer with no Discord account.
+  @cleo %EventOrganizer{
+    person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e12",
+    display_name: "Cleo",
+    discord_user_id: nil
+  }
+
+  # The post is drawn first, as for every handler of an event. Nothing is
+  # posted in it: the forum posts mock takes no message. Cleo has no
+  # Discord account: only email, once it exists, reaches them.
+  test "draws the post, then sends each organizer with a Discord account the notice, and completes it" do
+    event = event(%{organizers: [@ada, @bea, @cleo]})
+    notice = PollClosedNotice.notice(event, @envelope_id)
+    test_pid = self()
+    stub_draw(event)
+    stub_channels()
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      send(test_pid, :drawn)
+      :ok
+    end)
+
+    expect(Bot.DirectMessagesMock, :send_notice, 2, fn channel_id, notice ->
+      send(test_pid, {:sent, channel_id, notice})
+      :ok
+    end)
+
+    expect(Bot.ServerMock, :complete_one_time_effect, fn @effect ->
+      send(test_pid, :completed)
+      :ok
+    end)
+
+    expected_told = [{@ada.person_id, :sent}, {@bea.person_id, :sent}]
+
+    assert NotifyPollClosed.run(ports(), request()) ==
+             {:ok, {:told, expected_told, [@cleo.person_id]}}
+
+    assert received_in_order(4) == [
+             :drawn,
+             {:sent, @ada_channel, notice},
+             {:sent, @bea_channel, notice},
+             :completed
+           ]
+  end
+
+  # What the handler hands the use case of its DatePollClosed.
+  defp request do
+    %{
+      envelope_id: @envelope_id,
+      event_id: @event_id,
+      event_version: @event_version,
+      date_poll_id: @date_poll_id
+    }
+  end
+
+  # The server answers `claim` to the run's claim of the notice.
+  defp stub_claim(claim) do
+    stub(Bot.ServerMock, :claim_one_time_effect, fn @effect, @claimant, @claim_lease ->
+      {:ok, claim}
+    end)
+  end
+
+  defp stub_channels do
+    stub(Bot.DirectMessagesMock, :open_channel, fn user_id ->
+      {:ok,
+       Map.fetch!(
+         %{@ada.discord_user_id => @ada_channel, @bea.discord_user_id => @bea_channel},
+         user_id
+       )}
+    end)
+  end
+
+  # Every read of the event gives `event`, and the drawing of its recorded
+  # post, open and already titled and tagged, goes through. The run is the
+  # first to claim the notice.
+  defp stub_draw(event) do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event} end)
+    stub_claim(:first)
+    stub(Bot.ServerMock, :complete_one_time_effect, fn @effect -> :ok end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post()} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
+    stub(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id -> :ok end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, [post()]} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+  end
+
+  # The ports of a run: the mocks, a retry at once, and an attempt given
+  # no time, with a deadline a minute away.
+  defp ports do
+    %{
+      server: Bot.ServerMock,
+      forums: Bot.ForumsMock,
+      posts: Bot.ForumPostsMock,
+      direct_messages: Bot.DirectMessagesMock,
+      retry_delay: 0,
+      deadline: System.monotonic_time(:millisecond) + 60_000,
+      attempt_time: 0,
+      claimant: @claimant,
+      claim_lease: @claim_lease,
+      drawn: fn _outcome -> :ok end
+    }
+  end
+
+  # An event picking a date, its poll closed, with `changes`.
+  defp event(changes) do
+    struct!(
+      %Event{
+        event_id: @event_id,
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        status: "picking_a_date",
+        mode: :call_for_interest,
+        schedule: nil,
+        date_poll: date_poll(@date_poll_id),
+        discord_server_id: @guild_id,
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
+        organizers: [@ada, @bea]
+      },
+      changes
+    )
+  end
+
+  defp date_poll(date_poll_id) do
+    %DatePoll{
+      date_poll_id: date_poll_id,
+      status: "closed",
+      deadline_at: ~U[2026-12-06 10:00:00Z],
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      bump_every_day: false,
+      options: [
+        %{
+          option_id: @option_id,
+          starts_at: ~U[2099-06-13 16:00:00Z],
+          yes_count: 1,
+          if_needed_count: 0
+        }
+      ],
+      leader: {:clear_leader, @option_id}
+    }
+  end
+
+  defp forum do
+    %Forum{
+      id: @forum_id,
+      guild_id: @guild_id,
+      permission_overwrites: [],
+      available_tags: [
+        tag(@picking_a_date_tag_id, "Picking a date"),
+        tag(@scheduled_tag_id, "Scheduled"),
+        tag("1578694137836731006", "Cancelled")
+      ],
+      flags: 16
+    }
+  end
+
+  defp tag(id, name),
+    do: %ForumTag{id: id, name: name, moderated: true, emoji_id: nil, emoji_name: nil}
+
+  # The event's post, open, titled and tagged as the event is.
+  defp post do
+    %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: "Picnic by the lake",
+      applied_tag_ids: [@picking_a_date_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+  end
+end
