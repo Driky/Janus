@@ -46,6 +46,7 @@ defmodule Bot.Discord.Domain do
       PickDateChoice,
       PickDateReply,
       PlaceForm,
+      PollBump,
       PollClosedNotice,
       PostMessage,
       RosterParticipant,

@@ -124,6 +124,13 @@ defmodule Bot.Discord.Domain.StatusCard do
   @spec open_dates_tab_action() :: String.t()
   def open_dates_tab_action, do: @open_dates_tab
 
+  @doc """
+  The Vote button of the event `event_id`, as the status card draws it, for
+  the bump (`Bot.Discord.Domain.PollBump`) to offer it too.
+  """
+  @spec vote_control(String.t()) :: control()
+  def vote_control(event_id), do: control("Vote", @open_dates_tab, event_id)
+
   @doc "The status card of `event`, as the server says it is now."
   @spec card(Event.t()) :: t()
   def card(%Event{} = event) do
@@ -177,7 +184,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   # its date poll is open.
   defp controls(%Event{status: "picking_a_date", date_poll: %DatePoll{} = poll} = event) do
     if DatePoll.open?(poll),
-      do: undated_controls(event.event_id, [control("Vote", @open_dates_tab, event.event_id)]),
+      do: undated_controls(event.event_id, [vote_control(event.event_id)]),
       else: undated_controls(event.event_id, [])
   end
 

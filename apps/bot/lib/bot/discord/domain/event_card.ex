@@ -238,7 +238,24 @@ defmodule Bot.Discord.Domain.EventCard do
       ]
   end
 
-  defp poll_state_field(%DatePoll{status: "open"} = poll, deadline, zone_label, _closed) do
+  defp poll_state_field(%DatePoll{status: "open"} = poll, deadline, zone_label, _closed),
+    do: vote_by(poll, deadline, zone_label)
+
+  defp poll_state_field(%DatePoll{}, _deadline, _zone_label, closed),
+    do: field("Date poll", closed)
+
+  @doc """
+  The field `Vote by` of the open date poll `poll`, on its own: its
+  deadline, in the poll's zone and the viewer's, as `poll_fields/3` shows
+  it.
+  """
+  @spec deadline_field(DatePoll.t()) :: field()
+  def deadline_field(%DatePoll{} = poll) do
+    {zone_label, [deadline]} = EventTime.local_moments([poll.deadline_at], poll.time_zone)
+    vote_by(poll, deadline, zone_label)
+  end
+
+  defp vote_by(poll, deadline, zone_label) do
     field(
       "Vote by",
       deadline <>
@@ -246,9 +263,6 @@ defmodule Bot.Discord.Domain.EventCard do
         zone_label <> "\nIn your time zone: " <> EventTime.instant_for_viewer(poll.deadline_at)
     )
   end
-
-  defp poll_state_field(%DatePoll{}, _deadline, _zone_label, closed),
-    do: field("Date poll", closed)
 
   # The lines as fields, each holding the lines that fit whole in it: the
   # first named `name`, those after it saying they go on.
