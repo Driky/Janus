@@ -29,7 +29,8 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
     duration_minutes: 180,
     time_zone: "Europe/Paris",
     deadline_at_local: "2099-06-10T18:00",
-    bump_every_day: false
+    bump_every_day: false,
+    auto_accept: false
   }
   @try_again [
     %{

@@ -427,6 +427,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       duration_minutes: poll.duration_minutes,
       time_zone: poll.time_zone,
       bump_every_day: poll.bump_every_day,
+      # Absent from the answer of a server older than the setting, which
+      # auto-accepts no leader.
+      auto_accept: poll.auto_accept == true,
       options:
         for option <- poll.options do
           %{
@@ -538,7 +541,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @doc """
   Opens a date poll on an event like `open_date_poll/2`, giving up after
-  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. Its
+  auto-accept setting is sent only when it is on: left out, it is off, and
+  a server older than the setting refuses a poll that names it.
   """
   @spec open_date_poll(String.t(), Server.open_date_poll_request(), pos_integer(), keyword()) ::
           {:ok, DatePoll.t()} | {:error, Server.open_date_poll_failure()}
@@ -553,7 +558,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       duration_minutes: poll.duration_minutes,
       time_zone: poll.time_zone,
       deadline_at_local: poll.deadline_at_local,
-      bump_every_day: poll.bump_every_day
+      bump_every_day: poll.bump_every_day,
+      auto_accept: if(poll.auto_accept, do: true)
     }
 
     case Operations.open_date_poll(event_id, body, options) do

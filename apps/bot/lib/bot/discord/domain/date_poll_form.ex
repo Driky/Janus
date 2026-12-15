@@ -274,7 +274,8 @@ defmodule Bot.Discord.Domain.DatePollForm do
          duration_minutes: duration_minutes,
          time_zone: time_zone,
          deadline_at_local: deadline_at_local,
-         bump_every_day: @bump_every_day in Map.get(picked, "settings", [])
+         bump_every_day: @bump_every_day in Map.get(picked, "settings", []),
+         auto_accept: false
        }}
     end
   end

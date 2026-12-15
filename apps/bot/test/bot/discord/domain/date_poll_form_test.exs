@@ -18,7 +18,8 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
     duration_minutes: 240,
     time_zone: "Europe/Lisbon",
     deadline_at_local: "2027-06-26T20:00",
-    bump_every_day: false
+    bump_every_day: false,
+    auto_accept: false
   }
 
   # The custom ID ties the form to the event, and the router routes its
