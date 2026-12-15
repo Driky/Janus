@@ -203,6 +203,38 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
     assert_received :completed
   end
 
+  # Discord fails for a moment for Bea, the first organizer: Ada is told
+  # all the same, then the run tries once more, whole, its claim resumed,
+  # and finds Ada told already.
+  test "tells the other organizers when Discord fails for one, then tries once more" do
+    test_pid = self()
+    stub_draw(event(%{organizers: [@bea, @ada]}))
+    stub_channels()
+
+    stub(Bot.ServerMock, :claim_one_time_effect, fn @effect, @claimant, @claim_lease ->
+      {:ok, if(Process.put(:claimed, true), do: {:resumed, @first_claimed_at}, else: :first)}
+    end)
+
+    stub(Bot.DirectMessagesMock, :send_notice, fn channel_id, _notice ->
+      send(test_pid, {:tried, channel_id})
+
+      if channel_id == @bea_channel and Process.put(:bea_tried, true) == nil,
+        do: {:error, {:discord_unavailable, :timeout}},
+        else: :ok
+    end)
+
+    stub(Bot.DirectMessagesMock, :read_messages_after, fn channel_id, @lookup_after ->
+      {:ok, Map.fetch!(%{@ada_channel => [sent_notice()], @bea_channel => []}, channel_id)}
+    end)
+
+    expected_told = [{@bea.person_id, :sent}, {@ada.person_id, :sent_already}]
+
+    assert NotifyPollClosed.run(ports(), request()) == {:ok, {:told, expected_told, []}}
+
+    assert received_in_order(4) ==
+             [{:tried, @bea_channel}, {:tried, @ada_channel}, {:tried, @bea_channel}, :nothing]
+  end
+
   # What the handler hands the use case of its DatePollClosed.
   defp request do
     %{
