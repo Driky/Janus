@@ -5,6 +5,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   import Mox
 
   alias Bot.Discord.Application.UpdateStatusCard
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
@@ -22,6 +23,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   @forum_id "1578694137836732426"
   @post_id "1578694137836750001"
   @bot_user_id "1578564390074974320"
+  @picking_a_date_tag_id "1578694137836731002"
   @scheduled_tag_id "1578694137836731003"
   @cancelled_tag_id "1578694137836731006"
   @done_tag_id "1578694137836731005"
@@ -412,6 +414,56 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
   end
 
+  # The update read the event before its date poll closed, or before its
+  # date was set, and its edit landed after the run that drew the change
+  # edited the card: the card would ask for votes the server refuses, and
+  # no later domain event is sure to redraw it. The event read again tells,
+  # and its whole post is drawn as it is now.
+  for {label, change} <- [
+        {"whose date poll closed", :poll_closed},
+        {"whose date poll another replaced", :poll_replaced},
+        {"whose date was set", :date_set}
+      ] do
+    test "draws the whole post of an event #{label} since it read it, once it edited the card" do
+      stale = picking_a_date(date_poll())
+      current = changed(stale, unquote(change))
+
+      post = %ForumPost{
+        id: @post_id,
+        owner_id: @bot_user_id,
+        name: stale.title,
+        applied_tag_ids: [@picking_a_date_tag_id],
+        flags: 0,
+        archived?: false,
+        locked?: false
+      }
+
+      expected_cards = [
+        {:card_drawn, %{embed: StatusCard.card(stale)}},
+        {:card_drawn, %{embed: StatusCard.card(current)}}
+      ]
+
+      test_pid = self()
+
+      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+      stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, current} end)
+      stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+      stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+      stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+      stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+      stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post} end)
+      stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
+
+      expect(Bot.ForumPostsMock, :edit_first_message, 2, fn @post_id, message ->
+        send(test_pid, {:card_drawn, message})
+        :ok
+      end)
+
+      assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
+      assert received_in_order(2) == expected_cards
+    end
+  end
+
   # The read after the reopen is what tells the update the event was
   # cancelled since it first read it: refused for good, the update fails
   # with it, and the next change to the roster, or Refresh, repairs the
@@ -601,6 +653,47 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     )
   end
 
+  # An event picking a date with `poll` as its current date poll.
+  defp picking_a_date(poll),
+    do:
+      event(%{
+        status: "picking_a_date",
+        mode: :call_for_interest,
+        schedule: nil,
+        date_poll: poll
+      })
+
+  defp changed(event, :poll_closed), do: %{event | date_poll: %{date_poll() | status: "closed"}}
+
+  defp changed(event, :poll_replaced),
+    do: %{
+      event
+      | date_poll: %{date_poll() | date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd09"}
+    }
+
+  defp changed(_event, :date_set), do: event(%{mode: :call_for_interest})
+
+  # An open date poll, as the server gives it with its event.
+  defp date_poll do
+    %DatePoll{
+      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      status: "open",
+      deadline_at: ~U[2026-12-09 16:00:00Z],
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      bump_every_day: false,
+      options: [
+        %{
+          option_id: "0193f1a2-7b3c-7def-8123-456789abcd02",
+          starts_at: ~U[2026-12-12 18:00:00Z],
+          yes_count: 1,
+          if_needed_count: 0
+        }
+      ],
+      leader: {:clear_leader, "0193f1a2-7b3c-7def-8123-456789abcd02"}
+    }
+  end
+
   # A scheduled event whose post is recorded, with `changes`.
   defp event(changes) do
     struct!(
@@ -636,6 +729,13 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       guild_id: @guild_id,
       permission_overwrites: [],
       available_tags: [
+        %ForumTag{
+          id: @picking_a_date_tag_id,
+          name: "Picking a date",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
         %ForumTag{
           id: @scheduled_tag_id,
           name: "Scheduled",
