@@ -14,8 +14,9 @@ defmodule Server.EventPlanning.Domain.DatePoll do
 
   It is open from the moment it is opened (`open/2`) until it is closed,
   once and for good, keeping why: so far by its deadline
-  (`close_at_deadline/2`), which chooses no date. The other ways to close
-  it, and the date option chosen, come with the stories that build them.
+  (`close_at_deadline/2`) or by an organizer before it (`close_early/3`),
+  neither of which chooses a date. The other ways to close it, and the
+  date option chosen, come with the stories that build them.
   Its options, deadline and settings are never changed.
 
   While it is open, a participant on the event's roster votes (`vote/5`):
@@ -237,13 +238,35 @@ defmodule Server.EventPlanning.Domain.DatePoll do
 
   def close_at_deadline(%__MODULE__{status: :closed}, %DateTime{}), do: {:error, :not_open}
 
-  @spec close_early(Event.t(), t(), PersonId.t()) :: {:ok, t(), [DatePollClosed.t(), ...]}
-  def close_early(
-        %Event{status: :picking_a_date},
-        %__MODULE__{status: :open} = poll,
-        %PersonId{}
-      ),
-      do: closed(poll, :organizer)
+  @typedoc "Why an early close was refused, nothing being recorded."
+  @type close_early_error :: :not_an_organizer | :not_published | :no_poll
+
+  @doc """
+  Closes `poll`, the current poll of `event`, nil while none was ever
+  opened on it, for `acting_person_id`, before its deadline, and the
+  `DatePollClosed` it records, reason `:organizer`. No date is chosen: the
+  event stays picking a date and waits for its organizers.
+
+  Refused, recording nothing, in this order: a Person who is not one of
+  the event's organizers (`:not_an_organizer`), whatever their role in its
+  Discord server; a draft (`:not_published`); and an event on which no
+  poll was ever opened (`:no_poll`). A poll closed already, by whatever
+  closed it first, is answered as it is, with nothing recorded, so a
+  retried click is harmless. So is the poll of an event that no longer
+  picks a date, even one still stored open: what moved the event on, a set
+  date or a cancel, ended that vote, not the organizer.
+  """
+  @spec close_early(Event.t(), t() | nil, PersonId.t()) ::
+          {:ok, t(), [DatePollClosed.t()]} | {:error, close_early_error()}
+  def close_early(%Event{} = event, poll, %PersonId{} = acting_person_id) do
+    cond do
+      not Event.organizer?(event, acting_person_id) -> {:error, :not_an_organizer}
+      event.status == :draft -> {:error, :not_published}
+      is_nil(poll) -> {:error, :no_poll}
+      event.status == :picking_a_date and open?(poll) -> closed(poll, :organizer)
+      true -> {:ok, poll, []}
+    end
+  end
 
   defp closed(%__MODULE__{} = poll, reason) do
     {:ok, %{poll | status: :closed, closed_reason: reason},
