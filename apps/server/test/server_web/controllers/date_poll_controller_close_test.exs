@@ -66,6 +66,46 @@ defmodule ServerWeb.DatePollControllerCloseTest do
     end
   end
 
+  # A card drawn before the first click, or a second click on it.
+  test "POST /api/events/:event_id/date-poll/close answers a poll closed already as it is, recording nothing more",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    %{event_id: event_id, organizer_id: organizer_id} = picking!(conn, discord_server_id)
+    first = conn |> close(event_id, organizer_id) |> json_response(200)
+
+    again = close(conn, event_id, organizer_id)
+
+    assert {json_response(again, 200), length(recorded_closes())} == {first, 1}
+    assert_operation_response(again, @operation_id)
+  end
+
+  # Closing freezes which ballots count: a voter who leaves the roster
+  # afterwards keeps theirs counted, and nobody votes any more.
+  test "POST /api/events/:event_id/date-poll/close ends the vote: a ballot is refused afterwards, and the tally stays as it was, whoever leaves the roster",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    %{event_id: event_id, organizer_id: organizer_id, options: [saturday, sunday]} =
+      picking!(conn, discord_server_id)
+
+    voter = register_person!()
+
+    conn
+    |> post_json(~p"/api/events/#{event_id}/declare-interest", %{"acting_person_id" => voter})
+    |> json_response(200)
+
+    conn |> vote(event_id, voter, [{saturday, "yes"}, {sunday, "no"}]) |> json_response(200)
+    closed = conn |> close(event_id, organizer_id) |> json_response(200)
+
+    refused = vote(conn, event_id, voter, [{saturday, "no"}, {sunday, "yes"}])
+
+    conn
+    |> post_json(~p"/api/events/#{event_id}/withdraw", %{"acting_person_id" => voter})
+    |> json_response(200)
+
+    expected_leader = %{"kind" => "clear_leader", "option_id" => saturday}
+
+    assert {json_response(refused, 409)["errors"]["reason"], closed["leader"],
+            read(conn, event_id)["leader"]} == {"poll_closed", expected_leader, expected_leader}
+  end
+
   # Every reader sees a published event, but only its organizers close its
   # poll, as only they set its date.
   test "POST /api/events/:event_id/date-poll/close answers the 403 the API spec describes to a Person who does not organize the event, leaving the poll open",
@@ -136,6 +176,18 @@ defmodule ServerWeb.DatePollControllerCloseTest do
       post_json(conn, ~p"/api/events/#{event_id}/date-poll/close", %{
         "acting_person_id" => acting_person_id
       })
+
+  defp vote(conn, event_id, voter, answers) do
+    request = %{
+      "acting_person_id" => voter,
+      "answers" =>
+        for({option_id, answer} <- answers, do: %{"option_id" => option_id, "answer" => answer})
+    }
+
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> put(~p"/api/events/#{event_id}/date-poll/ballot", Jason.encode!(request))
+  end
 
   defp status(conn, event_id),
     do: (conn |> get(~p"/api/events/#{event_id}") |> json_response(200))["status"]
