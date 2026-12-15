@@ -83,6 +83,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.Operations
   alias Janus.Client.PersonDiscordAccount
   alias Janus.Client.PersonDiscordAccountNotFound
+  alias Janus.Client.PickDateConflict
+  alias Janus.Client.PickDateRequest
   alias Janus.Client.PingResponse
   alias Janus.Client.PublishEventConflict
   alias Janus.Client.PublishEventRequest
@@ -663,6 +665,65 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
        do: :poll_changed
 
   defp close_date_poll_failure(reason, _details), do: read_failure(reason)
+
+  @impl true
+  def pick_date(event_id, option_id, person_id),
+    do: pick_date(event_id, option_id, person_id, @timeout_ms)
+
+  @doc """
+  Picks a date option as an event's date like `pick_date/3`, giving up
+  after `timeout_ms` milliseconds, with `client_options` as for `ping/2`. A
+  failure is logged.
+  """
+  @spec pick_date(String.t(), String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.pick_date_failure()}
+  def pick_date(event_id, option_id, person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %PickDateRequest{acting_person_id: person_id, option_id: option_id}
+
+    case Operations.pick_date(event_id, body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Picking the date of event #{event_id} for Person #{person_id}",
+          response: "Event"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, pick_date_failure(reason, details)}
+    end
+  end
+
+  # The 403 is the one the spec describes: the Person does not organize the
+  # event. The 409 says why no date is picked, machine readably; one without
+  # a reason the spec describes is refused otherwise. A 422 naming the date
+  # option is one the current poll does not have: the bot sends the ID its
+  # dropdown was drawn with, so the poll was replaced since.
+  @pick_conflicts %{
+    "not_published" => :not_published,
+    "no_poll" => :no_poll,
+    "already_scheduled" => :already_scheduled,
+    "already_took_place" => :already_took_place,
+    "already_cancelled" => :already_cancelled,
+    "option_passed" => :option_passed
+  }
+
+  defp pick_date_failure({:error_response, 403}, _details), do: :not_an_organizer
+
+  defp pick_date_failure({:error_response, 409}, %PickDateConflict{errors: %{reason: reason}})
+       when is_map_key(@pick_conflicts, reason),
+       do: Map.fetch!(@pick_conflicts, reason)
+
+  defp pick_date_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}) do
+    case errors.fields do
+      [%{pointer: "/option_id"} | _more] -> :poll_changed
+      _other_fields -> :rejected
+    end
+  end
+
+  defp pick_date_failure(reason, _details), do: read_failure(reason)
 
   @impl true
   def get_personal_event_view(event_id, person_id),
