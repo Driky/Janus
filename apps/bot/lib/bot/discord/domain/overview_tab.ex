@@ -2,8 +2,8 @@ defmodule Bot.Discord.Domain.OverviewTab do
   @moduledoc """
   The Overview tab of the personal event view: the private card one
   Person sees for one event when they click Details on its status card,
-  redrawn in place by the tab's Refresh.
-  So far it is the view's only tab; the others come with their stories.
+  redrawn in place by the tab's Refresh. So far the view's other tab is
+  the Dates tab; the others come with their stories.
 
   It shows the event's title, when it takes place, in its own time zone
   and in the viewer's (Discord timestamp markup), and how long it lasts,

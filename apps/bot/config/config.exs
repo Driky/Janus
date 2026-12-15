@@ -193,10 +193,11 @@ config :bot, :status_card_edits,
 # forum post; an InterestDeclared or an AttendanceConfirmed makes the
 # Person who declared interest or confirmed Going follow it, mentioning
 # them in the status card's text and editing the mention away; a
-# RosterChanged or a ParticipationDeclined marks its status card changed
-# in the status card edits (see :status_card_edits above), which redraw
-# the card with the counts the server gives then, collapsing the changes
-# of a window into one edit; an EventCancelled draws the event's whole
+# RosterChanged, a ParticipationDeclined, an AvailabilitySubmitted or an
+# AvailabilityChanged marks its status card changed in the status card
+# edits (see :status_card_edits above), which redraw the card with the
+# counts and the tally the server gives then, collapsing the changes of a
+# window into one edit; an EventCancelled draws the event's whole
 # post, which says it is off, then closes and locks it; a PlaceSet marks
 # the status card changed as a RosterChanged does, so it shows the place;
 # an EventArchived draws the event's whole post, which says it took place,
