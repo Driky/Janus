@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.ArchiveDueEvents
   alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DeclineParticipation
@@ -1015,6 +1016,79 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
     assert {stored.status, failed, recorded, stored_version(event_id)} ==
              {:done, [], expected_recorded, version_before + 1}
+  end
+
+  # Two servers side by side, each running the poll deadline job: every
+  # run reads the poll open and due, but the stored poll closes once only,
+  # under its event's row lock, so one run closes it, the others skip it,
+  # none failing, and one DatePollClosed is recorded, raising the Event
+  # version once. Only this event is asserted on: the runs also close any
+  # poll a test killed before its cleanup left in the database.
+  test "runs of the poll deadline job at once close a poll once and record one DatePollClosed" do
+    runs = 10
+    event_id = draft!("call_for_interest")
+    on_exit(fn -> delete_stored(event_id) end)
+    after_the_deadline = ~U[2999-07-01 19:30:01Z]
+    batch_size = 100
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    {:ok, poll} =
+      OpenDatePoll.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        %{
+          event_id: event_id,
+          acting_person_id: @organizer_id,
+          poll: %{
+            options: [
+              %{starts_at_local: "2999-07-03T19:30"},
+              %{starts_at_local: "2999-07-04T19:30"}
+            ],
+            duration_minutes: 90,
+            time_zone: "Etc/UTC",
+            deadline_at_local: "2999-07-01T19:30",
+            bump_every_day: false
+          }
+        },
+        DateTime.utc_now()
+      )
+
+    version_before = stored_version(event_id)
+
+    expected_recorded = [
+      %{"event_id" => event_id, "date_poll_id" => poll.id.value, "reason" => "deadline"}
+    ]
+
+    outcomes =
+      1..runs
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, batch_size)
+        end)
+      end)
+      |> Task.await_many()
+
+    failed = for outcome <- outcomes, failure <- outcome.failed, do: failure.event_id
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type == "DatePollClosed" and fragment("?->>'event_id'", row.payload) == ^event_id,
+          select: row.payload
+      )
+
+    {:ok, stored} = EctoDatePollRepository.current(EventId.new!(event_id))
+
+    assert {stored.status, failed, recorded, stored_version(event_id)} ==
+             {:closed, [], expected_recorded, version_before + 1}
   end
 
   defp stored_version(event_id),
