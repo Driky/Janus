@@ -236,8 +236,8 @@ defmodule Server.EventPlanning.Domain.DatePollVoteTest do
              } = DatePoll.tally(poll(ballots: ballots), [@voter])
 
       assert leader == option_id(@saturday_id)
-      assert DatePoll.counted?(Enum.at(ballots, 0), [@voter])
-      refute DatePoll.counted?(Enum.at(ballots, 1), [@voter])
+      assert DatePoll.counted?(poll(), Enum.at(ballots, 0), [@voter])
+      refute DatePoll.counted?(poll(), Enum.at(ballots, 1), [@voter])
     end
   end
 
