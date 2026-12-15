@@ -67,6 +67,9 @@ defmodule Server.EventPlanning.CommandsTest do
   @sunday "2099-06-14T18:00"
   # 24 hours before the deadline of the poll stated below.
   @bump_instant ~U[2099-06-09 16:00:00Z]
+  # Just past the deadline of the poll stated below, every date option of
+  # it still ahead.
+  @after_the_deadline ~U[2099-06-10 16:00:01Z]
   # Every date above has ended by then.
   @after_every_date ~U[2099-07-01 00:00:00Z]
   # Later than the instant above, at which events are marked as took
@@ -135,6 +138,11 @@ defmodule Server.EventPlanning.CommandsTest do
         {"whose date was picked from its closed poll", "call_for_interest",
          [{:open_poll, @organizer}, {:close_poll, @organizer}, {:pick_date, @organizer}],
          @every_answer_taken},
+        {"whose date was auto-accepted at its poll's deadline", "call_for_interest",
+         [{:open_auto_accept_poll, @organizer}, {:vote, @ben}, :pass_poll_deadline],
+         @every_answer_taken},
+        {"whose poll closed with auto-accept on and nobody available", "call_for_interest",
+         [{:open_auto_accept_poll, @organizer}, :pass_poll_deadline], @no_date_to_confirm},
         {"rescheduled", "fixed_date", [{:reschedule, @organizer, @saturday}],
          @every_answer_taken},
         {"whose date was set, then rescheduled", "call_for_interest",
@@ -204,6 +212,7 @@ defmodule Server.EventPlanning.CommandsTest do
       {3, WithdrawParticipation, tuple({constant(:withdraw), member()})},
       {3, VoteOnDatePoll, tuple({constant(:vote), member()})},
       {2, OpenDatePoll, tuple({constant(:open_poll), organizer()})},
+      {2, OpenDatePoll, tuple({constant(:open_auto_accept_poll), organizer()})},
       {1, CloseDatePoll, tuple({constant(:close_poll), organizer()})},
       {2, PickDate, tuple({constant(:pick_date), organizer()})},
       {3, SetDate, tuple({constant(:set_date), organizer(), starts_at_local()})},
@@ -275,7 +284,7 @@ defmodule Server.EventPlanning.CommandsTest do
     do: event_id |> by(person_id) |> EventPlanning.withdraw_participation() |> outcome()
 
   defp answer(event_id, {:vote, person_id}) do
-    input = Map.put(by(event_id, person_id), :answers, yes_to_all(current_poll(event_id)))
+    input = Map.put(by(event_id, person_id), :answers, answers(person_id, current_poll(event_id)))
     input |> EventPlanning.vote_on_date_poll() |> voted()
   end
 
@@ -284,6 +293,14 @@ defmodule Server.EventPlanning.CommandsTest do
       event_id
       |> by(person_id)
       |> Map.put(:poll, @stated_poll)
+      |> EventPlanning.open_date_poll()
+      |> outcome()
+
+  defp answer(event_id, {:open_auto_accept_poll, person_id}),
+    do:
+      event_id
+      |> by(person_id)
+      |> Map.put(:poll, Map.put(@stated_poll, :auto_accept, true))
       |> EventPlanning.open_date_poll()
       |> outcome()
 
@@ -345,18 +362,18 @@ defmodule Server.EventPlanning.CommandsTest do
     {:ok, last_bump_at(current_poll(event_id))}
   end
 
-  # The scheduler's job too: what it left the event's poll in.
+  # The scheduler's job too: what it left the event and its poll in.
   defp answer(event_id, :pass_poll_deadline) do
     %{failed: [], stopped_by: nil} =
       CloseDatePollsAtDeadline.run(
         EctoEventRepository,
         EctoDatePollRepository,
         EctoParticipationRepository,
-        @after_every_date,
+        @after_the_deadline,
         100
       )
 
-    {:ok, poll_status(current_poll(event_id))}
+    {:ok, {event(event_id).status, poll_status(current_poll(event_id))}}
   end
 
   defp answer(event_id, :archive) do
@@ -421,7 +438,7 @@ defmodule Server.EventPlanning.CommandsTest do
       poll,
       participation(event_id, person_id),
       PersonId.new!(person_id),
-      yes_to_all(poll)
+      answers(person_id, poll)
     )
     |> voted()
   end
@@ -439,6 +456,10 @@ defmodule Server.EventPlanning.CommandsTest do
       {:error, reason} -> {:error, reason}
     end
   end
+
+  # The setting decides nothing of whether the event takes the poll.
+  defp decide(event_id, {:open_auto_accept_poll, person_id}),
+    do: decide(event_id, {:open_poll, person_id})
 
   defp decide(event_id, {:close_poll, person_id}) do
     poll = current_poll(event_id)
@@ -520,14 +541,17 @@ defmodule Server.EventPlanning.CommandsTest do
 
   # As above: only the polls of events that still pick a date.
   defp decide(event_id, :pass_poll_deadline) do
+    event = event(event_id)
     poll = current_poll(event_id)
+    roster = Enum.map(EctoParticipationRepository.roster(event.id), & &1.person_id)
 
     with %DatePoll{} <- poll,
-         :picking_a_date <- event(event_id).status,
-         {:ok, closed, _recorded} <- DatePoll.close_at_deadline(poll, @after_every_date) do
-      {:ok, closed.status}
+         {:ok, closed, _closes} <- DatePoll.close_at_deadline(poll, @after_the_deadline),
+         {:ok, left, poll, _recorded} <-
+           Event.auto_accept(event, closed, roster, @after_the_deadline) do
+      {:ok, {left.status, poll.status}}
     else
-      _nothing_to_close -> {:ok, poll_status(poll)}
+      _nothing_to_close -> {:ok, {event.status, poll_status(poll)}}
     end
   end
 
@@ -596,10 +620,18 @@ defmodule Server.EventPlanning.CommandsTest do
   defp last_option_id(nil), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a61"
   defp last_option_id(%DatePoll{options: options}), do: List.last(options).id.value
 
-  defp yes_to_all(nil), do: []
+  # Ben is available for the last date option alone, which leads once he
+  # votes, and everyone else for them all.
+  defp answers(_person_id, nil), do: []
 
-  defp yes_to_all(%DatePoll{options: options}),
-    do: Enum.map(options, &%{option_id: &1.id.value, answer: :yes})
+  defp answers(person_id, %DatePoll{options: options}) do
+    last = List.last(options)
+
+    for option <- options do
+      answer = if person_id == @ben and option != last, do: :no, else: :yes
+      %{option_id: option.id.value, answer: answer}
+    end
+  end
 
   defp last_bump_at(nil), do: nil
   defp last_bump_at(%DatePoll{last_bump_at: last_bump_at}), do: last_bump_at
