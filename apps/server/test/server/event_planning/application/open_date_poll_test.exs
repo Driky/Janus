@@ -222,7 +222,10 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
 
   defp compete(:cancel, event_id),
     do:
-      CancelEvent.run(EctoEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
+        event_id: event_id,
+        acting_person_id: @organizer_id
+      })
 
   defp compete(:open, event_id), do: open(event_id, @organizer_id, @stated_poll)
 

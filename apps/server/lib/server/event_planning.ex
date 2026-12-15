@@ -192,11 +192,12 @@ defmodule Server.EventPlanning do
 
   @doc """
   Cancels an event before it took place, for one of its organizers, and
-  records `EventCancelled`, or answers an event cancelled already as it
+  records `EventCancelled`, its date poll closed first if it is open,
+  recording `DatePollClosed`, or answers an event cancelled already as it
   is, recording nothing; see `Server.EventPlanning.Application.CancelEvent`.
   """
   @spec cancel_event(CancelEvent.input()) :: {:ok, Event.t()} | {:error, CancelEvent.error()}
-  def cancel_event(input), do: CancelEvent.run(EctoEventRepository, input)
+  def cancel_event(input), do: CancelEvent.run(EctoEventRepository, EctoDatePollRepository, input)
 
   @doc """
   Sets the place of an event before it took place, for one of its
@@ -217,11 +218,13 @@ defmodule Server.EventPlanning do
 
   @doc """
   Sets the date of an event gauging interest or picking a date, for one
-  of its organizers, fixing it for good: it becomes scheduled and records
+  of its organizers, fixing it for good: its date poll closes if it is
+  open, recording `DatePollClosed`, then it becomes scheduled and records
   `EventScheduled`; see `Server.EventPlanning.Application.SetDate`.
   """
   @spec set_date(SetDate.input()) :: {:ok, Event.t()} | {:error, SetDate.error()}
-  def set_date(input), do: SetDate.run(EctoEventRepository, input, DateTime.utc_now())
+  def set_date(input),
+    do: SetDate.run(EctoEventRepository, EctoDatePollRepository, input, DateTime.utc_now())
 
   @doc """
   Opens a date poll on an event gauging interest, for one of its

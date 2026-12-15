@@ -17,6 +17,7 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.LateParticipationRepository
@@ -187,7 +188,7 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
 
     LateParticipationRepository.compete_before_update(fn ->
       {:ok, _cancelled} =
-        CancelEvent.run(EctoEventRepository, %{
+        CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
           event_id: event_id,
           acting_person_id: @organizer_id
         })
@@ -207,7 +208,7 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
 
     LateParticipationRepository.compete_before_add(fn ->
       {:ok, _cancelled} =
-        CancelEvent.run(EctoEventRepository, %{
+        CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
           event_id: event_id,
           acting_person_id: @organizer_id
         })
@@ -370,7 +371,10 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
     answer!([DeclareInterest], event_id, @person_id)
 
     {:ok, _cancelled} =
-      CancelEvent.run(EctoEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
+        event_id: event_id,
+        acting_person_id: @organizer_id
+      })
 
     {event_id, @person_id}
   end

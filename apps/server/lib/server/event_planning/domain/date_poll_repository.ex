@@ -44,6 +44,15 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   @callback current(EventId.t()) :: {:ok, DatePoll.t()} | {:error, :not_found}
 
   @doc """
+  The open poll of the event with the ID, one at most, as `current/1`
+  answers it, or nil when it has none. It is the current poll but for one
+  case: an opening that waited while another poll was opened with a later
+  ID, then closed, stores its poll open behind that one. What must leave
+  no poll open on the event reads this one.
+  """
+  @callback open_on(EventId.t()) :: DatePoll.t() | nil
+
+  @doc """
   Stores `ballot` in `poll`, replacing whole the one its Person cast
   before, and the domain events the vote recorded, all or nothing,
   provided what the vote was decided on still holds when it is stored:
@@ -87,7 +96,8 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   reading on. Answers the cursor of the last poll read with them, nil when
   it read none.
 
-  A poll left open on an event that no longer picks a date is none of
+  A poll left open on an event that no longer picks a date, as a server
+  older than the close by a set date or a cancel leaves it, is none of
   them: what moved the event on ended that vote, not the deadline.
   """
   @callback due_to_close(DateTime.t(), cursor() | nil, pos_integer()) ::

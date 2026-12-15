@@ -19,6 +19,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadlineTest do
   alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.LateDatePollRepository
 
   @now ~U[2026-12-06 12:00:00Z]
@@ -131,13 +132,14 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadlineTest do
              {%{closed: 0, failed: [], stopped_by: nil}, :deadline, 1}
   end
 
-  # A set date or a cancel does not close the open poll yet, so one can be
-  # left open on an event that no longer picks a date. Its deadline did not
-  # end that vote, so the job records nothing about it.
-  for write <- [:set_date, :cancel] do
-    test "leaves alone the poll left open on an event after a #{write}, recording nothing" do
+  # A server older than the close by a set date or a cancel leaves the poll
+  # open on an event it schedules or cancels, as during a rolling deploy or
+  # after a rollback. The deadline did not end that vote, so the job
+  # records nothing about it.
+  for status <- [:scheduled, :cancelled] do
+    test "leaves alone the poll an older server left open on an event it left #{status}, recording nothing" do
       %{event_id: event_id} = picking!()
-      move_on!(unquote(write), event_id)
+      move_on_leaving_the_poll_open!(event_id, unquote(status))
 
       outcome = run(EctoDatePollRepository, @after_the_deadline)
 
@@ -146,13 +148,13 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadlineTest do
     end
   end
 
-  # Something else closes the poll, or moves its event on, between the
-  # run's read of the poll and its close: one DatePollClosed at most is
-  # recorded for a poll, so the run stores nothing.
-  for {label, competing, expected_recorded} <- [
-        {"another run closed", :close, 1},
-        {"whose event a set date scheduled", :set_date, 0},
-        {"whose event a cancel ended", :cancel, 0}
+  # Something else closes the poll between the run's read of it and its
+  # close: one DatePollClosed is recorded for a poll, with what closed it
+  # first, so the run stores nothing.
+  for {label, competing, reason} <- [
+        {"another run closed", :close, "deadline"},
+        {"a set date closed", :set_date, "set_date"},
+        {"a cancel closed", :cancel, "cancel"}
       ] do
     test "skips a poll #{label} between the run's read and its close" do
       %{event_id: event_id} = picking!()
@@ -161,8 +163,8 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadlineTest do
 
       outcome = run(LateDatePollRepository, @after_the_deadline)
 
-      assert {outcome, length(recorded())} ==
-               {%{closed: 0, failed: [], stopped_by: nil}, unquote(expected_recorded)}
+      assert {outcome, Enum.map(recorded(), & &1["reason"])} ==
+               {%{closed: 0, failed: [], stopped_by: nil}, [unquote(reason)]}
     end
   end
 
@@ -255,7 +257,21 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadlineTest do
       event_id
       |> acting(@organizer_id)
       |> Map.put(:schedule, schedule)
-      |> then(&SetDate.run(EctoEventRepository, &1, @now))
+      |> then(&SetDate.run(EctoEventRepository, EctoDatePollRepository, &1, @now))
+  end
+
+  # The event as an older server stores it, past the repositories.
+  defp move_on_leaving_the_poll_open!(event_id, status) do
+    {1, nil} =
+      Repo.update_all(
+        from(event in EventRecord, where: event.id == ^event_id),
+        set: [
+          status: status,
+          starts_at: ~U[2027-06-20 16:00:00Z],
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        ]
+      )
   end
 
   defp acting(event_id, person_id), do: %{event_id: event_id, acting_person_id: person_id}

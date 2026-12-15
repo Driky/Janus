@@ -14,9 +14,10 @@ defmodule Server.EventPlanning.Domain.DatePoll do
 
   It is open from the moment it is opened (`open/2`) until it is closed,
   once and for good, keeping why: so far by its deadline
-  (`close_at_deadline/2`) or by an organizer before it (`close_early/4`),
-  neither of which chooses a date. The other ways to close it, and the
-  date option chosen, come with the stories that build them.
+  (`close_at_deadline/2`), by an organizer before it (`close_early/4`), or
+  by a set date or the event's cancel (`close_with_event/2`), none of which
+  chooses a date option. The pick, which closes it and chooses one, comes
+  with the story that builds it.
   Its options, deadline and settings are never changed.
 
   While it is open, a participant on the event's roster votes (`vote/5`):
@@ -253,11 +254,12 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   Discord server; a draft (`:not_published`); an event on which no poll was
   ever opened (`:no_poll`); and a poll that is not the event's current one
   (`:poll_changed`), such as one replaced since the organizer saw it: a
-  poll closes for good, so the one they did not mean stays open. A poll closed already, by whatever
-  closed it first, is answered as it is, with nothing recorded, so a
-  retried click is harmless. So is the poll of an event that no longer
-  picks a date, even one still stored open: what moved the event on, a set
-  date or a cancel, ended that vote, not the organizer.
+  poll closes for good, so the one they did not mean stays open. A poll
+  closed already, by whatever closed it first, is answered as it is, with
+  nothing recorded, so a retried click is harmless. So is the poll of an
+  event that no longer picks a date, even one still stored open, as a
+  server older than `close_with_event/2` leaves it: what moved the event
+  on, a set date or a cancel, ended that vote, not the organizer.
   """
   @spec close_early(Event.t(), t() | nil, String.t(), PersonId.t()) ::
           {:ok, t(), [DatePollClosed.t()]} | {:error, close_early_error()}
@@ -271,6 +273,25 @@ defmodule Server.EventPlanning.Domain.DatePoll do
       true -> {:ok, poll, []}
     end
   end
+
+  @doc """
+  Closes `poll`, the open poll of an event, nil when it has none, because
+  the event's date was set directly (`:set_date`) or the event was
+  cancelled (`:cancel`), and the `DatePollClosed` it records, with that
+  reason. No date option is chosen, even when the date set is one of them.
+  The caller records it before the domain event of what closed the poll, in
+  the same transaction, so no poll stays open on an event that is scheduled
+  or cancelled. Given no poll, it closes nothing and records nothing.
+  """
+  @spec close_with_event(t() | nil, :set_date | :cancel) ::
+          {t(), [DatePollClosed.t(), ...]} | {nil, []}
+  def close_with_event(%__MODULE__{status: :open} = poll, reason)
+      when reason in [:set_date, :cancel] do
+    {:ok, closed, recorded} = closed(poll, reason)
+    {closed, recorded}
+  end
+
+  def close_with_event(nil, _reason), do: {nil, []}
 
   defp closed(%__MODULE__{} = poll, reason) do
     {:ok, %{poll | status: :closed, closed_reason: reason},

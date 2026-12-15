@@ -25,18 +25,31 @@ defmodule Server.EventPlanning.Application.SetDate do
   Identity and Access context nothing, not even whether the acting Person
   exists, which the web layer checks.
 
-  The repository stores the date only while the stored event still takes
-  one, gauging interest or picking a date, in one conditional statement
-  that raises the Event version under the row's lock: another set date, a
-  cancel or any other write that moved the status on between the read of
-  the event and the write refuses the set, as one made after it would be
-  (`:already_scheduled`, `:already_cancelled`, ...), rather than
-  overwriting the event it changed. So two set dates at once record one
-  `EventScheduled`, and a retried submission of one that succeeded is
-  refused as scheduled already.
+  An event picking a date has a date poll: while it is open, the set date
+  closes it, whether the date set is one of its options or not, and
+  `DatePollClosed`, reason `set_date`, is recorded before `EventScheduled`
+  in the same transaction, in which the repository freezes its tally to the
+  ballots of the participants on the roster then. No `DateChosen` is
+  recorded. A poll closed already stays as it is.
+
+  The repository stores the date only while what it was decided on still
+  holds, under the event row's lock, which also raises the Event version:
+  the stored event takes a date, gauging interest or picking a date, and
+  its poll is as it was read. Another set date, a cancel, a close of the
+  poll, an opening of one or any other write committed between the read and
+  the write refuses it, rather than being overwritten, and the set is
+  decided again from what is stored: refused as one made after it would be
+  (`:already_scheduled`, `:already_cancelled`, ...), or stored, closing the
+  poll only if it is open. So two set dates at once record one
+  `EventScheduled`, a set date racing the poll's deadline records one
+  `DatePollClosed`, and a retried submission of one that succeeded is
+  refused as scheduled already. The decision is made again as often as the
+  write loses, with no cap, as for rescheduling: each round follows a
+  change another request committed.
   """
 
   alias Server.EventPlanning.Application.StatedSchedule
+  alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
@@ -60,44 +73,32 @@ defmodule Server.EventPlanning.Application.SetDate do
 
   @doc """
   Runs the use case with `events`, an implementation of
-  `Server.EventPlanning.Domain.EventRepository`, at `now`, the current
+  `Server.EventPlanning.Domain.EventRepository`, and `polls`, one of
+  `Server.EventPlanning.Domain.DatePollRepository`, at `now`, the current
   instant.
   """
-  @spec run(module(), input(), DateTime.t()) :: {:ok, Event.t()} | {:error, error()}
-  def run(events, input, now) do
+  @spec run(module(), module(), input(), DateTime.t()) :: {:ok, Event.t()} | {:error, error()}
+  def run(events, polls, input, now) do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
     with {:ok, schedule} <- StatedSchedule.parse(input.schedule, now),
          {:ok, event_id} <- event_id(input.event_id),
-         {:ok, event} <- events.fetch(event_id),
+         do: set(events, polls, event_id, schedule, acting_person_id)
+  end
+
+  # Decided again from what is stored when the store refuses the set (see
+  # the moduledoc for why this ends). Events are never deleted, so it is
+  # found again.
+  defp set(events, polls, event_id, schedule, acting_person_id) do
+    with {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
          {:ok, scheduled, recorded} <- Event.set_date(event, schedule, acting_person_id) do
-      store(events, scheduled, recorded, acting_person_id)
-    end
-  end
+      {closed_poll, closes} = DatePoll.close_with_event(polls.open_on(event_id), :set_date)
 
-  defp store(events, scheduled, recorded, acting_person_id) do
-    case events.set_date(scheduled, recorded) do
-      {:ok, stored} -> {:ok, stored}
-      {:error, :date_not_settable} -> as_it_is(events, scheduled, acting_person_id)
-    end
-  end
-
-  # Another set date, a cancel or any other write that moved the status
-  # on committed between the read above and the write: read again, the
-  # set is refused as the event now says. An event never goes back to
-  # gauging interest or picking a date, so the domain refuses it. Events
-  # are never deleted, so it is found; a repository that answered it
-  # missing would find no event to set the date of either.
-  defp as_it_is(events, scheduled, acting_person_id) do
-    case events.fetch(scheduled.id) do
-      {:ok, event} ->
-        case Event.set_date(event, scheduled.schedule, acting_person_id) do
-          {:error, reason} -> {:error, reason}
-        end
-
-      {:error, :not_found} ->
-        {:error, :not_found}
+      case events.set_date(scheduled, closed_poll, closes ++ recorded) do
+        {:ok, stored} -> {:ok, stored}
+        {:error, :changed_since_read} -> set(events, polls, event_id, schedule, acting_person_id)
+      end
     end
   end
 

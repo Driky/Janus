@@ -681,7 +681,9 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
     results =
       1..cancels
-      |> Enum.map(fn _n -> Task.async(fn -> CancelEvent.run(EctoEventRepository, input) end) end)
+      |> Enum.map(fn _n ->
+        Task.async(fn -> CancelEvent.run(EctoEventRepository, EctoDatePollRepository, input) end)
+      end)
       |> Task.await_many()
 
     tally =
@@ -729,7 +731,9 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     results =
       1..sets
       |> Enum.map(fn _n ->
-        Task.async(fn -> SetDate.run(EctoEventRepository, input, DateTime.utc_now()) end)
+        Task.async(fn ->
+          SetDate.run(EctoEventRepository, EctoDatePollRepository, input, DateTime.utc_now())
+        end)
       end)
       |> Task.await_many()
 
@@ -1115,6 +1119,70 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
     assert {Enum.uniq(answered), failed, recorded, stored_version(event_id)} ==
              {[:closed], [], [Atom.to_string(stored.closed_reason)], version_before + 1}
+  end
+
+  # An organizer setting the date, or cancelling, in the instant the
+  # deadline job closes the poll: whichever takes the event row's lock
+  # first closes it, the command goes through either way, and the poll has
+  # one DatePollClosed, recorded before what the command records, each with
+  # the next Event version.
+  for {command, recorded_type} <- [set_date: "EventScheduled", cancel: "EventCancelled"] do
+    test "a #{command} and runs of the poll deadline job at once close a poll once and record one DatePollClosed, then one #{recorded_type}" do
+      runs = 5
+      batch_size = 100
+      after_the_deadline = ~U[2999-07-01 19:30:01Z]
+      event_id = draft!("call_for_interest")
+      on_exit(fn -> delete_stored(event_id) end)
+      _poll = publish_with_poll!(event_id)
+      version_before = stored_version(event_id)
+
+      jobs =
+        for _run <- 1..runs do
+          Task.async(fn ->
+            CloseDatePollsAtDeadline.run(EctoDatePollRepository, after_the_deadline, batch_size).failed
+          end)
+        end
+
+      commanded = Task.async(fn -> elem(move_on(unquote(command), event_id), 0) end)
+      failed = jobs |> Task.await_many() |> List.flatten()
+      answered = Task.await(commanded)
+
+      recorded =
+        Repo.all(
+          from row in OutboxRow,
+            where:
+              fragment("?->>'event_id'", row.payload) == ^event_id and
+                row.event_version > ^version_before,
+            order_by: [row.transaction_id, row.sequence],
+            select: {row.type, row.event_version, fragment("?->>'reason'", row.payload)}
+        )
+
+      {:ok, stored} = EctoDatePollRepository.current(EventId.new!(event_id))
+
+      assert {answered, failed, stored.status, recorded, stored_version(event_id)} ==
+               {:ok, [], :closed,
+                [
+                  {"DatePollClosed", version_before + 1, Atom.to_string(stored.closed_reason)},
+                  {unquote(recorded_type), version_before + 2, nil}
+                ], version_before + 2}
+    end
+  end
+
+  defp move_on(:cancel, event_id),
+    do:
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
+        event_id: event_id,
+        acting_person_id: @organizer_id
+      })
+
+  defp move_on(:set_date, event_id) do
+    input = %{
+      event_id: event_id,
+      acting_person_id: @organizer_id,
+      schedule: %{starts_at_local: "2999-07-10T19:30", time_zone: "Etc/UTC", duration_minutes: 90}
+    }
+
+    SetDate.run(EctoEventRepository, EctoDatePollRepository, input, DateTime.utc_now())
   end
 
   # The call for interest `event_id` published, then a poll opened on it,

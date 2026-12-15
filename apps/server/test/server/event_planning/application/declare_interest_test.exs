@@ -14,6 +14,7 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.LateParticipationRepository
@@ -157,7 +158,7 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
 
     LateParticipationRepository.compete_before_update(fn ->
       {:ok, _cancelled} =
-        CancelEvent.run(EctoEventRepository, %{
+        CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
           event_id: event_id,
           acting_person_id: @organizer_id
         })

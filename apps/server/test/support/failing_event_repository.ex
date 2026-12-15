@@ -111,13 +111,15 @@ defmodule Server.EventPlanning.FailingEventRepository do
   end
 
   @impl true
-  def cancel(event, events, options), do: EctoEventRepository.cancel(event, events, options)
+  def cancel(event, closed_poll, events, options),
+    do: EctoEventRepository.cancel(event, closed_poll, events, options)
 
   @impl true
   def set_place(event, events), do: EctoEventRepository.set_place(event, events)
 
   @impl true
-  def set_date(event, events), do: EctoEventRepository.set_date(event, events)
+  def set_date(event, closed_poll, events),
+    do: EctoEventRepository.set_date(event, closed_poll, events)
 
   @impl true
   def reschedule(event, from, going, turned_back, events),

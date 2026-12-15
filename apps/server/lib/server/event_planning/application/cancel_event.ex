@@ -20,13 +20,25 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   Identity and Access context nothing, not even whether the acting Person
   exists, which the web layer checks.
 
-  The repository stores the cancel only while the stored event is still
-  before Took place and not cancelled, in one conditional statement: of
-  two cancels at once, the second finds the event cancelled, records
-  nothing and is answered with it, as a retried click is. A cancel racing
-  a publish of the same draft cancels it either way, before or after the
-  publish, and is answered with the event as stored: when the publish
-  commits in between, a published event, cancelled, with the forum
+  A cancel closes the event's date poll while it is open, and
+  `DatePollClosed`, reason `cancel`, is recorded before `EventCancelled` in
+  the same transaction, in which the repository freezes its tally to the
+  ballots of the participants on the roster then. A poll closed already
+  stays as it is.
+
+  The repository stores the cancel only while what it was decided on still
+  holds, under the event row's lock: the stored event is before Took place
+  and not cancelled, and its poll is as it was read. A write that committed
+  between the read and the write and changed either refuses it, and the
+  cancel is decided again from what is stored: of two cancels at once, the
+  second finds the event cancelled, records nothing and is answered with
+  it, as a retried click is; one racing the poll's deadline closes the poll
+  only if it is still open, so one `DatePollClosed` is recorded. The
+  decision is made again as often as the write loses, with no cap, as for
+  rescheduling: each round follows a change another request committed. A
+  cancel racing a publish of the same draft cancels it either way, before
+  or after the publish, and is answered with the event as stored: when the
+  publish commits in between, a published event, cancelled, with the forum
   channel the publish fixed, which every reader sees and whose post the
   bot draws, never the draft as it read it.
 
@@ -39,6 +51,7 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   leaves it refused as well, never a published event cancelled.
   """
 
+  alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
@@ -59,50 +72,41 @@ defmodule Server.EventPlanning.Application.CancelEvent do
 
   @doc """
   Runs the use case with `events`, an implementation of
-  `Server.EventPlanning.Domain.EventRepository`.
+  `Server.EventPlanning.Domain.EventRepository`, and `polls`, one of
+  `Server.EventPlanning.Domain.DatePollRepository`.
   """
-  @spec run(module(), input()) :: {:ok, Event.t()} | {:error, error()}
-  def run(events, input) do
+  @spec run(module(), module(), input()) :: {:ok, Event.t()} | {:error, error()}
+  def run(events, polls, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
     options = [only_while_draft: Map.get(input, :only_while_draft, false)]
 
     with {:ok, event_id} <- event_id(input.event_id),
-         {:ok, event} <- events.fetch(event_id),
+         do: cancel(events, polls, event_id, acting_person_id, options)
+  end
+
+  defp cancel(events, polls, event_id, acting_person_id, options) do
+    with {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
          {:ok, cancelled, recorded} <- Event.cancel(event, acting_person_id, options) do
-      store(events, cancelled, recorded, acting_person_id, options)
+      store(events, polls, cancelled, recorded, acting_person_id, options)
     end
   end
 
   # An event cancelled already records nothing, and nothing changes.
-  defp store(_events, cancelled, [], _acting_person_id, _options), do: {:ok, cancelled}
+  defp store(_events, _polls, cancelled, [], _acting_person_id, _options), do: {:ok, cancelled}
 
-  defp store(events, cancelled, recorded, acting_person_id, options) do
-    case events.cancel(cancelled, recorded, options) do
-      {:ok, stored} -> {:ok, stored}
-      {:error, :not_cancellable} -> as_it_is(events, cancelled.id, acting_person_id, options)
-    end
-  end
+  # Decided again from what is stored when the store refuses the cancel
+  # (see the moduledoc for why this ends). Events are never deleted, so it
+  # is found again.
+  defp store(events, polls, cancelled, recorded, acting_person_id, options) do
+    {closed_poll, closes} = DatePoll.close_with_event(polls.open_on(cancelled.id), :cancel)
 
-  # Another cancel stored its own first, between the read above and the
-  # write, or the event moved on past where it may be cancelled: read
-  # again, the cancel is answered as the event now says, recording
-  # nothing. The event read again is cancelled already, or past Took
-  # place: the repository refused the cancel because the stored event was
-  # one of those, and an event never leaves them, so cancelling it again
-  # records nothing or is refused. Events are never deleted, so it is
-  # found; a repository that answered it missing would find no event to
-  # cancel either.
-  defp as_it_is(events, event_id, acting_person_id, options) do
-    case events.fetch(event_id) do
-      {:ok, event} ->
-        case Event.cancel(event, acting_person_id, options) do
-          {:ok, as_it_is, []} -> {:ok, as_it_is}
-          {:error, reason} -> {:error, reason}
-        end
+    case events.cancel(cancelled, closed_poll, closes ++ recorded, options) do
+      {:ok, stored} ->
+        {:ok, stored}
 
-      {:error, :not_found} ->
-        {:error, :not_found}
+      {:error, :changed_since_read} ->
+        cancel(events, polls, cancelled.id, acting_person_id, options)
     end
   end
 

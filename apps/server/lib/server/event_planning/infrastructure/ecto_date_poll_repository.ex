@@ -33,6 +33,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   alias Server.EventPlanning.Infrastructure.BallotAnswerRecord
   alias Server.EventPlanning.Infrastructure.BallotRecord
   alias Server.EventPlanning.Infrastructure.DateOptionRecord
+  alias Server.EventPlanning.Infrastructure.DatePollClosing
   alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.Infrastructure.EventVersions
@@ -132,6 +133,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
     end
   end
 
+  # The unique index of the open polls by event serves it.
+  @impl true
+  @spec open_on(EventId.t()) :: DatePoll.t() | nil
+  def open_on(%EventId{value: event_id}) do
+    poll =
+      Repo.one(
+        from poll in DatePollRecord,
+          where: poll.event_id == ^event_id and fragment("? = 'open'", poll.status)
+      )
+
+    case poll do
+      nil -> nil
+      record -> to_domain(record, contents([record.id]))
+    end
+  end
+
   # The partial index of the open polls by deadline serves it, whose
   # predicate the query names with the literal status. The deadlines are
   # stored in whole seconds and compared to the instant as it is, as the
@@ -192,13 +209,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   # The close and its domain event, in one transaction, which starts as a
   # vote does: one UPDATE that checks the event still picks a date and
   # advances its Event version, under the row's exclusive lock until the
-  # transaction ends. Then the poll closes only while it is open: of two
-  # closes of one poll at once (two servers side by side during a rolling
-  # deploy), the second waits for the first one's lock, finds the poll
-  # closed and rolls back, so exactly one DatePollClosed is recorded. A
-  # vote and every change of a participation take that lock too, so the
-  # roster read here is the one the poll closes with, and no ballot is
-  # stored after it is frozen.
+  # transaction ends. Then the poll closes only while it is open
+  # (`DatePollClosing.store/1`): of two closes of one poll at once (two
+  # servers side by side during a rolling deploy), the second waits for the
+  # first one's lock, finds the poll closed and rolls back, so exactly one
+  # DatePollClosed is recorded.
   @impl true
   @spec close(DatePoll.t(), [struct(), ...]) :: :ok | {:error, :not_open}
   def close(%DatePoll{status: :closed} = poll, [_first | _more] = events) do
@@ -209,24 +224,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
             where: record.id == ^poll.event_id.value and record.status == :picking_a_date,
             select: record.version
 
-        open_poll =
-          from record in DatePollRecord,
-            where: record.id == ^poll.id.value and record.status == :open
-
         with {1, [event_version]} <-
                Repo.update_all(event, inc: [version: EventVersions.advance_by(events)]),
-             {1, nil} <-
-               Repo.update_all(open_poll,
-                 set: [
-                   status: poll.status,
-                   closed_reason: poll.closed_reason,
-                   updated_at: DateTime.utc_now()
-                 ]
-               ) do
-          freeze_ballots(poll)
+             :ok <- DatePollClosing.store(poll) do
           {:ok, :closed, EventVersions.pair(events, event_version)}
         else
-          {0, _nothing} -> {:error, :not_open}
+          {0, []} -> {:error, :not_open}
+          {:error, :not_open} -> {:error, :not_open}
         end
       end)
 
@@ -234,28 +238,6 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
       {:ok, :closed, _published} -> :ok
       {:error, :not_open} -> {:error, :not_open}
     end
-  end
-
-  defp freeze_ballots(%DatePoll{id: %DatePollId{value: poll_id}, event_id: event_id}) do
-    on_roster =
-      Repo.all(
-        from participation in ParticipationRecord,
-          where:
-            participation.event_id == ^event_id.value and
-              participation.status in ^Participation.roster_statuses(),
-          select: participation.person_id
-      )
-
-    {_frozen, nil} =
-      Repo.update_all(
-        from(ballot in BallotRecord,
-          where: ballot.date_poll_id == ^poll_id,
-          update: [set: [counted: ballot.person_id in ^on_roster]]
-        ),
-        []
-      )
-
-    :ok
   end
 
   # The date options and the ballots of the polls with the IDs, as stored,

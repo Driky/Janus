@@ -121,7 +121,8 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
       end
     end
 
-    # A set date or a cancel moves the event on and leaves its poll stored
+    # A server older than the close by a set date or a cancel, serving
+    # during a rolling deploy, moves the event on and leaves its poll stored
     # open: that ended the vote, not this organizer.
     for status <- [:scheduled, :took_place, :settling_up, :done, :cancelled] do
       test "answers the poll of an event that is #{status} as it is, recording nothing" do
@@ -135,6 +136,31 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
                ) ==
                  {:ok, left_open, []}
       end
+    end
+  end
+
+  describe "close_with_event/2" do
+    # The date set need not be one of its options, and a cancelled event has
+    # none: no date option is chosen.
+    for reason <- [:set_date, :cancel] do
+      test "closes an open poll by its event's #{reason}, choosing no date option" do
+        poll = poll()
+        reason = unquote(reason)
+
+        expected_recorded = [
+          %DatePollClosed{event_id: @event_id, date_poll_id: @poll_id, reason: reason}
+        ]
+
+        expected_poll = %{poll | status: :closed, closed_reason: reason, chosen_option_id: nil}
+
+        assert DatePoll.close_with_event(poll, reason) == {expected_poll, expected_recorded}
+      end
+    end
+
+    # An event gauging interest has no poll, and one whose poll closed first
+    # has none open.
+    test "closes nothing for an event with no open poll, recording nothing" do
+      assert DatePoll.close_with_event(nil, :set_date) == {nil, []}
     end
   end
 

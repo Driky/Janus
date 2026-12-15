@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
 
@@ -237,7 +238,7 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
 
   defp cancel!(event) do
     {:ok, cancelled} =
-      CancelEvent.run(EctoEventRepository, %{
+      CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
         event_id: event.id.value,
         acting_person_id: @organizer_id
       })

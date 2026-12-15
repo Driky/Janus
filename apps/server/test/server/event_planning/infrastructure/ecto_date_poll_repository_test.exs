@@ -91,13 +91,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepositoryTest do
   defp compete!(:set_date, event) do
     schedule = %{event.schedule | starts_at: @sunday}
     {:ok, scheduled, recorded} = Event.set_date(event, schedule, @drafter)
-    {:ok, stored} = EctoEventRepository.set_date(scheduled, recorded)
+    {:ok, stored} = EctoEventRepository.set_date(scheduled, nil, recorded)
     {stored, {:error, :not_found}}
   end
 
   defp compete!(:cancel, event) do
     {:ok, cancelled, recorded} = Event.cancel(event, @drafter)
-    {:ok, stored} = EctoEventRepository.cancel(cancelled, recorded, only_while_draft: false)
+    {:ok, stored} = EctoEventRepository.cancel(cancelled, nil, recorded, only_while_draft: false)
     {stored, {:error, :not_found}}
   end
 

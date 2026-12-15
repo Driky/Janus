@@ -6,6 +6,8 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   """
 
   alias Server.EventPlanning.Domain.ChannelId
+  alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.DatePollClosed
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
@@ -48,18 +50,30 @@ defmodule Server.EventPlanning.Domain.EventRepository do
               {:ok, Event.t()} | {:error, :not_a_draft}
 
   @doc """
-  Stores the cancelling of an event, its new status, and the domain events
-  cancelling it recorded, all or nothing, provided the stored event is
-  still before Took place and not cancelled, and answers the event as
-  stored: only its status is written, so a write that committed since the
-  caller read it, such as a publish fixing its forum channel, shows.
-  Refused when it is not, which happens when two cancels of one event
-  race: nothing is stored then. With `only_while_draft: true`, the stored
-  event must still be a draft too, so a cancel consented to for a draft
-  is refused once a publish committed since the caller read it.
+  Stores the cancelling of an event, its new status, the close of
+  `closed_poll`, the open date poll the cancel closed, nil when it closed
+  none, and the domain events both recorded, all or nothing, provided what
+  the cancel was decided on still holds when it is stored: the event is
+  before Took place and not cancelled, and `closed_poll` is still open,
+  or, for nil, no poll of it is. Answers the event as stored: only its
+  status is written, so a write that committed since the caller read it,
+  such as a publish fixing its forum channel, shows. The close freezes the
+  poll's tally as
+  `c:Server.EventPlanning.Domain.DatePollRepository.close/2` does. Refused
+  (`:changed_since_read`) when it does not, which happens when another
+  cancel, the marking as took place, or a close or an opening of a poll
+  committed since the caller read them: nothing is stored then, and the
+  caller decides the cancel again from what is stored. With
+  `only_while_draft: true`, the stored event must still be a draft too, so
+  a cancel consented to for a draft is refused once a publish committed
+  since the caller read it.
   """
-  @callback cancel(Event.t(), [EventCancelled.t()], only_while_draft: boolean()) ::
-              {:ok, Event.t()} | {:error, :not_cancellable}
+  @callback cancel(
+              Event.t(),
+              closed_poll :: DatePoll.t() | nil,
+              [DatePollClosed.t() | EventCancelled.t(), ...],
+              only_while_draft: boolean()
+            ) :: {:ok, Event.t()} | {:error, :changed_since_read}
 
   @doc """
   Stores the place of an event and the domain events setting it
@@ -75,15 +89,26 @@ defmodule Server.EventPlanning.Domain.EventRepository do
               {:ok, Event.t()} | {:error, :place_not_settable}
 
   @doc """
-  Stores the date set on an event, its new status and schedule, and the
-  domain events setting it recorded, all or nothing, provided the stored
-  event still takes a date: gauging interest or picking a date, and
-  answers the event as stored. Refused when it does not, which happens
-  when another set date, a cancel or any other write that moved its
-  status on committed since the caller read it: nothing is stored then.
+  Stores the date set on an event, its new status and schedule, the close
+  of `closed_poll`, the open date poll the set date closed, nil when it
+  closed none, and the domain events both recorded, all or nothing,
+  provided what the set date was decided on still holds when it is stored:
+  the event takes a date, gauging interest or picking a date, and
+  `closed_poll` is still open, or, for nil, no poll of it is. Answers the
+  event as stored, its schedule numbered with the Event version of its
+  `EventScheduled`; the close freezes the poll's tally as
+  `c:Server.EventPlanning.Domain.DatePollRepository.close/2` does. Refused
+  (`:changed_since_read`) when it does not, which happens when another set
+  date, a cancel, a close or an opening of a poll, or any other write that
+  moved the event on, committed since the caller read them: nothing is
+  stored then, and the caller decides the set date again from what is
+  stored.
   """
-  @callback set_date(Event.t(), [EventScheduled.t()]) ::
-              {:ok, Event.t()} | {:error, :date_not_settable}
+  @callback set_date(
+              Event.t(),
+              closed_poll :: DatePoll.t() | nil,
+              [DatePollClosed.t() | EventScheduled.t(), ...]
+            ) :: {:ok, Event.t()} | {:error, :changed_since_read}
 
   @doc """
   Stores the reschedule of an event, its new schedule, the participations
