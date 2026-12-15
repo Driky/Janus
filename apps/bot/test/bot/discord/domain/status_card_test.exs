@@ -420,15 +420,26 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   end
 
   # An event picking a date has no schedule: its card shows its date
-  # poll where it showed the date. Paris is on UTC+2 in June.
-  test "shows the open date poll of an event picking a date where it showed the date: each date option in the poll's zone and the viewer's, the deadline and the duration" do
+  # poll where it showed the date. Paris is on UTC+2 in June. The if needed
+  # part of a tally is left out at 0.
+  test "shows the open date poll of an event picking a date where it showed the date: each date option in the poll's zone and the viewer's with its tally, the leading one marked, the deadline and the duration" do
+    [lunch, saturday_evening, sunday_evening] = date_poll().options
+
+    options = [
+      %{lunch | yes_count: 3},
+      %{saturday_evening | yes_count: 5, if_needed_count: 2},
+      sunday_evening
+    ]
+
+    poll = date_poll(%{options: options, leader: {:clear_leader, saturday_evening.option_id}})
+
     expected_fields = [
       %{
         name: "Date options (Europe/Paris, then your time zone)",
         value:
-          "Sat 13 Jun 2099, 12:00 · <t:4085028000:f>\n" <>
-            "Sat 13 Jun 2099, 18:00 · <t:4085049600:f>\n" <>
-            "Sun 14 Jun 2099, 18:00 · <t:4085136000:f>"
+          "Sat 13 Jun 2099, 12:00 · <t:4085028000:f> · 3 yes\n" <>
+            "Sat 13 Jun 2099, 18:00 · <t:4085049600:f> · 5 yes · 2 if needed · leads\n" <>
+            "Sun 14 Jun 2099, 18:00 · <t:4085136000:f> · nobody yet"
       },
       %{
         name: "Vote by",
@@ -439,7 +450,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
       %{name: "Duration", value: "3 hours"}
     ]
 
-    card = StatusCard.card(picking_a_date(date_poll()))
+    card = StatusCard.card(picking_a_date(poll))
 
     assert Enum.take(card.fields, 3) == expected_fields
   end
