@@ -10,10 +10,6 @@ defmodule ServerWeb.DatePollControllerTest do
 
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f"
-  # Picking is in the contract before the story that builds it: until then
-  # it answers that it is not built yet, which a client can tell from every
-  # answer the built operation will give.
-  @not_built_body %{"errors" => %{"detail" => "This operation is not built yet."}}
 
   describe "getDatePoll" do
     @operation_id "getDatePoll"
@@ -262,19 +258,6 @@ defmodule ServerWeb.DatePollControllerTest do
     @operation_id "pickDate"
     @option_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a02"
     @pick_request %{"acting_person_id" => @person_id, "option_id" => @option_id}
-
-    for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
-      test "POST /api/events/:event_id/date-poll/pick, not built yet, answers #{label} the 501 the API spec describes",
-           %{conn: conn} do
-        conn =
-          conn
-          |> put_api_token(unquote(client))
-          |> post_json(~p"/api/events/#{@event_id}/date-poll/pick", @pick_request)
-
-        assert json_response(conn, 501) == @not_built_body
-        assert_operation_response(conn, @operation_id)
-      end
-    end
 
     # A pick names one of the poll's date options by its ID: a date stated
     # freely is a set date, another operation.
