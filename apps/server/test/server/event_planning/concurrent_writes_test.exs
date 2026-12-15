@@ -18,6 +18,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.GetDatePoll
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PickDate
@@ -25,10 +26,13 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.Application.SetDate
+  alias Server.EventPlanning.Application.VoteOnDatePoll
   alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.BallotAnswerRecord
+  alias Server.EventPlanning.Infrastructure.BallotRecord
   alias Server.EventPlanning.Infrastructure.DateOptionRecord
   alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
@@ -1308,6 +1312,103 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     end
   end
 
+  # Voters answering in the instant two servers' deadline jobs close a poll
+  # with auto-accept on: whatever the order, one run closes it and chooses,
+  # in one transaction, what leads the tally that close froze, or nothing
+  # on a tie. A vote is either in that tally or refused.
+  test "votes and runs of the poll deadline job at once choose the clear leader of the tally the close freezes, once" do
+    runs = 4
+    batch_size = 100
+    after_the_deadline = ~U[2999-07-01 19:30:01Z]
+    first_voter = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a90"
+    late_voters = for n <- 1..3, do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a9#{n}"
+    event_id = draft!("call_for_interest")
+    on_exit(fn -> delete_stored(event_id) end)
+    poll = publish_with_poll!(event_id, true)
+
+    for person_id <- [first_voter | late_voters] do
+      {:ok, _participation} =
+        DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, %{
+          event_id: event_id,
+          acting_person_id: person_id
+        })
+    end
+
+    {:ok, _view} = vote(event_id, first_voter, poll, [:yes, :no])
+    version_before = stored_version(event_id)
+
+    votes =
+      for person_id <- late_voters,
+          do: Task.async(fn -> vote(event_id, person_id, poll, [:no, :yes]) end)
+
+    jobs =
+      for _run <- 1..runs do
+        Task.async(fn ->
+          CloseDatePollsAtDeadline.run(
+            EctoEventRepository,
+            EctoDatePollRepository,
+            EctoParticipationRepository,
+            after_the_deadline,
+            batch_size
+          ).failed
+        end)
+      end
+
+    answered = Task.await_many(votes)
+    failed = jobs |> Task.await_many() |> List.flatten()
+
+    closing =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            fragment("?->>'event_id'", row.payload) == ^event_id and
+              row.event_version > ^version_before and
+              row.type in ["DatePollClosed", "DateChosen", "EventScheduled"],
+          order_by: [row.transaction_id, row.sequence],
+          select: {row.transaction_id, row.type}
+      )
+
+    {:ok, view} =
+      GetDatePoll.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        EctoParticipationRepository,
+        %{event_id: event_id, acting_person_id: nil}
+      )
+
+    {expected_chosen, expected_types} =
+      case view.tally.leader do
+        {:clear_leader, option_id} ->
+          {option_id, ["DatePollClosed", "DateChosen", "EventScheduled"]}
+
+        {:tie, _option_ids} ->
+          {nil, ["DatePollClosed"]}
+      end
+
+    taken = Enum.count(answered, &match?({:ok, _view}, &1))
+    refused = Enum.count(answered, &(&1 == {:error, :poll_closed}))
+
+    assert {failed, taken + refused, length(view.counted)} == {[], length(late_voters), taken + 1}
+
+    assert {view.poll.chosen_option_id, Enum.map(closing, &elem(&1, 1)),
+            closing |> Enum.uniq_by(&elem(&1, 0)) |> length()} ==
+             {expected_chosen, expected_types, 1}
+  end
+
+  # The ballot's answers in the order of the poll's date options.
+  defp vote(event_id, person_id, poll, answers) do
+    VoteOnDatePoll.run(
+      EctoEventRepository,
+      EctoDatePollRepository,
+      EctoParticipationRepository,
+      %{
+        event_id: event_id,
+        acting_person_id: person_id,
+        answers: Enum.zip_with(poll.options, answers, &%{option_id: &1.id.value, answer: &2})
+      }
+    )
+  end
+
   defp move_on(:pick_date, event_id, poll) do
     [option | _others] = poll.options
 
@@ -1366,7 +1467,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
   # The call for interest `event_id` published, then a poll opened on it,
   # whose deadline is 2999-07-01 at 19:30 UTC.
-  defp publish_with_poll!(event_id) do
+  defp publish_with_poll!(event_id, auto_accept \\ false) do
     {:ok, _published} =
       PublishEvent.run(
         EctoEventRepository,
@@ -1390,7 +1491,8 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
             duration_minutes: 90,
             time_zone: "Etc/UTC",
             deadline_at_local: "2999-07-01T19:30",
-            bump_every_day: false
+            bump_every_day: false,
+            auto_accept: auto_accept
           }
         },
         DateTime.utc_now()
@@ -1476,6 +1578,13 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     )
 
     polls = from poll in DatePollRecord, where: poll.event_id == ^event_id
+
+    for record <- [BallotAnswerRecord, BallotRecord] do
+      Repo.delete_all(
+        from row in record,
+          where: row.date_poll_id in subquery(select(polls, [poll], poll.id))
+      )
+    end
 
     Repo.delete_all(
       from option in DateOptionRecord,
