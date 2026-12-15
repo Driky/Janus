@@ -239,10 +239,10 @@ config :bot, :status_card_edits,
 # its drawing gives the post the Picking a date tag, which no later
 # domain event redraws. So is the DatePollClosed handler: the event then
 # waits for its organizers, so no later domain event is sure to stop its
-# card asking for votes. The RosterChanged, ParticipationDeclined and
-# PlaceSet handlers are not: the next change, a Refresh or a cancel
-# redraws the counts and the place, so their failure is logged and moved
-# past.
+# card asking for votes. The RosterChanged, ParticipationDeclined,
+# PlaceSet, AvailabilitySubmitted and AvailabilityChanged handlers are
+# not: the next change, a Refresh or a cancel redraws the counts, the place
+# and the tally, so their failure is logged and moved past.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
@@ -257,7 +257,9 @@ config :bot,
     Bot.Discord.Infrastructure.ParticipantWithdrewHandler,
     Bot.Discord.Infrastructure.EventRescheduledHandler,
     Bot.Discord.Infrastructure.DatePollOpenedHandler,
-    Bot.Discord.Infrastructure.DatePollClosedHandler
+    Bot.Discord.Infrastructure.DatePollClosedHandler,
+    Bot.Discord.Infrastructure.AvailabilitySubmittedHandler,
+    Bot.Discord.Infrastructure.AvailabilityChangedHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the
