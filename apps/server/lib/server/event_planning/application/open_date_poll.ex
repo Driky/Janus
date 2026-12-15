@@ -1,4 +1,8 @@
 defmodule Server.EventPlanning.Application.OpenDatePoll do
+  # How many times one opening is decided. A round lost to another opening
+  # ends with the next one, as a rule; a few more cost nothing.
+  @attempts 5
+
   @moduledoc """
   Opens a date poll on an event, for one of its organizers: the poll they
   state (see `Server.EventPlanning.Application.StatedDatePoll`) is the
@@ -40,7 +44,12 @@ defmodule Server.EventPlanning.Application.OpenDatePoll do
   The event's current poll is the one with the last ID, and an opening
   takes its poll's ID before the lock. When a poll stored meanwhile has a
   later one, the repository refuses the opening, which is decided again
-  with a new ID, so the poll opened is always the current one.
+  with a new ID, so the poll opened is always the current one. It is
+  decided #{@attempts} times at most, then given up, recording nothing
+  (`:overtaken`): unlike a set date's, a new round need not follow another
+  request's change, since the IDs of a clock behind the one that made the
+  last poll's, another server's or this one's before it stepped back, keep
+  coming before it until that clock has caught up.
   """
 
   alias Server.EventPlanning.Application.StatedDatePoll
@@ -66,6 +75,7 @@ defmodule Server.EventPlanning.Application.OpenDatePoll do
           | :already_took_place
           | :already_cancelled
           | :poll_already_open
+          | :overtaken
           | StatedDatePoll.invalid()
 
   @doc """
@@ -81,19 +91,27 @@ defmodule Server.EventPlanning.Application.OpenDatePoll do
 
     with {:ok, stated} <- StatedDatePoll.parse(input.poll, now),
          {:ok, event_id} <- event_id(input.event_id),
-         do: open(events, polls, event_id, stated, acting_person_id, now)
+         do: open(events, polls, event_id, stated, acting_person_id, now, @attempts)
   end
 
-  defp open(events, polls, event_id, stated, acting_person_id, now) do
+  defp open(_events, _polls, _event_id, _stated, _acting_person_id, _now, 0),
+    do: {:error, :overtaken}
+
+  defp open(events, polls, event_id, stated, acting_person_id, now, attempts) do
     with {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
          poll = poll(polls, event_id, stated, now),
          {:ok, picking, recorded} <-
            Event.open_date_poll(event, poll, acting_person_id, current(polls, event_id)) do
       case polls.open(picking, poll, recorded) do
-        {:ok, stored} -> {:ok, stored}
-        {:error, :not_openable} -> as_it_is(events, polls, poll, acting_person_id)
-        {:error, :overtaken} -> open(events, polls, event_id, stated, acting_person_id, now)
+        {:ok, stored} ->
+          {:ok, stored}
+
+        {:error, :not_openable} ->
+          as_it_is(events, polls, poll, acting_person_id)
+
+        {:error, :overtaken} ->
+          open(events, polls, event_id, stated, acting_person_id, now, attempts - 1)
       end
     end
   end
