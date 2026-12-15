@@ -23,7 +23,8 @@ defmodule Bot.Discord.Infrastructure.DatePrefill do
   handling still does after the form is sent. None is a reason to keep
   the member from the form: a read that fails (the server client logs
   why) or crashes (logged here, without its arguments) leaves what it
-  would prefill empty, and the server checks the submission whatever the
+  would prefill empty, the time zone of a date poll that could not be read
+  included, and the server checks the submission whatever the
   form held.
   """
 
@@ -59,7 +60,7 @@ defmodule Bot.Discord.Infrastructure.DatePrefill do
 
     [poll, schedule, zone] = awaited([poll | date_reads(opened, interaction, event_id)])
 
-    DatePollForm.prefill(poll, schedule, zone)
+    DatePollForm.prefill(poll || :unknown, schedule, zone)
   end
 
   # The reads every form takes: the event's schedule, then the zone
@@ -73,12 +74,13 @@ defmodule Bot.Discord.Infrastructure.DatePrefill do
     ]
   end
 
-  # The event's current date poll, nil for an event with none, or one the
-  # server could not give, which the server client logged.
+  # The event's current date poll, `:no_poll` for an event with none, nil
+  # for one the server could not give, which the server client logged.
   defp current_poll(event_id) do
     case server().get_date_poll_briefly(event_id) do
       {:ok, poll} -> poll
-      {:error, _none_or_logged} -> nil
+      {:error, :no_poll} -> :no_poll
+      {:error, _logged} -> nil
     end
   end
 
