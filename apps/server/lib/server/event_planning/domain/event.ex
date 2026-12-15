@@ -10,15 +10,15 @@ defmodule Server.EventPlanning.Domain.Event do
   who would come, with a tentative date or none. One of its organizers
   opens a date poll on a call for interest once it is published
   (`open_date_poll/4`): it then picks a date, with no schedule until its
-  date is picked or set. Publishing
+  date is picked (`pick_date/5`) or set. Publishing
   it (`publish/3`) makes it visible to every reader and fixes the forum
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`).
 
   A call for interest's date is tentative (`tentative_date?/1`) until one
   of its organizers sets its date (`set_date/3`), once it is published and
-  before its date is fixed (gauging interest or picking a date): that
-  fixes it for good and makes it scheduled, `date_set` true from then on.
+  before its date is fixed (gauging interest or picking a date), or picks
+  it from the options of its date poll (`pick_date/5`): that fixes it for good and makes it scheduled, `date_set` true from then on.
   A scheduled event's date moves by a reschedule (`reschedule/4`), which
   turns its participants Going back to Interested, their confirmation
   being for the old date.
@@ -60,6 +60,7 @@ defmodule Server.EventPlanning.Domain.Event do
   """
 
   alias Server.EventPlanning.Domain.ChannelId
+  alias Server.EventPlanning.Domain.DateChosen
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.DatePollOpened
   alias Server.EventPlanning.Domain.Description
@@ -398,6 +399,15 @@ defmodule Server.EventPlanning.Domain.Event do
              | :already_took_place
              | :already_cancelled}
   def set_date(%__MODULE__{} = event, %Schedule{} = schedule, %PersonId{} = acting_person_id) do
+    with :ok <- takes_date(event, acting_person_id) do
+      {:ok, %{event | status: :scheduled, schedule: schedule, date_set: true},
+       [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
+    end
+  end
+
+  # Whether `event` takes a date from `acting_person_id`, however they give
+  # it: set directly or picked from its poll.
+  defp takes_date(event, acting_person_id) do
     cond do
       not organizer?(event, acting_person_id) ->
         {:error, :not_an_organizer}
@@ -415,10 +425,60 @@ defmodule Server.EventPlanning.Domain.Event do
         {:error, :already_cancelled}
 
       true ->
-        {:ok, %{event | status: :scheduled, schedule: schedule, date_set: true},
-         [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
+        :ok
     end
   end
+
+  @doc """
+  Picks the date of `event` for `acting_person_id` at `now`, the current
+  instant: the date option of `current_poll`, the event's current poll, nil
+  while none was ever opened, with the ID `option_id`, as sent
+  (`Server.EventPlanning.Domain.DatePoll.choose/3`). The event is scheduled
+  with the date option's start and the poll's duration and time zone, as a
+  set date schedules it (`set_date/3`), and the poll keeps the choice. It
+  records `DateChosen`, then `EventScheduled`. Closing the poll, if it is
+  open, is `Server.EventPlanning.Domain.DatePoll.close_with_event/2`'s, whose
+  `DatePollClosed` the caller records first, in the same transaction.
+
+  Refused, recording nothing, in this order: what `set_date/3` refuses, for
+  the same reasons; then an event on which no poll was ever opened
+  (`:no_poll`); then what `Server.EventPlanning.Domain.DatePoll.choose/3`
+  refuses.
+  """
+  @spec pick_date(t(), DatePoll.t() | nil, String.t(), PersonId.t(), DateTime.t()) ::
+          {:ok, t(), DatePoll.t(), [DateChosen.t() | EventScheduled.t(), ...]}
+          | {:error,
+             :not_an_organizer
+             | :not_published
+             | :already_scheduled
+             | :already_took_place
+             | :already_cancelled
+             | :no_poll
+             | DatePoll.choose_error()}
+  def pick_date(
+        %__MODULE__{} = event,
+        current_poll,
+        option_id,
+        %PersonId{} = acting_person_id,
+        %DateTime{} = now
+      ) do
+    with :ok <- takes_date(event, acting_person_id),
+         {:ok, poll} <- polled(current_poll),
+         {:ok, poll, schedule} <- DatePoll.choose(poll, option_id, now),
+         {:ok, scheduled, recorded} <- set_date(event, schedule, acting_person_id) do
+      date_chosen = %DateChosen{
+        event_id: event.id,
+        date_poll_id: poll.id,
+        option_id: poll.chosen_option_id,
+        person_id: acting_person_id
+      }
+
+      {:ok, scheduled, poll, [date_chosen | recorded]}
+    end
+  end
+
+  defp polled(nil), do: {:error, :no_poll}
+  defp polled(%DatePoll{} = poll), do: {:ok, poll}
 
   @doc """
   Opens the date poll `poll` on `event` for `acting_person_id`, given

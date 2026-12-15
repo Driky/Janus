@@ -13,11 +13,11 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   every day of the poll rather than on the last 3 only.
 
   It is open from the moment it is opened (`open/2`) until it is closed,
-  once and for good, keeping why: so far by its deadline
-  (`close_at_deadline/2`), by an organizer before it (`close_early/4`), or
-  by a set date or the event's cancel (`close_with_event/2`), none of which
-  chooses a date option. The pick, which closes it and chooses one, comes
-  with the story that builds it.
+  once and for good, keeping why: by its deadline (`close_at_deadline/2`),
+  by an organizer before it (`close_early/4`), or by a pick, a set date or
+  the event's cancel (`close_with_event/2`). Closing it chooses no date
+  option: a pick chooses one (`choose/3`), whether it closes the poll or the
+  poll was closed already.
   Its options, deadline and settings are never changed.
 
   While it is open, a participant on the event's roster votes (`vote/5`):
@@ -43,6 +43,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
 
   @enforce_keys [
@@ -276,22 +277,61 @@ defmodule Server.EventPlanning.Domain.DatePoll do
 
   @doc """
   Closes `poll`, the open poll of an event, nil when it has none, because
-  the event's date was set directly (`:set_date`) or the event was
-  cancelled (`:cancel`), and the `DatePollClosed` it records, with that
-  reason. No date option is chosen, even when the date set is one of them.
+  an organizer picked the event's date (`:pick`) or set it directly
+  (`:set_date`), or the event was cancelled (`:cancel`), and the
+  `DatePollClosed` it records, with that reason. No date option is chosen,
+  even when the date set is one of them: the one picked is `choose/3`'s.
   The caller records it before the domain event of what closed the poll, in
   the same transaction, so no poll stays open on an event that is scheduled
   or cancelled. Given no poll, it closes nothing and records nothing.
   """
-  @spec close_with_event(t() | nil, :set_date | :cancel) ::
+  @spec close_with_event(t() | nil, :pick | :set_date | :cancel) ::
           {t(), [DatePollClosed.t(), ...]} | {nil, []}
   def close_with_event(%__MODULE__{status: :open} = poll, reason)
-      when reason in [:set_date, :cancel] do
+      when reason in [:pick, :set_date, :cancel] do
     {:ok, closed, recorded} = closed(poll, reason)
     {closed, recorded}
   end
 
   def close_with_event(nil, _reason), do: {nil, []}
+
+  @typedoc """
+  Why a date option was not chosen: it is not one of the poll's, naming the
+  field of the pick at fault, or its start has passed.
+  """
+  @type choose_error :: {:invalid, [:option_id, ...], String.t()} | :option_passed
+
+  @doc """
+  Chooses the date option of `poll` with the ID `option_id`, as sent, at
+  `now`, the current instant: any of them, whatever the tally and whether or
+  not anyone voted, while the poll is open or once it is closed. Answers the
+  poll keeping that choice and the schedule it makes, the date option's
+  start with the poll's duration and time zone. Refused: an ID that is none
+  of the poll's date options', such as one of a poll that this one replaced,
+  then a date option whose start has passed (`:option_passed`), as a set
+  date in the past is, a start at `now` not having passed. Whether the event
+  takes a date is `Server.EventPlanning.Domain.Event.pick_date/5`'s to check.
+  """
+  @spec choose(t(), String.t(), DateTime.t()) ::
+          {:ok, t(), Schedule.t()} | {:error, choose_error()}
+  def choose(%__MODULE__{options: options} = poll, option_id, %DateTime{} = now)
+      when is_binary(option_id) do
+    with %DateOption{} = option <- Enum.find(options, &(&1.id.value == option_id)),
+         schedule = %Schedule{
+           starts_at: option.starts_at,
+           time_zone: poll.time_zone,
+           duration: poll.duration
+         },
+         false <- Schedule.start_passed?(schedule, now) do
+      {:ok, %{poll | chosen_option_id: option.id}, schedule}
+    else
+      nil ->
+        {:error, {:invalid, [:option_id], "the date option is not one of the current poll's"}}
+
+      true ->
+        {:error, :option_passed}
+    end
+  end
 
   defp closed(%__MODULE__{} = poll, reason) do
     {:ok, %{poll | status: :closed, closed_reason: reason},
