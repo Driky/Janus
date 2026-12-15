@@ -14,9 +14,10 @@ defmodule Server.EventPlanning.Domain.DatePoll do
 
   It is open from the moment it is opened (`open/2`) until it is closed,
   once and for good, keeping why: so far by its deadline
-  (`close_at_deadline/2`) or by an organizer before it (`close_early/4`),
-  neither of which chooses a date. The other ways to close it, and the
-  date option chosen, come with the stories that build them.
+  (`close_at_deadline/2`), by an organizer before it (`close_early/4`), or
+  by a set date or the event's cancel (`close_with_event/2`), none of which
+  chooses a date option. The pick, which closes it and chooses one, comes
+  with the story that builds it.
   Its options, deadline and settings are never changed.
 
   While it is open, a participant on the event's roster votes (`vote/5`):
@@ -271,6 +272,29 @@ defmodule Server.EventPlanning.Domain.DatePoll do
       true -> {:ok, poll, []}
     end
   end
+
+  @doc """
+  Closes `poll`, the current poll of an event, nil while none was ever
+  opened on it, because the event's date was set directly (`:set_date`) or
+  the event was cancelled (`:cancel`), and the `DatePollClosed` it records,
+  with that reason. No date option is chosen, even when the date set is one
+  of them. The caller records it before the domain event of what closed the
+  poll, in the same transaction, so no poll stays open on an event that is
+  scheduled or cancelled.
+
+  Answers nil and no domain event when there is nothing to close: no poll,
+  or one closed already, by whatever closed it first.
+  """
+  @spec close_with_event(t() | nil, :set_date | :cancel) ::
+          {t(), [DatePollClosed.t(), ...]} | {nil, []}
+  def close_with_event(%__MODULE__{status: :open} = poll, reason)
+      when reason in [:set_date, :cancel] do
+    {:ok, closed, recorded} = closed(poll, reason)
+    {closed, recorded}
+  end
+
+  def close_with_event(%__MODULE__{status: :closed}, _reason), do: {nil, []}
+  def close_with_event(nil, _reason), do: {nil, []}
 
   defp closed(%__MODULE__{} = poll, reason) do
     {:ok, %{poll | status: :closed, closed_reason: reason},
