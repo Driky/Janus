@@ -5,6 +5,7 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   """
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.PollClosedNotice
 
@@ -26,9 +27,18 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
     end
   end
 
-  defp notify_if_waiting(ports, request) do
-    {:ok, %Event{} = event} = ports.server.get_event(request.event_id, nil)
-    notify(ports, event, request)
+  defp notify_if_waiting(ports, %{date_poll_id: date_poll_id} = request) do
+    case ports.server.get_event(request.event_id, nil) do
+      {:ok,
+       %Event{status: "picking_a_date", date_poll: %DatePoll{date_poll_id: ^date_poll_id}} = event} ->
+        notify(ports, event, request)
+
+      {:ok, %Event{status: "picking_a_date"}} ->
+        {:ok, :poll_replaced}
+
+      {:ok, %Event{status: status}} ->
+        {:ok, {:not_picking_a_date, status}}
+    end
   end
 
   defp notify(ports, event, request) do
