@@ -10,9 +10,12 @@ defmodule Server.EventPlanning.CommandsTest do
   import Server.SnowflakeFixture
 
   alias Server.EventPlanning
+  alias Server.EventPlanning.Application.ArchiveDueEvents
+  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.StatedDatePoll
   alias Server.EventPlanning.Application.StatedSchedule
+  alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.DateOption
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.Event
@@ -37,6 +40,9 @@ defmodule Server.EventPlanning.CommandsTest do
   @sunday "2099-06-14T18:00"
   # Every date above has ended by then.
   @after_every_date ~U[2099-07-01 00:00:00Z]
+  # Later than the instant above, at which events are marked as took
+  # place, so each of them is due for archiving with no delay.
+  @archived_at ~U[2099-07-02 00:00:00Z]
 
   @stated_poll %{
     options: [%{starts_at_local: @saturday}, %{starts_at_local: @sunday}],
@@ -138,7 +144,13 @@ defmodule Server.EventPlanning.CommandsTest do
       {3, tuple({constant(:reschedule), organizer(), starts_at_local()})},
       {1, tuple({constant(:set_place), organizer()})},
       {1, tuple({constant(:cancel), organizer()})},
-      {1, constant(:take_place)}
+      {1,
+       tuple(
+         {constant(:record_forum_post), member_of(["1100000000000000002", "1100000000000000003"])}
+       )},
+      {1, constant(:pass_poll_deadline)},
+      {1, constant(:take_place)},
+      {1, constant(:archive)}
     ])
   end
 
@@ -230,6 +242,24 @@ defmodule Server.EventPlanning.CommandsTest do
   defp answer(event_id, :take_place) do
     %{failed: [], stopped_by: nil} =
       MarkEventsTookPlace.run(EctoEventRepository, @after_every_date, 100)
+
+    {:ok, event(event_id).status}
+  end
+
+  defp answer(event_id, {:record_forum_post, post_id}),
+    do: %{event_id: event_id, post_id: post_id} |> EventPlanning.record_forum_post() |> outcome()
+
+  # The scheduler's job too: what it left the event's poll in.
+  defp answer(event_id, :pass_poll_deadline) do
+    %{failed: [], stopped_by: nil} =
+      CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_every_date, 100)
+
+    {:ok, poll_status(current_poll(event_id))}
+  end
+
+  defp answer(event_id, :archive) do
+    %{failed: [], stopped_by: nil} =
+      ArchiveDueEvents.run(EctoEventRepository, @archived_at, 0, 100)
 
     {:ok, event(event_id).status}
   end
@@ -354,6 +384,31 @@ defmodule Server.EventPlanning.CommandsTest do
     end
   end
 
+  defp decide(event_id, {:record_forum_post, post_id}),
+    do: event_id |> event() |> Event.record_forum_post(ChannelId.new!(post_id)) |> outcome()
+
+  # The job reads only the polls of events that still pick a date.
+  defp decide(event_id, :pass_poll_deadline) do
+    poll = current_poll(event_id)
+
+    with %DatePoll{} <- poll,
+         :picking_a_date <- event(event_id).status,
+         {:ok, closed, _recorded} <- DatePoll.close_at_deadline(poll, @after_every_date) do
+      {:ok, closed.status}
+    else
+      _nothing_to_close -> {:ok, poll_status(poll)}
+    end
+  end
+
+  defp decide(event_id, :archive) do
+    event = event(event_id)
+
+    case Event.archive(event, @archived_at, 0) do
+      {:ok, archived, _recorded} -> {:ok, archived.status}
+      {:error, :not_took_place} -> {:ok, event.status}
+    end
+  end
+
   defp outcome({:ok, %{status: status}}), do: {:ok, status}
   defp outcome({:ok, %{status: status}, _recorded}), do: {:ok, status}
   defp outcome({:error, reason}), do: {:error, reason}
@@ -398,6 +453,9 @@ defmodule Server.EventPlanning.CommandsTest do
       {:error, :not_found} -> nil
     end
   end
+
+  defp poll_status(nil), do: :no_poll
+  defp poll_status(%DatePoll{status: status}), do: status
 
   # With no poll, the ID of one the event never had.
   defp poll_id(nil), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a60"
