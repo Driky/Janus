@@ -165,7 +165,7 @@ defmodule ServerWeb.DatePollControllerVoteTest do
 
   # The tally counts the roster's ballots: one who declines or withdraws
   # keeps their ballot, uncounted, until they come back.
-  for {label, leave} <- [{"declines", "decline-participation"}, {"withdraws", "withdraw"}] do
+  for {label, leave} <- [{"declines", :declined}, {"withdraws", :withdrawn}] do
     test "GET /api/events/:event_id/date-poll keeps the ballot of a voter who then #{label}, uncounted, and counts it again once they click Interested",
          %{conn: conn, discord_server_id: discord_server_id} do
       %{event_id: event_id, options: [saturday, sunday]} = picking!(conn, discord_server_id)
@@ -176,10 +176,7 @@ defmodule ServerWeb.DatePollControllerVoteTest do
         {sunday, "no"}
       ])
 
-      conn
-      |> post_json("/api/events/#{event_id}/#{unquote(leave)}", %{"acting_person_id" => voter})
-      |> json_response(200)
-
+      overtake!(unquote(leave), conn, event_id, voter)
       off = read(conn, event_id, voter)
       interested!(conn, event_id, voter)
       back = read(conn, event_id, voter)

@@ -30,16 +30,20 @@ defmodule Server.EventPlanning.Application.VoteOnDatePollTest do
     bump_every_day: false
   }
 
+  # What can commit between a vote's read and its write, and how the vote
+  # is then refused.
+  @overtaking_writes [
+    {"a withdrawal of the voter", :withdraw, :not_on_roster},
+    {"a decline of the voter", :decline, :not_on_roster},
+    {"a cancel of the event", :cancel, :no_longer_open},
+    {"the close of the poll at its deadline", :close, :poll_closed}
+  ]
+
   # The vote is decided on what was read, and stored only while it still
   # holds: a write that committed in between makes it decided again, as
   # if it came after that write, and nothing of the first decision is
   # recorded.
-  for {label, competing_write, refusal} <- [
-        {"a withdrawal of the voter", :withdraw, :not_on_roster},
-        {"a decline of the voter", :decline, :not_on_roster},
-        {"a cancel of the event", :cancel, :no_longer_open},
-        {"the close of the poll at its deadline", :close, :poll_closed}
-      ] do
+  for {label, competing_write, refusal} <- @overtaking_writes do
     test "refuses a vote that #{label} overtook, recording nothing of it" do
       %{event_id: event_id, options: options} = picking!()
       interested!(event_id)
@@ -55,12 +59,7 @@ defmodule Server.EventPlanning.Application.VoteOnDatePollTest do
   end
 
   # A change overtaken the same way leaves the ballot cast before whole.
-  for {label, competing_write, refusal} <- [
-        {"a withdrawal of the voter", :withdraw, :not_on_roster},
-        {"a decline of the voter", :decline, :not_on_roster},
-        {"a cancel of the event", :cancel, :no_longer_open},
-        {"the close of the poll at its deadline", :close, :poll_closed}
-      ] do
+  for {label, competing_write, refusal} <- @overtaking_writes do
     test "refuses a change of ballot that #{label} overtook, keeping the ballot cast before" do
       %{event_id: event_id, options: [saturday, sunday]} = picking!()
       interested!(event_id)

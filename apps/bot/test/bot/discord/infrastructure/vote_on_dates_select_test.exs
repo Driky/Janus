@@ -24,6 +24,8 @@ defmodule Bot.Discord.Infrastructure.VoteOnDatesSelectTest do
   @sunday_id "0193f1a2-7b3c-7def-8123-456789abcd03"
   @monday_id "0193f1a2-7b3c-7def-8123-456789abcd04"
   @custom_id "vote_on_dates:#{@event_id}"
+  # The ballot of a member who voted before they pick again.
+  @answers_before %{@saturday_id => :yes, @sunday_id => :no, @monday_id => :no}
 
   setup do
     stub(Bot.ServerMock, :resolve_person, fn _member ->
@@ -87,12 +89,12 @@ defmodule Bot.Discord.Infrastructure.VoteOnDatesSelectTest do
         {"another selection", [@sunday_id, @monday_id], [:no, :yes, :yes]},
         {"the same selection again", [@saturday_id], [:yes, :no, :no]}
       ] do
-    test "casts #{label} of a member who voted as a whole ballot, then redraws the tab with it selected, and ends done" do
-      before = %{@saturday_id => :yes, @sunday_id => :no, @monday_id => :no}
-      interaction = vote_interaction(unquote(picked), poll(%{own_answers: before}))
+    test "casts #{label} of a member who voted as a whole ballot, then redraws the tab with it selected and the new tally, and ends done" do
+      interaction = vote_interaction(unquote(picked), poll(%{own_answers: @answers_before}))
       expected_answers = Enum.zip([@saturday_id, @sunday_id, @monday_id], unquote(answers))
       expected_selected = unquote(picked)
-      voted = poll(%{own_answers: Map.new(expected_answers)})
+      voted = counting(poll(%{own_answers: Map.new(expected_answers)}))
+      expected_edit = picking() |> DatesTab.card(voted) |> DatesTabMessage.edit()
       test_pid = self()
 
       expect(Bot.ServerMock, :vote_on_date_poll, fn @event_id, request ->
@@ -105,14 +107,14 @@ defmodule Bot.Discord.Infrastructure.VoteOnDatesSelectTest do
       end)
 
       expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
-        send(test_pid, {:redrawn_with, selected(edit)})
+        send(test_pid, {:redrawn, edit, selected(edit)})
         {:ok, %{}}
       end)
 
       {ended, _log} = with_interaction_log(fn -> SelectRouter.route(interaction) end)
 
       assert_received {:voted, ^expected_answers}
-      assert_received {:redrawn_with, ^expected_selected}
+      assert_received {:redrawn, ^expected_edit, ^expected_selected}
       assert ended == :done
     end
   end
@@ -121,8 +123,7 @@ defmodule Bot.Discord.Infrastructure.VoteOnDatesSelectTest do
   # the yes answers it was drawn with, which the server still holds.
   for refusal <- [:poll_closed, :not_on_roster] do
     test "draws the dropdown back with the answers of the ballot cast before when a change is refused as #{refusal}" do
-      before = %{@saturday_id => :yes, @sunday_id => :no, @monday_id => :no}
-      interaction = vote_interaction([@sunday_id], poll(%{own_answers: before}))
+      interaction = vote_interaction([@sunday_id], poll(%{own_answers: @answers_before}))
       refusal = unquote(refusal)
       test_pid = self()
 
@@ -289,6 +290,15 @@ defmodule Bot.Discord.Infrastructure.VoteOnDatesSelectTest do
   defp vote_interaction(values, poll \\ poll(%{})) do
     drawn = picking() |> DatesTab.card(poll) |> DatesTabMessage.edit()
     %{select_interaction(@custom_id, values) | message: as_handed_back(drawn)}
+  end
+
+  # The poll with a tally: the viewer's own ballot and nobody else's.
+  defp counting(%DatePoll{own_answers: answers} = poll) do
+    options =
+      for option <- poll.options,
+          do: %{option | yes_count: if(answers[option.option_id] == :yes, do: 1, else: 0)}
+
+    %{poll | options: options}
   end
 
   # The date options a tab's dropdown is drawn with selected.
