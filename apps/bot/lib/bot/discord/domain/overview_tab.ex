@@ -23,13 +23,13 @@ defmodule Bot.Discord.Domain.OverviewTab do
   event's current date poll, or that none was opened.
 
   After it, one of the event's organizers, whether or not they drafted it,
-  is offered Setup card (`open_setup_card:<event_id>`) once the event is
-  published, whatever its status since: a click answers with the event's
+  is offered Setup card (`open_setup_card:<event_id>`), on every status, a
+  draft's included: a click answers with the event's
   setup card (`Bot.Discord.Domain.SetupCard`) in a private message of its
   own, this tab left as it is. The setup card is an ephemeral message,
   gone once dismissed or once Discord reloads, and this is the way back
-  to it. A draft, which its organizers open here from the event list or
-  `/event view`, offers none: its card is the one drafting drew.
+  to it, for a draft too, which its organizers open here from the event
+  list or `/event view`.
 
   The tab is a private card, a snapshot, so it offers Refresh
   (`refresh_event_view:<event_id>`) on every status, a cancelled event's
@@ -46,7 +46,6 @@ defmodule Bot.Discord.Domain.OverviewTab do
   alias Bot.Discord.Domain.DatesTab
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
-  alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.RosterParticipant
 
@@ -261,15 +260,12 @@ defmodule Bot.Discord.Domain.OverviewTab do
   defp your_status(status), do: in_words(status)
 
   # Setup card is for the event's organizers alone, the only ones who act on
-  # it, once it is published: a draft, and one cancelled before it was
-  # published, has no forum post reference.
-  defp setup_card_controls(%Event{forum_post: %EventForumPost{}} = event, person_id) do
+  # it.
+  defp setup_card_controls(%Event{} = event, person_id) do
     if Event.organized_by?(event, person_id),
       do: [control("Setup card", @open_setup_card, event.event_id)],
       else: []
   end
-
-  defp setup_card_controls(%Event{forum_post: nil}, _person_id), do: []
 
   # Withdraw is for a viewer on the roster, of an event that still takes a
   # withdrawal: one off the roster has nothing to withdraw from, and an
