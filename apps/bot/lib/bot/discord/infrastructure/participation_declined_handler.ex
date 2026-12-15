@@ -2,11 +2,13 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandler do
   @moduledoc """
   The handler of `ParticipationDeclined`: a Person answered Can't make it,
   so the event's status card must show the Declined count the server
-  gives now. It does what `Bot.Discord.Infrastructure.RosterChangedHandler`
-  does, through the same step: it marks the card as changed in
-  `Bot.Discord.Infrastructure.StatusCardEdits` and returns at once, and
-  the status card edits redraw the card from the event as the server
-  gives it then. Every other domain event is left alone.
+  gives now, and, while it picks a date, its date poll's tally without the
+  ballot of a voter who declined. It does what
+  `Bot.Discord.Infrastructure.RosterChangedHandler` does, through the same
+  step: it marks the card as changed in
+  `Bot.Discord.Infrastructure.StatusCardEdits` and returns at once, and the
+  status card edits redraw the card from the event as the server gives it
+  then. Every other domain event is left alone.
 
   A Person who had no participation never was on the roster, so their
   decline records no `RosterChanged`, and this is the only domain event

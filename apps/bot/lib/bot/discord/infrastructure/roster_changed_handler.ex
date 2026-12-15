@@ -3,19 +3,21 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   The handler of `RosterChanged`: an event's roster changed (a Person
   joined it or left it, or a participant went from Interested to Going or
   back), so the event's status card must show the counts the server gives
-  now. It marks the card as changed in
-  `Bot.Discord.Infrastructure.StatusCardEdits` and returns at once: the
-  stream handles one stream message after the other, so a handler that
-  waited for the redraw would keep the changes that follow from
-  collapsing into it. The status card edits redraw the card at once after
-  a quiet spell, then at most once a window, from the event as the server
-  gives it then. The redraw of a cancelled or done event's card draws its
-  whole post, which closes and locks it again, and so does a redraw that
-  read the event before the cancel or the archiving and reopened the post
-  that closed, once it reads the event again, so a change handled after
-  it, or at the same time, never leaves the post open (see
-  `Bot.Discord.Application.UpdateStatusCard`). Every other domain event
-  is left alone.
+  now, and, while it picks a date, its date poll's tally, which counts the
+  ballots of the participants on the roster: without the ballot of a voter
+  who left, and with it again once they are back. It marks the card as
+  changed in `Bot.Discord.Infrastructure.StatusCardEdits` and returns at
+  once: the stream handles one stream message after the other, so a handler
+  that waited for the redraw would keep the changes that follow from
+  collapsing into it. The status card edits redraw the card at once after a
+  quiet spell, then at most once a window, from the event as the server gives
+  it then. The redraw of a cancelled or done event's card draws its whole
+  post, which closes and locks it again, and so does a redraw that read the
+  event before the cancel or the archiving and reopened the post that closed,
+  once it reads the event again, so a change handled after it, or at the same
+  time, never leaves the post open (see
+  `Bot.Discord.Application.UpdateStatusCard`). Every other domain event is
+  left alone.
 
   The card is redrawn on `RosterChanged` alone, never on
   `InterestDeclared` or `AttendanceConfirmed`, which the server records
@@ -26,17 +28,16 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   `Bot.Discord.Infrastructure.AttendanceConfirmedHandler`) only make the
   Person follow the post, with two edits of the card's text outside the
   status card edits, and the redraw, which sends an empty text, clears a
-  mention they could not edit away. `ParticipationDeclined` has a handler of its
-  own, `Bot.Discord.Infrastructure.ParticipationDeclinedHandler`, which
+  mention they could not edit away. `ParticipationDeclined` has a handler of
+  its own, `Bot.Discord.Infrastructure.ParticipationDeclinedHandler`, which
   marks the card the same way, since a decline by a Person who had no
-  participation records no `RosterChanged` yet changes the Declined
-  count.
+  participation records no `RosterChanged` yet changes the Declined count.
 
   Marking a card is idempotent, and a redraw counts every change marked
   before it started. A redraw that fails is logged by the status card
   edits, with what fixes it, never here: this handler has returned by
   then. A change marked but not redrawn when the bot stops is not
-  redrawn until the next change to the event's counts or place, or the
+  redrawn until the next change to the event's counts, tally or place, or the
   organizer's Refresh on the setup card, which draws the whole post,
   since the stream's checkpoint has moved past it.
 

@@ -7,12 +7,12 @@ defmodule Bot.Discord.Infrastructure.DatePollOpenedHandler do
   (`Bot.Discord.Application.DrawEventPost`, run by
   `Bot.Discord.Infrastructure.EventPosts`): the post gets the Picking a
   date tag, and its status card shows the poll where it showed the date,
-  its date options, each in the poll's zone and the viewer's, and its
-  deadline. The draw reads the event as the server gives it now, its
-  current poll with it, so a replay, a retry or a second bot of an
-  overlapping deploy draws the same post again, and one handled once the
-  event moved on (its date set, cancelled) draws what it is then. Every
-  other domain event is left alone.
+  its date options, each in the poll's zone and the viewer's with its
+  tally, its deadline and the Vote button. The draw reads the event as the
+  server gives it now, its current poll with it, so a replay, a retry or a
+  second bot of an overlapping deploy draws the same post again, and one
+  handled once the event moved on (its date set, cancelled) draws what it is
+  then. Every other domain event is left alone.
 
   **Critical**: the drawing gives the post its Picking a date tag, which
   no later domain event of the Event redraws (a `RosterChanged` only

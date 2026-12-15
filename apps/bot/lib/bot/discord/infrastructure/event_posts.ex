@@ -10,7 +10,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   `Bot.Discord.Application.UpdateStatusCard`, which only edits the status
   card, from the event as the server gives it then, for the status card
   edits (`Bot.Discord.Infrastructure.StatusCardEdits`) after a change to
-  the event's counts or place; it runs the use case with tallied ports
+  the event's counts, tally or place; it runs the use case with tallied ports
   instead, which count its Discord requests and note its event's Discord
   server (see `Bot.Discord.Infrastructure.RedrawTally`), and reports
   both. `follow/2` runs `Bot.Discord.Application.FollowEventPost`, which
@@ -60,17 +60,16 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
   @doc """
   Updates the status card of the post of the event `event_id` after a
-  change to its counts or place: `:ok` once it is updated, or when there is
-  nothing to update (the event is not published, or its post is gone,
-  which this logs), or why the update failed, with what the update spent
-  and learnt (see `Bot.Discord.Infrastructure.RedrawTally`): the Discord
-  requests it made, through the forums and forum posts ports it runs
+  change to its counts, tally or place: `:ok` once it is updated, or when
+  there is nothing to update (the event is not published, or its post is
+  gone, which this logs), or why the update failed, with what the update
+  spent and learnt (see `Bot.Discord.Infrastructure.RedrawTally`): the
+  Discord requests it made, through the forums and forum posts ports it runs
   with, which count them, and the Discord server of the event it read,
-  through the server port it runs with, which notes it.
-  An event with no post recorded has its whole post drawn, as `draw/1`
-  does, when `missing_post` is `:draw`, and is left to publishing's
-  handler, which draws it, when it is `:leave` (see
-  `Bot.Discord.Application.UpdateStatusCard`).
+  through the server port it runs with, which notes it. An event with no post
+  recorded has its whole post drawn, as `draw/1` does, when `missing_post` is
+  `:draw`, and is left to publishing's handler, which draws it, when it is
+  `:leave` (see `Bot.Discord.Application.UpdateStatusCard`).
   """
   @spec update_status_card(String.t(), UpdateStatusCard.missing_post()) ::
           {:ok | {:error, DrawEventPost.failure()}, RedrawTally.t()}

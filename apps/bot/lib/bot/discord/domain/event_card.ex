@@ -209,8 +209,8 @@ defmodule Bot.Discord.Domain.EventCard do
 
   `after_start`, given each date option, says what its line shows after its
   start: nothing by default; the status card shows its tally there, and
-  the Dates tab its tally and the viewer's answer. `closed` is what a closed poll says in the
-  deadline's place.
+  the Dates tab its tally and the viewer's answer. `closed` is what a closed
+  poll says in the deadline's place.
   """
   @spec poll_fields(DatePoll.t(), (DatePoll.option() -> String.t()), String.t()) :: [field()]
   def poll_fields(

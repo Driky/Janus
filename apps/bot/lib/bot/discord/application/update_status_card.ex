@@ -1,13 +1,14 @@
 defmodule Bot.Discord.Application.UpdateStatusCard do
   @moduledoc """
-  Updates the status card of an event's post after a change to its counts
-  or its place, with one Discord request: it reads the event as a reader
-  acting for no Person, edits the status card of the post recorded in
-  place, and reads the event again, a second server call, which is no
-  Discord request.
+  Updates the status card of an event's post after a change to its counts,
+  its date poll's tally or its place, with one Discord request: it reads the
+  event as a reader acting for no Person, edits the status card of the post
+  recorded in place, and reads the event again, a second server call, which
+  is no Discord request.
 
-  A change to the roster, or a decline, changes only the counts the card
-  shows, and a change to the place only its Where field: the post's title
+  A change to the roster, or a decline, changes only the counts and the
+  tally the card shows, a ballot only the tally, and a change to the place
+  only its Where field: the post's title
   follows the event's title and its tag the event's status, and
   duplicates of the post arise only where one is created, which only the
   drawing of the whole post (`Bot.Discord.Application.DrawEventPost`)
@@ -18,13 +19,13 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   2. An event with no post recorded (the run that should have drawn it
      failed, or was killed before recording it) has its whole post drawn
      by `DrawEventPost`, which finds the post or creates it, as it would
-     be without this update, after a change to the roster (`:draw`).
-     After a change to the place (`:leave`), it is left to publishing's
-     handler instead (`:no_post_recorded`): a draft's place is set
-     before its publishing, so a bot behind on the stream reads that
+     be without this update, after a change to the roster or a ballot
+     (`:draw`). After a change to the place (`:leave`), it is left to
+     publishing's handler instead (`:no_post_recorded`): a draft's place is
+     set before its publishing, so a bot behind on the stream reads that
      change once the event is published and before it handles its
-     `EventPublished`, and drawing the post then would race publishing's
-     run to create it.
+     `EventPublished`, and drawing the post then would race publishing's run
+     to create it.
   3. An event whose post ends closed for good
      (`Bot.Discord.Domain.Event.post_closed_for_good?/1`: cancelled, or
      done) has its whole post drawn by `DrawEventPost` too, which reopens
@@ -47,16 +48,15 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
      whatever the edit answered, reopened or not, it reads the event
      again, and hands one cancelled or done since to `DrawEventPost`,
      which redraws its whole post and closes and locks it, so a change to
-     its counts or its place never leaves such a post open or showing the
-     old status. The cancel and the archiving are stored before their run
-     edits the card, so an update whose edit landed after that one reads
-     the event as it now is; their run that comes after the update's edits
-     draws the post itself. A read that fails fails the update, which runs
-     again when the failure may pass. A
-     post or status card a moderator deleted, found by the edit or by the
-     reopen, is left as it is and reported: the reference is first writer
-     wins, so no other post can be recorded (replacing a deleted event
-     post is a later decision).
+     its counts, its tally or its place never leaves such a post open or
+     showing the old status. The cancel and the archiving are stored before
+     their run edits the card, so an update whose edit landed after that one
+     reads the event as it now is; their run that comes after the update's
+     edits draws the post itself. A read that fails fails the update, which
+     runs again when the failure may pass. A post or status card a moderator
+     deleted, found by the edit or by the reopen, is left as it is and
+     reported: the reference is first writer wins, so no other post can be
+     recorded (replacing a deleted event post is a later decision).
 
   Any other step the server or Discord refuses ends the update with the
   step it stopped at, and why. An update stopped by a failure that may

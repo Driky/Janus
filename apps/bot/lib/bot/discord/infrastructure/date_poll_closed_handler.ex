@@ -5,11 +5,12 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandler do
   (`Bot.Discord.Application.DrawEventPost`, run by
   `Bot.Discord.Infrastructure.EventPosts`): its status card says that the
   poll is closed and that the organizers pick the date, where it said
-  until when to vote. The draw reads the event as the server gives it
-  now, its current poll with it, so a replay, a retry or a second bot of
-  an overlapping deploy draws the same post again, and one handled once
-  the event moved on (its date set, cancelled) draws what it is then,
-  whatever closed the poll. Every other domain event is left alone.
+  until when to vote, with its final tally and no Vote button. The draw reads
+  the event as the server gives it now, its current poll with it, so a
+  replay, a retry or a second bot of an overlapping deploy draws the same
+  post again, and one handled once the event moved on (its date set,
+  cancelled) draws what it is then, whatever closed the poll. Every other
+  domain event is left alone.
 
   **Critical**: an event whose poll closed with no date chosen waits for
   its organizers, so no later domain event of the Event is sure to come,

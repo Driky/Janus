@@ -45,9 +45,9 @@ defmodule Bot.Discord.Domain.StatusCard do
   Details, which opens the clicker's Dates tab (`open_dates_tab:<event_id>`);
   once the poll is closed or the event no longer picks a date there is
   nothing to vote on, so the card has no Vote, and a click on one drawn
-  before opens the Dates tab, which says where the poll stands. Each other control comes with
-  the feature that adds it, since a button with no handler would answer
-  that it no longer works.
+  before opens the Dates tab, which says where the poll stands. Each other
+  control comes with the feature that adds it, since a button with no handler
+  would answer that it no longer works.
 
   Its footer is the post marker, `Event ID <event_id>`, which says which
   event the post is about: the bot holds no state, so it finds a post it

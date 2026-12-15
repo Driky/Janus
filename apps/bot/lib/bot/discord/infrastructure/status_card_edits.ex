@@ -24,12 +24,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   which leaves it to publishing's handler. A change to the counts, the
   date poll's tally or the place (`RosterChanged`, `ParticipationDeclined`,
   `AvailabilitySubmitted`, `AvailabilityChanged`, `PlaceSet`) never changes
-  the post's title or tag, and creates no post, so a redraw neither retitles nor retags the
-  post nor sweeps the forum for duplicates. A card has at
-  most one redraw in flight: a change marked meanwhile is picked up by the
-  next, due one window after the one in flight started, or at once when it
-  ends if that is later. A mark stays until a redraw of its card starts,
-  so no change is lost while the card waits.
+  the post's title or tag, and creates no post, so a redraw neither retitles
+  nor retags the post nor sweeps the forum for duplicates. A card has at most
+  one redraw in flight: a change marked meanwhile is picked up by the next,
+  due one window after the one in flight started, or at once when it ends if
+  that is later. A mark stays until a redraw of its card starts, so no change
+  is lost while the card waits.
 
   The redraws share a budget of `:requests_per_second` Discord requests in
   any second, counted over the last second as it slides. A redraw starts
@@ -83,14 +83,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   on publishing and on the setup card's Refresh and Publish, which run
   outside the budget; a second bot during a deploy). A redraw may race
   such a writer's edit of the same card, but each reads the event when it
-  runs, so the next change to the counts, the tally or the place, or Refresh, leaves
-  the card right. A card is forgotten once it is quiet: no change
-  waiting, no redraw in flight and its window passed. So the edits hold
-  only the busy cards. An event's Discord server is
-  dropped the next time the edits handle a mark, a wake they set or the
-  end of a redraw once the retention passed with no change to its card,
-  so a bot that has gone idle keeps the last ones until its next
-  activity.
+  runs, so the next change to the counts, the tally or the place, or Refresh,
+  leaves the card right. A card is forgotten once it is quiet: no change
+  waiting, no redraw in flight and its window passed. So the edits hold only
+  the busy cards. An event's Discord server is dropped the next time the
+  edits handle a mark, a wake they set or the end of a redraw once the
+  retention passed with no change to its card, so a bot that has gone idle
+  keeps the last ones until its next activity.
 
   Each redraw runs in a task of its own under `:task_supervisor`, unlinked
   from the edits, and is killed when it runs past `:timeout`, the stream's
@@ -111,11 +110,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   The edits hold their marks in memory only. A change marked but not yet
   redrawn when the bot stops (a deploy, a crash) is not redrawn until the
-  next change to the event's counts, tally or place, or the organizer's Refresh,
-  since the stream's checkpoint has moved past the domain event that
-  marked it.
-  `Bot.Discord.Infrastructure.StatusCardEditsSupervisor` starts them,
-  under this module's name, with the task supervisor of their redraws;
+  next change to the event's counts, tally or place, or the organizer's
+  Refresh, since the stream's checkpoint has moved past the domain event that
+  marked it. `Bot.Discord.Infrastructure.StatusCardEditsSupervisor` starts
+  them, under this module's name, with the task supervisor of their redraws;
   `Bot.Application` starts it before the domain event stream.
   """
 
