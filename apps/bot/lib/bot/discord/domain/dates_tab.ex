@@ -29,6 +29,7 @@ defmodule Bot.Discord.Domain.DatesTab do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventTime
+  alias Bot.Discord.Domain.TallyText
 
   # Never renamed: the tabs already shown carry them (see the README's
   # "Buttons").
@@ -130,7 +131,11 @@ defmodule Bot.Discord.Domain.DatesTab do
       fields:
         EventCard.poll_fields(
           taken_as(poll, voting?),
-          &(" · " <> tally(&1) <> mark(poll.leader, &1.option_id) <> answer(poll, &1)),
+          fn option ->
+            " · " <>
+              TallyText.counts(option) <>
+              TallyText.mark(poll.leader, option.option_id) <> answer(poll, option)
+          end,
           closed(event)
         ) ++ [EventCard.field("Your vote", your_vote(poll.own_answers, voting?))],
       footer: "Dates",
@@ -185,24 +190,6 @@ defmodule Bot.Discord.Domain.DatesTab do
   defp closed(%Event{status: "cancelled"}), do: "Closed: the event is cancelled."
   defp closed(%Event{}), do: "Closed: the date is set. The Overview tab shows it."
 
-  # The tally of a date option: its yes, then its if needed, each left
-  # out at 0.
-  defp tally(option) do
-    case {option.yes_count, option.if_needed_count} do
-      {0, 0} -> "nobody yet"
-      {yes, 0} -> "#{yes} yes"
-      {0, if_needed} -> "#{if_needed} if needed"
-      {yes, if_needed} -> "#{yes} yes · #{if_needed} if needed"
-    end
-  end
-
-  defp mark({:clear_leader, option_id}, option_id), do: " · leads"
-
-  defp mark({:tie, option_ids}, option_id),
-    do: if(option_id in option_ids, do: " · tied", else: "")
-
-  defp mark(_leader, _option_id), do: ""
-
   defp answer(%DatePoll{own_answers: nil}, _option), do: ""
 
   defp answer(%DatePoll{own_answers: answers}, option),
@@ -241,7 +228,7 @@ defmodule Bot.Discord.Domain.DatesTab do
         for {start, option} <- Enum.zip(starts, poll.options) do
           %{
             label: start,
-            description: zone_label <> " · " <> tally(option),
+            description: zone_label <> " · " <> TallyText.counts(option),
             value: option.option_id,
             default: yes?(poll.own_answers, option.option_id)
           }
