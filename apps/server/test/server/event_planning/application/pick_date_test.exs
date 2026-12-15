@@ -14,14 +14,17 @@ defmodule Server.EventPlanning.Application.PickDateTest do
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.LateDatePollRepository
   alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
   @voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
   @other_voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
+  @unknown_option_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a61"
   @after_the_deadline ~U[2999-06-09 16:00:01Z]
   @batch_size 100
   # 18:00 in Paris on June 13, 2999, is 16:00 UTC (summer time).
@@ -93,6 +96,49 @@ defmodule Server.EventPlanning.Application.PickDateTest do
     assert Enum.map(view.counted, & &1.value) == [@voter_id]
   end
 
+  # An opening takes its poll's ID before the event's lock: while it waits,
+  # another one opens a poll with a later ID, which closes, then the first
+  # one commits. The current poll is closed and another one open: no poll
+  # stays open on a scheduled event, and the pick ends.
+  @tag timeout: 5_000
+  test "closes the open poll of an event whose current poll, the one picked from, is closed" do
+    event_id = gauging_interest!()
+    LateDatePollRepository.compete_before_open(fn -> replace!(event_id, :closed) end)
+    stalled = open!(event_id, LateDatePollRepository)
+    {:ok, current} = EctoDatePollRepository.current(EventId.new!(event_id))
+    sunday = List.last(current.options).id.value
+
+    {:ok, scheduled} = pick(event_id, sunday)
+
+    assert {scheduled.status, poll_state(event_id), stored_state(stalled)} ==
+             {:scheduled, {:closed, :deadline, sunday}, {:closed, :pick, nil}}
+  end
+
+  # A draft is private to its organizers: telling it apart from a missing
+  # event would reveal it.
+  for {label, arrange} <- [
+        {"a draft the Person does not organize", :draft},
+        {"an ID no event has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a60"},
+        {"an ID that is no EventId", "the picnic"}
+      ] do
+    test "finds no event to pick the date of under #{label}" do
+      event_id = event_id(unquote(arrange))
+
+      assert pick(event_id, @unknown_option_id, person_id: @voter_id) == {:error, :not_found}
+    end
+  end
+
+  test "records nothing for a date option whose start has passed, leaving its poll open" do
+    %{event_id: event_id, options: [saturday, _sunday]} = picking!()
+    {version_before, _recorded} = versions(event_id)
+    after_saturday_started = ~U[2999-06-12 16:00:01Z]
+
+    result = pick(event_id, saturday, now: after_saturday_started)
+
+    assert {result, poll_state(event_id), recorded_after(event_id, version_before)} ==
+             {{:error, :option_passed}, {:open, nil, nil}, []}
+  end
+
   # Between the pick's read and its write: what it was decided on no longer
   # holds, so it is decided again from what is stored.
   describe "a pick another write overtakes" do
@@ -141,6 +187,9 @@ defmodule Server.EventPlanning.Application.PickDateTest do
       end
     end
   end
+
+  defp event_id(:draft), do: draft!()
+  defp event_id(event_id), do: event_id
 
   # A new poll on the event, left open or closed by its deadline.
   defp replace!(event_id, :open), do: open!(event_id)
@@ -194,6 +243,15 @@ defmodule Server.EventPlanning.Application.PickDateTest do
   defp poll_state(event_id) do
     {:ok, poll} = EctoDatePollRepository.current(EventId.new!(event_id))
     {poll.status, poll.closed_reason, poll.chosen_option_id && poll.chosen_option_id.value}
+  end
+
+  # The poll as stored, whichever poll of its event is the current one.
+  defp stored_state(poll) do
+    Repo.one!(
+      from record in DatePollRecord,
+        where: record.id == ^poll.id.value,
+        select: {record.status, record.closed_reason, record.chosen_option_id}
+    )
   end
 
   # The domain events recorded about the event past `version`, in outbox
