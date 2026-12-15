@@ -154,6 +154,28 @@ defmodule Server.EventPlanning.Application.PickDateTest do
                 ["DatePollClosed", "DateChosen", "EventScheduled"]}
     end
 
+    # Each closes the poll and ends the choice: the event has its date, or
+    # takes none any more, so the pick records nothing.
+    for {label, write, refusal, closed_reason, recorded} <- [
+          {"as scheduled already when a set date", :set_date, :already_scheduled, :set_date,
+           ["DatePollClosed", "EventScheduled"]},
+          {"as cancelled already when a cancel", :cancel, :already_cancelled, :cancel,
+           ["DatePollClosed", "EventCancelled"]}
+        ] do
+      test "is refused #{label} committed first, recording nothing of its own" do
+        %{event_id: event_id, options: [_saturday, sunday]} = picking!()
+        {version_before, _recorded} = versions(event_id)
+
+        LateEventRepository.compete_before_pick_date(fn -> move_on!(unquote(write), event_id) end)
+
+        result = pick(event_id, sunday, events: LateEventRepository)
+
+        assert {result, poll_state(event_id), types_after(event_id, version_before)} ==
+                 {{:error, unquote(refusal)}, {:closed, unquote(closed_reason), nil},
+                  unquote(recorded)}
+      end
+    end
+
     test "goes through when the deadline closed the poll first, recording one DatePollClosed" do
       %{event_id: event_id, options: [_saturday, sunday]} = picking!()
       {version_before, _recorded} = versions(event_id)
@@ -190,6 +212,25 @@ defmodule Server.EventPlanning.Application.PickDateTest do
 
   defp event_id(:draft), do: draft!()
   defp event_id(event_id), do: event_id
+
+  # The other commands that fix the event's date or end it: a set date, with
+  # a date that is no option of its poll, and a cancel.
+  defp move_on!(:set_date, event_id) do
+    schedule = %{
+      starts_at_local: "2999-06-20T18:00",
+      time_zone: "Europe/Paris",
+      duration_minutes: 180
+    }
+
+    {:ok, _scheduled} =
+      event_id
+      |> acting(@organizer_id)
+      |> Map.put(:schedule, schedule)
+      |> EventPlanning.set_date()
+  end
+
+  defp move_on!(:cancel, event_id),
+    do: {:ok, _cancelled} = EventPlanning.cancel_event(acting(event_id, @organizer_id))
 
   # A new poll on the event, left open or closed by its deadline.
   defp replace!(event_id, :open), do: open!(event_id)
