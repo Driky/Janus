@@ -8,9 +8,10 @@ defmodule Bot.Discord.Domain.DatesTab do
   clock of the poll's zone and in the viewer's, with its tally ("3 yes ·
   1 if needed", the if needed part left out at 0, "nobody yet" at 0
   both), the leading option marked (or the tied ones), and the viewer's
-  own answer; then the deadline to vote by, or that the poll is closed,
-  the duration, and whether the viewer voted. An event with no poll says
-  that none was opened.
+  own answer; then the deadline to vote by, or that the poll is closed
+  and why no vote counts any more (the organizers pick the date, the date
+  is set, or the event is cancelled), the duration, and whether the viewer
+  voted. An event with no poll says that none was opened.
 
   While the poll takes votes (open, its event picking a date), a
   multi-select dropdown (`vote_on_dates:<event_id>`) lists the date
@@ -181,6 +182,7 @@ defmodule Bot.Discord.Domain.DatesTab do
   defp taken_as(poll, false = _voting?), do: %{poll | status: "closed"}
 
   defp closed(%Event{status: "picking_a_date"}), do: "Closed: the organizers pick the date."
+  defp closed(%Event{status: "cancelled"}), do: "Closed: the event is cancelled."
   defp closed(%Event{}), do: "Closed: the date is set. The Overview tab shows it."
 
   # The tally of a date option: its yes, then its if needed, each left

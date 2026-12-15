@@ -148,6 +148,17 @@ defmodule Bot.Discord.Domain.DatesTabTest do
               }, %{name: "Your vote", value: "You did not vote."}}
   end
 
+  # A cancelled event goes on no date, whether one was set before the
+  # cancel or not, and the poll may still say it is open.
+  for status <- ["open", "closed"] do
+    test "shows the poll of a cancelled event, #{status} when it was cancelled, as closed by the cancel, with no dropdown" do
+      card = DatesTab.card(event("cancelled"), poll(%{status: unquote(status)}))
+
+      assert {card.picker, Enum.at(card.fields, 1)} ==
+               {nil, %{name: "Date poll", value: "Closed: the event is cancelled."}}
+    end
+  end
+
   test "says no date poll was opened for an event that has none, with Overview and Refresh" do
     card = DatesTab.card(event("gauging_interest"), nil)
 

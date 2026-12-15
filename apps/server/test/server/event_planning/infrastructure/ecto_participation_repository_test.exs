@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
   alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Domain.InterestDeclared
+  alias Server.EventPlanning.Domain.ParticipantWithdrew
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.RosterChanged
@@ -302,6 +303,57 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
     assert {result, EctoParticipationRepository.fetch(event.id, @person_id),
             "AttendanceConfirmed" in outbox_types()} ==
              {{:error, :date_changed}, {:ok, interested}, false}
+  end
+
+  # Interested answers no date: whoever is interested in the event is
+  # interested in it whatever date it moves to, so its write names none
+  # and lands after the date changed as it did before.
+  test "adds a participation decided for no date once the date changed since publishing" do
+    event = publish!()
+    reschedule!(event)
+    interested = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+
+    result =
+      EctoParticipationRepository.add(
+        interested,
+        [
+          %InterestDeclared{event_id: event.id, person_id: @person_id},
+          %RosterChanged{event_id: event.id}
+        ],
+        []
+      )
+
+    assert {result, EctoParticipationRepository.fetch(event.id, @person_id)} ==
+             {:ok, {:ok, interested}}
+  end
+
+  # The same for leaving: a withdrawal is from the event, not from a date.
+  test "updates a participation to a status decided for no date once the date changed since publishing" do
+    event = publish!()
+    interested = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+    withdrawn = %{interested | status: :withdrawn}
+
+    :ok =
+      EctoParticipationRepository.add(interested, [
+        %InterestDeclared{event_id: event.id, person_id: @person_id},
+        %RosterChanged{event_id: event.id}
+      ])
+
+    reschedule!(event)
+
+    result =
+      EctoParticipationRepository.update(
+        withdrawn,
+        :interested,
+        [
+          %ParticipantWithdrew{event_id: event.id, person_id: @person_id},
+          %RosterChanged{event_id: event.id}
+        ],
+        []
+      )
+
+    assert {result, EctoParticipationRepository.fetch(event.id, @person_id)} ==
+             {:ok, {:ok, withdrawn}}
   end
 
   # The organizer moves the event a week later.
