@@ -3,6 +3,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DatePoll
+  alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
@@ -86,30 +87,39 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   end
 
   # Discord refuses a message whose embed holds more than 6000 characters
-  # in its title, description, field names and values, and footer.
-  test "stays within the 6000 characters Discord takes in an embed with every part at its longest" do
-    max_embed = 6000
+  # in its title, description, field names and values, and footer, and the
+  # organizer would lose every button with it. The description, the longest
+  # part, is the one that gives way.
+  for {label, status, date} <- [
+        {"a draft with a date", "draft", :schedule},
+        {"a draft with no date", "draft", :none},
+        {"an event gauging interest", "gauging_interest", :schedule},
+        {"an event gauging interest with no date", "gauging_interest", :none},
+        {"an event picking a date, its poll open", "picking_a_date", {:poll, "open", false}},
+        {"an event picking a date, its poll open with auto-accept on", "picking_a_date",
+         {:poll, "open", true}},
+        {"an event picking a date, its poll closed", "picking_a_date", {:poll, "closed", false}},
+        {"a scheduled event", "scheduled", :schedule},
+        {"an event that took place", "took_place", :schedule},
+        {"an event settling up", "settling_up", :schedule},
+        {"a done event", "done", :schedule},
+        {"a cancelled event", "cancelled", :schedule},
+        {"an event cancelled while picking a date, its poll closed", "cancelled",
+         {:poll, "closed", true}}
+      ] do
+    test "stays within the 6000 characters Discord takes in an embed with every part at its longest, for #{label}" do
+      max_embed = 6000
 
-    card =
-      SetupCard.card(
-        event(%{
-          title: String.duplicate("e\u0301\u0302\u0303", 100),
-          description: String.duplicate("e\u0301", 4000),
-          place: String.duplicate("e\u0301", 1024),
-          status: "scheduled",
-          forum_post: %EventForumPost{
-            forum_channel_id: "1578694137836732426",
-            post_id: nil
-          }
-        }),
-        @drawn_at
-      )
+      card =
+        SetupCard.card(longest_event(unquote(status), unquote(Macro.escape(date))), @drawn_at)
 
-    parts =
-      [card.title, card.description, card.footer] ++
-        Enum.flat_map(card.fields, &[&1.name, &1.value])
+      parts =
+        [card.title, card.description, card.footer] ++
+          Enum.flat_map(card.fields, &[&1.name, &1.value])
 
-    assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
+      assert {Enum.sum_by(parts, &DiscordText.character_count/1) <= max_embed,
+              String.ends_with?(card.description, "\u2026")} == {true, true}
+    end
   end
 
   # Discord refuses a field whose value is empty once trimmed, so a blank
@@ -715,6 +725,60 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     test "says why the form to draft again could not be opened: #{reason}" do
       assert SetupCard.draft_again_failure(unquote(reason)) == unquote(expected)
     end
+  end
+
+  # A frozen event with `status` and `date`, each of its texts as long as
+  # the server takes it, on its way to its post.
+  defp longest_event(status, date) do
+    event(
+      Map.merge(longest_date(date), %{
+        title: String.duplicate("e\u0301\u0302\u0303", 100),
+        description: String.duplicate("e\u0301", 4000),
+        place: String.duplicate("e\u0301", 1024),
+        status: status,
+        mode: :call_for_interest,
+        frozen: true,
+        forum_post: %EventForumPost{forum_channel_id: "1578694137836732426", post_id: nil}
+      })
+    )
+  end
+
+  @longest_zone "America/Argentina/ComodRivadavia"
+
+  defp longest_date(:none), do: %{schedule: nil}
+
+  defp longest_date(:schedule),
+    do: %{
+      schedule: %EventSchedule{
+        starts_at: ~U[2026-12-12 18:00:00Z],
+        ends_at: ~U[2027-01-11 17:59:00Z],
+        time_zone: @longest_zone,
+        duration_minutes: 43_199,
+        tentative: true
+      }
+    }
+
+  # The most date options a poll holds.
+  defp longest_date({:poll, status, auto_accept}) do
+    options =
+      for day <- 1..25 do
+        %{
+          option_id: "0193f1a2-7b3c-7def-8123-4567890000#{10 + day}",
+          starts_at: DateTime.new!(Date.new!(2099, 6, day), ~T[16:00:00]),
+          yes_count: 9_999,
+          if_needed_count: 9_999
+        }
+      end
+
+    poll = %{
+      date_poll(status)
+      | options: options,
+        auto_accept: auto_accept,
+        time_zone: @longest_zone,
+        duration_minutes: 43_199
+    }
+
+    %{schedule: nil, date_poll: poll}
   end
 
   # 18:00 in Paris is 16:00 UTC in June.
