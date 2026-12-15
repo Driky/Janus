@@ -22,6 +22,7 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventTime
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.TallyText
 
   # The most characters the event's title takes in the text, whose limit
@@ -92,6 +93,17 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
 
     "Pick the date from the event's setup card: on [the event post](#{post_link}), " <>
       "click Details, then Setup card."
+  end
+
+  @doc """
+  Whether `messages`, of an organizer's direct message channel, hold the
+  notice of the `DatePollClosed` of envelope ID `envelope_id`: a message
+  the bot sent itself, carrying its marker.
+  """
+  @spec sent?([PostMessage.t()], String.t()) :: boolean()
+  def sent?(messages, envelope_id) do
+    marker = marker(envelope_id)
+    Enum.any?(messages, &match?(%PostMessage{own?: true, footer: ^marker}, &1))
   end
 
   defp marker(envelope_id), do: "Poll-closed notice #{envelope_id}"
