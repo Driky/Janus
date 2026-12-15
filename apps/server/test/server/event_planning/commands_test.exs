@@ -592,11 +592,11 @@ defmodule Server.EventPlanning.CommandsTest do
 
   defp yes_to_all(nil), do: []
 
-  defp last_bump_at(nil), do: nil
-  defp last_bump_at(%DatePoll{last_bump_at: last_bump_at}), do: last_bump_at
-
   defp yes_to_all(%DatePoll{options: options}),
     do: Enum.map(options, &%{option_id: &1.id.value, answer: :yes})
+
+  defp last_bump_at(nil), do: nil
+  defp last_bump_at(%DatePoll{last_bump_at: last_bump_at}), do: last_bump_at
 
   defp new_poll(event_id) do
     now = DateTime.utc_now()

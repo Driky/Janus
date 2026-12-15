@@ -12,10 +12,13 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.DomainError
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.FailingDatePollRepository
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.LateDatePollRepository
 
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
   @batch_size 100
@@ -125,7 +128,93 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
              {1, [first_poll_id, second_poll_id]}
   end
 
+  # Something else commits between the run's read of the poll and its bump:
+  # another run bumps it for that instant, or the vote ends.
+  for {label, competing, expected} <- [
+        {"another run bumped", :bump, 1},
+        {"an organizer closed", :close_date_poll, 0},
+        {"a cancel closed", :cancel_event, 0}
+      ] do
+    test "skips a poll #{label} between the run's read and its bump" do
+      %{event_id: event_id, poll_id: poll_id} = picking!()
+      competing = unquote(competing)
+
+      :ok =
+        LateDatePollRepository.compete_before_bump(fn ->
+          move_on!(competing, event_id, poll_id)
+        end)
+
+      outcome = run(LateDatePollRepository, @two_days_before)
+
+      assert {outcome, length(recorded())} == {@nothing_bumped, unquote(expected)}
+    end
+  end
+
+  test "bumps every poll due, batch after batch, the earliest deadline first" do
+    batch_size = 1
+    later = picking!(deadline_at_local: "2027-06-09T18:30")
+    earlier = picking!()
+
+    outcome = run(EctoDatePollRepository, ~U[2027-06-07 16:30:00Z], batch_size)
+
+    assert {outcome.bumped, Enum.map(recorded(), & &1["date_poll_id"])} ==
+             {2, [earlier.poll_id, later.poll_id]}
+  end
+
+  # The one that fails heads every batch read while no bump of it is
+  # stored: the run must still go past it, to the others, and end, and the
+  # next run, within the hour, bump it.
+  test "bumps the other polls when bumping one fails, and that one at the next run" do
+    batch_size = 1
+    failing = picking!()
+    _other = picking!()
+    :ok = FailingDatePollRepository.fail_bumping(failing.event_id)
+
+    outcome = run(FailingDatePollRepository, @two_days_before, batch_size)
+    next_outcome = run(EctoDatePollRepository, DateTime.add(@two_days_before, 1, :minute))
+
+    assert {outcome.bumped, Enum.map(outcome.failed, & &1.event_id), next_outcome.bumped} ==
+             {1, [failing.event_id], 1}
+  end
+
+  # A stored poll the domain no longer takes, as a time zone dropped from
+  # the time zone database would leave: written here with SQL.
+  test "reports a stored poll the domain no longer takes as failed, and bumps those after it" do
+    batch_size = 1
+    unreadable = picking!()
+    _other = picking!(deadline_at_local: "2027-06-09T18:30")
+    unreadable_event_id = unreadable.event_id
+
+    Repo.query!(
+      "UPDATE event_planning.date_polls SET time_zone = 'Mars/Olympus_Mons' WHERE id = $1",
+      [Ecto.UUID.dump!(unreadable.poll_id)]
+    )
+
+    assert %{
+             bumped: 1,
+             failed: [%{event_id: ^unreadable_event_id, kind: :error, reason: %DomainError{}}],
+             stopped_by: nil
+           } = run(EctoDatePollRepository, ~U[2027-06-07 16:30:00Z], batch_size)
+  end
+
+  # The read and the domain agree on which polls a bump is due for, so only
+  # a repository that reads past the run's instant, as this one does, hands
+  # the run a poll with none due.
+  test "reports a poll the domain refuses to bump as failed, with the refusal's reason" do
+    %{event_id: event_id} = picking!()
+    just_before = ~U[2027-06-07 15:59:59Z]
+    :ok = FailingDatePollRepository.read_at(@two_days_before)
+    expected_failed = [%{event_id: event_id, kind: :refused, reason: :no_bump_due}]
+
+    outcome = run(FailingDatePollRepository, just_before)
+
+    assert {outcome, recorded()} == {%{@nothing_bumped | failed: expected_failed}, []}
+  end
+
   defp run(polls, now, batch_size \\ @batch_size), do: BumpDatePolls.run(polls, now, batch_size)
+
+  defp move_on!(:bump, _event_id, _poll_id),
+    do: %{bumped: 1} = run(EctoDatePollRepository, @two_days_before)
 
   defp move_on!(:close_date_poll, event_id, poll_id) do
     {:ok, _closed} =
