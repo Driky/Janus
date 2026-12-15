@@ -298,10 +298,42 @@ defmodule ServerWeb.DatePollController do
     %{event_id: event_id} = conn.private.open_api_spex.params
     input = %{event_id: event_id, acting_person_id: request.acting_person_id}
 
-    with {:ok, view} <- Server.EventPlanning.close_date_poll(input) do
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, view} <- Server.EventPlanning.close_date_poll(input) do
       json(conn, DatePollBody.date_poll(view))
+    else
+      {:error, {:invalid, [:acting_person_id], message}} ->
+        ServerWeb.RenderValidationErrors.call(conn, [
+          %{pointer: "/acting_person_id", message: message}
+        ])
+
+      {:error, reason} ->
+        not_closed(conn, reason)
     end
   end
+
+  defp not_closed(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp not_closed(conn, :not_an_organizer) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{errors: %{detail: "Only the event's organizers may close its date poll."}})
+  end
+
+  defp not_closed(conn, reason) when reason in [:not_published, :no_poll] do
+    conn
+    |> put_status(:conflict)
+    |> json(%{errors: %{detail: close_conflict_detail(reason), reason: Atom.to_string(reason)}})
+  end
+
+  defp close_conflict_detail(:not_published),
+    do: "The event is a draft: it has no date poll to close."
+
+  defp close_conflict_detail(:no_poll), do: "No date poll was ever opened on the event."
 
   operation :pick,
     operation_id: "pickDate",
