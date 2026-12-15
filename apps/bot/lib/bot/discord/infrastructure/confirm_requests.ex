@@ -83,9 +83,9 @@ defmodule Bot.Discord.Infrastructure.ConfirmRequests do
     Logger.warning(
       "Asked #{count} Interested in event #{request.event_id} to confirm its date (Event " <>
         "version #{request.event_version}) without telling whom a stopped run of its request " <>
-        "asked already: the first #{StoppedRunMessages.most_read()} messages posted in its post since its request was " <>
-        "first claimed, #{after_what(request.why)}, hold no end of them, so some may be " <>
-        "mentioned twice, rather than the request be lost."
+        "asked already: the first #{StoppedRunMessages.most_read()} messages posted in its " <>
+        "post since its request was first claimed, #{after_what(request.why)}, hold no end " <>
+        "of them, so some may be mentioned twice, rather than the request be lost."
     )
   end
 

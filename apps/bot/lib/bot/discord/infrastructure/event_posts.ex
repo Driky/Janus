@@ -339,13 +339,13 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
            ],
       do: "the server failed at #{step}: #{inspect(reason)}"
 
-  # The bot may not know its own user yet, or Discord be out of reach: no
-  # refusal of Discord's, as one may be.
+  # Not always Discord's refusal: the bot may not know its own user yet,
+  # or Discord may be out of reach.
   def describe({:read_messages, reason}),
     do: "reading the channel's messages failed: #{inspect(reason)}"
 
-  # What Discord refuses for an organizer fails nothing: a direct message
-  # that fails a run failed otherwise.
+  # Never Discord refusing the message for an organizer, which does not
+  # fail a run.
   def describe({step, reason}) when step in [:open_channel, :send_notice],
     do: "the direct message failed at #{step}: #{inspect(reason)}"
 
