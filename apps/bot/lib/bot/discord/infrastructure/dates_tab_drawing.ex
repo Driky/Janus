@@ -6,8 +6,9 @@ defmodule Bot.Discord.Infrastructure.DatesTabDrawing do
   `Bot.Discord.Domain.DatesTab` into the edit
   `Bot.Discord.Infrastructure.DatesTabMessage` renders. The Dates tab's
   buttons (`Bot.Discord.Infrastructure.DatesTabButton`) draw it through
-  it, and so does a vote (`Bot.Discord.Infrastructure.VoteOnDatesSelect`)
-  once it is taken.
+  it, and so do the status card's Vote
+  (`Bot.Discord.Infrastructure.OpenDatesTabButton`) and a vote
+  (`Bot.Discord.Infrastructure.VoteOnDatesSelect`) once it is taken.
   """
 
   alias Bot.Discord.Application.ReadDatesTab
