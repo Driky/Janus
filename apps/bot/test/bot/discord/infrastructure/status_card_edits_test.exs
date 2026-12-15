@@ -585,8 +585,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     expected_line =
       "[warning] The status card edits are not running, so the status card of event " <>
         "#{@event_id} is not redrawn after this change to its counts or place: the next change to " <>
-        "the event's counts or place, or the organizer's Refresh of its setup card while they still " <>
-        "have it, redraws it."
+        "the event's counts or place, or the organizer's Refresh of its setup card, redraws it."
 
     log = capture_log(fn -> StatusCardEdits.mark(:no_status_card_edits_here, @event_id) end)
 
@@ -802,6 +801,6 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   defp failure_line(why) do
     "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
       "counts or place failed: #{why}. The next change to the event's counts or place, or " <>
-      "the organizer's Refresh of its setup card while they still have it, redraws it."
+      "the organizer's Refresh of its setup card, redraws it."
   end
 end
