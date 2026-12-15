@@ -455,6 +455,29 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert Enum.take(card.fields, 3) == expected_fields
   end
 
+  # Options equal on both counts are a tie, each marked.
+  test "marks the tied date options" do
+    [lunch, saturday_evening, sunday_evening] = date_poll().options
+
+    options = [
+      %{lunch | yes_count: 2},
+      %{saturday_evening | yes_count: 1},
+      %{sunday_evening | yes_count: 2}
+    ]
+
+    poll =
+      date_poll(%{options: options, leader: {:tie, [lunch.option_id, sunday_evening.option_id]}})
+
+    expected_value =
+      "Sat 13 Jun 2099, 12:00 · <t:4085028000:f> · 2 yes · tied\n" <>
+        "Sat 13 Jun 2099, 18:00 · <t:4085049600:f> · 1 yes\n" <>
+        "Sun 14 Jun 2099, 18:00 · <t:4085136000:f> · 2 yes · tied"
+
+    card = StatusCard.card(picking_a_date(poll))
+
+    assert hd(card.fields).value == expected_value
+  end
+
   # A poll holds up to 25 date options, over 50 characters a line: more than
   # the 1024 characters Discord takes in a field's value, and a line cut
   # in the middle would show broken timestamp markup.
@@ -490,12 +513,30 @@ defmodule Bot.Discord.Domain.StatusCardTest do
 
   # A closed poll takes no vote and has no deadline to wait for: the
   # event stays picking a date until its organizers pick or set one.
-  test "says a closed date poll is closed and that the organizers pick the date, in place of its deadline" do
-    expected_field = %{name: "Date poll", value: "Closed: the organizers pick the date."}
+  test "says a closed date poll is closed and that the organizers pick the date, in place of its deadline, under its final tally" do
+    [lunch, saturday_evening, sunday_evening] = date_poll().options
 
-    card = StatusCard.card(picking_a_date(date_poll(%{status: "closed"})))
+    poll =
+      date_poll(%{
+        status: "closed",
+        options: [%{lunch | yes_count: 4}, saturday_evening, sunday_evening],
+        leader: {:clear_leader, lunch.option_id}
+      })
 
-    assert Enum.at(card.fields, 1) == expected_field
+    expected_fields = [
+      %{
+        name: "Date options (Europe/Paris, then your time zone)",
+        value:
+          "Sat 13 Jun 2099, 12:00 · <t:4085028000:f> · 4 yes · leads\n" <>
+            "Sat 13 Jun 2099, 18:00 · <t:4085049600:f> · nobody yet\n" <>
+            "Sun 14 Jun 2099, 18:00 · <t:4085136000:f> · nobody yet"
+      },
+      %{name: "Date poll", value: "Closed: the organizers pick the date."}
+    ]
+
+    card = StatusCard.card(picking_a_date(poll))
+
+    assert Enum.take(card.fields, 2) == expected_fields
   end
 
   # The server's time zone database may know a zone the bot's does not
@@ -577,37 +618,45 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   # in its title, description, field names and values, and footer: with
   # the place and the organizers at a field's longest, the description
   # gives way.
-  test "stays within the 6000 characters Discord takes in an embed with every part at its longest" do
-    max_embed = 6000
+  # The longest date part is a poll's: 25 date options, each with a tally
+  # of its own and all of them tied.
+  for {label, date_part} <- [
+        {"a date", :schedule},
+        {"a date poll of 25 date options", :date_poll}
+      ] do
+    test "stays within the 6000 characters Discord takes in an embed with every part at its longest and #{label}" do
+      max_embed = 6000
 
-    organizers =
-      for number <- 1..99 do
-        %EventOrganizer{
-          person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
-          display_name: String.duplicate("e\u0301", 32) <> Integer.to_string(number),
-          discord_user_id: nil
-        }
-      end
+      organizers =
+        for number <- 1..99 do
+          %EventOrganizer{
+            person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+            display_name: String.duplicate("e\u0301", 32) <> Integer.to_string(number),
+            discord_user_id: nil
+          }
+        end
 
-    card =
-      StatusCard.card(
-        event(%{
-          title: String.duplicate("e\u0301\u0302\u0303", 100),
-          description: String.duplicate("e\u0301", 4000),
-          place: String.duplicate("e\u0301", 1024),
-          organizers: organizers,
-          frozen: true,
-          interested_count: 999_999,
-          going_count: 999_999,
-          declined_count: 999_999
-        })
-      )
+      card =
+        StatusCard.card(
+          event(%{
+            title: String.duplicate("e\u0301\u0302\u0303", 100),
+            description: String.duplicate("e\u0301", 4000),
+            place: String.duplicate("e\u0301", 1024),
+            organizers: organizers,
+            frozen: true,
+            interested_count: 999_999,
+            going_count: 999_999,
+            declined_count: 999_999
+          })
+          |> with_date_part(unquote(date_part))
+        )
 
-    parts =
-      [card.title, card.description, card.footer] ++
-        Enum.flat_map(card.fields, &[&1.name, &1.value])
+      parts =
+        [card.title, card.description, card.footer] ++
+          Enum.flat_map(card.fields, &[&1.name, &1.value])
 
-    assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
+      assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
+    end
   end
 
   # The tag by its name, as the forum lock spells it; Took place has none.
@@ -631,6 +680,30 @@ defmodule Bot.Discord.Domain.StatusCardTest do
         schedule: nil,
         date_poll: poll
       })
+
+  # `event` with its date part at its longest: a schedule, or a poll.
+  defp with_date_part(event, :schedule), do: event
+
+  defp with_date_part(event, :date_poll) do
+    options =
+      for day <- 1..25 do
+        %{
+          option_id: "0193f1a2-7b3c-7def-8123-4567890000#{day + 10}",
+          starts_at: DateTime.new!(Date.new!(2099, 9, day), ~T[16:00:00]),
+          yes_count: 999_999,
+          if_needed_count: 999_999
+        }
+      end
+
+    poll =
+      date_poll(%{
+        options: options,
+        time_zone: "America/Argentina/ComodRivadavia",
+        leader: {:tie, Enum.map(options, & &1.option_id)}
+      })
+
+    %{event | status: "picking_a_date", schedule: nil, date_poll: poll}
+  end
 
   # A lunch and two evenings by the lake, voted on until the Wednesday
   # before, as the server gives the poll: its date options earliest first.
