@@ -9,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.PollClosedNotice
   alias Bot.Discord.Domain.PostMessage
@@ -29,6 +30,14 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
   @picking_a_date_tag_id "1578694137836731002"
   @date_poll_id "0193f1a2-7b3c-7def-8123-456789abcd01"
   @envelope_id "0193f1a2-7b3c-7def-8123-000000000003"
+  # The date the deadline chose, when it chose one.
+  @chosen %EventSchedule{
+    starts_at: ~U[2099-06-13 16:00:00Z],
+    ends_at: ~U[2099-06-13 19:00:00Z],
+    time_zone: "Europe/Paris",
+    duration_minutes: 180,
+    tentative: false
+  }
   @ada %EventOrganizer{
     person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
     display_name: "Ada",
@@ -139,9 +148,11 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
   # Its deadline closed the poll with no date chosen: each organizer with a
   # Discord account is told privately, once, a one-time effect claimed on
   # the server for this domain event.
-  test "sends the organizers the poll-closed notice when the deadline closed the poll" do
+  test "sends the organizers the poll-closed notice, as it is now, when the deadline closed the poll" do
     event = %{event() | organizers: [@ada, @bea]}
-    notice = PollClosedNotice.notice(event, @envelope_id)
+    # Just past the start of the first date option.
+    now = ~U[2099-06-13 16:00:01Z]
+    notice = PollClosedNotice.notice(event, @envelope_id, now)
     test_pid = self()
     stub_draw(event)
     stub_channels()
@@ -160,7 +171,7 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
       :ok
     end)
 
-    assert DatePollClosedHandler.handle_event(date_poll_closed("deadline")) == :ok
+    assert DatePollClosedHandler.handle_event(date_poll_closed("deadline"), fn -> now end) == :ok
 
     assert received_in_order(2) == [
              {:sent, @ada_channel, notice},
@@ -235,6 +246,32 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
 
       assert {result, log =~ expected_line} == {:ok, true}
     end
+  end
+
+  # With auto-accept on, the server schedules the event as it closes the
+  # poll, so the event is never read in between: the confirm request, an
+  # EventScheduled's, says the date, and there is none to pick.
+  test "sends nobody a notice, and says why at info, when the deadline chose the clear leader" do
+    stub_draw(%{
+      event()
+      | organizers: [@ada],
+        status: "scheduled",
+        date_poll: nil,
+        schedule: @chosen
+    })
+
+    stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
+    deny(Bot.ServerMock, :claim_one_time_effect, 3)
+    deny(Bot.DirectMessagesMock, :open_channel, 1)
+
+    expected_line =
+      "[info] Nobody is told that the date poll #{@date_poll_id} of event #{@event_id} " <>
+        "closed: the event is scheduled."
+
+    {result, log} =
+      with_log(fn -> DatePollClosedHandler.handle_event(date_poll_closed("deadline")) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
   end
 
   # The second bot of every overlapping deploy meets a held claim: a
@@ -458,6 +495,13 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
         %Bot.Discord.Domain.ForumTag{
           id: @picking_a_date_tag_id,
           name: "Picking a date",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
+        %Bot.Discord.Domain.ForumTag{
+          id: "1578694137836731003",
+          name: "Scheduled",
           moderated: true,
           emoji_id: nil,
           emoji_name: nil

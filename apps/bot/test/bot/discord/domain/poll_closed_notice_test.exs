@@ -13,6 +13,8 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
   @first_option_id "0193f1a2-7b3c-7def-8123-456789abcd11"
   @second_option_id "0193f1a2-7b3c-7def-8123-456789abcd12"
   @third_option_id "0193f1a2-7b3c-7def-8123-456789abcd13"
+  # Every date option is still ahead.
+  @now ~U[2099-06-10 16:00:30Z]
 
   # Sent on its own, outside the event post: it names the event, gives
   # each date option with its tally, what leads, and where to pick the
@@ -53,7 +55,65 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
       }
     }
 
-    assert PollClosedNotice.notice(event, @envelope_id) == expected
+    assert PollClosedNotice.notice(event, @envelope_id, @now) == expected
+  end
+
+  # The server was down from before the deadline until past a start: the
+  # leading date can no longer be picked, so the notice must not call for
+  # it. A start at the current instant has not passed, as for the server.
+  test "says a leading date whose start has passed can no longer be picked, and what can be done instead" do
+    event =
+      event(
+        [option(@first_option_id, 13, 2, 1), option(@second_option_id, 14, 1, 0)],
+        {:clear_leader, @first_option_id}
+      )
+
+    after_the_first = ~U[2099-06-13 16:00:01Z]
+
+    notice = PollClosedNotice.notice(event, @envelope_id, after_the_first)
+
+    assert {notice.content, notice.embed.description} ==
+             {"The date poll of **Picnic by the lake** closed at its deadline. The date is " <>
+                "yours to pick.",
+              "Sat 13 Jun 2099, 18:00 (Europe/Paris) leads, but its start has passed, so it " <>
+                "can no longer be picked.\n\n" <>
+                "Pick another date option, open another date poll or set the date from the " <>
+                "event's setup card: on " <>
+                "[the event post](https://discord.com/channels/1100000000000000001/1578694137836750001), " <>
+                "click Details, then Setup card."}
+  end
+
+  test "calls for the leading date to be picked while its start has not passed" do
+    event = event([option(@first_option_id, 13, 2, 1)], {:clear_leader, @first_option_id})
+    at_its_start = ~U[2099-06-13 16:00:00Z]
+
+    assert PollClosedNotice.notice(event, @envelope_id, at_its_start) ==
+             PollClosedNotice.notice(event, @envelope_id, @now)
+  end
+
+  test "says there is no date left to pick once the start of every date option has passed, whatever leads" do
+    event =
+      event(
+        [option(@first_option_id, 13, 1, 0), option(@second_option_id, 14, 1, 0)],
+        {:tie, [@first_option_id, @second_option_id]}
+      )
+
+    after_every_option = ~U[2099-06-14 16:00:01Z]
+
+    notice = PollClosedNotice.notice(event, @envelope_id, after_every_option)
+
+    assert {notice.content, notice.embed.description, Enum.at(notice.embed.fields, 1)} ==
+             {"The date poll of **Picnic by the lake** closed at its deadline, and the start of " <>
+                "every date option has passed. Its date is yours to set.",
+              "It is a tie between Sat 13 Jun 2099, 18:00 and Sun 14 Jun 2099, 18:00 " <>
+                "(Europe/Paris).\n\n" <>
+                "Open another date poll or set the date from the event's setup card: on " <>
+                "[the event post](https://discord.com/channels/1100000000000000001/1578694137836750001), " <>
+                "click Details, then Setup card.",
+              %{
+                name: "Date poll",
+                value: "Closed at its deadline: none of its date options can be picked any more."
+              }}
   end
 
   # A tie names the options it is between, since only the organizers can
@@ -80,7 +140,7 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
             do: option(option_id, day, yes_count, if_needed_count)
 
       notice =
-        PollClosedNotice.notice(event(options, unquote(Macro.escape(leader))), @envelope_id)
+        PollClosedNotice.notice(event(options, unquote(Macro.escape(leader))), @envelope_id, @now)
 
       [outcome, _where_to_pick] = String.split(notice.embed.description, "\n\n")
       assert outcome == unquote(outcome)
@@ -102,7 +162,8 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
       notice =
         PollClosedNotice.notice(
           event(options, {:clear_leader, @first_option_id}),
-          unquote(envelope_id)
+          unquote(envelope_id),
+          @now
         )
 
       message = %PostMessage{
@@ -135,7 +196,7 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
     title = String.duplicate("*́̂̃", 100)
 
     %{content: content, embed: embed} =
-      PollClosedNotice.notice(%{event | title: title}, @envelope_id)
+      PollClosedNotice.notice(%{event | title: title}, @envelope_id, @now)
 
     texts =
       [embed.title, embed.description, embed.footer] ++
