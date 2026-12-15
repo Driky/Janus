@@ -58,6 +58,10 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
   @claim_lease 25_000
   # The notice of this domain event, as the server records it.
   @effect %{effect: "poll_closed_notice", event_id: @event_id, event_version: @event_version}
+  # When a run first claimed the notice, and a minute before, as a message
+  # ID: a resumed run reads the direct message channels from there on.
+  @first_claimed_at ~U[2026-12-01 23:30:04Z]
+  @lookup_after "1577466594328576000"
   # Two organizers with a Discord account, and the direct message channel
   # of each.
   @ada %EventOrganizer{
@@ -172,6 +176,33 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
     end
   end
 
+  # A run sent Ada the notice and was stopped before Bea's (killed at its
+  # timeout, its bot stopped by a deploy): the run that resumes it looks in
+  # each organizer's direct message channel, from a minute before the
+  # notice was first claimed, and sends only the one it does not find.
+  test "sends a resumed notice only to the organizers a stopped run did not reach" do
+    test_pid = self()
+    stub_draw(event(%{}))
+    stub_claim({:resumed, @first_claimed_at})
+    stub_channels()
+
+    stub(Bot.DirectMessagesMock, :read_messages_after, fn channel_id, @lookup_after ->
+      {:ok, Map.fetch!(%{@ada_channel => [sent_notice()], @bea_channel => []}, channel_id)}
+    end)
+
+    expect(Bot.DirectMessagesMock, :send_notice, fn @bea_channel, _notice -> :ok end)
+
+    expect(Bot.ServerMock, :complete_one_time_effect, fn @effect ->
+      send(test_pid, :completed)
+      :ok
+    end)
+
+    expected_told = [{@ada.person_id, :sent_already}, {@bea.person_id, :sent}]
+
+    assert NotifyPollClosed.run(ports(), request()) == {:ok, {:told, expected_told, []}}
+    assert_received :completed
+  end
+
   # What the handler hands the use case of its DatePollClosed.
   defp request do
     %{
@@ -210,6 +241,18 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
     stub(Bot.DirectMessagesMock, :send_notice, fn channel_id, _notice ->
       if channel_id == @bea_channel, do: {:error, reason}, else: :ok
     end)
+  end
+
+  # The notice of this domain event, as Discord gives it back once sent.
+  defp sent_notice do
+    notice = PollClosedNotice.notice(event(%{}), @envelope_id)
+
+    %PostMessage{
+      id: "1578694137836795001",
+      own?: true,
+      content: notice.content,
+      footer: notice.embed.footer
+    }
   end
 
   # Every read of the event gives `event`, and the drawing of its recorded
