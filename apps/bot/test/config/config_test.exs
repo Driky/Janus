@@ -14,7 +14,8 @@ defmodule Bot.ConfigTest do
   # its post drawn with the new date and everyone Interested asked to
   # confirm again, an event whose date poll was opened has its post drawn
   # with the poll and the Picking a date tag, one whose date poll closed
-  # has its post drawn saying so, and each ballot cast or changed redraws
+  # has its post drawn saying so, its organizers told by direct message
+  # when the deadline closed it, and each ballot cast or changed redraws
   # the tally on its status card. The RosterChanged that follows
   # AttendanceConfirmed in its transaction redraws the post, once per
   # click.

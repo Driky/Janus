@@ -3,7 +3,9 @@ defmodule Bot.Discord.Application.StoppedRunMessages do
   Looks in a channel for the messages a stopped run of a one-time effect
   may have posted there, so the run that resumes the effect posts only what
   is missing: the confirm request's in the event post
-  (`Bot.Discord.Application.AskToConfirm`).
+  (`Bot.Discord.Application.AskToConfirm`), and the poll-closed notice in
+  an organizer's direct message channel
+  (`Bot.Discord.Application.NotifyPollClosed`).
 
   The server answers a resumed claim with when a run first claimed the
   effect, at the database's time, the earliest any of it can have been
