@@ -109,15 +109,44 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
              {%{"duration" => "4h", "time_zone" => "Europe/Lisbon"}, :done}
   end
 
-  # Neither read keeps the organizer from the form: the server checks the
+  # The form is the click's first answer, due within Discord's 3 seconds:
+  # the poll is read beside the event and the defaults, under the same one
+  # wait, never after them.
+  test "waits for the date poll, the event and the server's defaults in one wait" do
+    interaction = button_interaction("open_date_poll:#{@event_id}")
+    read_wait = 2_000
+    reads = 3
+    test_pid = self()
+
+    yield_many = fn tasks, timeout ->
+      send(test_pid, {:yielded, length(tasks), timeout})
+      Task.yield_many(tasks, :infinity)
+    end
+
+    previous = Application.fetch_env!(:bot, :set_date_form)
+    Application.put_env(:bot, :set_date_form, read_wait: read_wait, yield_many: yield_many)
+    on_exit(fn -> Application.put_env(:bot, :set_date_form, previous) end)
+    stub(Bot.ServerMock, :get_event_briefly, fn @event_id -> {:ok, event(nil)} end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:yielded, ^reads, ^read_wait}
+    refute_received {:yielded, _reads, _timeout}
+    assert ended == :done
+  end
+
+  # No read keeps the organizer from the form: the server checks the
   # submission whatever the form held. Try again under a refusal is this
   # button too, clicked when the server may be the reason.
-  test "opens the form empty when neither the event nor the server's defaults can be read" do
+  test "opens the form empty when neither the event, its date poll nor the server's defaults can be read" do
     interaction = button_interaction("open_date_poll:#{@event_id}")
     test_pid = self()
 
     expect(Bot.ServerMock, :get_event_briefly, fn @event_id -> {:error, :unavailable} end)
     expect(Bot.ServerMock, :new_event_defaults, fn @user_id, @guild_id -> {:error, :timeout} end)
+    expect(Bot.ServerMock, :get_date_poll_briefly, fn @event_id -> {:error, :unavailable} end)
 
     expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
       send(test_pid, {:answered, response})
