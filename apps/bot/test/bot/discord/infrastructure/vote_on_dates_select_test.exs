@@ -79,6 +79,76 @@ defmodule Bot.Discord.Infrastructure.VoteOnDatesSelectTest do
     assert ended == :done
   end
 
+  # A member who voted picks from a dropdown drawn with their yes answers
+  # selected. The ballot sent is whole again, nothing of the one before
+  # carried over, and the tab is redrawn even for the same selection: the
+  # server, which records nothing for it, answers the poll all the same.
+  for {label, picked, answers} <- [
+        {"another selection", [@sunday_id, @monday_id], [:no, :yes, :yes]},
+        {"the same selection again", [@saturday_id], [:yes, :no, :no]}
+      ] do
+    test "casts #{label} of a member who voted as a whole ballot, then redraws the tab with it selected, and ends done" do
+      before = %{@saturday_id => :yes, @sunday_id => :no, @monday_id => :no}
+      interaction = vote_interaction(unquote(picked), poll(%{own_answers: before}))
+      expected_answers = Enum.zip([@saturday_id, @sunday_id, @monday_id], unquote(answers))
+      expected_selected = unquote(picked)
+      voted = poll(%{own_answers: Map.new(expected_answers)})
+      test_pid = self()
+
+      expect(Bot.ServerMock, :vote_on_date_poll, fn @event_id, request ->
+        send(test_pid, {:voted, request.answers})
+        {:ok, voted}
+      end)
+
+      stub(Bot.ServerMock, :get_event, fn @event_id, @person_id ->
+        {:ok, %{picking() | date_poll: voted}}
+      end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:redrawn_with, selected(edit)})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> SelectRouter.route(interaction) end)
+
+      assert_received {:voted, ^expected_answers}
+      assert_received {:redrawn_with, ^expected_selected}
+      assert ended == :done
+    end
+  end
+
+  # The acknowledgement clears the refused selection: the dropdown shows
+  # the yes answers it was drawn with, which the server still holds.
+  for refusal <- [:poll_closed, :not_on_roster] do
+    test "draws the dropdown back with the answers of the ballot cast before when a change is refused as #{refusal}" do
+      before = %{@saturday_id => :yes, @sunday_id => :no, @monday_id => :no}
+      interaction = vote_interaction([@sunday_id], poll(%{own_answers: before}))
+      refusal = unquote(refusal)
+      test_pid = self()
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+        send(test_pid, {:acknowledged_with, selected(response.data)})
+        {:ok}
+      end)
+
+      stub(Bot.ServerMock, :vote_on_date_poll, fn @event_id, _request -> {:error, refusal} end)
+      stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, picking()} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+        {:ok, %{}}
+      end)
+
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message ->
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> SelectRouter.route(interaction) end)
+
+      assert_received {:acknowledged_with, [@saturday_id]}
+      assert ended == {:refused, refusal}
+    end
+  end
+
   # Nothing selected is no to every date option, a vote all the same.
   test "casts no to every date option for a submission with nothing selected" do
     interaction = vote_interaction([])
@@ -214,11 +284,16 @@ defmodule Bot.Discord.Infrastructure.VoteOnDatesSelectTest do
     assert ended == :done
   end
 
-  # The pick from the tab the bot drew, as Discord hands it back.
-  defp vote_interaction(values) do
-    drawn = picking() |> DatesTab.card(poll(%{})) |> DatesTabMessage.edit()
+  # The pick from the tab the bot drew for `poll`, as Discord hands it
+  # back: by default, for a member who has not voted.
+  defp vote_interaction(values, poll \\ poll(%{})) do
+    drawn = picking() |> DatesTab.card(poll) |> DatesTabMessage.edit()
     %{select_interaction(@custom_id, values) | message: as_handed_back(drawn)}
   end
+
+  # The date options a tab's dropdown is drawn with selected.
+  defp selected(%{components: [%{components: [dropdown]} | _buttons]}),
+    do: for(%{default: true, value: option_id} <- dropdown.options, do: option_id)
 
   defp read(:picking), do: {:ok, picking()}
   defp read(:scheduled), do: {:ok, scheduled()}
