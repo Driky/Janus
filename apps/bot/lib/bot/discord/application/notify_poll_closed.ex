@@ -38,9 +38,9 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   4. It tells the organizers one after another, and one it cannot tell
      keeps nobody else from the notice. One Discord refuses it for, such as
      one who blocks direct messages, is left untold, for the caller to log:
-     no retry gets past that. One Discord failed for is told by a retry:
-     the notice is not completed, and the run fails once it tried the
-     others. Otherwise the notice is completed, so no later run sends any
+     no retry gets past that. One it failed for otherwise is told by a
+     retry: the notice is not completed, and the run fails once it tried
+     the others. Otherwise the notice is completed, so no later run sends any
      of it.
 
   A step the server or Discord fails at fails the run with the step and why;

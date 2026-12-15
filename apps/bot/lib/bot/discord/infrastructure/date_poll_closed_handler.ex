@@ -128,8 +128,8 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandler do
     Logger.warning(
       "Organizer #{person_id} of event #{event_id} is not told that its date poll closed: " <>
         "Discord refuses the bot's direct message to them (#{inspect(reason)}). They may " <>
-        "block direct messages from the Discord server, or have left it. The status card " <>
-        "still says that the organizers pick the date."
+        "block direct messages from the Discord server, have left it, or have deleted their " <>
+        "account. The status card still says that the organizers pick the date."
     )
   end
 
