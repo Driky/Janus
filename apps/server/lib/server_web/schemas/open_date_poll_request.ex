@@ -11,7 +11,7 @@ defmodule ServerWeb.Schemas.OpenDatePollRequest do
     %{
       title: "OpenDatePollRequest",
       description:
-        "The Person opening a date poll on an event, and the poll as they state it: its date options, the one duration and the one time zone they share, its deadline and its bump setting. None of it is changed afterwards: the organizers close the poll and open a new one. It states no Discord server: only the event's organizers open a poll, whatever their role in its Discord server.",
+        "The Person opening a date poll on an event, and the poll as they state it: its date options, the one duration and the one time zone they share, its deadline, its bump setting and whether its clear leader is auto-accepted. None of it is changed afterwards: the organizers close the poll and open a new one. It states no Discord server: only the event's organizers open a poll, whatever their role in its Discord server.",
       type: :object,
       properties: %{
         acting_person_id: %Schema{
@@ -65,6 +65,11 @@ defmodule ServerWeb.Schemas.OpenDatePollRequest do
           type: :boolean,
           description:
             "The poll's bump setting. false: a bump is posted on each of the last 3 days before the deadline. true: on every day of the poll."
+        },
+        auto_accept: %Schema{
+          type: :boolean,
+          description:
+            "Whether the poll's clear leader is chosen as the event's date when its deadline passes, with nobody acting. true: the event is scheduled then with the one date option ahead, unless there is none (a tie, or nobody available) or its start has passed, the server having been down past it. false, or left out: no date is chosen, and the organizers pick it."
         }
       },
       required: [

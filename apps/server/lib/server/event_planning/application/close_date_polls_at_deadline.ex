@@ -5,8 +5,22 @@ defmodule Server.EventPlanning.Application.CloseDatePollsAtDeadline do
   `Server.EventPlanning.Domain.DatePoll.close_at_deadline/2`, and
   `DatePollClosed` recorded with the reason `deadline`, in the transaction
   in which the repository freezes its tally to the ballots of the
-  participants on the roster then. No date is chosen: the event stays
-  picking a date and waits for its organizers.
+  participants on the roster then.
+
+  When its organizer chose auto-accept, its clear leader is chosen in the
+  same transaction, by `Server.EventPlanning.Domain.Event.auto_accept/4`:
+  the event is scheduled with that date option, and `DateChosen` and
+  `EventScheduled` are recorded after the `DatePollClosed`, naming no
+  Person. Otherwise, and when there is no clear leader or its start has
+  passed, no date is chosen: the event stays picking a date and waits for
+  its organizers. A start passes before the poll closes only when the
+  server was down past it, the deadline being before every date option.
+
+  What is chosen, or that nothing is, follows the tally the close freezes:
+  a ballot or a change of the roster that commits between the read and the
+  close makes the repository refuse it, and the poll is decided again from
+  what is stored, as often as that happens, each round following a change
+  another request committed.
 
   Until this runs, a poll past its deadline is still open and takes
   votes: the close, not the deadline, is what ends the vote, so a vote is

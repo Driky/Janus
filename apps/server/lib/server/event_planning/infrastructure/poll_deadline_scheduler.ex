@@ -4,8 +4,10 @@ defmodule Server.EventPlanning.Infrastructure.PollDeadlineScheduler do
   deadline has passed, through
   `Server.EventPlanning.Application.CloseDatePollsAtDeadline`, which
   records `DatePollClosed`, reason `deadline`, for each, in the
-  transaction that closes it. No date is chosen: the event stays picking
-  a date, waiting for its organizers.
+  transaction that closes it, with the `DateChosen` and the
+  `EventScheduled` of the clear leader of a poll with auto-accept on. With
+  no date chosen, the event stays picking a date, waiting for its
+  organizers.
 
   A run reads the polls due at the current instant, the deadline that
   passed first first, at most `:batch_size` at a time along the partial

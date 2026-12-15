@@ -23,6 +23,7 @@ defmodule ServerWeb.DatePollBody do
       duration_minutes: poll.duration.minutes,
       time_zone: poll.time_zone.name,
       bump_every_day: poll.bump_every_day,
+      auto_accept: poll.auto_accept,
       chosen_option_id: poll.chosen_option_id && poll.chosen_option_id.value,
       options: Enum.zip_with(poll.options, view.tally.options, &option/2),
       leader: leader(view.tally.leader),

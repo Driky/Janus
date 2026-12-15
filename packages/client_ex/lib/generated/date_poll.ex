@@ -4,6 +4,7 @@ defmodule Janus.Client.DatePoll do
   """
 
   @type t :: %__MODULE__{
+          auto_accept: boolean | nil,
           ballots: [Janus.Client.DatePollBallot.t()],
           bump_every_day: boolean,
           chosen_option_id: String.t() | nil,
@@ -23,6 +24,7 @@ defmodule Janus.Client.DatePoll do
         }
 
   defstruct [
+    :auto_accept,
     :ballots,
     :bump_every_day,
     :chosen_option_id,
@@ -44,6 +46,7 @@ defmodule Janus.Client.DatePoll do
 
   def __fields__(:t) do
     [
+      auto_accept: :boolean,
       ballots: [{Janus.Client.DatePollBallot, :t}],
       bump_every_day: :boolean,
       chosen_option_id: {:union, [{:string, "uuid"}, :null]},

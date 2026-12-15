@@ -5,6 +5,7 @@ defmodule Janus.Client.OpenDatePollRequest do
 
   @type t :: %__MODULE__{
           acting_person_id: String.t(),
+          auto_accept: boolean | nil,
           bump_every_day: boolean,
           deadline_at_local: String.t(),
           duration_minutes: integer,
@@ -14,6 +15,7 @@ defmodule Janus.Client.OpenDatePollRequest do
 
   defstruct [
     :acting_person_id,
+    :auto_accept,
     :bump_every_day,
     :deadline_at_local,
     :duration_minutes,
@@ -28,6 +30,7 @@ defmodule Janus.Client.OpenDatePollRequest do
   def __fields__(:t) do
     [
       acting_person_id: {:string, "uuid"},
+      auto_accept: :boolean,
       bump_every_day: :boolean,
       deadline_at_local: :string,
       duration_minutes: :integer,
