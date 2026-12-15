@@ -1,0 +1,459 @@
+defmodule Server.EventPlanning.CommandsTest do
+  # The commands on a published event, run through the context's public API
+  # against the real database, one after the other. Each command is tested
+  # on its own elsewhere; here they meet the events the other commands
+  # leave behind. A new command on a published event joins `command/0`, with
+  # its `answer/2` and its `decide/2`, so the others meet what it leaves.
+  use Server.DataCase, async: true
+  use ExUnitProperties
+
+  import Server.SnowflakeFixture
+
+  alias Server.EventPlanning
+  alias Server.EventPlanning.Application.MarkEventsTookPlace
+  alias Server.EventPlanning.Application.StatedDatePoll
+  alias Server.EventPlanning.Application.StatedSchedule
+  alias Server.EventPlanning.Domain.DateOption
+  alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.Participation
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Place
+  alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+
+  @organizer "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @ana "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+  @ben "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+  @cleo "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
+  @dan "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f"
+
+  # The date an event is published with, and two others to set or to move
+  # it to, all later than any run of these tests.
+  @published_date "2099-06-12T18:00"
+  @saturday "2099-06-13T18:00"
+  @sunday "2099-06-14T18:00"
+  # Every date above has ended by then.
+  @after_every_date ~U[2099-07-01 00:00:00Z]
+
+  @stated_poll %{
+    options: [%{starts_at_local: @saturday}, %{starts_at_local: @sunday}],
+    duration_minutes: 180,
+    time_zone: "Europe/Paris",
+    deadline_at_local: "2099-06-10T18:00",
+    bump_every_day: false
+  }
+
+  @every_answer_taken %{
+    interest: {:ok, :interested},
+    going: {:ok, :going},
+    decline: {:ok, :declined},
+    withdraw: {:ok, :withdrawn}
+  }
+  @no_date_to_confirm %{@every_answer_taken | going: {:error, :not_scheduled}}
+  @no_answer_taken %{
+    interest: {:error, :no_longer_open},
+    going: {:error, :no_longer_open},
+    decline: {:error, :no_longer_open},
+    withdraw: {:error, :no_longer_open}
+  }
+
+  # What a member may answer depends on where the event is, not on how it
+  # got there: an event whose date was set or moved takes the answers one
+  # published with that date does.
+  for {label, mode, history, expected} <- [
+        {"published with its date", "fixed_date", [], @every_answer_taken},
+        {"gauging interest", "call_for_interest", [], @no_date_to_confirm},
+        {"picking a date", "call_for_interest", [{:open_poll, @organizer}], @no_date_to_confirm},
+        {"whose date poll closed", "call_for_interest",
+         [{:open_poll, @organizer}, {:close_poll, @organizer}], @no_date_to_confirm},
+        {"whose date was set with no poll", "call_for_interest",
+         [{:set_date, @organizer, @saturday}], @every_answer_taken},
+        {"whose date was set after a poll", "call_for_interest",
+         [
+           {:open_poll, @organizer},
+           {:close_poll, @organizer},
+           {:set_date, @organizer, @saturday}
+         ], @every_answer_taken},
+        {"whose date was set while its poll was open", "call_for_interest",
+         [{:open_poll, @organizer}, {:set_date, @organizer, @saturday}], @every_answer_taken},
+        {"rescheduled", "fixed_date", [{:reschedule, @organizer, @saturday}],
+         @every_answer_taken},
+        {"whose date was set, then rescheduled", "call_for_interest",
+         [{:set_date, @organizer, @saturday}, {:reschedule, @organizer, @sunday}],
+         @every_answer_taken},
+        {"that took place on the date it was moved to", "fixed_date",
+         [{:reschedule, @organizer, @saturday}, :take_place], @no_answer_taken},
+        {"cancelled after its date was set", "call_for_interest",
+         [{:set_date, @organizer, @saturday}, {:cancel, @organizer}], @no_answer_taken}
+      ] do
+    test "answers Interested, Going, Can't make it and Withdraw on an event #{label}" do
+      event_id = publish!(unquote(mode))
+      # On the roster before the event's date changed.
+      {:ok, :interested} = answer(event_id, {:interest, @ben})
+      {:ok, :interested} = answer(event_id, {:interest, @dan})
+      play!(event_id, unquote(Macro.escape(history)))
+
+      answers = %{
+        interest: answer(event_id, {:interest, @ana}),
+        going: answer(event_id, {:going, @ben, :current}),
+        decline: answer(event_id, {:decline, @cleo, :current}),
+        withdraw: answer(event_id, {:withdraw, @dan})
+      }
+
+      assert answers == unquote(Macro.escape(expected))
+    end
+  end
+
+  # With nothing racing a command, the store has no reason of its own to
+  # refuse what the domain accepted from the event it just read. Whatever
+  # the commands before it did, each one answers what the domain decides,
+  # and none raises.
+  property "answers every command as the domain decides it, in whatever order the commands come" do
+    check all mode <- member_of(["fixed_date", "call_for_interest"]),
+              commands <- list_of(command(), min_length: 1, max_length: 20),
+              max_runs: 60 do
+      event_id = publish!(mode)
+
+      {decided, answered} =
+        commands |> Enum.map(&{decide(event_id, &1), answer(event_id, &1)}) |> Enum.unzip()
+
+      assert Enum.zip(commands, answered) == Enum.zip(commands, decided)
+    end
+  end
+
+  # Ending an event for good is rare, so most sequences go on for long.
+  defp command do
+    frequency([
+      {4, tuple({constant(:interest), member()})},
+      {3, tuple({constant(:going), member(), button()})},
+      {3, tuple({constant(:decline), member(), button()})},
+      {3, tuple({constant(:withdraw), member()})},
+      {3, tuple({constant(:vote), member()})},
+      {2, tuple({constant(:open_poll), organizer()})},
+      {1, tuple({constant(:close_poll), organizer()})},
+      {3, tuple({constant(:set_date), organizer(), starts_at_local()})},
+      {3, tuple({constant(:reschedule), organizer(), starts_at_local()})},
+      {1, tuple({constant(:set_place), organizer()})},
+      {1, tuple({constant(:cancel), organizer()})},
+      {1, constant(:take_place)}
+    ])
+  end
+
+  # Two members, so each one's answers follow one another.
+  defp member, do: member_of([@ana, @ben])
+
+  # Mostly the event's organizer, at times a member, whom it refuses.
+  defp organizer, do: frequency([{6, constant(@organizer)}, {1, constant(@ana)}])
+
+  defp starts_at_local, do: member_of([@published_date, @saturday, @sunday])
+
+  # The button an answer comes from: one drawn for the date the event has
+  # now, one drawn for a date it no longer has, or one with no number.
+  defp button,
+    do: frequency([{4, constant(:current)}, {1, constant(:older)}, {1, constant(:none)}])
+
+  # The commands that bring the event where a test needs it, each taken.
+  defp play!(event_id, commands),
+    do: Enum.each(commands, &({:ok, _status} = answer(event_id, &1)))
+
+  # What the public API answers the command with: the status it leaves the
+  # event, the participation or the poll in, or why it was refused.
+  defp answer(event_id, {:interest, person_id}),
+    do: event_id |> by(person_id) |> EventPlanning.declare_interest() |> outcome()
+
+  defp answer(event_id, {:going, person_id, button}),
+    do:
+      event_id
+      |> from_button(person_id, button)
+      |> EventPlanning.confirm_attendance()
+      |> outcome()
+
+  defp answer(event_id, {:decline, person_id, button}),
+    do:
+      event_id
+      |> from_button(person_id, button)
+      |> EventPlanning.decline_participation()
+      |> outcome()
+
+  defp answer(event_id, {:withdraw, person_id}),
+    do: event_id |> by(person_id) |> EventPlanning.withdraw_participation() |> outcome()
+
+  defp answer(event_id, {:vote, person_id}) do
+    input = Map.put(by(event_id, person_id), :answers, yes_to_all(current_poll(event_id)))
+    input |> EventPlanning.vote_on_date_poll() |> voted()
+  end
+
+  defp answer(event_id, {:open_poll, person_id}),
+    do:
+      event_id
+      |> by(person_id)
+      |> Map.put(:poll, @stated_poll)
+      |> EventPlanning.open_date_poll()
+      |> outcome()
+
+  defp answer(event_id, {:close_poll, person_id}) do
+    input = Map.put(by(event_id, person_id), :date_poll_id, poll_id(current_poll(event_id)))
+    input |> EventPlanning.close_date_poll() |> closed()
+  end
+
+  defp answer(event_id, {:set_date, person_id, starts_at_local}),
+    do:
+      event_id
+      |> by(person_id)
+      |> Map.put(:schedule, stated_schedule(starts_at_local))
+      |> EventPlanning.set_date()
+      |> outcome()
+
+  defp answer(event_id, {:reschedule, person_id, starts_at_local}),
+    do:
+      event_id
+      |> by(person_id)
+      |> Map.put(:schedule, stated_schedule(starts_at_local))
+      |> EventPlanning.reschedule_event()
+      |> outcome()
+
+  defp answer(event_id, {:set_place, person_id}),
+    do:
+      event_id
+      |> by(person_id)
+      |> Map.put(:place, "The north shore")
+      |> EventPlanning.set_place()
+      |> outcome()
+
+  defp answer(event_id, {:cancel, person_id}),
+    do: event_id |> by(person_id) |> EventPlanning.cancel_event() |> outcome()
+
+  # The scheduler's job, which answers nobody: what it left the event in.
+  defp answer(event_id, :take_place) do
+    %{failed: [], stopped_by: nil} =
+      MarkEventsTookPlace.run(EctoEventRepository, @after_every_date, 100)
+
+    {:ok, event(event_id).status}
+  end
+
+  # What the domain decides of the command, from the event, the
+  # participation and the poll as they are stored now.
+  defp decide(event_id, {:interest, person_id}),
+    do:
+      event_id
+      |> event()
+      |> Participation.declare_interest(
+        PersonId.new!(person_id),
+        participation(event_id, person_id)
+      )
+      |> outcome()
+
+  defp decide(event_id, {:going, person_id, button}) do
+    event = event(event_id)
+
+    event
+    |> Participation.confirm_attendance(
+      PersonId.new!(person_id),
+      participation(event_id, person_id),
+      seen_schedule_event_version: number(event, button)
+    )
+    |> outcome()
+  end
+
+  defp decide(event_id, {:decline, person_id, button}) do
+    event = event(event_id)
+
+    event
+    |> Participation.decline_participation(
+      PersonId.new!(person_id),
+      participation(event_id, person_id),
+      seen_schedule_event_version: number(event, button)
+    )
+    |> outcome()
+  end
+
+  defp decide(event_id, {:withdraw, person_id}),
+    do:
+      event_id
+      |> event()
+      |> Participation.withdraw_participation(
+        PersonId.new!(person_id),
+        participation(event_id, person_id)
+      )
+      |> outcome()
+
+  defp decide(event_id, {:vote, person_id}) do
+    poll = current_poll(event_id)
+
+    event_id
+    |> event()
+    |> DatePoll.vote(
+      poll,
+      participation(event_id, person_id),
+      PersonId.new!(person_id),
+      yes_to_all(poll)
+    )
+    |> voted()
+  end
+
+  defp decide(event_id, {:open_poll, person_id}) do
+    event = event(event_id)
+
+    case Event.open_date_poll(
+           event,
+           new_poll(event.id),
+           PersonId.new!(person_id),
+           current_poll(event_id)
+         ) do
+      {:ok, _picking, _recorded} -> {:ok, :open}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp decide(event_id, {:close_poll, person_id}) do
+    poll = current_poll(event_id)
+
+    event_id
+    |> event()
+    |> DatePoll.close_early(poll, poll_id(poll), PersonId.new!(person_id))
+    |> closed()
+  end
+
+  defp decide(event_id, {:set_date, person_id, starts_at_local}),
+    do:
+      event_id
+      |> event()
+      |> Event.set_date(schedule(starts_at_local), PersonId.new!(person_id))
+      |> outcome()
+
+  defp decide(event_id, {:reschedule, person_id, starts_at_local}) do
+    event = event(event_id)
+
+    going =
+      for %Participation{status: :going, person_id: id} <-
+            EctoParticipationRepository.roster(event.id),
+          do: id
+
+    event
+    |> Event.reschedule(schedule(starts_at_local), PersonId.new!(person_id), going)
+    |> outcome()
+  end
+
+  defp decide(event_id, {:set_place, person_id}) do
+    {:ok, place} = Place.new("The north shore")
+    event_id |> event() |> Event.set_place(place, PersonId.new!(person_id)) |> outcome()
+  end
+
+  defp decide(event_id, {:cancel, person_id}),
+    do: event_id |> event() |> Event.cancel(PersonId.new!(person_id)) |> outcome()
+
+  defp decide(event_id, :take_place) do
+    event = event(event_id)
+
+    case Event.mark_took_place(event, @after_every_date) do
+      {:ok, took_place, _recorded} -> {:ok, took_place.status}
+      {:error, :not_scheduled} -> {:ok, event.status}
+    end
+  end
+
+  defp outcome({:ok, %{status: status}}), do: {:ok, status}
+  defp outcome({:ok, %{status: status}, _recorded}), do: {:ok, status}
+  defp outcome({:error, reason}), do: {:error, reason}
+
+  # A vote answers the poll with its tally, the domain the ballot cast.
+  defp voted({:error, reason}), do: {:error, reason}
+  defp voted(_taken), do: {:ok, :voted}
+
+  # An early close answers the poll with its tally, the domain the poll.
+  defp closed({:error, reason}), do: {:error, reason}
+  defp closed(_closed), do: {:ok, :closed}
+
+  defp by(event_id, person_id), do: %{event_id: event_id, acting_person_id: person_id}
+
+  defp from_button(event_id, person_id, button),
+    do:
+      event_id
+      |> by(person_id)
+      |> Map.put(:expected_schedule_event_version, number(event(event_id), button))
+
+  # The number on the button: the first Event version is the draft's, so no
+  # date was ever set by it.
+  defp number(event, :current), do: event.schedule_event_version
+  defp number(_event, :older), do: 1
+  defp number(_event, :none), do: nil
+
+  defp event(event_id) do
+    {:ok, event} = EventPlanning.get_event(by(event_id, @organizer))
+    event
+  end
+
+  defp participation(event_id, person_id) do
+    case EctoParticipationRepository.fetch(event(event_id).id, PersonId.new!(person_id)) do
+      {:ok, participation} -> participation
+      {:error, :not_found} -> nil
+    end
+  end
+
+  defp current_poll(event_id) do
+    case EctoDatePollRepository.current(event(event_id).id) do
+      {:ok, poll} -> poll
+      {:error, :not_found} -> nil
+    end
+  end
+
+  # With no poll, the ID of one the event never had.
+  defp poll_id(nil), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a60"
+  defp poll_id(%DatePoll{id: id}), do: id.value
+
+  defp yes_to_all(nil), do: []
+
+  defp yes_to_all(%DatePoll{options: options}),
+    do: Enum.map(options, &%{option_id: &1.id.value, answer: :yes})
+
+  defp new_poll(event_id) do
+    now = DateTime.utc_now()
+    {:ok, stated} = StatedDatePoll.parse(@stated_poll, now)
+
+    options =
+      Enum.map(
+        stated.starts,
+        &%DateOption{id: EctoDatePollRepository.next_option_id(), starts_at: &1}
+      )
+
+    {:ok, poll} =
+      stated
+      |> Map.take([:duration, :time_zone, :deadline_at, :bump_every_day])
+      |> Map.merge(%{id: EctoDatePollRepository.next_id(), event_id: event_id, options: options})
+      |> DatePoll.open(now)
+
+    poll
+  end
+
+  defp schedule(starts_at_local) do
+    {:ok, schedule} = StatedSchedule.parse(stated_schedule(starts_at_local), DateTime.utc_now())
+    schedule
+  end
+
+  defp stated_schedule(starts_at_local),
+    do: %{starts_at_local: starts_at_local, time_zone: "Europe/Paris", duration_minutes: 180}
+
+  # An event drafted in `mode` and published by its organizer.
+  defp publish!(mode) do
+    {:ok, draft, :drafted} =
+      EventPlanning.draft_event(
+        %{
+          acting_person_id: @organizer,
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
+          discord_server_id: "1100000000000000001",
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          mode: mode,
+          schedule: stated_schedule(@published_date)
+        },
+        ForumChannelsStubs.WithForum
+      )
+
+    {:ok, _published} =
+      EventPlanning.publish_event(by(draft.id.value, @organizer), ForumChannelsStubs.WithForum)
+
+    draft.id.value
+  end
+end
