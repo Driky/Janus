@@ -213,20 +213,24 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   # holds it, and whether that date changed since publishing, so a change
   # decided for another date, or from a button with no number once a date
   # set or a reschedule changed it, is refused before anything else is
-  # written, the transaction rolling the version back.
+  # written, the transaction rolling the version back. A change decided
+  # for no date, an interest or a withdrawal, names none in `options`, and
+  # no date refuses it.
   defp advance_if_open(%EventId{value: event_id}, participation_status, events, options) do
     query =
       from event in EventRecord,
         where: event.id == ^event_id and event.status in ^taking(participation_status),
         select: {event.version, event.schedule_event_version, event.date_changed_since_publishing}
 
-    seen = Keyword.get(options, :seen_schedule_event_version)
-
     case Repo.update_all(query, inc: [version: EventVersions.advance_by(events)]) do
       {1, [{event_version, schedule_event_version, date_changed_since_publishing}]} ->
-        if answers_current_date?(seen, schedule_event_version, date_changed_since_publishing),
-          do: {:ok, event_version},
-          else: {:error, :date_changed}
+        if answers_current_date?(
+             Keyword.fetch(options, :seen_schedule_event_version),
+             schedule_event_version,
+             date_changed_since_publishing
+           ),
+           do: {:ok, event_version},
+           else: {:error, :date_changed}
 
       {0, []} ->
         {:error, :no_longer_open}
@@ -234,11 +238,14 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   end
 
   # The rule of `Event.answers_current_date/2`, on the row as the lock
-  # holds it: a button with no number answers only the date publishing
-  # set.
-  defp answers_current_date?(nil = _seen, _schedule_event_version, changed?), do: not changed?
+  # holds it, for a change decided for a date: a button with no number,
+  # whose number is nil, answers only the date publishing set. A change
+  # that names no number at all was decided for no date.
+  defp answers_current_date?(:error = _no_date, _schedule_event_version, _changed?), do: true
 
-  defp answers_current_date?(seen, schedule_event_version, _changed?),
+  defp answers_current_date?({:ok, nil}, _schedule_event_version, changed?), do: not changed?
+
+  defp answers_current_date?({:ok, seen}, schedule_event_version, _changed?),
     do: seen == schedule_event_version
 
   defp taking(:interested), do: EventStatus.taking_interest()

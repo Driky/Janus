@@ -19,8 +19,11 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   status: `seen_schedule_event_version:`, the number of the date the
   change was decided for (see
   `Server.EventPlanning.Domain.Event.answers_current_date/2`), refused as
-  `:date_changed` once the stored event's differs, nothing being stored;
-  nil or absent, no such condition.
+  `:date_changed` once the stored event's differs, nothing being stored.
+  Nil is a button with no number, which answers only the date publishing
+  set, so it is refused the same way once a set date or a reschedule
+  changed that date. Left out, the change was decided for no date, as an
+  interest or a withdrawal is, and no date refuses it.
   """
   @type write_options :: [seen_schedule_event_version: pos_integer() | nil]
 
