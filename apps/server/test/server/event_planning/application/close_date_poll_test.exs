@@ -61,8 +61,9 @@ defmodule Server.EventPlanning.Application.CloseDatePollTest do
   end
 
   # The close was for the poll the organizer saw: one opened since, once
-  # that one closed, is not closed with it, a poll closing for good.
-  test "leaves open a poll opened since the one it was for closed" do
+  # that one closed, is not closed with it, a poll closing for good, nor
+  # answered as though it were theirs.
+  test "refuses a poll that another one replaced first, leaving the new one open" do
     event_id = picking!()
 
     LateDatePollRepository.compete_before_close(fn ->
@@ -70,9 +71,11 @@ defmodule Server.EventPlanning.Application.CloseDatePollTest do
       open!(event_id)
     end)
 
-    {:ok, %DatePollView{poll: poll}} = close(LateDatePollRepository, event_id)
+    refused = close(LateDatePollRepository, event_id)
+    {:ok, current} = EctoDatePollRepository.current(EventId.new!(event_id))
 
-    assert {poll.status, closes_recorded()} == {:open, ["deadline"]}
+    assert {refused, current.status, closes_recorded()} ==
+             {{:error, :poll_changed}, :open, ["deadline"]}
   end
 
   defp compete(:deadline, _event_id),
