@@ -107,7 +107,7 @@ defmodule Server.EventPlanning.Domain.EventAutoAcceptTest do
       roster = unquote(Macro.escape(roster))
       now = unquote(Macro.escape(now))
 
-      assert Event.auto_accept(event(), poll, roster, now) == {:ok, event(), poll, []}
+      assert Event.auto_accept(event(), poll, roster, now) == :none
     end
   end
 

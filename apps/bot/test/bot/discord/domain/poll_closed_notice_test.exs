@@ -213,8 +213,8 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
 
   # Discord refuses a text over 2000 characters, an embed's description
   # over 4096 and an embed over 6000: the most date options a poll holds,
-  # all tied, named again once they have passed, with the longest counts, and a title whose every grapheme is
-  # several characters, all escaped.
+  # all tied, named again once they have passed, with the longest counts,
+  # and a title whose every grapheme is several characters, all escaped.
   for {label, now} <- [
         {"25 tied date options", @now},
         {"25 tied date options, all but the last one passed", ~U[2099-06-25 15:59:59Z]}
