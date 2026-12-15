@@ -8,6 +8,7 @@ defmodule Server.EventPlanning.Application do
     layer: :application,
     exports: [
       ArchiveDueEvents,
+      BumpDatePolls,
       CancelEvent,
       CloseDatePoll,
       CloseDatePollsAtDeadline,

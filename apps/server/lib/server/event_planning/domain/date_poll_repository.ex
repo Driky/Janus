@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.DateOptionId
   alias Server.EventPlanning.Domain.DatePoll
+  alias Server.EventPlanning.Domain.DatePollBumpDue
   alias Server.EventPlanning.Domain.DatePollClosed
   alias Server.EventPlanning.Domain.DatePollId
   alias Server.EventPlanning.Domain.DatePollOpened
@@ -80,14 +81,14 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
             ) :: :ok | {:error, :stale}
 
   @typedoc """
-  Where a read of the polls due to close stopped: the deadline and the ID
+  Where a read of the polls due to close or to bump stopped: the deadline and the ID
   of the last poll it read, as the store ordered them. Only the repository
   looks inside it; the caller hands it back to read on.
   """
   @type cursor :: term()
 
   @typedoc """
-  A poll a read of the polls due to close read: the poll, or, for one
+  A poll a read of the polls due to close or to bump read: the poll, or, for one
   stored as the domain no longer takes it (a rule tightened since it was
   written, or a row written past the repository), the ID of the event it
   was opened on and what mapping it raised.
@@ -123,4 +124,26 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   stored then, so a poll closes once, with one `DatePollClosed`.
   """
   @callback close(DatePoll.t(), [DatePollClosed.t(), ...]) :: :ok | {:error, :not_open}
+
+  @doc """
+  The open polls a bump is due for at `now`, an instant in UTC, as
+  `Server.EventPlanning.Domain.DatePoll.bump/2` decides it, on the events
+  still picking a date, at most `limit`, the earliest deadline first, then
+  by ID: from the first, or past `cursor`, as `due_to_close/3` reads, with
+  the cursor of the last poll read.
+  """
+  @callback due_to_bump(DateTime.t(), cursor() | nil, pos_integer()) ::
+              {[read()], cursor() | nil}
+
+  @doc """
+  Stores the bump of `poll`, as the domain bumped it: the bump instant it
+  was bumped for, and the domain events bumping it recorded, all or
+  nothing, provided the stored poll is still open, was not bumped for that
+  instant or a later one, and its event still picks a date. Refused
+  (`:not_due`) when not, which happens when another run, a close, a set
+  date or a cancel committed since the caller read it: nothing is stored
+  then, so a poll is bumped once for a bump instant, with one
+  `DatePollBumpDue`.
+  """
+  @callback bump(DatePoll.t(), [DatePollBumpDue.t(), ...]) :: :ok | {:error, :not_due}
 end

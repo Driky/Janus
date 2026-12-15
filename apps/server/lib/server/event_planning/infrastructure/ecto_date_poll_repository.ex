@@ -4,10 +4,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   `event_planning` schema. It maps the domain's DatePoll, its date
   options and its ballots to their records, `DatePollRecord`,
   `DateOptionRecord`, `BallotRecord` and `BallotAnswerRecord`, and
-  records the domain events of an opening, a vote or a close in the
-  outbox, in the same transaction, through
+  records the domain events of an opening, a vote, a bump or a close in
+  the outbox, in the same transaction, through
   `Server.DomainEvents.transact/2`. A date poll's domain events are about
-  its Event: the opening, the vote and the close advance the Event
+  its Event: the opening, the vote, the bump and the close advance the Event
   version in their first statement, which changes or checks the event
   under the row's lock, and pair their domain events with their versions
   (`Server.EventPlanning.Infrastructure.EventVersions`).
@@ -184,6 +184,62 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
       |> after_cursor(cursor)
       |> Repo.all()
 
+    batch(records)
+  end
+
+  # The domain's rule on which polls a bump is due for, in SQL, so a run
+  # reads only those. A poll's latest bump instant at or before now is as
+  # many whole days before its deadline as there are days left to it, a
+  # started one counting whole; the interval is in seconds, as a day of
+  # Postgres is not always 24 hours. The open polls whose deadline is still
+  # to come are read along the partial index of `due_to_close/3`.
+  @impl true
+  @spec due_to_bump(DateTime.t(), DatePollRepository.cursor() | nil, pos_integer()) ::
+          {[DatePollRepository.read()], DatePollRepository.cursor() | nil}
+  def due_to_bump(%DateTime{time_zone: "Etc/UTC"} = now, cursor, limit) do
+    ahead =
+      from poll in DatePollRecord,
+        join: event in EventRecord,
+        on: event.id == poll.event_id and event.status == :picking_a_date,
+        where:
+          fragment("? = 'open'", poll.status) and
+            poll.deadline_at > type(^now, :utc_datetime_usec),
+        select: %{
+          id: poll.id,
+          days_left:
+            fragment(
+              "ceil(extract(epoch FROM ? - ?) / 86400)",
+              poll.deadline_at,
+              type(^now, :utc_datetime_usec)
+            )
+        }
+
+    records =
+      from(poll in DatePollRecord,
+        join: ahead in subquery(ahead),
+        on: ahead.id == poll.id,
+        cross_lateral_join:
+          bump in fragment(
+            "SELECT ? - ? * interval '86400 seconds' AS due_at",
+            poll.deadline_at,
+            ahead.days_left
+          ),
+        where:
+          (poll.bump_every_day or ahead.days_left <= ^DatePoll.last_bump_days()) and
+            bump.due_at >= ^DateTime.add(now, -DatePoll.bump_grace_s(), :second) and
+            bump.due_at >= fragment("? + interval '86400 seconds'", poll.opened_at) and
+            (is_nil(poll.last_bump_at) or poll.last_bump_at < bump.due_at),
+        order_by: [poll.deadline_at, poll.id],
+        limit: ^limit
+      )
+      |> after_cursor(cursor)
+      |> Repo.all()
+
+    batch(records)
+  end
+
+  # The polls of the records read, with the cursor of the last.
+  defp batch(records) do
     contents = contents(Enum.map(records, & &1.id))
     {Enum.map(records, &read(&1, contents)), last_cursor(records)}
   end
@@ -231,6 +287,44 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   @impl true
   @spec close(DatePoll.t(), [struct(), ...]) :: :ok | {:error, :not_open}
   def close(%DatePoll{status: :closed} = poll, [_first | _more] = events) do
+    while_picking(poll, events, fn -> DatePollClosing.store(poll) end, :not_open)
+  end
+
+  # The bump and its domain event, in one transaction, which starts as a
+  # close does, under the event row's lock: of two runs bumping one poll at
+  # once (two servers side by side during a rolling deploy), the second
+  # waits for the first one's lock, finds the poll bumped for that instant
+  # and rolls back, so exactly one DatePollBumpDue is recorded for it.
+  @impl true
+  @spec bump(DatePoll.t(), [struct(), ...]) :: :ok | {:error, :not_due}
+  def bump(
+        %DatePoll{status: :open, last_bump_at: %DateTime{}} = poll,
+        [_first | _more] = events
+      ) do
+    while_picking(poll, events, fn -> store_bump(poll) end, :not_due)
+  end
+
+  defp store_bump(%DatePoll{last_bump_at: bump_at} = poll) do
+    not_bumped =
+      from record in DatePollRecord,
+        where:
+          record.id == ^poll.id.value and record.status == :open and
+            (is_nil(record.last_bump_at) or record.last_bump_at < ^bump_at)
+
+    case Repo.update_all(not_bumped,
+           set: [last_bump_at: bump_at, updated_at: DateTime.utc_now()]
+         ) do
+      {1, nil} -> :ok
+      {0, nil} -> {:error, :not_due}
+    end
+  end
+
+  # Records `events`, about the event of `poll`, with the change `store`
+  # makes to the poll, all or nothing, provided the event still picks a
+  # date, which its UPDATE checks as it advances the Event version and
+  # takes the row's lock. Refused with `refusal` when it does not, or when
+  # `store` refuses with it.
+  defp while_picking(poll, events, store, refusal) do
     result =
       DomainEvents.transact(fn ->
         event =
@@ -240,17 +334,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
 
         with {1, [event_version]} <-
                Repo.update_all(event, inc: [version: EventVersions.advance_by(events)]),
-             :ok <- DatePollClosing.store(poll) do
-          {:ok, :closed, EventVersions.pair(events, event_version)}
+             :ok <- store.() do
+          {:ok, :stored, EventVersions.pair(events, event_version)}
         else
-          {0, []} -> {:error, :not_open}
-          {:error, :not_open} -> {:error, :not_open}
+          {0, []} -> {:error, refusal}
+          {:error, ^refusal} -> {:error, refusal}
         end
       end)
 
     case result do
-      {:ok, :closed, _published} -> :ok
-      {:error, :not_open} -> {:error, :not_open}
+      {:ok, :stored, _published} -> :ok
+      {:error, ^refusal} -> {:error, refusal}
     end
   end
 
@@ -430,7 +524,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
           do: %DateOption{id: DateOptionId.new!(option.id), starts_at: option.starts_at}
         ),
       ballots: Enum.map(ballots, &ballot(&1, contents.answers)),
-      counted_at_close: counted_at_close(record, ballots)
+      counted_at_close: counted_at_close(record, ballots),
+      last_bump_at: record.last_bump_at
     }
   end
 

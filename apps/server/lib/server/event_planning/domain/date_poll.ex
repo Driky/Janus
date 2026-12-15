@@ -264,6 +264,20 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   @bump_grace_s 60 * 60
 
   @doc """
+  How many bump instants before its deadline a poll is bumped at by
+  default, for the repository's read of the polls due.
+  """
+  @spec last_bump_days() :: 3
+  def last_bump_days, do: @last_days
+
+  @doc """
+  How long after a bump instant a missed bump may still be recorded, in
+  seconds, for the repository's read of the polls due.
+  """
+  @spec bump_grace_s() :: 3600
+  def bump_grace_s, do: @bump_grace_s
+
+  @doc """
   Bumps `poll` at `now`, the current instant: the poll with the bump
   instant it is bumped for, and the `DatePollBumpDue` it records.
 

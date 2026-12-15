@@ -44,8 +44,9 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
               {expected_version, expected_version}}
   end
 
-  # The job runs every minute from the opening to the deadline: here a run
-  # every 30 minutes, which meets every bump instant and its hour of grace.
+  # The job runs every minute: here every hour from the opening to past the
+  # deadline, which meets every bump instant and the end of its hour of
+  # grace.
   for {label, bump_every_day, opened_at, expected} <- [
         {"on the last 3 days", false, @opened_at, 3},
         {"on every day from 24 hours after it opened, with Bump every day,", true, @opened_at, 9},
@@ -56,11 +57,11 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
     test "bumps a poll #{label}, once an instant, however often it runs" do
       opened_at = unquote(Macro.escape(opened_at))
       _picking = picking!(bump_every_day: unquote(bump_every_day), now: opened_at)
-      half_hours = 0..(11 * 48)
+      hours = 0..(11 * 24)
 
       outcomes =
-        for half_hour <- half_hours,
-            now = DateTime.add(opened_at, half_hour * 30, :minute),
+        for hour <- hours,
+            now = DateTime.add(opened_at, hour, :hour),
             do: run(EctoDatePollRepository, now)
 
       assert {Enum.sum_by(outcomes, & &1.bumped), Enum.flat_map(outcomes, & &1.failed),

@@ -98,4 +98,10 @@ defmodule Server.EventPlanning.FailingDatePollRepository do
 
   @impl true
   def open_on(event_id), do: EctoDatePollRepository.open_on(event_id)
+
+  @impl true
+  def due_to_bump(now, cursor, limit), do: EctoDatePollRepository.due_to_bump(now, cursor, limit)
+
+  @impl true
+  def bump(poll, events), do: EctoDatePollRepository.bump(poll, events)
 end
