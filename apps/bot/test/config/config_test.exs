@@ -34,6 +34,7 @@ defmodule Bot.ConfigTest do
       Bot.Discord.Infrastructure.EventRescheduledHandler,
       Bot.Discord.Infrastructure.DatePollOpenedHandler,
       Bot.Discord.Infrastructure.DatePollClosedHandler,
+      Bot.Discord.Infrastructure.DatePollBumpDueHandler,
       Bot.Discord.Infrastructure.AvailabilitySubmittedHandler,
       Bot.Discord.Infrastructure.AvailabilityChangedHandler
     ]
