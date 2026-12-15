@@ -26,6 +26,7 @@ defmodule ServerWeb.DatePollControllerCloseTest do
 
   @operation_id "closeDatePoll"
   @unknown_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+  @unknown_poll_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
   # Two evenings by the lake in Paris, voted on until the Wednesday before.
   @poll %{
     "options" => [
@@ -54,7 +55,7 @@ defmodule ServerWeb.DatePollControllerCloseTest do
       closed =
         conn
         |> put_api_token(unquote(client))
-        |> close(event_id, organizer_id)
+        |> close(event_id, organizer_id, poll_id)
 
       body = json_response(closed, 200)
 
@@ -69,10 +70,12 @@ defmodule ServerWeb.DatePollControllerCloseTest do
   # A card drawn before the first click, or a second click on it.
   test "POST /api/events/:event_id/date-poll/close answers a poll closed already as it is, recording nothing more",
        %{conn: conn, discord_server_id: discord_server_id} do
-    %{event_id: event_id, organizer_id: organizer_id} = picking!(conn, discord_server_id)
-    first = conn |> close(event_id, organizer_id) |> json_response(200)
+    %{event_id: event_id, organizer_id: organizer_id, poll_id: poll_id} =
+      picking!(conn, discord_server_id)
 
-    again = close(conn, event_id, organizer_id)
+    first = conn |> close(event_id, organizer_id, poll_id) |> json_response(200)
+
+    again = close(conn, event_id, organizer_id, poll_id)
 
     assert {json_response(again, 200), length(recorded_closes())} == {first, 1}
     assert_operation_response(again, @operation_id)
@@ -82,8 +85,12 @@ defmodule ServerWeb.DatePollControllerCloseTest do
   # afterwards keeps theirs counted, and nobody votes any more.
   test "POST /api/events/:event_id/date-poll/close ends the vote: a ballot is refused afterwards, and the tally stays as it was, whoever leaves the roster",
        %{conn: conn, discord_server_id: discord_server_id} do
-    %{event_id: event_id, organizer_id: organizer_id, options: [saturday, sunday]} =
-      picking!(conn, discord_server_id)
+    %{
+      event_id: event_id,
+      organizer_id: organizer_id,
+      poll_id: poll_id,
+      options: [saturday, sunday]
+    } = picking!(conn, discord_server_id)
 
     voter = register_person!()
 
@@ -92,7 +99,7 @@ defmodule ServerWeb.DatePollControllerCloseTest do
     |> json_response(200)
 
     conn |> vote(event_id, voter, [{saturday, "yes"}, {sunday, "no"}]) |> json_response(200)
-    closed = conn |> close(event_id, organizer_id) |> json_response(200)
+    closed = conn |> close(event_id, organizer_id, poll_id) |> json_response(200)
 
     refused = vote(conn, event_id, voter, [{saturday, "no"}, {sunday, "yes"}])
 
@@ -110,13 +117,13 @@ defmodule ServerWeb.DatePollControllerCloseTest do
   # poll, as only they set its date.
   test "POST /api/events/:event_id/date-poll/close answers the 403 the API spec describes to a Person who does not organize the event, leaving the poll open",
        %{conn: conn, discord_server_id: discord_server_id} do
-    %{event_id: event_id} = picking!(conn, discord_server_id)
+    %{event_id: event_id, poll_id: poll_id} = picking!(conn, discord_server_id)
 
     expected_body = %{
       "errors" => %{"detail" => "Only the event's organizers may close its date poll."}
     }
 
-    refused = close(conn, event_id, register_person!())
+    refused = close(conn, event_id, register_person!(), poll_id)
 
     assert {json_response(refused, 403), read(conn, event_id)["status"], recorded_closes()} ==
              {expected_body, "open", []}
@@ -135,7 +142,7 @@ defmodule ServerWeb.DatePollControllerCloseTest do
       event_id = event_id(unquote(arrange), conn, discord_server_id)
       expected_body = %{"errors" => %{"detail" => "Not Found"}}
 
-      refused = close(conn, event_id, register_person!())
+      refused = close(conn, event_id, register_person!(), @unknown_poll_id)
 
       assert json_response(refused, 404) == expected_body
       assert_operation_response(refused, @operation_id)
@@ -152,18 +159,44 @@ defmodule ServerWeb.DatePollControllerCloseTest do
       event = arrange!(unquote(reason), conn, discord_server_id)
       expected_body = %{"errors" => %{"detail" => unquote(detail), "reason" => unquote(reason)}}
 
-      refused = close(conn, event["event_id"], hd(event["organizer_ids"]))
+      refused = close(conn, event["event_id"], hd(event["organizer_ids"]), @unknown_poll_id)
 
       assert {json_response(refused, 409), recorded_closes()} == {expected_body, []}
       assert_operation_response(refused, @operation_id)
     end
   end
 
+  # A card drawn for a poll that closed, clicked once another was opened: a
+  # poll closes for good, so the one the organizer did not see stays open.
+  test "POST /api/events/:event_id/date-poll/close answers the 409 the API spec describes for a poll replaced since, leaving the new one open",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    %{event_id: event_id, organizer_id: organizer_id, poll_id: replaced_id} =
+      picking!(conn, discord_server_id)
+
+    conn |> close(event_id, organizer_id, replaced_id) |> json_response(200)
+    %{"id" => current_id} = open!(conn, event_id, organizer_id)
+
+    expected_body = %{
+      "errors" => %{
+        "detail" => "The date poll to close is not the event's current one.",
+        "reason" => "poll_changed"
+      }
+    }
+
+    refused = close(conn, event_id, organizer_id, replaced_id)
+    current = read(conn, event_id)
+
+    assert {json_response(refused, 409), current["id"], current["status"],
+            length(recorded_closes())} == {expected_body, current_id, "open", 1}
+
+    assert_operation_response(refused, @operation_id)
+  end
+
   test "POST /api/events/:event_id/date-poll/close answers the 422 the API spec describes, naming /acting_person_id, to an acting Person ID no Person has",
        %{conn: conn, discord_server_id: discord_server_id} do
-    %{event_id: event_id} = picking!(conn, discord_server_id)
+    %{event_id: event_id, poll_id: poll_id} = picking!(conn, discord_server_id)
 
-    refused = close(conn, event_id, @unknown_person_id)
+    refused = close(conn, event_id, @unknown_person_id, poll_id)
 
     assert for(field <- json_response(refused, 422)["errors"]["fields"], do: field["pointer"]) ==
              ["/acting_person_id"]
@@ -171,10 +204,11 @@ defmodule ServerWeb.DatePollControllerCloseTest do
     assert_operation_response(refused, @operation_id)
   end
 
-  defp close(conn, event_id, acting_person_id),
+  defp close(conn, event_id, acting_person_id, date_poll_id),
     do:
       post_json(conn, ~p"/api/events/#{event_id}/date-poll/close", %{
-        "acting_person_id" => acting_person_id
+        "acting_person_id" => acting_person_id,
+        "date_poll_id" => date_poll_id
       })
 
   defp vote(conn, event_id, voter, answers) do
@@ -222,13 +256,7 @@ defmodule ServerWeb.DatePollControllerCloseTest do
     [organizer_id] = published["organizer_ids"]
     event_id = published["event_id"]
 
-    opened =
-      conn
-      |> post_json(
-        ~p"/api/events/#{event_id}/date-polls",
-        Map.put(@poll, "acting_person_id", organizer_id)
-      )
-      |> json_response(201)
+    opened = open!(conn, event_id, organizer_id)
 
     %{
       event_id: event_id,
@@ -236,6 +264,15 @@ defmodule ServerWeb.DatePollControllerCloseTest do
       poll_id: opened["id"],
       options: Enum.map(opened["options"], & &1["id"])
     }
+  end
+
+  defp open!(conn, event_id, organizer_id) do
+    conn
+    |> post_json(
+      ~p"/api/events/#{event_id}/date-polls",
+      Map.put(@poll, "acting_person_id", organizer_id)
+    )
+    |> json_response(201)
   end
 
   defp publish_call_for_interest!(conn, discord_server_id) do
