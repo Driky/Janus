@@ -1074,9 +1074,9 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     after_the_deadline = ~U[2999-07-01 19:30:01Z]
     event_id = draft!("call_for_interest")
     on_exit(fn -> delete_stored(event_id) end)
-    publish_with_poll!(event_id)
+    poll = publish_with_poll!(event_id)
     version_before = stored_version(event_id)
-    input = %{event_id: event_id, acting_person_id: @organizer_id}
+    input = %{event_id: event_id, date_poll_id: poll.id.value, acting_person_id: @organizer_id}
 
     clicks =
       for _click <- 1..closes do

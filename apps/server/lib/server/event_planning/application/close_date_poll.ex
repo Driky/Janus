@@ -12,10 +12,11 @@ defmodule Server.EventPlanning.Application.CloseDatePoll do
   Refused, recording nothing, in this order: an event the acting Person
   may not see, or an ID that is no EventId, is not found (`:not_found`), a
   draft being private to its organizers; then as the domain refuses it
-  (`Server.EventPlanning.Domain.DatePoll.close_early/3`): a Person who
+  (`Server.EventPlanning.Domain.DatePoll.close_early/4`): a Person who
   does not organize the event (`:not_an_organizer`), a draft
-  (`:not_published`) and an event on which no poll was ever opened
-  (`:no_poll`). A poll closed already, by anything, or whose event no
+  (`:not_published`), an event on which no poll was ever opened
+  (`:no_poll`) and a poll that is not the event's current one, as one
+  replaced since (`:poll_changed`). A poll closed already, by anything, or whose event no
   longer picks a date, is answered as it is, recording nothing.
 
   The repository stores the close only while the stored poll is still open
@@ -35,8 +36,12 @@ defmodule Server.EventPlanning.Application.CloseDatePoll do
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
 
-  @typedoc "The event and the acting Person."
-  @type input :: %{event_id: String.t(), acting_person_id: String.t()}
+  @typedoc "The event, the poll of it to close, by its ID as sent, and the acting Person."
+  @type input :: %{
+          event_id: String.t(),
+          date_poll_id: String.t(),
+          acting_person_id: String.t()
+        }
 
   @typedoc "Why no poll was closed, nothing being recorded."
   @type error :: :not_found | DatePoll.close_early_error()
@@ -55,8 +60,9 @@ defmodule Server.EventPlanning.Application.CloseDatePoll do
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
+         poll = current(polls, event_id),
          {:ok, poll, recorded} <-
-           DatePoll.close_early(event, current(polls, event_id), acting_person_id) do
+           DatePoll.close_early(event, poll, input.date_poll_id, acting_person_id) do
       store(polls, poll, recorded)
       # A poll is never deleted, so the event still has one.
       {:ok, _view} = DatePollView.read(polls, participations, event_id, acting_person_id)

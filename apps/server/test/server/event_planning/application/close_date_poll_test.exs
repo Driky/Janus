@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Application.CloseDatePollTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -79,7 +80,8 @@ defmodule Server.EventPlanning.Application.CloseDatePollTest do
       %{closed: 1} =
         CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, 100)
 
-  defp compete(:organizer, event_id), do: {:ok, _view} = close(EctoDatePollRepository, event_id)
+  defp compete(:organizer, event_id),
+    do: {:ok, _view} = close(EctoDatePollRepository, event_id)
 
   defp compete(:cancel, event_id),
     do: {:ok, _event} = Server.EventPlanning.cancel_event(input(event_id))
@@ -95,9 +97,14 @@ defmodule Server.EventPlanning.Application.CloseDatePollTest do
       Server.EventPlanning.set_date(Map.put(input(event_id), :schedule, schedule))
   end
 
-  defp close(polls, event_id),
-    do:
-      CloseDatePoll.run(EctoEventRepository, polls, EctoParticipationRepository, input(event_id))
+  # Closes the poll the organizer sees: the event's current one, as read
+  # before any competing write.
+  defp close(polls, event_id) do
+    {:ok, poll} = EctoDatePollRepository.current(EventId.new!(event_id))
+    input = Map.put(input(event_id), :date_poll_id, poll.id.value)
+
+    CloseDatePoll.run(EctoEventRepository, polls, EctoParticipationRepository, input)
+  end
 
   defp input(event_id), do: %{event_id: event_id, acting_person_id: @organizer_id}
 

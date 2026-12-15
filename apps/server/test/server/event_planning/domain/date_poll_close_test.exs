@@ -58,7 +58,7 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
     end
   end
 
-  describe "close_early/3" do
+  describe "close_early/4" do
     # No date is chosen: the event waits for its organizers.
     test "closes the open poll of an event picking a date for one of its organizers, choosing no date" do
       poll = poll()
@@ -69,7 +69,7 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
 
       expected_poll = %{poll | status: :closed, closed_reason: :organizer, chosen_option_id: nil}
 
-      assert DatePoll.close_early(event(), poll, @organizer_id) ==
+      assert DatePoll.close_early(event(), poll, @poll_id.value, @organizer_id) ==
                {:ok, expected_poll, expected_recorded}
     end
 
@@ -88,7 +88,24 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
         person_id = %{organizer: @organizer_id, other: @other_id}[unquote(person)]
         poll = %{none: nil, closed: poll(status: :closed)}[unquote(poll)]
 
-        assert DatePoll.close_early(event(unquote(status)), poll, person_id) ==
+        assert DatePoll.close_early(event(unquote(status)), poll, @poll_id.value, person_id) ==
+                 {:error, unquote(reason)}
+      end
+    end
+
+    # The organizer meant the poll they saw, which another one replaced: the
+    # current one is theirs to close only once they have seen it.
+    for {label, status, person, reason} <- [
+          {"open", :open, :organizer, :poll_changed},
+          {"closed too", :closed, :organizer, :poll_changed},
+          {"open, for a Person who does not organize the event", :open, :other, :not_an_organizer}
+        ] do
+      test "refuses a poll that is not the event's current one, the current one #{label}, as #{reason}" do
+        replaced_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a00"
+        person_id = %{organizer: @organizer_id, other: @other_id}[unquote(person)]
+        current = poll(status: unquote(status))
+
+        assert DatePoll.close_early(event(), current, replaced_id, person_id) ==
                  {:error, unquote(reason)}
       end
     end
@@ -99,7 +116,8 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
       test "answers a poll closed already, reason #{closed_reason}, as it is, recording nothing" do
         closed = poll(status: :closed, closed_reason: unquote(closed_reason))
 
-        assert DatePoll.close_early(event(), closed, @organizer_id) == {:ok, closed, []}
+        assert DatePoll.close_early(event(), closed, @poll_id.value, @organizer_id) ==
+                 {:ok, closed, []}
       end
     end
 
@@ -109,7 +127,12 @@ defmodule Server.EventPlanning.Domain.DatePollCloseTest do
       test "answers the poll of an event that is #{status} as it is, recording nothing" do
         left_open = poll()
 
-        assert DatePoll.close_early(event(unquote(status)), left_open, @organizer_id) ==
+        assert DatePoll.close_early(
+                 event(unquote(status)),
+                 left_open,
+                 @poll_id.value,
+                 @organizer_id
+               ) ==
                  {:ok, left_open, []}
       end
     end

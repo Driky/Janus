@@ -374,7 +374,7 @@ export interface paths {
     put?: never;
     /**
      * Close an event's open date poll early, once and for good, without picking a date
-     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless. So is, recording nothing, the poll of an event no longer picking a date, open if a set date or a cancel left it so. A close that another write overtakes records nothing and answers the event's current poll as it is stored then, which is open if another poll was opened meanwhile.
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. The request names the poll the Person saw (date_poll_id): once another one replaced it, the close is refused (poll_changed), since a poll closes for good. Only an organizer of the event may close its poll: being Discord server admin of its Discord server makes nobody an organizer. The poll is closed for good and takes no vote afterwards; the event stays picking a date and waits for its organizers, who pick one of the poll's date options (pickDate), set any date (setDate) or open a new poll (openDatePoll). It records DatePollClosed with the reason organizer, from which the bot redraws the status card with the final tally and no Vote button; the organizers get no poll-closed notice, since one of them closed it. A poll closed already, by anything, records nothing and is answered as it is, so a second click is harmless. So is, recording nothing, the poll of an event no longer picking a date, open if a set date or a cancel left it so. A close that another write overtakes records nothing and answers the event's current poll as it is stored then, which is open if another poll was opened meanwhile.
      */
     post: operations["closeDatePoll"];
     delete?: never;
@@ -938,15 +938,15 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description not_published: the event is a draft. no_poll: no date poll was ever opened on the event. A poll closed already is no conflict: it answers 200 with the poll as it is, and records nothing.
+         * @description not_published: the event is a draft. no_poll: no date poll was ever opened on the event. poll_changed: the poll named is not the event's current one, another having been opened since it closed. A poll closed already is no conflict: it answers 200 with the poll as it is, and records nothing.
          * @enum {string}
          */
-        reason: "not_published" | "no_poll";
+        reason: "not_published" | "no_poll" | "poll_changed";
       };
     };
     /**
      * CloseDatePollRequest
-     * @description The Person closing an event's current date poll early, without picking a date. It states no Discord server: only the event's organizers close its poll, whatever their role in its Discord server.
+     * @description The Person closing an event's current date poll early, without picking a date, and the poll they mean. It states no Discord server: only the event's organizers close its poll, whatever their role in its Discord server.
      */
     CloseDatePollRequest: {
       /**
@@ -954,6 +954,11 @@ export interface components {
        * @description The internal ID of the Person closing the poll (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
        */
       acting_person_id: string;
+      /**
+       * Format: uuid
+       * @description The poll to close, by its ID (DatePoll's id): the one the Person saw when they asked, such as the poll the Close poll button was drawn for. One that is not the event's current poll, such as a poll replaced since, is refused as poll_changed, nothing being recorded: a poll closes for good, so one the Person did not see is never closed in its place.
+       */
+      date_poll_id: string;
     };
     /**
      * CompleteOneTimeEffectRequest
@@ -4449,7 +4454,7 @@ export interface operations {
       };
       cookie?: never;
     };
-    /** @description The Person closing the poll */
+    /** @description The Person closing the poll, and the poll */
     requestBody: {
       content: {
         "application/json": components["schemas"]["CloseDatePollRequest"];
@@ -4512,7 +4517,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description No poll is closed, and nothing is recorded: the event is a draft (reason not_published), or no date poll was ever opened on it (reason no_poll) */
+      /** @description No poll is closed, and nothing is recorded: the event is a draft (reason not_published), no date poll was ever opened on it (reason no_poll), or the poll named is not its current one (reason poll_changed) */
       409: {
         headers: {
           [name: string]: unknown;
