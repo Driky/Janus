@@ -160,13 +160,15 @@ defmodule Bot.Discord.Domain.DraftEventReply do
 
   @doc """
   The reply's text when the server drafted the event but drawing its setup
-  card crashed in the bot.
+  card crashed in the bot: `/event view` opens the draft's Overview tab,
+  whose Setup card draws the card again, and says to ask whoever runs the
+  bot should that crash too.
   """
   @spec card_not_shown() :: String.t()
   def card_not_shown,
     do:
       "Your event was drafted, but something went wrong in the bot while showing its " <>
-        "setup card. Do not draft it again: ask whoever runs the bot, whose log names the event."
+        "setup card. Do not draft it again: use /event view, then Setup card, to open it."
 
   @doc """
   The buttons under a reply for a failure of the form submitted under
