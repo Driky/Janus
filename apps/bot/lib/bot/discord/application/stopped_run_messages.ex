@@ -49,7 +49,7 @@ defmodule Bot.Discord.Application.StoppedRunMessages do
   The most messages a lookup reads before it is cut, for a caller to say
   what it did not look past.
   """
-  @spec most_read() :: pos_integer()
+  @spec most_read() :: 500
   def most_read, do: @page * @max_pages
 
   @doc """
