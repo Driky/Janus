@@ -3,42 +3,18 @@ defmodule ServerWeb.DatePollControllerOpenTest do
 
   import Ecto.Query
   import OpenApiSpex.TestAssertions
-  import Server.SnowflakeFixture
+  import ServerWeb.DatePollFixture
 
   alias Server.DomainEvents.OutboxRow
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
-  # Drafting asks for a forum channel in the Discord server: a Discord
-  # server admin set one with /setup there. Its ID is fresh, so no other
-  # test writes its server settings.
-  setup do
-    discord_server_id = unique_snowflake()
-
-    {:ok, _settings} =
-      Server.DiscordIntegration.set_forum_channel(%{
-        discord_server_id: discord_server_id,
-        forum_channel_id: "1578694137836732426"
-      })
-
-    {:ok, discord_server_id: discord_server_id}
-  end
+  setup :set_forum_channel
 
   @open_operation_id "openDatePoll"
   @get_operation_id "getDatePoll"
   @unknown_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
-  # Two evenings by the lake in Paris (summer time, two hours ahead of
-  # UTC), voted on until the Wednesday before.
-  @poll %{
-    "options" => [
-      %{"starts_at_local" => "2099-06-13T18:00"},
-      %{"starts_at_local" => "2099-06-14T18:00"}
-    ],
-    "duration_minutes" => 180,
-    "time_zone" => "Europe/Paris",
-    "deadline_at_local" => "2099-06-10T18:00",
-    "bump_every_day" => false
-  }
+  @poll stated_poll()
   # The poll as everyone reads it once opened: open, nothing chosen, a
   # tally of 0, nothing leading and no ballot.
   @opened %{
@@ -333,19 +309,6 @@ defmodule ServerWeb.DatePollControllerOpenTest do
     |> Map.update!("options", fn options -> Enum.map(options, &Map.delete(&1, "id")) end)
   end
 
-  # As the clients send it: a JSON body, said to be one.
-  defp put_json(conn, path, request) do
-    conn
-    |> put_req_header("content-type", "application/json")
-    |> put(path, Jason.encode!(request))
-  end
-
-  defp post_json(conn, path, request) do
-    conn
-    |> put_req_header("content-type", "application/json")
-    |> post(path, Jason.encode!(request))
-  end
-
   # What a client sends to open a poll: the acting Person and the poll as
   # they state it, `change` replacing some of its fields.
   defp open_request(acting_person_id, change \\ %{}),
@@ -419,42 +382,6 @@ defmodule ServerWeb.DatePollControllerOpenTest do
     {published["event_id"], organizer_id}
   end
 
-  # A call for interest by a newly registered Person in the Discord
-  # server, with a tentative date, published: it gauges interest.
-  defp publish_call_for_interest!(conn, discord_server_id) do
-    drafted = draft!(conn, discord_server_id, "call_for_interest")
-    [organizer_id] = drafted["organizer_ids"]
-
-    conn
-    |> post_json(
-      ~p"/api/events/#{drafted["event_id"]}/publish",
-      %{"acting_person_id" => organizer_id}
-    )
-    |> json_response(200)
-  end
-
-  # A draft in `mode` by a newly registered Person in the Discord server,
-  # as the API answered it.
-  defp draft!(conn, discord_server_id, mode) do
-    request = %{
-      "acting_person_id" => register_person!(),
-      "server" => %{"discord_server_id" => discord_server_id, "administrator" => false},
-      "title" => "Picnic by the lake",
-      "description" => "Bring something to share.",
-      "mode" => mode,
-      "schedule" => %{
-        "starts_at_local" => "2099-06-12T18:00",
-        "time_zone" => "Europe/Paris",
-        "duration_minutes" => 180
-      },
-      "idempotency_key" => "discord-interaction:" <> unique_snowflake()
-    }
-
-    conn
-    |> post_json(~p"/api/events", request)
-    |> json_response(201)
-  end
-
   # The acting Person a test names: the event's organizer, or a PersonId
   # no Person has.
   defp acting_person_id(:organizer, organizer_id), do: organizer_id
@@ -463,14 +390,4 @@ defmodule ServerWeb.DatePollControllerOpenTest do
   # How many DatePollOpened the outbox holds.
   defp opened_count,
     do: Server.Repo.aggregate(from(row in OutboxRow, where: row.type == "DatePollOpened"), :count)
-
-  defp register_person!(discord_user_id \\ unique_snowflake()) do
-    {:ok, %{person: person}} =
-      Server.Identity.resolve_discord_person(%{
-        discord_user_id: discord_user_id,
-        display_name: "Ada"
-      })
-
-    person.id.value
-  end
 end
