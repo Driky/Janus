@@ -18,6 +18,7 @@ defmodule Bot.Discord.Domain.ClosePollReply do
           | :not_an_organizer
           | :not_published
           | :no_poll
+          | :poll_changed
           | :unavailable
           | :rejected
           | :crashed
@@ -27,8 +28,9 @@ defmodule Bot.Discord.Domain.ClosePollReply do
   no event they may see (`:not_found`), deleted or a draft they do not
   organize, which the server does not tell apart; only its organizers
   close its poll (`:not_an_organizer`); the event is a draft
-  (`:not_published`), or no poll was ever opened on it (`:no_poll`); or the
-  server refused (`:rejected`). When the server could not be reached,
+  (`:not_published`), no poll was ever opened on it (`:no_poll`), or another
+  poll replaced the one on the card (`:poll_changed`), which Refresh shows;
+  or the server refused (`:rejected`). When the server could not be reached,
   failed, or could not say who acts (`:unavailable`), or the bot crashed
   (`:crashed`), the poll may have closed all the same, its answer lost, so
   the message claims neither and sends them to the card, which offers
@@ -46,6 +48,11 @@ defmodule Bot.Discord.Domain.ClosePollReply do
 
   def failure(:no_poll),
     do: "Could not close the date poll: none was ever opened on this event."
+
+  def failure(:poll_changed),
+    do:
+      "Could not close the date poll: another one was opened since this card was drawn. " <>
+        "Refresh this card to see it, and click Close poll again if you want to close it."
 
   def failure(:unavailable),
     do:

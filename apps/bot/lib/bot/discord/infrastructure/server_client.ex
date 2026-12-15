@@ -609,18 +609,19 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   @impl true
-  def close_date_poll(event_id, person_id), do: close_date_poll(event_id, person_id, @timeout_ms)
+  def close_date_poll(event_id, date_poll_id, person_id),
+    do: close_date_poll(event_id, date_poll_id, person_id, @timeout_ms)
 
   @doc """
-  Closes a date poll like `close_date_poll/2`, giving up after
+  Closes a date poll like `close_date_poll/3`, giving up after
   `timeout_ms` milliseconds, with `client_options` as for `ping/2`. A
   failure is logged.
   """
-  @spec close_date_poll(String.t(), String.t(), pos_integer(), keyword()) ::
+  @spec close_date_poll(String.t(), String.t(), String.t(), pos_integer(), keyword()) ::
           {:ok, DatePoll.t()} | {:error, Server.close_date_poll_failure()}
-  def close_date_poll(event_id, person_id, timeout_ms, client_options \\ []) do
+  def close_date_poll(event_id, date_poll_id, person_id, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
-    body = %CloseDatePollRequest{acting_person_id: person_id}
+    body = %CloseDatePollRequest{acting_person_id: person_id, date_poll_id: date_poll_id}
 
     case Operations.close_date_poll(event_id, body, options) do
       {:ok, poll} ->
@@ -628,7 +629,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
       {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
-          action: "Closing the date poll of event #{event_id} for Person #{person_id}",
+          action:
+            "Closing the date poll #{date_poll_id} of event #{event_id} for Person #{person_id}",
           response: "DatePoll"
         }
 
@@ -653,6 +655,12 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
          %CloseDatePollConflict{errors: %{reason: "no_poll"}}
        ),
        do: :no_poll
+
+  defp close_date_poll_failure(
+         {:error_response, 409},
+         %CloseDatePollConflict{errors: %{reason: "poll_changed"}}
+       ),
+       do: :poll_changed
 
   defp close_date_poll_failure(reason, _details), do: read_failure(reason)
 

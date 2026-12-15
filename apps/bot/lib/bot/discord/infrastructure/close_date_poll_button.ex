@@ -1,10 +1,10 @@
 defmodule Bot.Discord.Infrastructure.CloseDatePollButton do
   @moduledoc """
   The handler of the Close poll button on the setup card of an event whose
-  date poll is open (`close_date_poll:<event_id>`, see
-  `Bot.Discord.Domain.SetupCard`). The click is acknowledged with a
+  date poll is open (`close_date_poll:<event_id>:<date_poll_id>`, see
+  `Bot.Discord.Domain.SetupCard`), drawn for that poll. The click is acknowledged with a
   deferred update (type 6) of the card it sits on. Once the interaction
-  handling resolved the acting Person, it asks the server to close the
+  handling resolved the acting Person, it asks the server to close that
   poll for that Person (the port's `close_date_poll`,
   `POST /api/events/{id}/date-poll/close`, `closeDatePoll`), which answers
   the poll, then reads the event again for that Person and redraws the
@@ -17,7 +17,9 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButton do
 
   A poll closed already, by its deadline, another click or anything else
   since the card was drawn, is answered as it is, so the card is redrawn
-  all the same, as the event is now, and clicking twice is safe.
+  all the same, as the event is now, and clicking twice is safe. One that
+  another poll replaced since is refused: a poll closes for good, so a
+  card left behind never closes a poll the organizer has not seen.
 
   When the poll is closed but the event could not be read again or the
   card not drawn, a private message says the poll is closed and to refresh
@@ -26,7 +28,8 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButton do
   why (`Bot.Discord.Domain.ClosePollReply.failure/1`), the interaction
   ending refused with the reason: no event the Person may see
   (`:not_found`), a Person who does not organize it (`:not_an_organizer`),
-  a draft (`:not_published`), an event with no poll (`:no_poll`), the
+  a draft (`:not_published`), an event with no poll (`:no_poll`), a
+  poll replaced since (`:poll_changed`), the
   server unreachable or failing, or the Person not resolved
   (`:unavailable`), the server refusing (`:rejected`), or a crash in the
   bot (`:crashed`, logged without its arguments).
@@ -44,9 +47,10 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButton do
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
     event_id = ButtonId.event_id(button_id)
+    date_poll_id = ButtonId.date_poll_id(button_id)
 
     make = fn person_id ->
-      with {:ok, _closed} <- server().close_date_poll(event_id, person_id),
+      with {:ok, _closed} <- server().close_date_poll(event_id, date_poll_id, person_id),
            do: SetupCardChange.event_read_again(event_id, person_id)
     end
 

@@ -446,7 +446,9 @@ defmodule Bot.Discord.Application.Server do
   Why the server closed no date poll: no event the Person may see
   (`:not_found`); the Person does not organize the event
   (`:not_an_organizer`); the event is a draft (`:not_published`), or no
-  date poll was ever opened on it (`:no_poll`); the server could not be
+  date poll was ever opened on it (`:no_poll`); the poll is not the event's
+  current one, another having replaced it (`:poll_changed`); the server
+  could not be
   reached, timed out, failed, gave up waiting for the request or limited
   the bot's rate (`:unavailable`); or it refused the request otherwise
   (`:rejected`).
@@ -456,21 +458,26 @@ defmodule Bot.Discord.Application.Server do
           | :not_an_organizer
           | :not_published
           | :no_poll
+          | :poll_changed
           | :unavailable
           | :rejected
 
   @doc """
-  Closes the current date poll of the event `event_id` early, for the
+  Closes the date poll `date_poll_id` of the event `event_id` early, for the
   Person `person_id`, one of its organizers, choosing no date: the event
   stays picking a date. A poll closed already is answered as it is, the
   server recording nothing, and so is the poll of an event no longer
-  picking a date, or one opened while the server was closing: the poll
-  answered may be open. Returns the poll, or a coarse reason, the
+  picking a date, which may still be open. A poll that another one
+  replaced is refused, the new one staying open. Returns the poll, or a coarse reason, the
   implementation having logged the whole cause. It is not tried again: an
-  attempt whose answer was lost may have closed the poll, and a later one
-  could close another poll, opened since.
+  attempt whose answer was lost may have closed the poll, and the member
+  who clicked is waiting.
   """
-  @callback close_date_poll(event_id :: String.t(), person_id :: String.t()) ::
+  @callback close_date_poll(
+              event_id :: String.t(),
+              date_poll_id :: String.t(),
+              person_id :: String.t()
+            ) ::
               {:ok, DatePoll.t()} | {:error, close_date_poll_failure()}
 
   @typedoc """
