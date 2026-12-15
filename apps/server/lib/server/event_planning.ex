@@ -228,8 +228,9 @@ defmodule Server.EventPlanning do
     do: SetDate.run(EctoEventRepository, EctoDatePollRepository, input, DateTime.utc_now())
 
   @doc """
-  Opens a date poll on an event gauging interest, for one of its
-  organizers: the event picks a date, its tentative date cleared, and
+  Opens a date poll on an event gauging interest, or picking a date with
+  its poll closed, which the new one replaces, for one of its organizers:
+  the event picks a date, its tentative date cleared, and
   `DatePollOpened` is recorded; see
   `Server.EventPlanning.Application.OpenDatePoll`.
   """
