@@ -21,7 +21,14 @@ defmodule Bot.Discord.Infrastructure.OpenDatesTabButton do
       {:ok, edit} ->
         edit_reply(interaction, edit, :done)
 
-      {:error, reason} ->
+      {:error, :not_found} ->
+        edit_reply(
+          interaction,
+          %{content: DatesTab.no_longer_available()},
+          {:refused, :not_found}
+        )
+
+      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
         say_not_shown(interaction, reason)
     end
   end
