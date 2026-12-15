@@ -28,11 +28,11 @@ defmodule Server.EventPlanning.Application.VoteOnDatePoll do
   The vote is decided on the event, the poll, the Person's participation
   and their ballot as read, and stored only while those still hold,
   under the event row's lock (`c:Server.EventPlanning.Domain.DatePollRepository.cast/4`):
-  a close, a set date, a cancel, a change of the Person's participation
-  or another vote of theirs committed in between makes the write store
-  nothing, and the vote is decided again from what is stored, as it
-  would have been had it come after them. As for a change of a
-  participation, this goes round with no cap, and only while other
+  a close, a pick, a set date, a cancel, a change of the Person's
+  participation or another vote of theirs committed in between makes the
+  write store nothing, and the vote is decided again from what is
+  stored, as it would have been had it come after them. As for a change
+  of a participation, this goes round with no cap, and only while other
   requests keep committing changes the vote depends on, each round
   following one of them.
   """

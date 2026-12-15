@@ -21,9 +21,9 @@ defmodule Server.EventPlanning.Application.CloseDatePoll do
 
   The repository stores the close only while the stored poll is still open
   and its event still picks a date, under the event row's lock: of two
-  closes at once, or a close racing the deadline, a set date or a cancel,
-  the second stores nothing and is decided again on the event and the poll
-  stored then, so a poll closes once, with one `DatePollClosed`.
+  closes at once, or a close racing the deadline, a pick, a set date or a
+  cancel, the second stores nothing and is decided again on the event and
+  the poll stored then, so a poll closes once, with one `DatePollClosed`.
 
   Only an organizer of the event closes its poll, so this context asks the
   Identity and Access context nothing, not even whether the acting Person

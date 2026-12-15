@@ -2,8 +2,8 @@ defmodule Server.EventPlanning.Infrastructure.DatePollClosing do
   @moduledoc """
   Stores the close of a date poll in a transaction a repository already
   runs, whatever closes it: the poll's own close
-  (`Server.EventPlanning.Infrastructure.EctoDatePollRepository`), or a set
-  date or a cancel of its event
+  (`Server.EventPlanning.Infrastructure.EctoDatePollRepository`), or a
+  pick, a set date or a cancel of its event
   (`Server.EventPlanning.Infrastructure.EctoEventRepository`).
 
   The caller holds the exclusive lock of the event's row first, taken by
@@ -50,11 +50,12 @@ defmodule Server.EventPlanning.Infrastructure.DatePollClosing do
   end
 
   @doc """
-  Stores the close of `closed_poll`, the open poll a set date or a cancel of
-  the event `event_id` closed, as `store/1` does, or nothing when it is nil:
-  the event had no open poll. Refused (`:changed_since_read`), nothing being
-  stored, when the store disagrees: the poll was closed since it was read,
-  or, for nil, one was opened.
+  Stores the close of `closed_poll`, the open poll a pick, a set date or
+  a cancel of the event `event_id` closed, as `store/1` does, or nothing
+  when it is nil: the event had no open poll. Refused
+  (`:changed_since_read`), nothing being stored, when the store
+  disagrees: the poll was closed since it was read, or, for nil, one was
+  opened.
   """
   @spec store_with_event(EventId.t(), DatePoll.t() | nil) :: :ok | {:error, :changed_since_read}
   def store_with_event(%EventId{value: event_id}, nil) do
