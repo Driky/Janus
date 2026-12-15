@@ -15,6 +15,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.RosterParticipant
   alias Bot.Discord.Infrastructure.EventScheduledHandler
+  alias Janus.Client.DomainEvents
   alias Janus.Client.EventScheduled
   alias Janus.Client.EventScheduledData
   alias Janus.Client.EventScheduledDataSchedule
@@ -56,6 +57,40 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     end)
 
     assert EventScheduledHandler.handle_event(event_scheduled()) == :ok
+    assert_received {:asked, [@interested_user_id]}
+  end
+
+  # The deadline of a date poll with auto-accept on chose the date: nobody
+  # did, so the stream names no Person.
+  test "asks those Interested to confirm a date nobody set, its Person null in the stream" do
+    test_pid = self()
+    stub_draw()
+    stub(Bot.ForumPostsMock, :read_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+
+    {:ok, event_scheduled} =
+      DomainEvents.decode(%{
+        "id" => "0193f1a2-7b3c-7def-8123-000000000001",
+        "event_id" => @event_id,
+        "event_version" => 7,
+        "type" => "EventScheduled",
+        "occurred_at" => "2026-12-01T18:30:00Z",
+        "data" => %{
+          "event_id" => @event_id,
+          "person_id" => nil,
+          "schedule" => %{
+            "starts_at" => "2026-12-12T18:00:00Z",
+            "time_zone" => "Europe/Paris",
+            "duration_minutes" => 180
+          }
+        }
+      })
+
+    expect(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
+      send(test_pid, {:asked, message.mentions})
+      :ok
+    end)
+
+    assert EventScheduledHandler.handle_event(event_scheduled) == :ok
     assert_received {:asked, [@interested_user_id]}
   end
 
