@@ -38,6 +38,7 @@ defmodule Bot.Discord.Domain do
       ForumSetup,
       ForumTag,
       InterestReply,
+      MentionReply,
       ModeChoice,
       OverviewTab,
       PermissionOverwrite,

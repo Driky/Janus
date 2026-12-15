@@ -7,10 +7,10 @@ defmodule Bot.Discord.Application.ForumPosts do
   `Bot.Discord.Domain.ForumSetup.refusal/0`).
   """
 
-  alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.Following
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumSetup
+  alias Bot.Discord.Domain.MentionReply
   alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Domain.StatusCard
@@ -114,10 +114,11 @@ defmodule Bot.Discord.Application.ForumPosts do
               {:ok, :member | :not_member} | {:error, ForumSetup.refusal()}
 
   @doc """
-  Posts a message of a confirm request as a reply in the post, resolving
-  the mentions it lists alone (see `Bot.Discord.Domain.ConfirmRequest`).
+  Posts a message of a reply that mentions people, such as a confirm
+  request, in the post, resolving the mentions it lists alone (see
+  `Bot.Discord.Domain.MentionReply`).
   """
-  @callback post_message(post_id :: String.t(), ConfirmRequest.message()) ::
+  @callback post_message(post_id :: String.t(), MentionReply.message()) ::
               :ok | {:error, ForumSetup.refusal()}
 
   @doc """
