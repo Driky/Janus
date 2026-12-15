@@ -60,10 +60,14 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   the card ends up right after the next change to its counts or place, or
   Refresh.
 
-  The card is private and ephemeral: once the organizer dismissed it or
-  reloaded Discord, nothing draws that post until a later domain event
-  handler for the event runs (for a recorded post, nothing but a change
-  to the counts or the place, which edits the status card alone), or the
+  The card is private and ephemeral: gone once the organizer dismissed it
+  or reloaded Discord. Setup card on the event's Overview tab opens it
+  again (`Bot.Discord.Infrastructure.OpenSetupCardButton`, which draws no
+  post, its Refresh does), the tab itself opened by Details, or, while
+  the event has no post, by `/event view` or the event list. Until an
+  organizer does, nothing draws that post but a later domain event
+  handler for the event (for a recorded post, nothing but a change to the
+  counts or the place, which edits the status card alone), or the
   server's next retry of a frozen Event, and only the log says so.
   """
 

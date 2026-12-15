@@ -31,7 +31,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   sweep stopped, after which duplicates may remain (at info when the run
   found the notice posted already, and so posted none). Once the
   post is recorded, the organizer's Refresh of the event's setup card
-  (or Publish clicked again), while they still have the card, sweeps the
+  (or Publish clicked again) sweeps the
   forum again and tries those duplicates again; a refusal for a lasting
   reason, such as a missing permission, which `/setup` run again gives
   back, repeats until then. A duplicate left by either stays until a
@@ -211,8 +211,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
     Logger.warning(
       "The forum keeps duplicates of the post of event #{event_id} that Discord refused " <>
-        "to delete: #{duplicates}. The organizer's Refresh of the event's setup card, while " <>
-        "they still have the card, tries them again; a refusal for a lasting reason, such as " <>
+        "to delete: #{duplicates}. The organizer's Refresh of the event's setup card " <>
+        "tries them again; a refusal for a lasting reason, such as " <>
         "a missing permission, which /setup run again gives back, repeats until then. Until " <>
         "a sweep deletes them, or a moderator does, they stay."
     )
@@ -223,7 +223,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
     Logger.warning(
       "The sweep for duplicates of the post of event #{event_id} stopped: #{why}. " <>
-        "The organizer's Refresh of the event's setup card, while they still have the card, " <>
+        "The organizer's Refresh of the event's setup card " <>
         "sweeps again; a refusal for a lasting reason, such as a missing permission, which " <>
         "/setup run again gives back, repeats until then. Until a sweep deletes it, or a " <>
         "moderator does, a duplicate it left stays."

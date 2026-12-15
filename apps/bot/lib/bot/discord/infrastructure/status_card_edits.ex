@@ -224,8 +224,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
       Logger.warning(
         "The status card edits are not running, so the status card of event #{event_id} " <>
           "is not redrawn after this change to its counts or place: the next change to the " <>
-          "event's counts or place, or the organizer's Refresh of its setup card while they " <>
-          "still have it, redraws it."
+          "event's counts or place, or the organizer's Refresh of its setup card, " <>
+          "redraws it."
       )
     end
   end
@@ -426,7 +426,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     Logger.error(
       "Redrawing the status card of event #{event_id} after a change to its counts or " <>
         "place failed: #{why}. The next change to the event's counts or place, or the " <>
-        "organizer's Refresh of its setup card while they still have it, redraws it." <>
+        "organizer's Refresh of its setup card, redraws it." <>
         details
     )
 

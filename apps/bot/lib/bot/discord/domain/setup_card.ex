@@ -1,7 +1,9 @@
 defmodule Bot.Discord.Domain.SetupCard do
   @moduledoc """
-  The private setup card an organizer sees once they drafted an event, and
-  each time they refresh or publish it or set its place: the event as it
+  The private setup card an organizer sees once they drafted an event,
+  each time they refresh or publish it or set its place, and whenever one
+  of its organizers opens it again once it is published, from Setup card
+  on the Overview tab (`Bot.Discord.Domain.OverviewTab`): the event as it
   is, where it takes place (or that no place is set yet: a draft has no
   post and no Overview tab, so this is where its organizer sees the place
   they set), where its forum post is once it is published, and the
@@ -34,7 +36,10 @@ defmodule Bot.Discord.Domain.SetupCard do
   date options, its deadline and its duration. Only the organizer sees it, so it is a
   snapshot. Discord lets the bot edit it for 15 minutes after the
   interaction that drew it, and each Refresh click is a new one, so it
-  stays refreshable for as long as the organizer still sees it.
+  stays refreshable for as long as the organizer still sees it. It is an
+  ephemeral message, gone once dismissed or once Discord reloads: Setup
+  card opens a new one, except for a draft, whose card is the one drafting
+  drew.
   """
 
   alias Bot.Discord.Domain.ButtonId
