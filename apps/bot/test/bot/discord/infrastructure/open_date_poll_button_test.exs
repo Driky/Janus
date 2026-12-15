@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
   import Bot.Test.Interactions
   import Mox
 
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DatePollForm
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
@@ -79,6 +80,31 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
 
     assert_received {:answered, %{type: 9, data: form}}
     assert input_values(form) == %{"time_zone" => "America/New_York"}
+  end
+
+  # The group votes again on other dates: the event has no date any more,
+  # and the new poll takes the duration and time zone of the one closed,
+  # whatever zone the server suggests, its options and deadline left to
+  # type.
+  test "prefills Duration and Time zone from the closed date poll of an event picking a date, its options left to type" do
+    interaction = button_interaction("open_date_poll:#{@event_id}")
+    test_pid = self()
+    picking_a_date = %{event(nil) | status: "picking_a_date"}
+
+    expect(Bot.ServerMock, :get_event_briefly, fn @event_id -> {:ok, picking_a_date} end)
+    expect(Bot.ServerMock, :get_date_poll_briefly, fn @event_id -> {:ok, closed_poll()} end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:answered, %{type: 9, data: form}}
+
+    assert {input_values(form), ended} ==
+             {%{"duration" => "4h", "time_zone" => "Europe/Lisbon"}, :done}
   end
 
   # Neither read keeps the organizer from the form: the server checks the
@@ -165,6 +191,26 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
 
     assert_received {:answered, %{type: 9, data: form}}
     assert input_values(form)["options"] == "2026-12-12 19:00"
+  end
+
+  # Closed by its deadline, 20:00 in Lisbon, its bumps posted every day.
+  defp closed_poll do
+    %DatePoll{
+      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      status: "closed",
+      deadline_at: ~U[2027-06-26 19:00:00Z],
+      duration_minutes: 240,
+      time_zone: "Europe/Lisbon",
+      bump_every_day: true,
+      options: [
+        %{
+          option_id: "0193f1a2-7b3c-7def-8123-456789abcd11",
+          starts_at: ~U[2027-07-03 18:30:00Z],
+          yes_count: 0,
+          if_needed_count: 0
+        }
+      ]
+    }
   end
 
   # 19:00 in Paris is 18:00 UTC in December.
