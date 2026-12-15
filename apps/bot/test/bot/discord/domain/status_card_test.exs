@@ -254,6 +254,19 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     end
   end
 
+  # The Vote button opens the clicker's Dates tab, privately. The posts
+  # drawn keep its action and event, so this pins them.
+  test "has Vote, open_dates_tab:<event_id>, between Can't make it and Details, while the event's date poll is open" do
+    card = StatusCard.card(picking_a_date(date_poll()))
+
+    assert Enum.map(card.controls, &{&1.label, ButtonId.encode(&1.button_id)}) == [
+             {"Interested", "declare_interest:#{@event_id}"},
+             {"Can't make it", "decline_participation:#{@event_id}"},
+             {"Vote", "open_dates_tab:#{@event_id}"},
+             {"Details", "open_event_view:#{@event_id}"}
+           ]
+  end
+
   # Whoever opens the post sees first that the event is off: the line
   # leads the description, which comes right under the title.
   test "says a cancelled event is off at the top of its description" do
