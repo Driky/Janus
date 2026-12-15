@@ -136,6 +136,16 @@ defmodule Bot.Discord.Application.Server do
               {:ok, DatePoll.t()} | {:error, :no_poll | read_failure()}
 
   @doc """
+  Reads the current date poll of the event `event_id` as
+  `c:get_date_poll/2` does, for a reader acting for no Person, waiting
+  briefly, as `c:get_event_briefly/1` does: the Open date poll form opens
+  with the duration and time zone of the poll closed before. It has no
+  side effect.
+  """
+  @callback get_date_poll_briefly(event_id :: String.t()) ::
+              {:ok, DatePoll.t()} | {:error, :no_poll | read_failure()}
+
+  @doc """
   Reads the personal event view of the Person `person_id` for the event
   `event_id`: the event as they may see it, their participation status
   and the event's roster. Returns the view, or a coarse reason, as for

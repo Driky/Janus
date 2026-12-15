@@ -120,8 +120,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @max_error_length 8_000
   @cut_mark "[cut]"
 
-  # A new event's defaults, and what drafting again prefills, fill the
-  # form, which is the click's first answer and must reach Discord within
+  # A new event's defaults, what drafting again prefills, and the event and
+  # date poll read briefly fill a form, which is the click's first answer and must reach Discord within
   # its 3 seconds: the server gets half of them.
   @defaults_timeout_ms 1_500
 
@@ -527,6 +527,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @impl true
   def get_event_briefly(event_id), do: read_event(event_id, nil, @defaults_timeout_ms, [])
+
+  @impl true
+  def get_date_poll_briefly(event_id), do: get_date_poll(event_id, nil, @defaults_timeout_ms)
 
   @impl true
   def open_date_poll(event_id, request), do: open_date_poll(event_id, request, @timeout_ms)
