@@ -243,8 +243,8 @@ defmodule Bot.Discord.Domain.StatusCard do
 
   # An event picking a date has no schedule: its card shows its date poll
   # in the date's place, each date option with its tally, which the setup
-  # card and the Overview tab leave to the Dates tab. An event with
-  # neither has no date yet.
+  # card leaves to the answer to Pick date, and the Overview tab to the
+  # Dates tab. An event with neither has no date yet.
   defp date_fields(%Event{schedule: nil, date_poll: %DatePoll{} = poll}) do
     EventCard.poll_fields(poll, &TallyText.after_start(&1, poll.leader))
   end

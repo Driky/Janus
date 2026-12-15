@@ -153,8 +153,7 @@ defmodule Bot.Discord.Domain.DatesTab do
   What the member is told, privately, when the tab could not be drawn
   (`:open` for the status card's Vote and the Overview tab's Dates,
   `:refresh` for the tab's Refresh) and what they clicked on was left as
-  it was: the server
-  could not be reached or failed, or could not say who acts
+  it was: the server could not be reached or failed, or could not say who acts
   (`:unavailable`), refused (`:rejected`), or the bot failed
   (`:crashed`). Clicking again is safe, since it only reads.
   """
