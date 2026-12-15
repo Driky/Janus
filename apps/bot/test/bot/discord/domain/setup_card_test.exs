@@ -9,6 +9,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   alias Bot.Discord.Domain.SetupCard
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @date_poll_id "0193f1a2-7b3c-7def-8123-456789abcd01"
 
   # Before the events of these tests start, so a draft's card offers
   # Publish.
@@ -361,23 +362,28 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # poll is opened on an event gauging interest, the other way to its
   # date, so Open date poll follows Set date there, and only there: an
   # event picking a date has its poll already, which Close poll closes
-  # early, offered only while it is open. The custom IDs already posted
-  # keep their action, so this pins them.
+  # early, offered only while it is open, and tied to the poll it was drawn
+  # for, so a card left behind never closes a poll opened since. The custom
+  # IDs already posted keep their action, so this pins them.
   for {status, poll_status, date_controls} <- [
         {"gauging_interest", nil,
-         [{"Set date", "set_date"}, {"Open date poll", "open_date_poll"}]},
-        {"picking_a_date", "open", [{"Set date", "set_date"}, {"Close poll", "close_date_poll"}]},
-        {"picking_a_date", "closed", [{"Set date", "set_date"}]}
+         [
+           {"Set date", "set_date:#{@event_id}"},
+           {"Open date poll", "open_date_poll:#{@event_id}"}
+         ]},
+        {"picking_a_date", "open",
+         [
+           {"Set date", "set_date:#{@event_id}"},
+           {"Close poll", "close_date_poll:#{@event_id}:#{@date_poll_id}"}
+         ]},
+        {"picking_a_date", "closed", [{"Set date", "set_date:#{@event_id}"}]}
       ] do
     test "has #{Enum.map_join(date_controls, " then ", &elem(&1, 0))} after Refresh and before Set place for an event that is #{status}#{poll_status && ", its poll #{poll_status}"}" do
       date_poll = if unquote(poll_status), do: date_poll(unquote(poll_status))
 
-      date_controls =
-        for {label, action} <- unquote(date_controls), do: {label, "#{action}:#{@event_id}"}
-
       expected_controls =
         [{"Refresh", "refresh_setup_card:#{@event_id}"}] ++
-          date_controls ++
+          unquote(date_controls) ++
           [
             {"Set place", "set_place:#{@event_id}"},
             {"Cancel event", "cancel_event:#{@event_id}"}
@@ -676,7 +682,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # 18:00 in Paris is 16:00 UTC in June.
   defp date_poll(status) do
     %DatePoll{
-      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      date_poll_id: @date_poll_id,
       status: status,
       deadline_at: ~U[2099-06-10 16:00:00Z],
       duration_minutes: 180,

@@ -221,6 +221,33 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     assert log =~ expected_fragment
   end
 
+  # Close poll is always drawn for a poll, and only it is: a click that
+  # names none, or a poll its action does not take, is none the bot posted,
+  # and its handler must not get it.
+  for {label, tie, custom_id, reason} <- [
+        {"names no date poll but its action is drawn for one", :event_and_date_poll,
+         "close_date_poll:0193f1a2-7b3c-7def-8123-456789abcdef", :missing_date_poll_id},
+        {"has the number of a date but its action is drawn for a date poll", :event_and_date_poll,
+         "close_date_poll:0193f1a2-7b3c-7def-8123-456789abcdef:5",
+         :unexpected_schedule_event_version},
+        {"names a date poll but its action is tied to an event alone", :event,
+         "close_date_poll:0193f1a2-7b3c-7def-8123-456789abcdef:0193f1a2-7b3c-7def-8123-456789abcd01",
+         :unexpected_date_poll_id},
+        {"names a date poll but its action is drawn for a date", :event_and_date,
+         "close_date_poll:0193f1a2-7b3c-7def-8123-456789abcdef:0193f1a2-7b3c-7def-8123-456789abcd01",
+         :unexpected_date_poll_id}
+      ] do
+    @tag :capture_log
+    test "ends a click refused, reaching no handler, when it #{label}" do
+      routes = %{"close_date_poll" => {Bot.ButtonHandlerMock, unquote(tie)}}
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+      ended = ButtonRouter.route(button_interaction(unquote(custom_id)), routes)
+
+      assert ended == {:refused, unquote(reason)}
+    end
+  end
+
   # The bot never posts an event's button without the event's ID, so its
   # handler, which needs one, must not be handed a click with none.
   test "answers that a button no longer works when its action takes an event ID but it has none" do
