@@ -62,6 +62,8 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
   # ID: a resumed run reads the direct message channels from there on.
   @first_claimed_at ~U[2026-12-01 23:30:04Z]
   @lookup_after "1577466594328576000"
+  # Why a drawing fails in a forum without the tag of the event's status.
+  @untagged {:tag_missing, "Picking a date"}
   # Two organizers with a Discord account, and the direct message channel
   # of each.
   @ada %EventOrganizer{
@@ -325,6 +327,55 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
              {:ok, {:told, [{@ada.person_id, :sent}], []}}
   end
 
+  # Someone deleted the forum's Picking a date tag, which fails every
+  # drawing until /setup runs again: the organizers have a date to pick
+  # meanwhile, and the notice has a post to link to. The run still fails,
+  # so the post is drawn by a retry.
+  test "tells the organizers once, then fails with the drawing's failure, when the recorded post cannot be drawn" do
+    stub_draw(event(%{organizers: [@ada]}))
+    stub_channels()
+    stub_untagged_forum()
+
+    # The run, then the server's retry of it.
+    expect(Bot.ServerMock, :claim_one_time_effect, fn @effect, @claimant, _lease ->
+      {:ok, :first}
+    end)
+
+    expect(Bot.ServerMock, :claim_one_time_effect, fn @effect, @claimant, _lease ->
+      {:ok, :completed}
+    end)
+
+    expect(Bot.ServerMock, :complete_one_time_effect, fn @effect -> :ok end)
+    expect(Bot.DirectMessagesMock, :send_notice, fn @ada_channel, _notice -> :ok end)
+
+    assert {NotifyPollClosed.run(ports(), request()), NotifyPollClosed.run(ports(), request())} ==
+             {{:error, {:not_drawn, @untagged, {:ok, {:told, [{@ada.person_id, :sent}], []}}}},
+              {:error, {:not_drawn, @untagged, {:ok, :told_already}}}}
+  end
+
+  # The notice failed too: the run says both.
+  test "fails with both failures when neither the drawing nor the notice goes through" do
+    stub_draw(event(%{organizers: [@ada]}))
+    stub_channels()
+    stub_untagged_forum()
+    stub(Bot.DirectMessagesMock, :send_notice, fn _channel_id, _notice -> {:error, :nxdomain} end)
+
+    assert NotifyPollClosed.run(ports(), request()) ==
+             {:error, {:not_drawn, @untagged, {:error, {:send_notice, :nxdomain}}}}
+  end
+
+  # The notice links to the event post. With none recorded, the retry that
+  # draws it tells the organizers, so nothing is claimed.
+  test "tells nobody yet when the post could be neither drawn nor recorded" do
+    stub_draw(event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}}))
+    stub_untagged_forum()
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    deny(Bot.ServerMock, :claim_one_time_effect, 3)
+
+    assert NotifyPollClosed.run(ports(), request()) ==
+             {:error, {:not_drawn, @untagged, {:error, :no_post_recorded}}}
+  end
+
   # Every organizer is a web-only Person: there is no notice to claim.
   test "claims nothing when no organizer has a Discord account" do
     stub_draw(event(%{organizers: [@cleo]}))
@@ -352,6 +403,11 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
     expected_told = [{@ada.person_id, :sent_past_cut}]
 
     assert NotifyPollClosed.run(ports(), request()) == {:ok, {:told, expected_told, []}}
+  end
+
+  # The forum lacks the tag of the event's status: no drawing goes through.
+  defp stub_untagged_forum do
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, %{forum() | available_tags: []}} end)
   end
 
   # What the handler hands the use case of its DatePollClosed.

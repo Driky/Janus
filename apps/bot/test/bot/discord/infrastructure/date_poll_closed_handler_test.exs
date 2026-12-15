@@ -269,6 +269,49 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
     assert {result, log =~ expected_line} == {{:error, {:open_channel, :nxdomain}}, true}
   end
 
+  # A lasting cause, such as a deleted tag, fails every retry: what fixes
+  # it is logged, and so is how telling the organizers went, for no retry
+  # sends a notice completed by this run again. The drawing's failure is
+  # returned, so the Event stays frozen until the post is drawn.
+  for {label, answer, expected_notice_line} <- [
+        {"told", :ok, nil},
+        {"refused by Discord", {:error, {:refused, :blocked}},
+         "[warning] Organizer #{@ada.person_id} of event #{@event_id} is not told that its date " <>
+           "poll closed: Discord refuses the bot's direct message to them (:blocked)."},
+        {"not reached", {:error, :nxdomain},
+         "[error] Telling the organizers of event #{@event_id} that its date poll closed " <>
+           "failed: the direct message failed at send_notice: :nxdomain."}
+      ] do
+    test "logs and returns why it could not draw the post of a poll its deadline closed, its organizer #{label}" do
+      expected_lines =
+        [
+          "[error] Drawing the forum post of event #{@event_id}, whose date poll closed, " <>
+            "failed: the forum has no Picking a date tag (someone renamed or deleted it): run " <>
+            "/setup again, which puts the tags back. Meanwhile the organizer's Refresh on the " <>
+            "setup card draws it."
+        ] ++ List.wrap(unquote(expected_notice_line))
+
+      stub_draw(%{event() | organizers: [@ada]})
+
+      stub(Bot.ForumsMock, :fetch_forum, fn @forum_id ->
+        {:ok, %{forum() | available_tags: []}}
+      end)
+
+      stub_claim(:first)
+      stub_channels()
+
+      expect(Bot.DirectMessagesMock, :send_notice, fn @ada_channel, _notice ->
+        unquote(Macro.escape(answer))
+      end)
+
+      {result, log} =
+        with_log(fn -> DatePollClosedHandler.handle_event(date_poll_closed("deadline")) end)
+
+      assert {result, Enum.reject(expected_lines, &(log =~ &1))} ==
+               {{:error, {:tag_missing, "Picking a date"}}, []}
+    end
+  end
+
   # A resumed run that could not read all an organizer wrote to the bot
   # since the notice was first claimed sent it without knowing.
   test "warns that an organizer may get the notice twice when the lookup for it was cut" do

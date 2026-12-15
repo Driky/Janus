@@ -418,6 +418,8 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
          "the direct message failed at send_notice: {:discord_unavailable, :timeout}"},
         {:no_time_to_follow,
          "too little time was left before the handler timeout to start making the Person follow the post; the retry of the frozen event follows again"},
+        {:no_post_recorded,
+         "the event has no forum post yet, which the notice links to; the retry of the frozen event tells its organizers once its post is recorded"},
         {:post_not_recorded,
          "the server named no post for the event once its post was drawn and recorded; the retry of the frozen event follows again"}
       ] do
