@@ -98,7 +98,8 @@ defmodule Bot.Discord.Infrastructure.PickDateButtonTest do
          "Could not offer the date options: the event is a draft, which has no date poll."},
         {:already_scheduled, %{status: "scheduled", date_poll: nil},
          "Could not offer the date options: the event is scheduled already, its date fixed. " <>
-           "Refresh the setup card to see it."},
+           "Refresh the setup card to see it. If the card is gone, click Details on the event's " <>
+           "post, then Setup card, to open it again."},
         {:already_took_place, %{status: "took_place", date_poll: nil},
          "Could not offer the date options: the event already took place."},
         {:already_cancelled, %{status: "cancelled", date_poll: nil},

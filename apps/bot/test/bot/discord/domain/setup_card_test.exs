@@ -595,7 +595,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
     expected =
       "Picnic by the lake is cancelled: everyone will see it is off. " <>
-        "Refresh the setup card to see it."
+        "Refresh the setup card to see it. If the card is gone, click Details on the event's " <>
+        "post, then Setup card, to open it again."
 
     assert SetupCard.cancelled(event(%{status: "cancelled", forum_post: forum_post})) == expected
   end
@@ -608,7 +609,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
     expected =
       "\\# \\*\\*Big\\*\\* night is cancelled: everyone will see it is off. " <>
-        "Refresh the setup card to see it."
+        "Refresh the setup card to see it. If the card is gone, click Details on the event's " <>
+        "post, then Setup card, to open it again."
 
     forum_post = %EventForumPost{
       forum_channel_id: "1578694137836732426",
@@ -621,7 +623,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   end
 
   # A draft cancelled before it was published keeps no forum post
-  # reference, and stays private to its organizers.
+  # reference, and stays private to its organizers: with no post, it has no
+  # Details to open its card again from.
   test "says a draft is cancelled and seen by nobody but its organizers" do
     expected =
       "Picnic by the lake is cancelled: it was a draft, and nobody but its organizers " <>

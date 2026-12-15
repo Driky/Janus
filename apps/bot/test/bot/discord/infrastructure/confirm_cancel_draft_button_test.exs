@@ -143,7 +143,8 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
       expected_edit = %{
         content:
           "Nothing was cancelled: this event was published since you were asked. " <>
-            "Cancel event on the setup card asks again.",
+            "Cancel event on the setup card asks again. If the card is gone, click Details on " <>
+            "the event's post, then Setup card, to open it again.",
         components: []
       }
 
@@ -202,7 +203,8 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
     expected_edit = %{
       content:
         "Nothing was cancelled: this event was published since you were asked. " <>
-          "Cancel event on the setup card asks again.",
+          "Cancel event on the setup card asks again. If the card is gone, click Details on " <>
+          "the event's post, then Setup card, to open it again.",
       components: []
     }
 

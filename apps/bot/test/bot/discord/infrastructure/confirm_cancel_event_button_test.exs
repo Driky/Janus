@@ -41,7 +41,8 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
     expected_edit = %{
       content:
         "Picnic by the lake is cancelled: everyone will see it is off. " <>
-          "Refresh the setup card to see it.",
+          "Refresh the setup card to see it. If the card is gone, click Details on the " <>
+          "event's post, then Setup card, to open it again.",
       components: []
     }
 

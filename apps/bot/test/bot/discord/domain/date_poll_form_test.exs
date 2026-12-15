@@ -165,7 +165,8 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
   test "says to close the open poll first when one is open" do
     assert DatePollForm.failure(:poll_already_open) ==
              "Could not open the date poll: a date poll is already open on this event. Refresh " <>
-               "the setup card and close it there first, if you want another one."
+               "the setup card and close it there first, if you want another one. If the card is " <>
+               "gone, click Details on the event's post, then Setup card, to open it again."
   end
 
   # What another submission cannot put right offers none.

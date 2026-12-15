@@ -19,6 +19,10 @@ defmodule Bot.Discord.Infrastructure.PickDateSelectTest do
   @sunday_id "0193f1a2-7b3c-7def-8123-456789abcd03"
   @custom_id "pick_date_option:#{@event_id}"
 
+  # The dropdown is a message of its own, so the setup card it was opened
+  # from may be gone by the time of the pick.
+  @way_back "If the card is gone, click Details on the event's post, then Setup card, to open it again."
+
   setup do
     stub(Bot.ServerMock, :resolve_person, fn _member ->
       {:ok, %{person_id: @person_id, created?: false, roles: []}}
@@ -74,7 +78,7 @@ defmodule Bot.Discord.Infrastructure.PickDateSelectTest do
            "open a new date poll, or use Set date."},
         {:poll_changed,
          "Could not pick the date: the date poll changed since these date options were drawn. " <>
-           "Click Pick date on the setup card again to pick from the new one."},
+           "Click Pick date on the setup card again to pick from the new one. " <> @way_back},
         {:not_an_organizer, "Could not pick the date: only the event's organizers can pick it."},
         {:no_poll,
          "Could not pick the date: the event has no date poll. Open one, or use Set date."},
@@ -82,13 +86,14 @@ defmodule Bot.Discord.Infrastructure.PickDateSelectTest do
          "Could not pick the date: the event is a draft, which has no date poll."},
         {:already_scheduled,
          "Could not pick the date: the event is scheduled already, its date fixed. Refresh the " <>
-           "setup card to see it."},
+           "setup card to see it. " <> @way_back},
         {:already_took_place, "Could not pick the date: the event already took place."},
         {:already_cancelled, "Could not pick the date: the event is cancelled."},
         {:not_found, "Could not pick the date: this event is no longer available to you."},
         {:unavailable,
          "Could not confirm that the date was picked: the server could not be reached or " <>
-           "failed. Refresh the setup card in a moment, and if it shows no date, pick again."},
+           "failed. Refresh the setup card in a moment, and if it shows no date, pick again. " <>
+           @way_back},
         {:rejected,
          "Could not pick the date: the server refused. Ask whoever runs the bot, whose log " <>
            "says why."}
@@ -138,7 +143,7 @@ defmodule Bot.Discord.Infrastructure.PickDateSelectTest do
       content:
         "Could not confirm that the date was picked: something went wrong in the bot. Refresh " <>
           "the setup card, and if it shows no date, pick again. If it happens again, ask " <>
-          "whoever runs the bot.",
+          "whoever runs the bot. " <> @way_back,
       flags: 64
     }
 
@@ -161,7 +166,7 @@ defmodule Bot.Discord.Infrastructure.PickDateSelectTest do
     expected_message = %{
       content:
         "The date is picked, but the bot could not draw the setup card here. Refresh the " <>
-          "setup card to see the date.",
+          "setup card to see the date. " <> @way_back,
       flags: 64
     }
 
