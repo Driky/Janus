@@ -6,6 +6,7 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
@@ -220,6 +221,28 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
     end
   end
 
+  # An opening takes its poll's ID before the event's lock: while it waits,
+  # another one opens a poll with a later ID, which closes, then the first
+  # one commits. The event's current poll is then closed and another one
+  # open: the store alone refuses the next opening.
+  test "refuses an opening while a poll that is not the current one is open, recording nothing" do
+    event = publish_call_for_interest!()
+    event_id = event.id.value
+
+    LateDatePollRepository.compete_before_open(fn ->
+      {:ok, _poll} = open(event_id, @organizer_id, @stated_poll)
+
+      %{closed: 1} =
+        CloseDatePollsAtDeadline.run(EctoDatePollRepository, ~U[2027-06-09 16:00:01Z], 100)
+    end)
+
+    {:ok, _stalled} = open(event_id, @organizer_id, @stated_poll, LateDatePollRepository)
+
+    result = open(event_id, @organizer_id, @stated_poll)
+
+    assert {result, length(recorded("DatePollOpened"))} == {{:error, :poll_already_open}, 2}
+  end
+
   defp compete(:cancel, event_id),
     do:
       CancelEvent.run(EctoEventRepository, EctoDatePollRepository, %{
@@ -233,11 +256,11 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   defp competing_events(:cancel), do: 0
   defp competing_events(:open), do: 1
 
-  defp open(event_id, acting_person_id, stated_poll),
+  defp open(event_id, acting_person_id, stated_poll, polls \\ EctoDatePollRepository),
     do:
       OpenDatePoll.run(
         EctoEventRepository,
-        EctoDatePollRepository,
+        polls,
         %{event_id: event_id, acting_person_id: acting_person_id, poll: stated_poll},
         @now
       )
