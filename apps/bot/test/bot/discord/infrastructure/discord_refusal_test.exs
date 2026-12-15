@@ -38,6 +38,18 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusalTest do
     end
   end
 
+  # A bot that opens many direct message channels at once is told to slow
+  # down, with a 400 rather than a 429: a limit that passes, not a refusal
+  # of the Discord user the channel was for.
+  test "reads direct messages opened too fast as Discord unavailable for a moment" do
+    error = %ApiError{
+      status_code: 400,
+      response: %{code: 40_003, message: "You are opening direct messages too fast"}
+    }
+
+    assert DiscordRefusal.from_error(error) == {:discord_unavailable, error}
+  end
+
   # Nostrum's ApiError leaves its status code nil unless it is given one,
   # and Erlang orders an atom above every number, so nil >= 500 holds.
   test "keeps an API error with no status code as it is, not as Discord unavailable" do
