@@ -11,8 +11,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   resolves the acting Person and then calls the handler.
 
   A click it cannot route, because its custom ID is malformed, its action
-  has no route, or it carries an event ID its action does not take or
-  lacks one its action needs, is answered privately that the button no
+  has no route, or what it carries disagrees with its action's tie, is
+  answered privately that the button no
   longer works, and logged as a warning, without resolving the Person: no
   handler takes it (see `Bot.Discord.Infrastructure.CustomIdRouting`,
   which it shares with the form router). An answer Discord refuses, or
@@ -60,7 +60,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   their custom ID (`<action>:<event_id>`), or to none (`<action>`), or to
   an event and the number of the date they were drawn for
   (`<action>:<event_id>:<schedule_event_version>`, or `<action>:<event_id>`
-  when drawn for none).
+  when drawn for none), or to an event and the date poll they were drawn
+  for (`<action>:<event_id>:<date_poll_id>`).
   """
   @type event_tie :: CustomIdRouting.event_tie()
 
@@ -71,7 +72,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   # (:event) or not (:no_event), or an event ID and, when drawn for a
   # scheduled event's date, its number (:event_and_date: Going and Can't
   # make it, whose buttons posted before the number existed carry none and
-  # still work). A click whose custom ID disagrees with its
+  # still work), or an event ID and the ID of the date poll it was drawn for
+  # (:event_and_date_poll: Close poll). A click whose custom ID disagrees with its
   # action's tie is answered that the button no longer works, so a handler
   # gets an event ID exactly when it expects one.
   #
@@ -94,7 +96,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.set_date_action() => {SetDateButton, :event},
     SetupCard.reschedule_action() => {SetDateButton, :event},
     SetupCard.open_date_poll_action() => {OpenDatePollButton, :event},
-    SetupCard.close_date_poll_action() => {CloseDatePollButton, :event},
+    SetupCard.close_date_poll_action() => {CloseDatePollButton, :event_and_date_poll},
     DatePollForm.again_action() => {OpenDatePollButton, :event},
     SetupCard.cancel_action() => {CancelEventButton, :event},
     SetupCard.confirm_cancel_action() => {ConfirmCancelEventButton, :event},

@@ -15,7 +15,8 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
 
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
-  @custom_id "close_date_poll:#{@event_id}"
+  @date_poll_id "0193f1a2-7b3c-7def-8123-456789abcd01"
+  @custom_id "close_date_poll:#{@event_id}:#{@date_poll_id}"
 
   setup do
     stub(Bot.ServerMock, :resolve_person, fn _member ->
@@ -179,7 +180,7 @@ defmodule Bot.Discord.Infrastructure.CloseDatePollButtonTest do
   # 18:00 in Paris is 16:00 UTC in June.
   defp poll(status) do
     %DatePoll{
-      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      date_poll_id: @date_poll_id,
       status: status,
       deadline_at: ~U[2099-06-10 16:00:00Z],
       duration_minutes: 180,

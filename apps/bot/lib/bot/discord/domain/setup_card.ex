@@ -126,8 +126,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   def open_date_poll_action, do: @open_date_poll
 
   @doc """
-  The action of the Close poll button, tied to the event, which closes its
-  date poll early. Never renamed.
+  The action of the Close poll button, tied to the event and the date poll
+  it was drawn for, which closes that poll early. Never renamed.
   """
   @spec close_date_poll_action() :: String.t()
   def close_date_poll_action, do: @close_date_poll
@@ -621,9 +621,12 @@ defmodule Bot.Discord.Domain.SetupCard do
   defp controls(%Event{event_id: event_id}, _now), do: [control("Refresh", @refresh, event_id)]
 
   defp close_poll_controls(%Event{date_poll: %DatePoll{} = poll, event_id: event_id}) do
-    if DatePoll.open?(poll),
-      do: [control("Close poll", @close_date_poll, event_id)],
-      else: []
+    if DatePoll.open?(poll) do
+      {:ok, button_id} = ButtonId.new_for_date_poll(@close_date_poll, event_id, poll.date_poll_id)
+      [%{label: "Close poll", button_id: button_id}]
+    else
+      []
+    end
   end
 
   defp close_poll_controls(%Event{date_poll: nil}), do: []

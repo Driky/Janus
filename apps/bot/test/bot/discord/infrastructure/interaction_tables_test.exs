@@ -110,14 +110,15 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
   for {action, {handler, event_tie}} <- ButtonRouter.routes() do
     # A click carries the event ID exactly when its action is tied to an
-    # event, and the number of a date when its action is drawn for one, as
-    # the buttons the bot posts do.
+    # event, and the number of a date, or a date poll's ID, when its action
+    # is drawn for one, as the buttons the bot posts do.
     event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
 
     custom_id =
       case event_tie do
         :event -> "#{action}:#{event_id}"
         :event_and_date -> "#{action}:#{event_id}:7"
+        :event_and_date_poll -> "#{action}:#{event_id}:0193f1a2-7b3c-7def-8123-456789abcd01"
         :no_event -> action
       end
 
