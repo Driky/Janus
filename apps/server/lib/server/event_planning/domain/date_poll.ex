@@ -7,11 +7,10 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   A poll holds 2 to 25 date options, candidate starts, all distinct and
   still ahead when it is opened; several may fall on the same day. Its
   deadline, the instant it closes by itself, is ahead too, and before its
-  earliest date option, so every option is still ahead when it closes
-  (`openable/3`). Its date options share one duration and one time zone,
-  the poll's, and it keeps its bump setting, whether a bump is posted on
-  every day of the poll rather than on the last 3 only, and whether its
-  clear leader is chosen at its deadline (`auto_accept`).
+  earliest date option (`openable/3`). Its date options share one duration
+  and one time zone, the poll's, and it keeps its bump setting, whether a
+  bump is posted on every day of the poll rather than on the last 3 only,
+  and whether its clear leader is chosen at its deadline (`auto_accept`).
 
   It is open from the moment it is opened (`open/2`) until it is closed,
   once and for good, keeping why: by its deadline (`close_at_deadline/2`),
@@ -246,9 +245,10 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   instant, and the `DatePollClosed` it records, reason `:deadline`. No
   date is chosen here: the event stays picking a date and waits for its
   organizers, unless its clear leader is auto-accepted
-  (`Server.EventPlanning.Domain.Event.auto_accept/4`). Refused, recording nothing: a poll closed already, by
-  whatever closed it first (`:not_open`), and one whose deadline has not
-  passed (`:deadline_not_passed`), a deadline at `now` included.
+  (`Server.EventPlanning.Domain.Event.auto_accept/4`). Refused, recording
+  nothing: a poll closed already, by whatever closed it first
+  (`:not_open`), and one whose deadline has not passed
+  (`:deadline_not_passed`), a deadline at `now` included.
   """
   @spec close_at_deadline(t(), DateTime.t()) ::
           {:ok, t(), [DatePollClosed.t(), ...]} | {:error, :not_open | :deadline_not_passed}
