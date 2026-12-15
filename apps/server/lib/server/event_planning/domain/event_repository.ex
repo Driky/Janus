@@ -115,7 +115,9 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   Stores the picked date of an event as `c:set_date/3` stores a set one,
   `closed_poll` included, with the date option `chosen_poll` keeps as
   chosen: the poll picked from, whether the pick closed it or it was closed
-  already. The same write stores all of it, or nothing.
+  already. Refused (`:changed_since_read`) for the same reasons, and when
+  `chosen_poll` is no longer the event's current poll, one opened since
+  having replaced it.
   """
   @callback pick_date(
               Event.t(),

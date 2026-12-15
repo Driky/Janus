@@ -245,7 +245,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
         DatePollClosing.store_with_event(event.id, closed_poll)
       end)
 
-  # As a set date, and the poll picked from keeps the date option chosen.
+  # As a set date, and the poll picked from keeps the date option chosen,
+  # provided it is still the event's current poll, the one with the last
+  # ID: an opening takes the event row's lock too, so none commits after
+  # this check. That no poll is open does not tell: one opened since the
+  # caller read the poll may be closed already.
   @impl true
   @spec pick_date(Event.t(), DatePoll.t() | nil, DatePoll.t(), [struct()]) ::
           {:ok, Event.t()} | {:error, :changed_since_read}
@@ -257,14 +261,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   defp store_choice(%DatePoll{} = poll) do
-    chosen = from record in DatePollRecord, where: record.id == ^poll.id.value
+    opened_since =
+      from record in DatePollRecord,
+        where: record.event_id == ^poll.event_id.value and record.id > ^poll.id.value
 
-    {1, nil} =
-      Repo.update_all(chosen,
-        set: [chosen_option_id: poll.chosen_option_id.value, updated_at: DateTime.utc_now()]
-      )
+    if Repo.exists?(opened_since) do
+      {:error, :changed_since_read}
+    else
+      {1, nil} =
+        Repo.update_all(
+          from(record in DatePollRecord, where: record.id == ^poll.id.value),
+          set: [chosen_option_id: poll.chosen_option_id.value, updated_at: DateTime.utc_now()]
+        )
 
-    :ok
+      :ok
+    end
   end
 
   # The status and the schedule change only while the stored event takes a

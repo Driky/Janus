@@ -23,6 +23,18 @@ defmodule Server.EventPlanning.Application.PickDate do
   Only an organizer of the event picks its date, so this context asks the
   Identity and Access context nothing, not even whether the acting Person
   exists, which the web layer checks.
+
+  A write that commits between the read and this one (another pick, a set
+  date, a cancel, a close or an opening of a poll) makes the repository
+  refuse the pick, rather than be overwritten, and it is decided again from
+  what is stored: refused as one made after it would be, or stored, closing
+  the poll only if it is open. So two picks at once record one
+  `EventScheduled`, the other one being refused as scheduled already, a pick
+  racing the poll's deadline records one `DatePollClosed`, and a pick from a
+  poll that a new one replaced is refused, its date option not being the
+  current poll's. The decision is made again as often as the write loses,
+  with no cap, as for a set date: each round follows a change another
+  request committed.
   """
 
   alias Server.EventPlanning.Domain.DatePoll
@@ -65,10 +77,12 @@ defmodule Server.EventPlanning.Application.PickDate do
          do: pick(events, polls, event_id, input.option_id, acting_person_id, now)
   end
 
-  # The poll picked from is the event's current one, the one its organizers
-  # see. The poll closed is its open one, the same but for one case: an
-  # opening that waited while another poll was opened with a later ID, then
-  # closed, leaves its poll open behind the current one
+  # Decided again from what is stored when the store refuses the pick (see
+  # the moduledoc for why this ends). The poll picked from is the event's
+  # current one, the one its organizers see. The poll closed is its open
+  # one, the same but for one case: an opening that waited while another
+  # poll was opened with a later ID, then closed, leaves its poll open
+  # behind the current one
   # (`c:Server.EventPlanning.Domain.DatePollRepository.open_on/1`), and no
   # poll stays open on a scheduled event.
   defp pick(events, polls, event_id, option_id, acting_person_id, now) do
@@ -77,7 +91,14 @@ defmodule Server.EventPlanning.Application.PickDate do
          {:ok, scheduled, chosen_poll, recorded} <-
            Event.pick_date(event, current(polls, event_id), option_id, acting_person_id, now) do
       {closed_poll, closes} = DatePoll.close_with_event(polls.open_on(event_id), :pick)
-      events.pick_date(scheduled, closed_poll, chosen_poll, closes ++ recorded)
+
+      case events.pick_date(scheduled, closed_poll, chosen_poll, closes ++ recorded) do
+        {:ok, stored} ->
+          {:ok, stored}
+
+        {:error, :changed_since_read} ->
+          pick(events, polls, event_id, option_id, acting_person_id, now)
+      end
     end
   end
 
