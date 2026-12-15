@@ -17,6 +17,10 @@ defmodule Server.EventPlanning.LateEventRepository do
   - a process's first set of a date first runs the competing write the
     test gave `compete_before_set_date/1`, as if the other request
     committed between the use case's read of the event and its set.
+  - a process's first pick of a date first runs the competing write the
+    test gave `compete_before_pick_date/1`, as if the other request
+    committed between the use case's read of the event and its poll and its
+    pick.
   - a process's first reschedule first runs the competing write the test
     gave `compete_before_reschedule/1`, as if the other request committed
     between the use case's read of the event and those Going and its
@@ -144,6 +148,23 @@ defmodule Server.EventPlanning.LateEventRepository do
     end
 
     EctoEventRepository.set_date(event, closed_poll, events)
+  end
+
+  @doc "Commits `write` before this process's next pick of a date, once."
+  @spec compete_before_pick_date((-> term())) :: :ok
+  def compete_before_pick_date(write) do
+    Process.put(:competing_pick_date_write, write)
+    :ok
+  end
+
+  @impl true
+  def pick_date(event, closed_poll, chosen_poll, events) do
+    case Process.delete(:competing_pick_date_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoEventRepository.pick_date(event, closed_poll, chosen_poll, events)
   end
 
   @doc "Commits `write` before this process's next reschedule, once."

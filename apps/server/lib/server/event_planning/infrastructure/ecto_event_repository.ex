@@ -41,6 +41,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
   alias Server.EventPlanning.Infrastructure.DatePollClosing
+  alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.Infrastructure.EventVersions
@@ -233,24 +234,54 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
-  # The status and the schedule change only while the stored event takes a
-  # date, gauging interest or picking a date, in one conditional
-  # statement: of two set dates of one event at once, the second waits for
-  # the first one's row lock, then finds the row scheduled, updates
-  # nothing and rolls back, so exactly one EventScheduled is recorded; a
-  # cancel or any other write that moved the status on since the caller
-  # read the event leaves the row out the same way, and is never
-  # overwritten. Then, under the row's lock, the poll the caller closed is
-  # stored closed (`DatePollClosing.store_with_event/2`). The statement
-  # returns the row it changed, so the event answered is the one stored,
-  # and the Event version it advanced to, under the row's lock, numbering
-  # the schedule it sets with its EventScheduled's, which a DatePollClosed
-  # may precede: the bot asks to confirm only for the EventScheduled with
-  # that number.
+  # The poll the caller closed is stored closed with it
+  # (`DatePollClosing.store_with_event/2`).
   @impl true
   @spec set_date(Event.t(), DatePoll.t() | nil, [struct()]) ::
           {:ok, Event.t()} | {:error, :changed_since_read}
-  def set_date(%Event{} = event, closed_poll, events) do
+  def set_date(%Event{} = event, closed_poll, events),
+    do:
+      store_scheduled(event, events, fn ->
+        DatePollClosing.store_with_event(event.id, closed_poll)
+      end)
+
+  # As a set date, and the poll picked from keeps the date option chosen.
+  @impl true
+  @spec pick_date(Event.t(), DatePoll.t() | nil, DatePoll.t(), [struct()]) ::
+          {:ok, Event.t()} | {:error, :changed_since_read}
+  def pick_date(%Event{} = event, closed_poll, %DatePoll{} = chosen_poll, events) do
+    store_scheduled(event, events, fn ->
+      with :ok <- DatePollClosing.store_with_event(event.id, closed_poll),
+           do: store_choice(chosen_poll)
+    end)
+  end
+
+  defp store_choice(%DatePoll{} = poll) do
+    chosen = from record in DatePollRecord, where: record.id == ^poll.id.value
+
+    {1, nil} =
+      Repo.update_all(chosen,
+        set: [chosen_option_id: poll.chosen_option_id.value, updated_at: DateTime.utc_now()]
+      )
+
+    :ok
+  end
+
+  # The status and the schedule change only while the stored event takes a
+  # date, gauging interest or picking a date, in one conditional
+  # statement: of two set dates or picks of one event at once, the second
+  # waits for the first one's row lock, then finds the row scheduled,
+  # updates nothing and rolls back, so exactly one EventScheduled is
+  # recorded; a cancel or any other write that moved the status on since
+  # the caller read the event leaves the row out the same way, and is
+  # never overwritten. Then, under the row's lock, `store_polls` stores
+  # what the command does to the event's polls, or refuses it. The
+  # statement returns the row it changed, so the event answered is the one
+  # stored, and the Event version it advanced to, under the row's lock,
+  # numbering the schedule it sets with its EventScheduled's, which a
+  # DatePollClosed or a DateChosen may precede: the bot asks to confirm
+  # only for the EventScheduled with that number.
+  defp store_scheduled(event, events, store_polls) do
     result =
       DomainEvents.transact(fn ->
         query =
@@ -270,7 +301,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
                    ] ++ schedule_columns(event.schedule),
                  inc: [version: EventVersions.advance_by(events)]
                ),
-             :ok <- DatePollClosing.store_with_event(event.id, closed_poll) do
+             :ok <- store_polls.() do
           {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
         else
           _changed -> {:error, :changed_since_read}

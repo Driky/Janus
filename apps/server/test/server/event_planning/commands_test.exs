@@ -31,6 +31,7 @@ defmodule Server.EventPlanning.CommandsTest do
   alias Server.EventPlanning.Application.ListEvents
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.OpenDatePoll
+  alias Server.EventPlanning.Application.PickDate
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Application.RescheduleEvent
@@ -126,6 +127,11 @@ defmodule Server.EventPlanning.CommandsTest do
          ], @every_answer_taken},
         {"whose date was set while its poll was open", "call_for_interest",
          [{:open_poll, @organizer}, {:set_date, @organizer, @saturday}], @every_answer_taken},
+        {"whose date was picked from its open poll", "call_for_interest",
+         [{:open_poll, @organizer}, {:pick_date, @organizer}], @every_answer_taken},
+        {"whose date was picked from its closed poll", "call_for_interest",
+         [{:open_poll, @organizer}, {:close_poll, @organizer}, {:pick_date, @organizer}],
+         @every_answer_taken},
         {"rescheduled", "fixed_date", [{:reschedule, @organizer, @saturday}],
          @every_answer_taken},
         {"whose date was set, then rescheduled", "call_for_interest",
@@ -196,6 +202,7 @@ defmodule Server.EventPlanning.CommandsTest do
       {3, VoteOnDatePoll, tuple({constant(:vote), member()})},
       {2, OpenDatePoll, tuple({constant(:open_poll), organizer()})},
       {1, CloseDatePoll, tuple({constant(:close_poll), organizer()})},
+      {2, PickDate, tuple({constant(:pick_date), organizer()})},
       {3, SetDate, tuple({constant(:set_date), organizer(), starts_at_local()})},
       {3, RescheduleEvent, tuple({constant(:reschedule), organizer(), starts_at_local()})},
       {1, SetPlace, tuple({constant(:set_place), organizer()})},
@@ -280,6 +287,14 @@ defmodule Server.EventPlanning.CommandsTest do
     input = Map.put(by(event_id, person_id), :date_poll_id, poll_id(current_poll(event_id)))
     input |> EventPlanning.close_date_poll() |> closed()
   end
+
+  defp answer(event_id, {:pick_date, person_id}),
+    do:
+      event_id
+      |> by(person_id)
+      |> Map.put(:option_id, last_option_id(current_poll(event_id)))
+      |> EventPlanning.pick_date()
+      |> outcome()
 
   defp answer(event_id, {:set_date, person_id, starts_at_local}),
     do:
@@ -417,6 +432,22 @@ defmodule Server.EventPlanning.CommandsTest do
     |> closed()
   end
 
+  defp decide(event_id, {:pick_date, person_id}) do
+    poll = current_poll(event_id)
+
+    case event_id
+         |> event()
+         |> Event.pick_date(
+           poll,
+           last_option_id(poll),
+           PersonId.new!(person_id),
+           DateTime.utc_now()
+         ) do
+      {:ok, scheduled, _poll, _recorded} -> {:ok, scheduled.status}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   defp decide(event_id, {:set_date, person_id, starts_at_local}),
     do:
       event_id
@@ -530,6 +561,10 @@ defmodule Server.EventPlanning.CommandsTest do
   # With no poll, the ID of one the event never had.
   defp poll_id(nil), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a60"
   defp poll_id(%DatePoll{id: id}), do: id.value
+
+  # With no poll, the ID of a date option no poll ever had.
+  defp last_option_id(nil), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a61"
+  defp last_option_id(%DatePoll{options: options}), do: List.last(options).id.value
 
   defp yes_to_all(nil), do: []
 

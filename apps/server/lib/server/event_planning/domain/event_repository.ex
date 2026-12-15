@@ -6,6 +6,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   """
 
   alias Server.EventPlanning.Domain.ChannelId
+  alias Server.EventPlanning.Domain.DateChosen
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.DatePollClosed
   alias Server.EventPlanning.Domain.DiscordServerId
@@ -108,6 +109,19 @@ defmodule Server.EventPlanning.Domain.EventRepository do
               Event.t(),
               closed_poll :: DatePoll.t() | nil,
               [DatePollClosed.t() | EventScheduled.t(), ...]
+            ) :: {:ok, Event.t()} | {:error, :changed_since_read}
+
+  @doc """
+  Stores the picked date of an event as `c:set_date/3` stores a set one,
+  `closed_poll` included, with the date option `chosen_poll` keeps as
+  chosen: the poll picked from, whether the pick closed it or it was closed
+  already. The same write stores all of it, or nothing.
+  """
+  @callback pick_date(
+              Event.t(),
+              closed_poll :: DatePoll.t() | nil,
+              chosen_poll :: DatePoll.t(),
+              [DatePollClosed.t() | DateChosen.t() | EventScheduled.t(), ...]
             ) :: {:ok, Event.t()} | {:error, :changed_since_read}
 
   @doc """

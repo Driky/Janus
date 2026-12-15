@@ -27,6 +27,7 @@ defmodule Server.EventPlanning.Application do
       ListEvents,
       MarkEventsTookPlace,
       OpenDatePoll,
+      PickDate,
       PublishEvent,
       RecordForumPost,
       RescheduleEvent,
