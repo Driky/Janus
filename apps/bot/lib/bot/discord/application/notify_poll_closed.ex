@@ -5,6 +5,7 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   """
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Application.StoppedRunMessages
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.PollClosedNotice
@@ -42,26 +43,54 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   end
 
   defp notify(ports, event, request) do
-    {reachable, unreachable} = Enum.split_with(event.organizers, & &1.discord_user_id)
-    notice = PollClosedNotice.notice(event, request.envelope_id)
+    case ports.server.claim_one_time_effect(
+           effect_of(request),
+           ports.claimant,
+           ports.claim_lease
+         ) do
+      # No run claimed it before: none can have sent any of it.
+      {:ok, :first} ->
+        tell_each(ports, event, request, fn _channel_id -> {:ok, []} end)
 
-    {:ok, :first} =
-      ports.server.claim_one_time_effect(effect_of(request), ports.claimant, ports.claim_lease)
-
-    told = Enum.map(reachable, &{&1.person_id, tell(ports, &1, notice)})
-    :ok = ports.server.complete_one_time_effect(effect_of(request))
-    {:ok, {:told, told, Enum.map(unreachable, & &1.person_id)}}
+      # A run claimed it and never completed it: it may have told some.
+      {:ok, {:resumed, first_claimed_at}} ->
+        tell_each(ports, event, request, fn channel_id ->
+          StoppedRunMessages.since(
+            first_claimed_at,
+            &ports.direct_messages.read_messages_after(channel_id, &1)
+          )
+        end)
+    end
   end
 
   # The notice of the domain event, as the server records it.
   defp effect_of(request),
     do: %{effect: @effect, event_id: request.event_id, event_version: request.event_version}
 
-  defp tell(ports, organizer, notice) do
+  # `posted_in` gives what a stopped run may have sent in a direct message
+  # channel.
+  defp tell_each(ports, event, request, posted_in) do
+    {reachable, unreachable} = Enum.split_with(event.organizers, & &1.discord_user_id)
+    notice = PollClosedNotice.notice(event, request.envelope_id)
+
+    told =
+      Enum.map(
+        reachable,
+        &{&1.person_id, tell(ports, &1, notice, request.envelope_id, posted_in)}
+      )
+
+    :ok = ports.server.complete_one_time_effect(effect_of(request))
+    {:ok, {:told, told, Enum.map(unreachable, & &1.person_id)}}
+  end
+
+  defp tell(ports, organizer, notice, envelope_id, posted_in) do
     with {:ok, channel_id} <- ports.direct_messages.open_channel(organizer.discord_user_id),
+         {:ok, posted} <- posted_in.(channel_id),
+         false <- PollClosedNotice.sent?(posted, envelope_id),
          :ok <- ports.direct_messages.send_notice(channel_id, notice) do
       :sent
     else
+      true -> :sent_already
       {:error, {:refused, _reason} = refused} -> refused
     end
   end
