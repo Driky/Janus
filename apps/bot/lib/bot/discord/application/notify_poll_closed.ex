@@ -64,6 +64,13 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
             &ports.direct_messages.read_messages_after(channel_id, &1)
           )
         end)
+
+      # Another run may be sending it right now.
+      {:ok, :held} ->
+        {:error, {:claim_notice, :held}}
+
+      {:ok, :completed} ->
+        {:ok, :told_already}
     end
   end
 
