@@ -26,7 +26,10 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandler do
   failure is logged here as an error, with what fixes it, and returned:
   the dispatcher freezes the Event, and the server retries this domain
   event with a growing delay until it succeeds. Meanwhile the organizer's
-  Refresh on the setup card draws the whole post. The notice is claimed on
+  Refresh on the setup card draws the whole post. A post that cannot be
+  drawn, such as in a forum whose Picking a date tag was deleted, keeps
+  nobody from the notice once it is recorded: the organizers are told, and
+  the drawing's failure returned. The notice is claimed on
   the server before any is sent, so a replay, a retry or a second bot
   sends nobody a second one; a claim another run holds is returned as a
   failure too, logged as a warning, since the second bot of every
@@ -62,46 +65,58 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandler do
     }
 
     case EventPosts.notify_poll_closed(request) do
-      {:ok, outcome} ->
-        log_outcome(request, outcome)
+      # No retry sends a notice this run completed: how telling the
+      # organizers went is logged now, whatever kept the post from being
+      # drawn.
+      {:error, {:not_drawn, failure, notice}} ->
+        log_not_drawn(request.event_id, failure)
+        log_notice(request, notice)
+        {:error, failure}
 
-      # Expected of the second bot in every overlapping deploy: the Event
-      # must stay frozen until the run holding the claim is done or its
-      # lease ends, lest this bot move its checkpoint past a notice a bot
-      # being stopped never finishes.
-      {:error, {:claim_notice, :held} = failure} = failed ->
-        Logger.warning(
-          "Telling the organizers of event #{request.event_id} that its date poll closed " <>
-            "waits: #{EventPosts.describe(failure)}. The event is frozen on purpose until " <>
-            "that run completes the notice or its lease ends."
-        )
-
-        failed
-
-      {:error, failure} = failed ->
-        Logger.error(
-          "Telling the organizers of event #{request.event_id} that its date poll closed " <>
-            "failed: #{EventPosts.describe(failure)}. The event is frozen until it " <>
-            "succeeds; meanwhile the organizer's Refresh on the setup card draws its post."
-        )
-
-        failed
+      notice ->
+        log_notice(request, notice)
+        with {:ok, _outcome} <- notice, do: :ok
     end
   end
 
   def handle_event(%DatePollClosed{data: %{event_id: event_id}}) do
     with {:error, failure} = failed <- EventPosts.draw(event_id) do
-      Logger.error(
-        "Drawing the forum post of event #{event_id}, whose date poll closed, failed: " <>
-          "#{EventPosts.describe(failure)}. Meanwhile the organizer's Refresh on the setup " <>
-          "card draws it."
-      )
-
+      log_not_drawn(event_id, failure)
       failed
     end
   end
 
   def handle_event(_domain_event), do: :ok
+
+  defp log_not_drawn(event_id, failure) do
+    Logger.error(
+      "Drawing the forum post of event #{event_id}, whose date poll closed, failed: " <>
+        "#{EventPosts.describe(failure)}. Meanwhile the organizer's Refresh on the setup " <>
+        "card draws it."
+    )
+  end
+
+  defp log_notice(request, {:ok, outcome}), do: log_outcome(request, outcome)
+
+  # Expected of the second bot in every overlapping deploy: the Event must
+  # stay frozen until the run holding the claim is done or its lease ends,
+  # lest this bot move its checkpoint past a notice a bot being stopped
+  # never finishes.
+  defp log_notice(request, {:error, {:claim_notice, :held} = failure}) do
+    Logger.warning(
+      "Telling the organizers of event #{request.event_id} that its date poll closed " <>
+        "waits: #{EventPosts.describe(failure)}. The event is frozen on purpose until " <>
+        "that run completes the notice or its lease ends."
+    )
+  end
+
+  defp log_notice(request, {:error, failure}) do
+    Logger.error(
+      "Telling the organizers of event #{request.event_id} that its date poll closed " <>
+        "failed: #{EventPosts.describe(failure)}. The event is frozen until it " <>
+        "succeeds; meanwhile the organizer's Refresh on the setup card draws its post."
+    )
+  end
 
   defp log_outcome(request, {:told, told, without_account}) do
     for {person_id, how} <- told, do: log_told(request.event_id, person_id, how)

@@ -9,14 +9,22 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
 
   1. It draws the whole post first (`Bot.Discord.Application.DrawEventPost`),
      whose status card says the poll is closed. A drawing that fails fails
-     the run. A post a moderator deleted is no reason to keep the notice
-     from the organizers, who still have a date to pick.
+     the run, but only once the organizers are told: a cause that lasts,
+     such as the forum's Picking a date tag deleted, fails every retry, and
+     they have a date to pick meanwhile. The failure
+     (`{:not_drawn, why, notice}`) says how telling them went. The claim
+     below keeps the retries, which draw again, from telling them twice. A
+     post a moderator deleted is no reason to keep the notice from them
+     either.
   2. The domain event may be handled long after the poll closed (a replay,
      the retry of a frozen Event, a bot down or lagging), so it reads the
      event again as it is now: one that no longer picks a date
      (`{:not_picking_a_date, status}`), whose poll another one replaced
      (`:poll_replaced`) or that the server no longer shows (`:event_gone`)
-     leaves nobody a date to pick from this poll, and tells nobody.
+     leaves nobody a date to pick from this poll, and tells nobody. One with
+     no post recorded, which only a drawing that failed leaves, has nothing
+     for the notice to link to: the run fails (`:no_post_recorded`), and the
+     retry that records the post tells them.
   3. No organizer gets the notice twice, whatever handles the domain event
      again: the notice, to every organizer, is one one-time effect of the
      bot's consumer, named by the domain event's Event and Event version,
@@ -54,6 +62,7 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   alias Bot.Discord.Application.StoppedRunMessages
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.PollClosedNotice
 
   # The name the server records the notice of a domain event under, as one
@@ -114,27 +123,42 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
           | {:not_picking_a_date, status :: String.t()}
 
   @typedoc """
-  Why a run failed: the drawing's failure, the step the server or Discord
-  failed at, and why, or a failure that may pass with no time left to
-  retry.
+  Why a run failed: the post could not be drawn, with why and how telling
+  the organizers went all the same; or the organizers could not all be
+  told.
   """
   @type failure ::
-          DrawEventPost.failure()
+          {:not_drawn, DrawEventPost.failure(), {:ok, outcome()} | {:error, notice_failure()}}
+          | notice_failure()
+
+  @typedoc """
+  Why the organizers could not all be told: the event has no post recorded
+  for the notice to link to, the step the server or Discord failed at, and
+  why, or a failure that may pass with no time left to retry.
+  """
+  @type notice_failure ::
+          :no_post_recorded
           | {:read_event
              | :claim_notice
              | :open_channel
              | :read_messages
              | :send_notice
              | :complete_notice, reason :: term()}
-          | {:no_time_to_retry, failure()}
+          | {:no_time_to_retry, notice_failure()}
 
   @doc "Tells the organizers of the event of `request` that its date poll closed, with `ports`."
   @spec run(ports(), request()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, request) do
-    with {:ok, _drawn} <- draw(ports, request.event_id) do
+    drawn = draw(ports, request.event_id)
+
+    notice =
       Retry.once(ports, notify_if_waiting(ports, request), fn ->
         notify_if_waiting(ports, request)
       end)
+
+    case drawn do
+      {:ok, _outcome} -> notice
+      {:error, failure} -> {:error, {:not_drawn, failure, notice}}
     end
   end
 
@@ -151,7 +175,7 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
     case ports.server.get_event(request.event_id, nil) do
       {:ok,
        %Event{status: "picking_a_date", date_poll: %DatePoll{date_poll_id: ^date_poll_id}} = event} ->
-        notify(ports, event, request)
+        notify_if_posted(ports, event, request)
 
       {:ok, %Event{status: "picking_a_date"}} ->
         {:ok, :poll_replaced}
@@ -167,7 +191,10 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
     end
   end
 
-  defp notify(ports, event, request) do
+  defp notify_if_posted(_ports, %Event{forum_post: %EventForumPost{post_id: nil}}, _request),
+    do: {:error, :no_post_recorded}
+
+  defp notify_if_posted(ports, event, request) do
     {reachable, unreachable} = Enum.split_with(event.organizers, & &1.discord_user_id)
     without_account = Enum.map(unreachable, & &1.person_id)
 

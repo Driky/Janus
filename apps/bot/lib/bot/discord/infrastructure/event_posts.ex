@@ -279,7 +279,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
           DrawEventPost.failure()
           | FollowEventPost.failure()
           | AskToConfirm.failure()
-          | NotifyPollClosed.failure()
+          | NotifyPollClosed.notice_failure()
           | NotifyWithdrawal.failure()
         ) :: String.t()
   def describe({:tag_missing, name}),
@@ -304,6 +304,11 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
     do:
       "too little time was left before the handler timeout to start making the Person follow " <>
         "the post; the retry of the frozen event follows again"
+
+  def describe(:no_post_recorded),
+    do:
+      "the event has no forum post yet, which the notice links to; the retry of the frozen " <>
+        "event tells its organizers once its post is recorded"
 
   def describe(:post_not_recorded),
     do:
