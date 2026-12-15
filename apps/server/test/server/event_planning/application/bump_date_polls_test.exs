@@ -96,6 +96,28 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
     end
   end
 
+  # Both jobs run every minute, here every hour, past the deadline: the
+  # deadline closes the poll and schedules the event at once, so no run
+  # finds it closed on an event still picking a date.
+  test "bumps a poll with auto-accept on until its deadline schedules the event with the clear leader, and never after" do
+    %{event_id: event_id} = picking!(bump_every_day: true, auto_accept: true)
+    lead!(event_id)
+    hours = 0..(13 * 24)
+
+    runs =
+      for hour <- hours, now = DateTime.add(@opened_at, hour, :hour) do
+        bumped = run(EctoDatePollRepository, now)
+        closed = pass_deadline(now)
+        {bumped.failed ++ closed.failed, bumped.bumped, closed.closed}
+      end
+
+    {:ok, event} = EctoEventRepository.fetch(EventId.new!(event_id))
+
+    assert {Enum.flat_map(runs, &elem(&1, 0)), Enum.sum_by(runs, &elem(&1, 1)),
+            Enum.sum_by(runs, &elem(&1, 2)), event.status, length(recorded())} ==
+             {[], 9, 1, :scheduled, 9}
+  end
+
   # What closed the poll ended the vote. The deadline closes it later than
   # any bump instant.
   for {label, command} <- [
@@ -172,10 +194,12 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
         {"an organizer closed", :close_date_poll, 0},
         {"a cancel closed", :cancel_event, 0},
         {"a pick closed", :pick_date, 0},
-        {"a set date closed", :set_date, 0}
+        {"a set date closed", :set_date, 0},
+        {"the deadline job closed, choosing its clear leader,", :auto_accept, 0}
       ] do
     test "skips a poll #{label} between the run's read and its bump" do
-      %{event_id: event_id, poll_id: poll_id} = picking!()
+      %{event_id: event_id, poll_id: poll_id} = picking!(auto_accept: true)
+      lead!(event_id)
       competing = unquote(competing)
 
       :ok =
@@ -292,6 +316,7 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
           opened_at: schedule.opened_at,
           deadline_at: schedule.deadline_at,
           bump_every_day: schedule.bump_every_day,
+          auto_accept: schedule.auto_accept,
           last_bump_at: last_bump_at
         ]
       )
@@ -310,6 +335,9 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
       @batch_size
     )
   end
+
+  defp move_on!(:auto_accept, _event_id, _poll_id),
+    do: %{closed: 1} = pass_deadline(~U[2027-06-09 16:00:01Z])
 
   defp move_on!(:bump, _event_id, _poll_id),
     do: %{bumped: 1} = run(EctoDatePollRepository, @two_days_before)
@@ -338,6 +366,21 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
 
     {:ok, _scheduled} =
       event_id |> acting() |> Map.put(:schedule, schedule) |> EventPlanning.set_date()
+  end
+
+  # The organizer, on the roster, is available on the first date option
+  # only, which leads.
+  defp lead!(event_id) do
+    {:ok, _participation} = event_id |> acting() |> EventPlanning.declare_interest()
+    [first | others] = current_poll(event_id).options
+
+    answers = [
+      %{option_id: first.id.value, answer: :yes}
+      | Enum.map(others, &%{option_id: &1.id.value, answer: :no})
+    ]
+
+    {:ok, _view} =
+      event_id |> acting() |> Map.put(:answers, answers) |> EventPlanning.vote_on_date_poll()
   end
 
   defp acting(event_id), do: %{event_id: event_id, acting_person_id: @organizer_id}
@@ -398,7 +441,8 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
       duration_minutes: 180,
       time_zone: "Europe/Paris",
       deadline_at_local: Keyword.get(options, :deadline_at_local, @deadline_at_local),
-      bump_every_day: Keyword.get(options, :bump_every_day, false)
+      bump_every_day: Keyword.get(options, :bump_every_day, false),
+      auto_accept: Keyword.get(options, :auto_accept, false)
     }
 
     {:ok, poll} =
