@@ -200,8 +200,7 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
       "[warning] Organizer #{@ada.person_id} of event #{@event_id} is not told that its date " <>
         "poll closed: Discord refuses the bot's direct message to them " <>
         "(#{inspect(blocked)}). They may block direct messages from the Discord server, or " <>
-        "have left it. The other organizers are told, and the status card says that the " <>
-        "organizers pick the date.",
+        "have left it. The status card still says that the organizers pick the date.",
       "[info] Organizer #{@cleo.person_id} of event #{@event_id} is not told that its date " <>
         "poll closed: they have no Discord account, and email is not built yet."
     ]
