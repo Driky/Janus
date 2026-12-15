@@ -8,6 +8,8 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
 
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning
+  alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.CloseDatePollsAtDeadline
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.OpenDatePoll
   alias Server.EventPlanning.Application.PublishEvent
@@ -20,6 +22,9 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+  @other_voter_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
+  @after_the_deadline ~U[2999-06-09 16:00:01Z]
   @an_option_start "2999-06-12T18:00"
   @no_option_start "2999-06-20T18:00"
 
@@ -52,24 +57,12 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
          }}
       ]
 
-      {:ok, scheduled} = set_date(event_id, unquote(start))
+      {:ok, scheduled} = set_date(event_id, unquote(start), EctoEventRepository)
 
       assert {scheduled.status, scheduled.schedule_event_version, poll_state(event_id),
               recorded_after(event_id, version_before)} ==
                {:scheduled, scheduled_version, {:closed, :set_date, nil}, expected_recorded}
     end
-  end
-
-  # An opening commits between the set date's read of the event, gauging
-  # interest with no poll, and its write: the poll it never read is open on
-  # the stored event all the same.
-  test "closes a poll opened between a set date's read and its write" do
-    event_id = gauging_interest!()
-    LateEventRepository.compete_before_set_date(fn -> open!(event_id) end)
-
-    {:ok, scheduled} = set_date(event_id, @no_option_start, LateEventRepository)
-
-    assert {scheduled.status, poll_state(event_id)} == {:scheduled, {:closed, :set_date, nil}}
   end
 
   # The bot draws the post closed for the EventCancelled, the last of the
@@ -85,13 +78,122 @@ defmodule Server.EventPlanning.Application.CloseDatePollWithEventTest do
        %{"event_id" => event_id, "person_id" => @organizer_id}}
     ]
 
-    {:ok, cancelled} = EventPlanning.cancel_event(acting(event_id, @organizer_id))
+    {:ok, cancelled} = run(:cancel, event_id)
 
     assert {cancelled.status, poll_state(event_id), recorded_after(event_id, version_before)} ==
              {:cancelled, {:closed, :cancel, nil}, expected_recorded}
   end
 
-  defp set_date(event_id, start, events \\ EctoEventRepository) do
+  # Closed by its deadline with no date chosen, the poll stays why it
+  # closed: it closes once.
+  for {command, recorded_type} <- [set_date: "EventScheduled", cancel: "EventCancelled"] do
+    test "leaves a closed poll as it is on a #{command}, recording #{recorded_type} alone" do
+      %{event_id: event_id} = picking!()
+      close_at_deadline!()
+      {version_before, _recorded} = versions(event_id)
+
+      {:ok, _event} = run(unquote(command), event_id)
+
+      assert {poll_state(event_id), types_after(event_id, version_before)} ==
+               {{:closed, :deadline, nil}, [unquote(recorded_type)]}
+    end
+  end
+
+  # An opening commits between the command's read of the event, gauging
+  # interest with no poll, and its write: the poll it never read is open on
+  # the stored event all the same.
+  for command <- [:set_date, :cancel] do
+    test "closes a poll opened between a #{command}'s read and its write" do
+      event_id = gauging_interest!()
+      compete_before(unquote(command), fn -> open!(event_id) end)
+
+      {:ok, _event} = run(unquote(command), event_id, LateEventRepository)
+
+      assert poll_state(event_id) == {:closed, unquote(command), nil}
+    end
+  end
+
+  # The deadline closes the poll between the command's read of it, open, and
+  # its write: the command still goes through, and closes nothing.
+  for {command, recorded_type} <- [set_date: "EventScheduled", cancel: "EventCancelled"] do
+    test "records one DatePollClosed when the deadline closes the poll between a #{command}'s read and its write" do
+      %{event_id: event_id} = picking!()
+      {version_before, _recorded} = versions(event_id)
+      compete_before(unquote(command), &close_at_deadline!/0)
+
+      {:ok, _event} = run(unquote(command), event_id, LateEventRepository)
+
+      assert {poll_state(event_id), types_after(event_id, version_before)} ==
+               {{:closed, :deadline, nil}, ["DatePollClosed", unquote(recorded_type)]}
+    end
+  end
+
+  # A scheduled event still says why: its poll is closed. A cancelled one
+  # takes no vote at all, whatever its poll says.
+  for {command, refusal} <- [set_date: :poll_closed, cancel: :no_longer_open] do
+    test "refuses a vote in a poll a #{command} closed as #{refusal}" do
+      %{event_id: event_id, options: options} = picking!()
+      interested!(event_id, @voter_id)
+      {:ok, _event} = run(unquote(command), event_id)
+
+      assert vote(event_id, @voter_id, Enum.map(options, &{&1, :yes})) ==
+               {:error, unquote(refusal)}
+    end
+  end
+
+  # The tally is the one the poll closed with: a voter who leaves the
+  # roster afterwards still counts, and one off it then does not.
+  test "freezes which ballots the tally counts to those of the roster as a set date closes the poll" do
+    %{event_id: event_id, options: options} = picking!()
+    answers = Enum.map(options, &{&1, :yes})
+
+    interested!(event_id, @voter_id)
+    interested!(event_id, @other_voter_id)
+    {:ok, _view} = vote(event_id, @voter_id, answers)
+    {:ok, _view} = vote(event_id, @other_voter_id, answers)
+
+    {:ok, _declined} = EventPlanning.decline_participation(acting(event_id, @other_voter_id))
+
+    {:ok, scheduled} = run(:set_date, event_id)
+
+    {:ok, _declined} =
+      event_id
+      |> acting(@voter_id)
+      |> Map.put(:expected_schedule_event_version, scheduled.schedule_event_version)
+      |> EventPlanning.decline_participation()
+
+    {:ok, view} = EventPlanning.get_date_poll(acting(event_id, nil))
+
+    assert Enum.map(view.counted, & &1.value) == [@voter_id]
+  end
+
+  defp run(command, event_id, events \\ EctoEventRepository)
+  defp run(:set_date, event_id, events), do: set_date(event_id, @no_option_start, events)
+
+  defp run(:cancel, event_id, events),
+    do: CancelEvent.run(events, EctoDatePollRepository, acting(event_id, @organizer_id))
+
+  defp compete_before(:set_date, write), do: LateEventRepository.compete_before_set_date(write)
+  defp compete_before(:cancel, write), do: LateEventRepository.compete_before_cancel(write)
+
+  defp close_at_deadline! do
+    %{closed: 1} =
+      CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, 100)
+  end
+
+  defp interested!(event_id, person_id),
+    do: {:ok, _participation} = EventPlanning.declare_interest(acting(event_id, person_id))
+
+  defp vote(event_id, person_id, answers) do
+    answers = for {option_id, answer} <- answers, do: %{option_id: option_id, answer: answer}
+
+    EventPlanning.vote_on_date_poll(Map.put(acting(event_id, person_id), :answers, answers))
+  end
+
+  defp types_after(event_id, version),
+    do: for({type, _version, _payload} <- recorded_after(event_id, version), do: type)
+
+  defp set_date(event_id, start, events) do
     schedule = %{starts_at_local: start, time_zone: "Europe/Paris", duration_minutes: 180}
 
     SetDate.run(
