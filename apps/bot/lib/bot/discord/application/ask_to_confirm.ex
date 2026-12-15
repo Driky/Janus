@@ -34,7 +34,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
      runs at once (two bots of an overlapping deploy, both live on the
      stream), so the server records each confirm request, a one-time
      effect of the bot's consumer named by the domain event's Event and
-     Event version (`c:Bot.Discord.Application.ConfirmServer.claim_one_time_effect/3`).
+     Event version (`Bot.Discord.Application.OneTimeEffect`).
      The run claims it, as `claimant`, for `claim_lease`, and the server
      answers in one statement, so two claims at once never both take it:
      - `:first`: no run claimed it, so none posted any of it: the run asks
@@ -96,14 +96,20 @@ defmodule Bot.Discord.Application.AskToConfirm do
   """
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Application.OneTimeEffect
   alias Bot.Discord.Application.Retry
   alias Bot.Discord.Application.StoppedRunMessages
   alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.Event
 
-  # The name the server records the confirm request of a domain event
-  # under, as one of the bot's one-time effects.
-  @effect "confirm_request"
+  # The confirm request of a domain event, as one of the bot's one-time
+  # effects. Its name is the one the server records it under.
+  @effect %{
+    name: "confirm_request",
+    claim_step: :claim_request,
+    complete_step: :complete_request,
+    done_already: :asked_already
+  }
 
   @typedoc """
   The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
@@ -171,7 +177,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
   @doc "Asks those Interested in the event of `request` to confirm, with `ports`."
   @spec run(ports(), request()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, request) do
-    case draw(ports, request.event_id) do
+    case DrawEventPost.run_reporting(ports, request.event_id) do
       # Nothing to ask in: a post a moderator deleted, which no other post
       # can replace, now or on a retry.
       {:ok, {:post_gone, _post_id}} = gone ->
@@ -184,15 +190,6 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
       {:error, _failure} = failed ->
         failed
-    end
-  end
-
-  # Draws the whole post, handing how the drawing ended to the ports'
-  # `drawn`, for the caller to log what only the log can say.
-  defp draw(%{drawn: drawn} = ports, event_id) do
-    with {:ok, outcome} = drawn_post <- DrawEventPost.run(Map.delete(ports, :drawn), event_id) do
-      drawn.(outcome)
-      drawn_post
     end
   end
 
@@ -229,34 +226,16 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp ask(_ports, _event, _request, []), do: {:ok, :nobody_to_ask}
 
   defp ask(ports, event, request, user_ids) do
-    case ports.server.claim_one_time_effect(
-           effect_of(request),
-           ports.claimant,
-           ports.claim_lease
-         ) do
+    OneTimeEffect.claimed(ports, @effect, request, fn
       # No run claimed it before: none can have posted any of it.
-      {:ok, :first} ->
+      :first ->
         post(ports, event, request, user_ids, :asked)
 
-      # Another run may be posting it right now.
-      {:ok, :held} ->
-        {:error, {:claim_request, :held}}
-
-      {:ok, :completed} ->
-        {:ok, :asked_already}
-
       # A run claimed it and never completed it: it may have posted part.
-      {:ok, {:resumed, first_claimed_at}} ->
+      {:resumed, first_claimed_at} ->
         ask_missing(ports, event, user_ids, request, first_claimed_at)
-
-      {:error, reason} ->
-        {:error, {:claim_request, reason}}
-    end
+    end)
   end
-
-  # The confirm request of the domain event, as the server records it.
-  defp effect_of(request),
-    do: %{effect: @effect, event_id: request.event_id, event_version: request.event_version}
 
   defp ask_missing(ports, event, user_ids, request, first_claimed_at) do
     post_id = event.forum_post.post_id
@@ -281,7 +260,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
     asked = ConfirmRequest.asked(posted, request.event_version)
 
     case Enum.reject(user_ids, &MapSet.member?(asked, &1)) do
-      [] -> completed(ports, request, :asked_already)
+      [] -> OneTimeEffect.completed(ports, @effect, request, :asked_already)
       to_ask -> post(ports, event, request, to_ask, asked_as)
     end
   end
@@ -299,7 +278,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
     posted =
       case post_each(ports, event.forum_post.post_id, messages) do
         :ok ->
-          completed(ports, request, {asked_as, length(user_ids)})
+          OneTimeEffect.completed(ports, @effect, request, {asked_as, length(user_ids)})
 
         # A moderator deleted the post: nobody can be asked in it, now or
         # on a retry.
@@ -311,16 +290,6 @@ defmodule Bot.Discord.Application.AskToConfirm do
       end
 
     read_again(ports, event, posted)
-  end
-
-  # The request is posted whole: recorded so, no later run posts any of
-  # it again. A completion that fails fails the run, which a retry
-  # completes, its lookup finding the request posted.
-  defp completed(ports, request, outcome) do
-    case ports.server.complete_one_time_effect(effect_of(request)) do
-      :ok -> {:ok, outcome}
-      {:error, reason} -> {:error, {:complete_request, reason}}
-    end
   end
 
   # A cancel or an archiving may have closed and locked the post after
@@ -370,7 +339,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
   end
 
   defp drawn_again(ports, event, posted) do
-    with {:ok, _outcome} <- draw(ports, event.event_id), do: posted
+    with {:ok, _outcome} <- DrawEventPost.run_reporting(ports, event.event_id), do: posted
   end
 
   defp post_each(_ports, _post_id, []), do: :ok

@@ -205,7 +205,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # it and records it, before the Person follows it. The drawing records
   # the post, so the follow after it finds it recorded.
   defp draw_then_follow(ports, event_id, person_id) do
-    with {:ok, _drawn} <- draw(ports, event_id) do
+    with {:ok, _drawn} <- DrawEventPost.run_reporting(ports, event_id) do
       case follow_with_retry(ports, event_id, person_id) do
         # The server should name the post the drawing recorded.
         :draw_post -> {:error, :post_not_recorded}
@@ -218,7 +218,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # since the follow first read it: its whole post is drawn, which closes
   # and locks it.
   defp cancelled_since({:cancelled_since, result, nothing}, ports, event_id) do
-    with {:ok, _drawn} <- draw(ports, event_id), do: cancelled_result(result, nothing)
+    with {:ok, _drawn} <- DrawEventPost.run_reporting(ports, event_id),
+         do: cancelled_result(result, nothing)
   end
 
   # A cancelled or done event's post found open, which this run did not
@@ -226,7 +227,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # does not hold the event back, since closing it is the EventCancelled
   # or EventArchived handler's job; it is reported.
   defp cancelled_since({:close_for_good, post_id, nothing}, ports, event_id) do
-    case draw(ports, event_id) do
+    case DrawEventPost.run_reporting(ports, event_id) do
       {:ok, _drawn} -> {:ok, nothing}
       {:error, failure} -> {:ok, {:cancelled_post_not_closed, post_id, failure}}
     end
@@ -238,15 +239,6 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # follow, so it does not hold the event back.
   defp cancelled_result({:ok, _outcome} = followed, _nothing), do: followed
   defp cancelled_result({:error, _failure}, nothing), do: {:ok, nothing}
-
-  # Draws the whole post, handing how the drawing ended to the ports'
-  # `drawn`, for the caller to log what only the log can say.
-  defp draw(%{drawn: drawn} = ports, event_id) do
-    with {:ok, outcome} = drawn_post <- DrawEventPost.run(Map.delete(ports, :drawn), event_id) do
-      drawn.(outcome)
-      drawn_post
-    end
-  end
 
   # A failure that may pass runs the follow once more, whole: every step
   # is idempotent. A retry that finds the event cancelled since reads its
