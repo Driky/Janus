@@ -241,6 +241,24 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
             length(recorded("DatePollOpened"))} == {:open, {:ok, poll}, 2}
   end
 
+  # The last poll was opened by a server whose clock is ahead, or before
+  # this one's stepped back: no new ID comes after that poll's until the
+  # clock has caught up.
+  @tag timeout: 5_000
+  test "gives up an opening whose IDs all come before the last poll's, recording nothing" do
+    event = publish_call_for_interest!()
+    {:ok, closed} = open(event.id.value, @organizer_id, @stated_poll)
+    close_at_deadline!()
+    LateDatePollRepository.put_clock_behind()
+
+    result = open(event.id.value, @organizer_id, @stated_poll, LateDatePollRepository)
+
+    {:ok, current} = EctoDatePollRepository.current(event.id)
+
+    assert {result, current.id, current.status, length(recorded("DatePollOpened"))} ==
+             {{:error, :overtaken}, closed.id, :closed, 1}
+  end
+
   # An older server can leave a poll open behind the event's current one,
   # closed: the store alone meets it.
   test "refuses an opening while a poll an older server left open behind the current one is, recording nothing" do
