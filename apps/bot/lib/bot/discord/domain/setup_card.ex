@@ -196,18 +196,29 @@ defmodule Bot.Discord.Domain.SetupCard do
   `now`, the current instant. A draft's footer says only its organizers
   see it; a card still on screen once its event moved on in its lifecycle
   says the event's status instead. A draft whose start has passed at
-  `now` offers Draft again in place of Publish.
+  `now` offers Draft again in place of Publish. Discord refuses an embed
+  whose texts add up to more than 6000 characters, which a date poll's
+  options can pass with a long description: the description gives way to
+  the other parts, as the status card's does.
   """
   @spec card(Event.t(), DateTime.t()) :: t()
   def card(%Event{} = event, %DateTime{} = now) do
+    title = EventCard.title(event.title)
+    footer = footer(event.status)
+
+    fields =
+      date_fields(event) ++
+        [EventCard.field("Where", EventCard.place(event.place))] ++
+        forum_post_fields(event.forum_post, event.status)
+
+    room =
+      EventCard.description_room([title, footer | Enum.flat_map(fields, &[&1.name, &1.value])])
+
     %{
-      title: EventCard.title(event.title),
-      description: description(event),
-      fields:
-        date_fields(event) ++
-          [EventCard.field("Where", EventCard.place(event.place))] ++
-          forum_post_fields(event.forum_post, event.status),
-      footer: footer(event.status),
+      title: title,
+      description: event |> description() |> DiscordText.cut(room),
+      fields: fields,
+      footer: footer,
       controls: controls(event, now)
     }
   end
