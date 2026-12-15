@@ -21,14 +21,15 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   card edited again); an event with no post recorded has its whole post
   drawn instead, six requests when it creates the post, unless every
   change the redraw is for is a change to the place (`mark_place/2`),
-  which leaves it to publishing's handler. A change to the counts or the
-  place (`RosterChanged`, `ParticipationDeclined`, `PlaceSet`) never changes the post's title or
-  tag, and creates no post, so a redraw neither retitles nor retags the
-  post nor sweeps the forum for duplicates. A card has at
-  most one redraw in flight: a change marked meanwhile is picked up by the
-  next, due one window after the one in flight started, or at once when it
-  ends if that is later. A mark stays until a redraw of its card starts,
-  so no change is lost while the card waits.
+  which leaves it to publishing's handler. A change to the counts, the
+  date poll's tally or the place (`RosterChanged`, `ParticipationDeclined`,
+  `AvailabilitySubmitted`, `AvailabilityChanged`, `PlaceSet`) never changes
+  the post's title or tag, and creates no post, so a redraw neither retitles
+  nor retags the post nor sweeps the forum for duplicates. A card has at most
+  one redraw in flight: a change marked meanwhile is picked up by the next,
+  due one window after the one in flight started, or at once when it ends if
+  that is later. A mark stays until a redraw of its card starts, so no change
+  is lost while the card waits.
 
   The redraws share a budget of `:requests_per_second` Discord requests in
   any second, counted over the last second as it slides. A redraw starts
@@ -37,8 +38,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   ran through (see `Bot.Discord.Infrastructure.RedrawTally`); those beyond
   the first are charged as it ends, so later starts wait for them. So a
   second may briefly exceed the budget by the extra requests of the
-  redraws in flight, which only a closed post or an event with no post
-  recorded makes. A redraw that reports nothing (it crashed, exited, was
+  redraws in flight, which only a closed post, an event with no post
+  recorded or one whose status or date poll changed during the redraw
+  makes. A redraw that reports nothing (it crashed, exited, was
   killed for its timeout, could not start or returned outside its
   contract) is charged its first request alone. The server's calls are no
   Discord requests and are not charged.
@@ -82,14 +84,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   on publishing and on the setup card's Refresh and Publish, which run
   outside the budget; a second bot during a deploy). A redraw may race
   such a writer's edit of the same card, but each reads the event when it
-  runs, so the next change to the counts or the place, or Refresh, leaves
-  the card right. A card is forgotten once it is quiet: no change
-  waiting, no redraw in flight and its window passed. So the edits hold
-  only the busy cards. An event's Discord server is
-  dropped the next time the edits handle a mark, a wake they set or the
-  end of a redraw once the retention passed with no change to its card,
-  so a bot that has gone idle keeps the last ones until its next
-  activity.
+  runs, so the next change to the counts, the tally or the place, or Refresh,
+  leaves the card right. A card is forgotten once it is quiet: no change
+  waiting, no redraw in flight and its window passed. So the edits hold only
+  the busy cards. An event's Discord server is dropped the next time the
+  edits handle a mark, a wake they set or the end of a redraw once the
+  retention passed with no change to its card, so a bot that has gone idle
+  keeps the last ones until its next activity.
 
   Each redraw runs in a task of its own under `:task_supervisor`, unlinked
   from the edits, and is killed when it runs past `:timeout`, the stream's
@@ -104,17 +105,16 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   runs once more after a failure that may pass, and retrying a lasting one
   (a permission the bot lacks) would only fail again every window. The
   changes the failed redraw was for stay unshown until the next change to
-  the event's counts or place, or the organizer's Refresh on the setup
+  the event's counts, tally or place, or the organizer's Refresh on the setup
   card, which draws the whole post, redraws the card. A change marked
   while the failed redraw was in flight is still redrawn after it.
 
   The edits hold their marks in memory only. A change marked but not yet
   redrawn when the bot stops (a deploy, a crash) is not redrawn until the
-  next change to the event's counts or place, or the organizer's Refresh,
-  since the stream's checkpoint has moved past the domain event that
-  marked it.
-  `Bot.Discord.Infrastructure.StatusCardEditsSupervisor` starts them,
-  under this module's name, with the task supervisor of their redraws;
+  next change to the event's counts, tally or place, or the organizer's
+  Refresh, since the stream's checkpoint has moved past the domain event that
+  marked it. `Bot.Discord.Infrastructure.StatusCardEditsSupervisor` starts
+  them, under this module's name, with the task supervisor of their redraws;
   `Bot.Application` starts it before the domain event stream.
   """
 
@@ -198,7 +198,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   status card edits `server`, those running under this module's name by
   default. When they are not running, as between a crash and their
   restart, the change is logged as a warning, and not redrawn until the
-  next change to the event's counts or place, or the organizer's Refresh.
+  next change to the event's counts, tally or place, or the organizer's
+  Refresh.
   """
   @spec mark(GenServer.server(), String.t()) :: :ok
   def mark(server \\ __MODULE__, event_id), do: mark_changed(server, event_id, :draw)
@@ -223,8 +224,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     else
       Logger.warning(
         "The status card edits are not running, so the status card of event #{event_id} " <>
-          "is not redrawn after this change to its counts or place: the next change to the " <>
-          "event's counts or place, or the organizer's Refresh of its setup card, " <>
+          "is not redrawn after this change to its counts, tally or place: the next change " <>
+          "to the event's counts, tally or place, or the organizer's Refresh of its setup card, " <>
           "redraws it."
       )
     end
@@ -424,9 +425,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   defp log_failure(event_id, why, details \\ "") do
     Logger.error(
-      "Redrawing the status card of event #{event_id} after a change to its counts or " <>
-        "place failed: #{why}. The next change to the event's counts or place, or the " <>
-        "organizer's Refresh of its setup card, redraws it." <>
+      "Redrawing the status card of event #{event_id} after a change to its counts, " <>
+        "tally or place failed: #{why}. The next change to the event's counts, tally or " <>
+        "place, or the organizer's Refresh of its setup card, redraws it." <>
         details
     )
 

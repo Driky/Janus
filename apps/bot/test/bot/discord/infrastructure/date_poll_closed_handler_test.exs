@@ -158,11 +158,15 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
         options: [
           %{
             option_id: "0193f1a2-7b3c-7def-8123-456789abcd11",
-            starts_at: ~U[2099-06-13 16:00:00Z]
+            starts_at: ~U[2099-06-13 16:00:00Z],
+            yes_count: 0,
+            if_needed_count: 0
           },
           %{
             option_id: "0193f1a2-7b3c-7def-8123-456789abcd12",
-            starts_at: ~U[2099-06-14 16:00:00Z]
+            starts_at: ~U[2099-06-14 16:00:00Z],
+            yes_count: 0,
+            if_needed_count: 0
           }
         ]
       },

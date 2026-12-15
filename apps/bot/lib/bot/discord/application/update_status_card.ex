@@ -1,13 +1,14 @@
 defmodule Bot.Discord.Application.UpdateStatusCard do
   @moduledoc """
-  Updates the status card of an event's post after a change to its counts
-  or its place, with one Discord request: it reads the event as a reader
-  acting for no Person, edits the status card of the post recorded in
-  place, and reads the event again, a second server call, which is no
-  Discord request.
+  Updates the status card of an event's post after a change to its counts,
+  its date poll's tally or its place, with one Discord request: it reads the
+  event as a reader acting for no Person, edits the status card of the post
+  recorded in place, and reads the event again, a second server call, which
+  is no Discord request.
 
-  A change to the roster, or a decline, changes only the counts the card
-  shows, and a change to the place only its Where field: the post's title
+  A change to the roster, or a decline, changes only the counts and the
+  tally the card shows, a ballot only the tally, and a change to the place
+  only its Where field: the post's title
   follows the event's title and its tag the event's status, and
   duplicates of the post arise only where one is created, which only the
   drawing of the whole post (`Bot.Discord.Application.DrawEventPost`)
@@ -18,13 +19,13 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   2. An event with no post recorded (the run that should have drawn it
      failed, or was killed before recording it) has its whole post drawn
      by `DrawEventPost`, which finds the post or creates it, as it would
-     be without this update, after a change to the roster (`:draw`).
-     After a change to the place (`:leave`), it is left to publishing's
-     handler instead (`:no_post_recorded`): a draft's place is set
-     before its publishing, so a bot behind on the stream reads that
+     be without this update, after a change to the roster or a ballot
+     (`:draw`). After a change to the place (`:leave`), it is left to
+     publishing's handler instead (`:no_post_recorded`): a draft's place is
+     set before its publishing, so a bot behind on the stream reads that
      change once the event is published and before it handles its
-     `EventPublished`, and drawing the post then would race publishing's
-     run to create it.
+     `EventPublished`, and drawing the post then would race publishing's run
+     to create it.
   3. An event whose post ends closed for good
      (`Bot.Discord.Domain.Event.post_closed_for_good?/1`: cancelled, or
      done) has its whole post drawn by `DrawEventPost` too, which reopens
@@ -39,24 +40,26 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
      of a message in a closed post (`:post_closed`), and on that refusal
      the post is reopened, its lock left as a moderator set it, and the
      card edited once more, two more requests; a second refusal fails the
-     update rather than reopen the post again. The update may have read
-     the event before it was cancelled or archived: the post it reopened
-     may be the one that run closed and locked, and an edit of the open
-     post may land after that run edited the card and before it closes
-     the post, leaving the old status under the Cancelled or Done tag. So,
-     whatever the edit answered, reopened or not, it reads the event
-     again, and hands one cancelled or done since to `DrawEventPost`,
-     which redraws its whole post and closes and locks it, so a change to
-     its counts or its place never leaves such a post open or showing the
-     old status. The cancel and the archiving are stored before their run
-     edits the card, so an update whose edit landed after that one reads
-     the event as it now is; their run that comes after the update's edits
+     update rather than reopen the post again. The event may have moved on
+     since the update read it, and its edit have landed after the run that
+     drew the change edited the card. After a cancel or an archiving, the
+     post it reopened may be the one that run closed and locked, or its
+     edit have landed before that run closed the post, leaving the old
+     status under the Cancelled or Done tag. After a date set, or a date
+     poll closed or replaced, the card would go on showing what is over,
+     such as a Vote button, and no later domain event is sure to redraw
+     it. So, whatever the edit answered, reopened or not, it reads the
+     event again, and hands one whose status or current date poll changed
+     since (`Bot.Discord.Domain.Event.same_state?/2`) to `DrawEventPost`,
+     which redraws its whole post as it now is, and closes and locks a
+     cancelled or done event's. Each change is stored before its run edits
+     the card, so an update whose edit landed after that one reads the
+     event as it now is; their run that comes after the update's edits
      draws the post itself. A read that fails fails the update, which runs
-     again when the failure may pass. A
-     post or status card a moderator deleted, found by the edit or by the
-     reopen, is left as it is and reported: the reference is first writer
-     wins, so no other post can be recorded (replacing a deleted event
-     post is a later decision).
+     again when the failure may pass. A post or status card a moderator
+     deleted, found by the edit or by the reopen, is left as it is and
+     reported: the reference is first writer wins, so no other post can be
+     recorded (replacing a deleted event post is a later decision).
 
   Any other step the server or Discord refuses ends the update with the
   step it stopped at, and why. An update stopped by a failure that may
@@ -148,20 +151,22 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
     end
   end
 
-  # The update may have read the event before it was cancelled or
-  # archived, and the post it reopened be the one that run had closed and
-  # locked, or its edit of the open post have landed after that run edited
-  # the card and before it closed the post: whatever the edit answered,
-  # the event is read again, and one cancelled or done since has its whole
-  # post drawn, which closes and locks it. The cancel and the archiving
-  # are stored before their run edits the card, so an update whose edit
-  # landed after that one reads the event as it now is. Their run that
-  # comes after the update's edits draws the post itself. A read that fails fails the
+  # The event may have moved on since the update read it, and the edit have
+  # landed after the run that drew the change edited the card: a cancel or
+  # an archiving, whose run had closed and locked the post the update
+  # reopened, or was about to; a date set; a date poll closed, whose card
+  # would go on asking for votes with no later domain event sure to redraw
+  # it. So, whatever the edit answered, the event is read again, and one
+  # whose status or date poll changed since has its whole post drawn, as it
+  # now is, which closes and locks a cancelled or done event's. Each change
+  # is stored before its run edits the card, so an update whose edit landed
+  # after that one reads the event as it now is. Their run that comes after
+  # the update's edits draws the post itself. A read that fails fails the
   # update, which runs again when the failure may pass.
-  defp read_again(%{server: server}, %Event{event_id: event_id}, edited) do
+  defp read_again(%{server: server}, %Event{event_id: event_id} = event, edited) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{} = current} ->
-        if Event.post_closed_for_good?(current), do: :whole_post, else: edited
+        if Event.same_state?(event, current), do: edited, else: :whole_post
 
       {:error, reason} ->
         {:error, {:read_event, reason}}

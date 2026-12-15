@@ -5,6 +5,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
   import Mox
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
@@ -21,6 +22,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
   @guild_id "1100000000000000001"
   @forum_id "1578694137836732426"
   @bot_user_id "1578564390074974320"
+  @picking_a_date_tag_id "1578694137836731002"
   @scheduled_tag_id "1578694137836731003"
   @cancelled_tag_id "1578694137836731006"
   @done_tag_id "1578694137836731005"
@@ -994,6 +996,75 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
   end
 
+  # A Refresh that read the event with its poll open redraws its post after
+  # the run that drew the change: the card would ask for votes the server
+  # refuses, and a date set would be under the Picking a date tag, with no
+  # later domain event sure to repair it. The event read again once the
+  # run is done with the post tells, and the post is drawn as it is now.
+  for {label, change, expected_tag_id} <- [
+        {"whose date poll closed", :poll_closed, @picking_a_date_tag_id},
+        {"whose date poll another replaced", :poll_replaced, @picking_a_date_tag_id},
+        {"whose date was set", :date_set, @scheduled_tag_id}
+      ] do
+    test "draws again, as it is now, the post it redrew for an event #{label} since it read it" do
+      stale = picking_a_date(date_poll())
+      current = changed(stale, unquote(change))
+
+      # With no tag, so that each drawing gives it its own.
+      untagged = %{post(@post_id, @bot_user_id, stale.title) | applied_tag_ids: []}
+
+      expected_last_drawing = [
+        {:retagged, [@picking_a_date_tag_id]},
+        {:card_redrawn, %{embed: StatusCard.card(current)}},
+        {:retagged, [unquote(expected_tag_id)]}
+      ]
+
+      stub_redraws(self())
+      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+      expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, current} end)
+      stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, untagged} end)
+
+      assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+      assert [{:card_redrawn, _stale_card} | ^expected_last_drawing] = received_in_order(4)
+    end
+  end
+
+  # An event that moves on during every drawing of its post would have one
+  # run draw it for ever, until the handler timeout kills it: another
+  # drawing starts only with an attempt's time left. The run then fails, so
+  # a critical handler's domain event is retried, and a Refresh says so.
+  test "stops drawing the post again, and fails, once the event moved on with less than an attempt's time left" do
+    open = picking_a_date(date_poll())
+    closed = changed(open, :poll_closed)
+
+    tagged = %{
+      post(@post_id, @bot_user_id, open.title)
+      | applied_tag_ids: [@picking_a_date_tag_id]
+    }
+
+    {:ok, reads} = Agent.start_link(fn -> 0 end)
+
+    # Each read of the event takes 400 ms by the run's clock, and finds the
+    # poll open, then closed, then open again.
+    short_of_time =
+      ports(%{clock: fn -> Agent.get(reads, &(&1 * 400)) end, deadline: 1500, attempt_time: 500})
+
+    stub_redraws(self())
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, tagged} end)
+
+    expect(Bot.ServerMock, :get_event, 3, fn @event_id, nil ->
+      read = Agent.get_and_update(reads, &{&1, &1 + 1})
+      {:ok, if(rem(read, 2) == 0, do: open, else: closed)}
+    end)
+
+    assert DrawEventPost.run(short_of_time, @event_id) == {:error, :out_of_time}
+
+    assert received_in_order(2) == [
+             {:card_redrawn, %{embed: StatusCard.card(open)}},
+             {:card_redrawn, %{embed: StatusCard.card(closed)}}
+           ]
+  end
+
   # The read after the reopen is what tells a run that the event was
   # cancelled since it first read it: refused for good, the run fails
   # with it, and the next run for the event repairs the post.
@@ -1759,6 +1830,67 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
   end
 
+  # The post's redraws, each told to `test_pid`, in a forum that holds no
+  # other post of the event.
+  defp stub_redraws(test_pid) do
+    stub_no_other_posts()
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:card_redrawn, message})
+      :ok
+    end)
+
+    stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, tag_ids ->
+      send(test_pid, {:retagged, tag_ids})
+      :ok
+    end)
+  end
+
+  # An event picking a date with `poll` as its current date poll, its post
+  # recorded.
+  defp picking_a_date(poll),
+    do:
+      event(%{
+        status: "picking_a_date",
+        mode: :call_for_interest,
+        schedule: nil,
+        date_poll: poll,
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+  defp changed(event, :poll_closed), do: %{event | date_poll: %{date_poll() | status: "closed"}}
+
+  defp changed(event, :poll_replaced),
+    do: %{
+      event
+      | date_poll: %{date_poll() | date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd09"}
+    }
+
+  defp changed(event, :date_set),
+    do: %{event | status: "scheduled", schedule: event().schedule, date_poll: nil}
+
+  # An open date poll, as the server gives it with its event.
+  defp date_poll do
+    %DatePoll{
+      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      status: "open",
+      deadline_at: ~U[2026-12-09 16:00:00Z],
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      bump_every_day: false,
+      options: [
+        %{
+          option_id: "0193f1a2-7b3c-7def-8123-456789abcd02",
+          starts_at: ~U[2026-12-12 18:00:00Z],
+          yes_count: 1,
+          if_needed_count: 0
+        }
+      ],
+      leader: {:clear_leader, "0193f1a2-7b3c-7def-8123-456789abcd02"}
+    }
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
@@ -1806,6 +1938,13 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       guild_id: @guild_id,
       permission_overwrites: [],
       available_tags: [
+        %ForumTag{
+          id: @picking_a_date_tag_id,
+          name: "Picking a date",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
         %ForumTag{
           id: @scheduled_tag_id,
           name: "Scheduled",

@@ -107,14 +107,13 @@ defmodule Bot.Discord.Domain.PickDateChoice do
 
   defp picker(event_id, poll, options) do
     {:ok, button_id} = ButtonId.new(@pick, event_id)
-    tally = &(TallyText.counts(&1) <> TallyText.mark(poll.leader, &1.option_id))
 
     %{
       button_id: button_id,
       placeholder: "Pick the date",
       min_values: 1,
       max_values: 1,
-      options: DateOptionPicker.options(poll, options, tally)
+      options: DateOptionPicker.options(poll, options, &TallyText.marked_counts(&1, poll.leader))
     }
   end
 end

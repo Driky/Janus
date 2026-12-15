@@ -6,8 +6,9 @@ defmodule Bot.Discord.Infrastructure.DatesTabMessage do
   dropdown the viewer votes from, a string select (component type 3) in an
   action row of its own, any number of its options picked, none
   included, then the tab's buttons in another
-  (`Bot.Discord.Infrastructure.ButtonRow`). The Overview tab's Dates, the
-  tab's Refresh and a vote all draw it through this one edit.
+  (`Bot.Discord.Infrastructure.ButtonRow`). The status card's Vote, the
+  Overview tab's Dates, the tab's Refresh and a vote all draw it through
+  this one edit.
   """
 
   alias Bot.Discord.Domain.DatesTab

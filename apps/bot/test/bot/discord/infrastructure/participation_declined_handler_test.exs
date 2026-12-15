@@ -3,8 +3,10 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
   use ExUnit.Case, async: false
 
   import Bot.Test.ProcessLog
+  import Bot.Test.StatusCardRedraws
   import Mox
 
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
@@ -17,6 +19,7 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
   setup :verify_on_exit!
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @option_id "0193f1a2-7b3c-7def-8123-456789abcd02"
   @guild_id "1100000000000000001"
   @forum_id "1578694137836732426"
   @post_id "1578694137836750001"
@@ -66,7 +69,7 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
     test_pid = self()
     task_supervisor = start_supervised!(Task.Supervisor)
 
-    edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, [])})
+    edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor)})
 
     for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
         do: allow(mock, test_pid, edits)
@@ -92,6 +95,31 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
     assert {expected_field in fields, edits_log} == {true, ""}
   end
 
+  # The server counts the ballots of the participants on the roster, which
+  # a voter who declines leaves, keeping their ballot uncounted.
+  test "has the tally redrawn without the ballot of a voter who declined" do
+    expected_options = "Sat 12 Jun 2027, 18:00 · <t:1812816000:f> · nobody yet"
+    test_pid = self()
+    task_supervisor = start_supervised!(Task.Supervisor)
+    edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor)})
+
+    for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
+        do: allow(mock, test_pid, edits)
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, picking_a_date()} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:redrawn, message})
+      :ok
+    end)
+
+    ParticipationDeclinedHandler.handle_event(participation_declined())
+
+    assert_receive {:redrawn, %{embed: %{fields: [%{value: options} | _more]}}}
+    await_redraws(task_supervisor)
+    assert options == expected_options
+  end
+
   # The stream hands every domain event to every handler: the card is
   # redrawn on RosterChanged by its own handler, and on ParticipationDeclined
   # by this one, never twice for one domain event.
@@ -102,7 +130,7 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
       ] do
     test "leaves #{label} alone, drawing nothing" do
       task_supervisor = start_supervised!(Task.Supervisor)
-      edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, [])})
+      edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor)})
       attach_starts(edits)
 
       handled = ParticipationDeclinedHandler.handle_event(domain_event(unquote(domain_event)))
@@ -141,31 +169,6 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
     after
       0 -> []
     end
-  end
-
-  # Waits for every redraw under `task_supervisor` to end, so none calls
-  # a mock once the test is over.
-  defp await_redraws(task_supervisor) do
-    for redraw <- Task.Supervisor.children(task_supervisor) do
-      monitor = Process.monitor(redraw)
-      assert_receive {:DOWN, ^monitor, :process, ^redraw, _reason}
-    end
-  end
-
-  # The status card edits under their name, as the bot runs them, their
-  # redraws under `task_supervisor`, with `changes`.
-  defp edits_options(task_supervisor, changes) do
-    Keyword.merge(
-      [
-        name: StatusCardEdits,
-        task_supervisor: task_supervisor,
-        window: 2_000,
-        requests_per_second: 10,
-        timeout: 15_000,
-        discord_server_retention: 3_600_000
-      ],
-      changes
-    )
   end
 
   defp domain_event(:interest_declared) do
@@ -208,6 +211,29 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
         person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
       }
     }
+  end
+
+  # An event picking a date, whose only voter declined.
+  defp picking_a_date do
+    poll = %DatePoll{
+      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      status: "open",
+      deadline_at: ~U[2027-06-09 16:00:00Z],
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      bump_every_day: false,
+      options: [
+        %{
+          option_id: @option_id,
+          starts_at: ~U[2027-06-12 16:00:00Z],
+          yes_count: 0,
+          if_needed_count: 0
+        }
+      ],
+      leader: :none
+    }
+
+    %{event() | status: "picking_a_date", date_poll: poll}
   end
 
   defp event do

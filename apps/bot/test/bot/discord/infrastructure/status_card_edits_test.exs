@@ -457,7 +457,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
-  test "logs a redraw that failed as an error, saying why and that the next change to its counts or the organizer's Refresh redraws it" do
+  test "logs a redraw that failed as an error, saying why and that the next change to its counts, tally or place or the organizer's Refresh redraws it" do
     failure = {:tag_missing, "Gauging interest"}
 
     expected_line =
@@ -584,8 +584,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   test "logs a warning naming the event when a change is marked while the edits are not running" do
     expected_line =
       "[warning] The status card edits are not running, so the status card of event " <>
-        "#{@event_id} is not redrawn after this change to its counts or place: the next change to " <>
-        "the event's counts or place, or the organizer's Refresh of its setup card, redraws it."
+        "#{@event_id} is not redrawn after this change to its counts, tally or place: the next " <>
+        "change to the event's counts, tally or place, or the organizer's Refresh of its setup " <>
+        "card, redraws it."
 
     log = capture_log(fn -> StatusCardEdits.mark(:no_status_card_edits_here, @event_id) end)
 
@@ -800,7 +801,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # `why` it failed and what redraws the card.
   defp failure_line(why) do
     "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
-      "counts or place failed: #{why}. The next change to the event's counts or place, or " <>
-      "the organizer's Refresh of its setup card, redraws it."
+      "counts, tally or place failed: #{why}. The next change to the event's counts, tally " <>
+      "or place, or the organizer's Refresh of its setup card, redraws it."
   end
 end

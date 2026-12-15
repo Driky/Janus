@@ -1,8 +1,9 @@
 defmodule Bot.Discord.Domain.DatesTab do
   @moduledoc """
   The Dates tab of the personal event view: the event's current date
-  poll as one Person sees it, privately, drawn in place of the Overview
-  tab by its Dates button, and redrawn in place by its own Refresh.
+  poll as one Person sees it, privately, opened in a reply of its own by the
+  status card's Vote button, drawn in place of the Overview tab by its
+  Dates button, and redrawn in place by its own Refresh.
 
   It shows each date option of the poll, earliest first, on the wall
   clock of the poll's zone and in the viewer's, with its tally ("3 yes ·
@@ -132,11 +133,7 @@ defmodule Bot.Discord.Domain.DatesTab do
       fields:
         EventCard.poll_fields(
           taken_as(poll, voting?),
-          fn option ->
-            " · " <>
-              TallyText.counts(option) <>
-              TallyText.mark(poll.leader, option.option_id) <> answer(poll, option)
-          end,
+          &(TallyText.after_start(&1, poll.leader) <> answer(poll, &1)),
           closed(event)
         ) ++ [EventCard.field("Your vote", your_vote(poll.own_answers, voting?))],
       footer: "Dates",
@@ -154,9 +151,9 @@ defmodule Bot.Discord.Domain.DatesTab do
 
   @doc """
   What the member is told, privately, when the tab could not be drawn
-  (`:open` for the Overview tab's Dates, `:refresh` for the tab's
-  Refresh) and the tab they clicked on was left as it was: the server
-  could not be reached or failed, or could not say who acts
+  (`:open` for the status card's Vote and the Overview tab's Dates,
+  `:refresh` for the tab's Refresh) and what they clicked on was left as
+  it was: the server could not be reached or failed, or could not say who acts
   (`:unavailable`), refused (`:rejected`), or the bot failed
   (`:crashed`). Clicking again is safe, since it only reads.
   """

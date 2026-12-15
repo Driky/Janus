@@ -39,4 +39,23 @@ defmodule Bot.Discord.Domain.TallyTextTest do
       assert marks == unquote(expected_marks)
     end
   end
+
+  test "writes the counts then the mark" do
+    assert TallyText.marked_counts(saturday(), {:clear_leader, @saturday_id}) ==
+             "5 yes · 2 if needed · leads"
+  end
+
+  test "sets the counts and the mark apart from a date option's start" do
+    assert TallyText.after_start(saturday(), {:clear_leader, @saturday_id}) ==
+             " · 5 yes · 2 if needed · leads"
+  end
+
+  defp saturday do
+    %{
+      option_id: @saturday_id,
+      starts_at: ~U[2027-06-12 16:00:00Z],
+      yes_count: 5,
+      if_needed_count: 2
+    }
+  end
 end

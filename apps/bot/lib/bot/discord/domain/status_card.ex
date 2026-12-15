@@ -8,8 +8,10 @@ defmodule Bot.Discord.Domain.StatusCard do
   it takes place in its own time zone and in each viewer's (Discord
   timestamp markup), how long it lasts (or, while the event picks a date,
   its current date poll in their place: its date options, each in the
-  poll's zone and the viewer's, its deadline, or that it is closed and the
-  organizers pick the date, and its duration), where it takes place (or
+  poll's zone and the viewer's with its tally ("5 yes · 2 if needed"), the
+  leading one marked, or the tied ones, its deadline, or that it is closed
+  and the organizers pick the date, its tally then final, and its
+  duration), where it takes place (or
   that no place is set yet), how many participants are Going, then how many are
   Interested, then how many are Declined, as the server's participation
   counts give them (every participant, so they can briefly disagree with
@@ -38,9 +40,14 @@ defmodule Bot.Discord.Domain.StatusCard do
   no longer has records nothing: Going is open once the date is
   fixed for good, so a card of an event gauging interest, picking a date
   or past Scheduled does not offer it, and the server refuses a click on
-  a card drawn before the event moved on. Each other control comes with
-  the feature that adds it, since a button with no handler would answer
-  that it no longer works.
+  a card drawn before the event moved on. The card of an event picking a
+  date with its date poll open also offers Vote, between Can't make it and
+  Details, which opens the clicker's Dates tab (`open_dates_tab:<event_id>`);
+  once the poll is closed or the event no longer picks a date there is
+  nothing to vote on, so the card has no Vote, and a click on one drawn
+  before opens the Dates tab, which says where the poll stands. Each other
+  control comes with the feature that adds it, since a button with no handler
+  would answer that it no longer works.
 
   Its footer is the post marker, `Event ID <event_id>`, which says which
   event the post is about: the bot holds no state, so it finds a post it
@@ -48,11 +55,13 @@ defmodule Bot.Discord.Domain.StatusCard do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.ForumLock
+  alias Bot.Discord.Domain.TallyText
 
   @typedoc "A button under the card: its label and the ID it carries."
   @type control :: %{label: String.t(), button_id: ButtonId.t()}
@@ -75,6 +84,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   @confirm_attendance "confirm_attendance"
   @decline_participation "decline_participation"
   @open_event_view "open_event_view"
+  @open_dates_tab "open_dates_tab"
 
   # Discord takes a post's name of at most 100 characters, counted as
   # Unicode code points.
@@ -104,6 +114,15 @@ defmodule Bot.Discord.Domain.StatusCard do
   """
   @spec open_event_view_action() :: String.t()
   def open_event_view_action, do: @open_event_view
+
+  @doc """
+  The action of the Vote button, tied to the event, which opens the
+  clicker's Dates tab in a private reply, where the Overview tab's Dates
+  (`Bot.Discord.Domain.DatesTab.open_action/0`) draws it in that tab's
+  place. Never renamed.
+  """
+  @spec open_dates_tab_action() :: String.t()
+  def open_dates_tab_action, do: @open_dates_tab
 
   @doc "The status card of `event`, as the server says it is now."
   @spec card(Event.t()) :: t()
@@ -154,12 +173,23 @@ defmodule Bot.Discord.Domain.StatusCard do
       control("Details", @open_event_view, event_id)
     ]
 
-  defp controls(%Event{event_id: event_id}),
-    do: [
+  # Vote is offered while the poll takes votes: the event picks a date and
+  # its date poll is open.
+  defp controls(%Event{status: "picking_a_date", date_poll: %DatePoll{} = poll} = event) do
+    if DatePoll.open?(poll),
+      do: undated_controls(event.event_id, [control("Vote", @open_dates_tab, event.event_id)]),
+      else: undated_controls(event.event_id, [])
+  end
+
+  defp controls(%Event{event_id: event_id}), do: undated_controls(event_id, [])
+
+  # The controls of an event with no fixed date, `votes` before Details.
+  defp undated_controls(event_id, votes) do
+    [
       control("Interested", @declare_interest, event_id),
-      control("Can't make it", @decline_participation, event_id),
-      control("Details", @open_event_view, event_id)
-    ]
+      control("Can't make it", @decline_participation, event_id)
+    ] ++ votes ++ [control("Details", @open_event_view, event_id)]
+  end
 
   @doc """
   The name of the tag the event's post carries, the status's tag as the
@@ -211,7 +241,14 @@ defmodule Bot.Discord.Domain.StatusCard do
     %{label: label, button_id: button_id}
   end
 
-  # An event with no schedule and no date poll has no date yet.
+  # An event picking a date has no schedule: its card shows its date poll
+  # in the date's place, each date option with its tally, which the setup
+  # card leaves to the answer to Pick date, and the Overview tab to the
+  # Dates tab. An event with neither has no date yet.
+  defp date_fields(%Event{schedule: nil, date_poll: %DatePoll{} = poll}) do
+    EventCard.poll_fields(poll, &TallyText.after_start(&1, poll.leader))
+  end
+
   defp date_fields(%Event{} = event) do
     case EventCard.date_fields(event) do
       [] -> [EventCard.field("When", "No date yet.")]

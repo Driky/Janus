@@ -83,6 +83,21 @@ defmodule Bot.Discord.Domain.Event do
     do: Enum.any?(organizers, &(&1.person_id == person_id))
 
   @doc """
+  Whether `current`, the event `read` read again, is where it was: in the
+  same status, with the same current date poll, open or closed as it was.
+  When it is not, a card drawn from `read` shows a state that is over,
+  such as a date poll still asking for votes.
+  """
+  @spec same_state?(t(), t()) :: boolean()
+  def same_state?(%__MODULE__{} = read, %__MODULE__{} = current),
+    do: state(read) == state(current)
+
+  defp state(%__MODULE__{status: status, date_poll: nil}), do: {status, nil}
+
+  defp state(%__MODULE__{status: status, date_poll: poll}),
+    do: {status, {poll.date_poll_id, poll.status}}
+
+  @doc """
   When the event was created, in Unix milliseconds: the server's EventId
   is a UUIDv7, whose first 48 bits are its creation time.
   """
