@@ -9,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.AvailabilityChangedHandlerTest do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Infrastructure.AvailabilityChangedHandler
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.StatusCardEdits
   alias Janus.Client.AvailabilityChanged
   alias Janus.Client.AvailabilityChangedData
@@ -59,6 +60,43 @@ defmodule Bot.Discord.Infrastructure.AvailabilityChangedHandlerTest do
       end)
 
     assert {options, edits_log} == {expected_options, ""}
+  end
+
+  # Not critical, as the RosterChanged handler is not: it only marks the
+  # card, the redraw's failures are the status card edits' own, and the
+  # next ballot or roster change redraws the tally whole. Marking never
+  # fails, so no failure can be driven through the dispatcher: the
+  # dispatcher's own rule is asked instead.
+  test "is not critical by the dispatcher's rule, so a failure would be moved past" do
+    refute DomainEventDispatcher.critical?(AvailabilityChangedHandler)
+  end
+
+  # The stream hands every domain event to every handler: each marks the
+  # card for its own domain event alone, never twice for one ballot.
+  test "leaves every other domain event alone, drawing nothing" do
+    test_pid = self()
+    redraw = fn event_id, _missing_post -> send(test_pid, {:redrawing, event_id}) end
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    edits =
+      start_supervised!({StatusCardEdits, edits_options(task_supervisor, redraw: redraw)})
+
+    other = %Janus.Client.AvailabilitySubmitted{
+      id: "0193f1a2-7b3c-7def-8123-000000000009",
+      type: "AvailabilitySubmitted",
+      occurred_at: ~U[2026-12-09 10:00:00Z],
+      data: %Janus.Client.AvailabilitySubmittedData{
+        event_id: @event_id,
+        date_poll_id: @date_poll_id,
+        person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+      }
+    }
+
+    handled = AvailabilityChangedHandler.handle_event(other)
+    _state = :sys.get_state(edits)
+
+    assert {handled, Task.Supervisor.children(task_supervisor)} == {:ok, []}
+    refute_received {:redrawing, _event_id}
   end
 
   # Waits for every redraw under `task_supervisor` to end, so none calls

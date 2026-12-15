@@ -5,6 +5,7 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   import Bot.Test.ProcessLog
   import Mox
 
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
@@ -17,6 +18,7 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   setup :verify_on_exit!
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @option_id "0193f1a2-7b3c-7def-8123-456789abcd02"
   @guild_id "1100000000000000001"
   @forum_id "1578694137836732426"
   @post_id "1578694137836750001"
@@ -78,6 +80,39 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
       end)
 
     assert {expected_field in fields, edits_log} == {true, ""}
+  end
+
+  # The server counts the ballots of the participants on the roster now:
+  # one who withdraws keeps their ballot, uncounted, and has it counted
+  # again when they come back, so each roster change redraws the tally.
+  test "has the tally redrawn without the ballot of a voter who left, and with it again once they are back" do
+    expected_options = [
+      "Sat 12 Jun 2027, 18:00 · <t:1812816000:f> · nobody yet",
+      "Sat 12 Jun 2027, 18:00 · <t:1812816000:f> · 1 yes · leads"
+    ]
+
+    test_pid = self()
+    task_supervisor = start_supervised!(Task.Supervisor)
+    edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, window: 1)})
+
+    for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
+        do: allow(mock, test_pid, edits)
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:redrawn, message})
+      :ok
+    end)
+
+    options =
+      for event <- [picking_a_date(0, :none), picking_a_date(1, {:clear_leader, @option_id})] do
+        stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event} end)
+        RosterChangedHandler.handle_event(roster_changed())
+        assert_receive {:redrawn, %{embed: %{fields: [%{value: options} | _more]}}}
+        await_redraws(task_supervisor)
+        options
+      end
+
+    assert options == expected_options
   end
 
   # The redraw runs after the handler returned, so its failures are the
@@ -223,6 +258,29 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
       occurred_at: ~U[2026-12-09 10:00:00Z],
       data: %RosterChangedData{event_id: @event_id}
     }
+  end
+
+  # An event picking a date, one date option on its poll, with its tally.
+  defp picking_a_date(yes_count, leader) do
+    poll = %DatePoll{
+      date_poll_id: "0193f1a2-7b3c-7def-8123-456789abcd01",
+      status: "open",
+      deadline_at: ~U[2027-06-09 16:00:00Z],
+      duration_minutes: 180,
+      time_zone: "Europe/Paris",
+      bump_every_day: false,
+      options: [
+        %{
+          option_id: @option_id,
+          starts_at: ~U[2027-06-12 16:00:00Z],
+          yes_count: yes_count,
+          if_needed_count: 0
+        }
+      ],
+      leader: leader
+    }
+
+    %{event() | status: "picking_a_date", date_poll: poll}
   end
 
   defp event do

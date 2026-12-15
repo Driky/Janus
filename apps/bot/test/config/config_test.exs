@@ -13,11 +13,12 @@ defmodule Bot.ConfigTest do
   # is told to the organizers in the post, and an event rescheduled has
   # its post drawn with the new date and everyone Interested asked to
   # confirm again, an event whose date poll was opened has its post drawn
-  # with the poll and the Picking a date tag, and one whose date poll
-  # closed has its post drawn saying so. The RosterChanged that follows
+  # with the poll and the Picking a date tag, one whose date poll closed
+  # has its post drawn saying so, and each ballot cast or changed redraws
+  # the tally on its status card. The RosterChanged that follows
   # AttendanceConfirmed in its transaction redraws the post, once per
   # click.
-  test "hands the domain events the server streams to the EventPublished, InterestDeclared, AttendanceConfirmed, RosterChanged, ParticipationDeclined, EventCancelled, PlaceSet, EventArchived, EventScheduled, ParticipantWithdrew, EventRescheduled, DatePollOpened and DatePollClosed handlers" do
+  test "hands the domain events the server streams to the EventPublished, InterestDeclared, AttendanceConfirmed, RosterChanged, ParticipationDeclined, EventCancelled, PlaceSet, EventArchived, EventScheduled, ParticipantWithdrew, EventRescheduled, DatePollOpened, DatePollClosed, AvailabilitySubmitted and AvailabilityChanged handlers" do
     expected_handlers = [
       Bot.Discord.Infrastructure.EventPublishedHandler,
       Bot.Discord.Infrastructure.InterestDeclaredHandler,
