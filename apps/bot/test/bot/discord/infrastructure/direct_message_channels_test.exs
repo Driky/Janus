@@ -36,4 +36,25 @@ defmodule Bot.Discord.Infrastructure.DirectMessageChannelsTest do
 
     assert DirectMessageChannels.open_channel(@user_id) == {:ok, @channel_id}
   end
+
+  test "send_notice sends the notice's text and embed in the channel, resolving no mention" do
+    expected = %{
+      content: @notice.content,
+      embeds: [
+        %{
+          title: @notice.embed.title,
+          description: @notice.embed.description,
+          fields: @notice.embed.fields,
+          footer: %{text: @notice.embed.footer}
+        }
+      ],
+      allowed_mentions: :none
+    }
+
+    expect(Bot.DiscordApiMock, :create_message, fn 1_578_694_137_836_790_001, ^expected ->
+      {:ok, %Message{}}
+    end)
+
+    assert DirectMessageChannels.send_notice(@channel_id, @notice) == :ok
+  end
 end
