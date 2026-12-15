@@ -36,6 +36,11 @@ defmodule Server.EventPlanning.Application.OpenDatePoll do
   (`:poll_already_open`, `:already_scheduled`, ...), rather than
   overwriting what it changed. So two openings at once record one
   `DatePollOpened`.
+
+  The event's current poll is the one with the last ID, and an opening
+  takes its poll's ID before the lock. When a poll stored meanwhile has a
+  later one, the repository refuses the opening, which is decided again
+  with a new ID, so the poll opened is always the current one.
   """
 
   alias Server.EventPlanning.Application.StatedDatePoll
@@ -76,12 +81,20 @@ defmodule Server.EventPlanning.Application.OpenDatePoll do
 
     with {:ok, stated} <- StatedDatePoll.parse(input.poll, now),
          {:ok, event_id} <- event_id(input.event_id),
-         {:ok, event} <- events.fetch(event_id),
+         do: open(events, polls, event_id, stated, acting_person_id, now)
+  end
+
+  defp open(events, polls, event_id, stated, acting_person_id, now) do
+    with {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
          poll = poll(polls, event_id, stated, now),
          {:ok, picking, recorded} <-
            Event.open_date_poll(event, poll, acting_person_id, current(polls, event_id)) do
-      store(events, polls, picking, poll, recorded, acting_person_id)
+      case polls.open(picking, poll, recorded) do
+        {:ok, stored} -> {:ok, stored}
+        {:error, :not_openable} -> as_it_is(events, polls, poll, acting_person_id)
+        {:error, :overtaken} -> open(events, polls, event_id, stated, acting_person_id, now)
+      end
     end
   end
 
@@ -113,23 +126,17 @@ defmodule Server.EventPlanning.Application.OpenDatePoll do
     end
   end
 
-  defp store(events, polls, picking, poll, recorded, acting_person_id) do
-    case polls.open(picking, poll, recorded) do
-      {:ok, stored} -> {:ok, stored}
-      {:error, :not_openable} -> as_it_is(events, polls, poll, acting_person_id)
-    end
-  end
-
   # Another opening, a set date, a cancel or any other write that moved
   # the event on committed between the read above and the write: read
   # again, the opening is refused as the event and its current poll now
   # say. When the domain takes it all the same, the event takes a poll, so
-  # what the store met was an open one: closed since, or not the event's
-  # current poll, two openings at once storing their polls in another
-  # order than that of their IDs. The opening is refused for it, never
-  # tried again: the organizer sees what the other opening made first.
-  # Events are never deleted, so it is found; a repository that answered
-  # it missing would find no event to open a poll on either.
+  # what the store met was an open one: closed since, or left open by an
+  # older server behind the event's current poll
+  # (`c:Server.EventPlanning.Domain.DatePollRepository.open_on/1`). The
+  # opening is refused for it, never tried again: the organizer sees what
+  # the other opening made first. Events are never deleted, so it is found;
+  # a repository that answered it missing would find no event to open a
+  # poll on either.
   defp as_it_is(events, polls, poll, acting_person_id) do
     case events.fetch(poll.event_id) do
       {:ok, event} ->

@@ -30,10 +30,17 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
   poll open, and answers the poll as stored. Refused when it does not,
   which happens when another opening, a pick, a set date, a cancel or any other
   write that moved its status on committed since the caller read it:
-  nothing is stored then.
+  nothing is stored then (`:not_openable`).
+
+  The poll stored is the event's current one from then on (`c:current/1`),
+  the one with the last ID of the event's polls. One with an earlier ID
+  than a poll stored already is refused too, nothing being stored
+  (`:overtaken`): another opening took a later ID and committed since
+  this one took its own, or the clock the IDs are made from is behind the
+  one that made the last poll's. The caller decides again with a new ID.
   """
   @callback open(Event.t(), DatePoll.t(), [DatePollOpened.t()]) ::
-              {:ok, DatePoll.t()} | {:error, :not_openable}
+              {:ok, DatePoll.t()} | {:error, :not_openable | :overtaken}
 
   @doc """
   The current poll of the event with the ID: the one opened last, open or
@@ -45,10 +52,12 @@ defmodule Server.EventPlanning.Domain.DatePollRepository do
 
   @doc """
   The open poll of the event with the ID, one at most, as `current/1`
-  answers it, or nil when it has none. It is the current poll but for one
-  case: an opening that waited while another poll was opened with a later
-  ID, then closed, stores its poll open behind that one. What must leave
-  no poll open on the event reads this one.
+  answers it, or nil when it has none. It is the current poll but for what
+  a server older than the check of the IDs in `c:open/3` stores while it
+  serves beside this one, or stored before: an opening that waited while
+  another poll was opened with a later ID, then closed, left its poll open
+  behind that one. What must leave no poll open on the event reads this
+  one.
   """
   @callback open_on(EventId.t()) :: DatePoll.t() | nil
 

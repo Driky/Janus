@@ -17,8 +17,8 @@ defmodule Server.EventPlanning.Application.PickDateTest do
   alias Server.EventPlanning.Infrastructure.DatePollRecord
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
-  alias Server.EventPlanning.LateDatePollRepository
   alias Server.EventPlanning.LateEventRepository
+  alias Server.EventPlanning.OlderServer
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -103,14 +103,16 @@ defmodule Server.EventPlanning.Application.PickDateTest do
   @tag timeout: 5_000
   test "closes the open poll of an event whose current poll, the one picked from, is closed" do
     event_id = gauging_interest!()
-    LateDatePollRepository.compete_before_open(fn -> replace!(event_id, :closed) end)
-    stalled = open!(event_id, LateDatePollRepository)
+    behind = open!(event_id)
+    close_at_deadline!()
+    replace!(event_id, :closed)
+    OlderServer.leave_open!(behind)
     {:ok, current} = EctoDatePollRepository.current(EventId.new!(event_id))
     sunday = List.last(current.options).id.value
 
     {:ok, scheduled} = pick(event_id, sunday)
 
-    assert {scheduled.status, poll_state(event_id), stored_state(stalled)} ==
+    assert {scheduled.status, poll_state(event_id), stored_state(behind)} ==
              {:scheduled, {:closed, :deadline, sunday}, {:closed, :pick, nil}}
   end
 
@@ -349,7 +351,7 @@ defmodule Server.EventPlanning.Application.PickDateTest do
     draft.id.value
   end
 
-  defp open!(event_id, polls \\ EctoDatePollRepository) do
+  defp open!(event_id) do
     stated_poll = %{
       options: [%{starts_at_local: @saturday_start}, %{starts_at_local: @sunday_start}],
       duration_minutes: 180,
@@ -361,7 +363,7 @@ defmodule Server.EventPlanning.Application.PickDateTest do
     {:ok, poll} =
       OpenDatePoll.run(
         EctoEventRepository,
-        polls,
+        EctoDatePollRepository,
         Map.put(acting(event_id, @organizer_id), :poll, stated_poll),
         @now
       )

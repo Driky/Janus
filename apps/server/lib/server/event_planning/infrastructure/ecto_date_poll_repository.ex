@@ -59,7 +59,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   # statement that clears its schedule and advances its Event version,
   # under the row's lock: a pick, a set date, a cancel or any other write that
   # moved the status on since the caller read the event leaves the row
-  # out. Then the poll is inserted, unless the event has a poll open,
+  # out. Then, under that lock, which every opening takes, the poll must be
+  # the one with the last ID of the event's: the current poll is read by it
+  # (`current/1`), and the caller took this poll's ID before the lock, so
+  # another opening may have stored a later one meanwhile. Then the poll is
+  # inserted, unless the event has a poll open,
   # which the unique index of the open polls decides: of two openings of
   # one event at once, the second waits for the first one's row lock,
   # finds the event picking a date, then meets the first one's open poll
@@ -71,7 +75,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   # would read the snapshot it took before it waited for the lock.
   @impl true
   @spec open(Event.t(), DatePoll.t(), [struct()]) ::
-          {:ok, DatePoll.t()} | {:error, :not_openable}
+          {:ok, DatePoll.t()} | {:error, :not_openable | :overtaken}
   def open(%Event{} = event, %DatePoll{} = poll, events) do
     result =
       DomainEvents.transact(fn ->
@@ -91,6 +95,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
                  ],
                  inc: [version: EventVersions.advance_by(events)]
                ),
+             false <- overtaken?(poll),
              {1, nil} <- insert_poll(poll) do
           {_stored, nil} =
             Repo.insert_all(DateOptionRecord, Enum.map(poll.options, &option_row(poll, &1)))
@@ -98,13 +103,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
           {:ok, poll, EventVersions.pair(events, event_version)}
         else
           {0, _nothing} -> {:error, :not_openable}
+          true -> {:error, :overtaken}
         end
       end)
 
     case result do
       {:ok, stored, _published} -> {:ok, stored}
-      {:error, :not_openable} -> {:error, :not_openable}
+      {:error, refusal} -> {:error, refusal}
     end
+  end
+
+  # The index of the polls by event and ID serves it.
+  defp overtaken?(poll) do
+    Repo.exists?(
+      from record in DatePollRecord,
+        where: record.event_id == ^poll.event_id.value and record.id > ^poll.id.value
+    )
   end
 
   defp insert_poll(poll) do
@@ -115,7 +129,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoDatePollRepository do
   end
 
   # The index of the polls by event and ID serves it, read backward to the
-  # first row: the poll opened last has the highest ID, a UUIDv7.
+  # first row: the poll opened last has the highest ID, as `open/3` checks.
   @impl true
   @spec current(EventId.t()) :: {:ok, DatePoll.t()} | {:error, :not_found}
   def current(%EventId{value: event_id}) do

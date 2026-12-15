@@ -80,9 +80,8 @@ defmodule Server.EventPlanning.Application.PickDate do
   # Decided again from what is stored when the store refuses the pick (see
   # the moduledoc for why this ends). The poll picked from is the event's
   # current one, the one its organizers see. The poll closed is its open
-  # one, the same but for one case: an opening that waited while another
-  # poll was opened with a later ID, then closed, leaves its poll open
-  # behind the current one
+  # one, the same but for a poll an older server left open behind the
+  # current one
   # (`c:Server.EventPlanning.Domain.DatePollRepository.open_on/1`), and no
   # poll stays open on a scheduled event.
   defp pick(events, polls, event_id, option_id, acting_person_id, now) do

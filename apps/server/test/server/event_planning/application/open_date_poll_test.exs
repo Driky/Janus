@@ -14,6 +14,7 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.LateDatePollRepository
+  alias Server.EventPlanning.OlderServer
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -231,15 +232,34 @@ defmodule Server.EventPlanning.Application.OpenDatePollTest do
 
     LateDatePollRepository.compete_before_open(fn ->
       {:ok, _overtaking} = open(event.id.value, @organizer_id, @stated_poll)
-
-      %{closed: 1} =
-        CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, @batch_size)
+      close_at_deadline!()
     end)
 
     {:ok, poll} = open(event.id.value, @organizer_id, @stated_poll, LateDatePollRepository)
 
     assert {poll.status, EctoDatePollRepository.current(event.id),
             length(recorded("DatePollOpened"))} == {:open, {:ok, poll}, 2}
+  end
+
+  # An older server can leave a poll open behind the event's current one,
+  # closed: the store alone meets it.
+  test "refuses an opening while a poll an older server left open behind the current one is, recording nothing" do
+    event = publish_call_for_interest!()
+    event_id = event.id.value
+    {:ok, behind} = open(event_id, @organizer_id, @stated_poll)
+    close_at_deadline!()
+    {:ok, _current} = open(event_id, @organizer_id, @stated_poll)
+    close_at_deadline!()
+    OlderServer.leave_open!(behind)
+
+    result = open(event_id, @organizer_id, @stated_poll)
+
+    assert {result, length(recorded("DatePollOpened"))} == {{:error, :poll_already_open}, 2}
+  end
+
+  defp close_at_deadline! do
+    %{closed: 1} =
+      CloseDatePollsAtDeadline.run(EctoDatePollRepository, @after_the_deadline, @batch_size)
   end
 
   defp compete(:cancel, event_id),
