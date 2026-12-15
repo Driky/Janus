@@ -15,6 +15,7 @@ defmodule Server.EventPlanning.Domain do
       DateOption,
       DateOptionId,
       DatePoll,
+      DatePollClosed,
       DatePollId,
       DatePollOpened,
       DatePollRepository,

@@ -13,9 +13,10 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   every day of the poll rather than on the last 3 only.
 
   It is open from the moment it is opened (`open/2`) until it is closed,
-  once and for good; why it closed and the date option chosen, if any,
-  come with the stories that close it and pick from it. Its options,
-  deadline and settings are never changed.
+  once and for good, keeping why: so far by its deadline
+  (`close_at_deadline/2`), which chooses no date. The other ways to close
+  it, and the date option chosen, come with the stories that build them.
+  Its options, deadline and settings are never changed.
 
   While it is open, a participant on the event's roster votes (`vote/5`):
   the poll holds one ballot per Person, in the order they first voted,
@@ -23,6 +24,9 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   the participants on the roster, and ranks each date option by how many
   are available for it (yes or if needed), then by how many answered
   yes ([ADR 0065](docs/adr/0065-the-tally-counts-the-roster-available-first.md)).
+  Closing the poll freezes which ballots are counted, and the tally with
+  them: those of the participants on the roster when it closed
+  (`counted_at_close`), whatever the roster becomes afterwards.
   """
 
   alias Server.EventPlanning.Domain.AvailabilityChanged
@@ -30,6 +34,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.DateOption
   alias Server.EventPlanning.Domain.DateOptionId
+  alias Server.EventPlanning.Domain.DatePollClosed
   alias Server.EventPlanning.Domain.DatePollId
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
@@ -49,7 +54,8 @@ defmodule Server.EventPlanning.Domain.DatePoll do
     :bump_every_day,
     :options
   ]
-  defstruct @enforce_keys ++ [closed_reason: nil, chosen_option_id: nil, ballots: []]
+  defstruct @enforce_keys ++
+              [closed_reason: nil, chosen_option_id: nil, ballots: [], counted_at_close: nil]
 
   @typedoc """
   Why a poll closed, whichever came first: its deadline, an organizer
@@ -57,6 +63,13 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   """
   @type closed_reason :: :deadline | :organizer | :pick | :set_date | :cancel
 
+  @typedoc """
+  A poll. `counted_at_close` holds the PersonIds of the voters whose
+  ballots were counted when it closed, or nil until a close is stored: the
+  store takes them from the roster under the event's lock, so no change to
+  the roster slips between them and the close
+  (`c:Server.EventPlanning.Domain.DatePollRepository.close/2`).
+  """
   @type t :: %__MODULE__{
           id: DatePollId.t(),
           event_id: EventId.t(),
@@ -69,7 +82,8 @@ defmodule Server.EventPlanning.Domain.DatePoll do
           bump_every_day: boolean(),
           chosen_option_id: DateOptionId.t() | nil,
           options: [DateOption.t(), ...],
-          ballots: [Ballot.t()]
+          ballots: [Ballot.t()],
+          counted_at_close: [PersonId.t()] | nil
         }
 
   @typedoc """
@@ -201,6 +215,29 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   @doc "Whether `poll` is open: votes are taken until it is closed."
   @spec open?(t()) :: boolean()
   def open?(%__MODULE__{status: status}), do: status == :open
+
+  @doc """
+  Closes `poll` by its deadline, which has passed at `now`, the current
+  instant, and the `DatePollClosed` it records, reason `:deadline`. No
+  date is chosen: the event stays picking a date and waits for its
+  organizers. Refused, recording nothing: a poll closed already, by
+  whatever closed it first (`:not_open`), and one whose deadline has not
+  passed (`:deadline_not_passed`), a deadline at `now` included.
+  """
+  @spec close_at_deadline(t(), DateTime.t()) ::
+          {:ok, t(), [DatePollClosed.t(), ...]} | {:error, :not_open | :deadline_not_passed}
+  def close_at_deadline(
+        %__MODULE__{status: :open, deadline_at: deadline_at} = poll,
+        %DateTime{} = now
+      ) do
+    if DateTime.before?(deadline_at, now),
+      do:
+        {:ok, %{poll | status: :closed, closed_reason: :deadline},
+         [%DatePollClosed{event_id: poll.event_id, date_poll_id: poll.id, reason: :deadline}]},
+      else: {:error, :deadline_not_passed}
+  end
+
+  def close_at_deadline(%__MODULE__{status: :closed}, %DateTime{}), do: {:error, :not_open}
 
   @typedoc """
   One answer of a ballot as the voter states it: the ID of the date
@@ -347,14 +384,21 @@ defmodule Server.EventPlanning.Domain.DatePoll do
     do: Enum.find(ballots, &(&1.person_id == person_id))
 
   @doc """
-  Whether the tally counts `ballot`: while its Person is on the roster,
-  `roster` being the PersonIds of the participants on it. One who
-  declined or withdrew keeps their ballot, uncounted, and it counts again
-  once they come back.
+  Whether the tally of `poll` counts `ballot`, one of its ballots: while
+  the poll is open, when its Person is on the roster, `roster` being the
+  PersonIds of the participants on it. One who declined or withdrew keeps
+  their ballot, uncounted, and it counts again once they come back. Once
+  the poll is closed, when its Person was on the roster as it closed,
+  whatever `roster` is.
   """
-  @spec counted?(Ballot.t(), [PersonId.t()]) :: boolean()
-  def counted?(%Ballot{person_id: person_id}, roster) when is_list(roster),
-    do: person_id in roster
+  @spec counted?(t(), Ballot.t(), [PersonId.t()]) :: boolean()
+  def counted?(%__MODULE__{counted_at_close: nil}, %Ballot{person_id: person_id}, roster)
+      when is_list(roster),
+      do: person_id in roster
+
+  def counted?(%__MODULE__{counted_at_close: counted}, %Ballot{person_id: person_id}, roster)
+      when is_list(roster),
+      do: person_id in counted
 
   @typedoc """
   What leads a tally: one date option ahead (`:clear_leader`), several
@@ -377,15 +421,17 @@ defmodule Server.EventPlanning.Domain.DatePoll do
 
   @doc """
   The tally of `poll`, counting the ballots of `roster`, the PersonIds of
-  the participants on the event's roster (`counted?/2`). A date option's
+  the participants on the event's roster, or, once it is closed, the
+  ballots counted when it closed (`counted?/3`). A date option's
   rank is how many participants are available for it (yes or if needed),
   then how many answered yes: one option ahead on both is the clear
   leader, options equal on both are a tie, and there is no leader while
   no option has anyone available, a poll with no ballot included.
   """
   @spec tally(t(), [PersonId.t()]) :: tally()
-  def tally(%__MODULE__{options: options, ballots: ballots}, roster) when is_list(roster) do
-    counted = Enum.filter(ballots, &counted?(&1, roster))
+  def tally(%__MODULE__{options: options, ballots: ballots} = poll, roster)
+      when is_list(roster) do
+    counted = Enum.filter(ballots, &counted?(poll, &1, roster))
 
     counts =
       for %DateOption{id: option_id} <- options do
