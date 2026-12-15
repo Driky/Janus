@@ -161,6 +161,18 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandlerTest do
            ]
   end
 
+  # An organizer who closed the poll, picked a date, set one or cancelled
+  # the event knows it: the post is drawn, and nobody is told, though the
+  # event still reads as picking a date when an organizer closed it.
+  for reason <- ["organizer", "pick", "set_date", "cancel"] do
+    test "sends no notice of a date poll closed for #{reason}" do
+      stub_draw(%{event() | organizers: [@ada]})
+      deny(Bot.ServerMock, :claim_one_time_effect, 3)
+
+      assert DatePollClosedHandler.handle_event(date_poll_closed(unquote(reason))) == :ok
+    end
+  end
+
   # The stream hands every domain event to every handler.
   test "leaves every other domain event alone" do
     published = %Janus.Client.EventPublished{
