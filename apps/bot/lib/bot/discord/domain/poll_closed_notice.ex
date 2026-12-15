@@ -11,7 +11,16 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
   where to pick the date, the event's setup card, which Details opens on
   the event post it links to, or `/event view` should a moderator have
   deleted that post; and the date options with their tally, as the status
-  card shows them. The embed's footer is the notice's marker,
+  card shows them.
+
+  The server refuses a date option whose start has passed, which happens
+  when the server, or the bot, was down past it. The server does not
+  auto-accept such a leader either. So the notice says of a clear leader
+  whose start has passed that it can no longer be picked, and what can be
+  done instead; and once the start of every date option has passed, that
+  none can, with no call to pick one.
+
+  The embed's footer is the notice's marker,
   which names the domain event the notice is for: a direct message channel
   holds the notices of every event its organizer runs, and a run that
   resumes a stopped one finds there the one already sent.
@@ -44,40 +53,74 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
 
   @doc """
   The notice that the date poll of `event`, its current one, closed, for
-  the `DatePollClosed` of envelope ID `envelope_id`.
+  the `DatePollClosed` of envelope ID `envelope_id`, as it is at `now`, the
+  current instant.
   """
-  @spec notice(Event.t(), String.t()) :: t()
-  def notice(%Event{date_poll: %DatePoll{} = poll} = event, envelope_id) do
+  @spec notice(Event.t(), String.t(), DateTime.t()) :: t()
+  def notice(%Event{date_poll: %DatePoll{} = poll} = event, envelope_id, %DateTime{} = now) do
     title = DiscordText.escape_markdown_within(event.title, @max_title)
+    left = what_is_left(poll, now)
 
     %{
-      content: "The date poll of **#{title}** closed at its deadline. The date is yours to pick.",
+      content: "The date poll of **#{title}** closed at its deadline" <> call(left),
       embed: %{
         title: EventCard.title(event.title),
-        description: outcome(poll) <> "\n\n" <> where_to_pick(event),
+        description: outcome(poll, left) <> "\n\n" <> what_to_do(left) <> where(event),
         fields:
           EventCard.poll_fields(
             poll,
             &TallyText.after_start(&1, poll.leader),
-            "Closed at its deadline: the date is yours to pick."
+            closed(left)
           ),
         footer: marker(envelope_id)
       }
     }
   end
 
-  defp outcome(%DatePoll{leader: {:clear_leader, option_id}} = poll) do
-    {zone_label, [start]} = starts(poll, [option_id])
-    "#{start} (#{zone_label}) leads."
+  # What the organizers may still pick: what the vote came to (`:outcome`),
+  # only another date option than the clear leader, whose start has passed
+  # (`:others`), or none, the start of every one having passed (`:none`).
+  # The server's rule: a start before the current instant has passed, one
+  # at it has not.
+  defp what_is_left(%DatePoll{options: options, leader: leader}, now) do
+    passed = for option <- options, DateTime.before?(option.starts_at, now), do: option.option_id
+
+    cond do
+      length(passed) == length(options) -> :none
+      leader in Enum.map(passed, &{:clear_leader, &1}) -> :others
+      true -> :outcome
+    end
   end
 
-  defp outcome(%DatePoll{leader: {:tie, option_ids}} = poll) do
+  defp call(:none),
+    do: ", and the start of every date option has passed. Its date is yours to set."
+
+  defp call(_some_left), do: ". The date is yours to pick."
+
+  defp closed(:none),
+    do: "Closed at its deadline: none of its date options can be picked any more."
+
+  defp closed(_some_left), do: "Closed at its deadline: the date is yours to pick."
+
+  defp outcome(%DatePoll{leader: {:clear_leader, option_id}} = poll, left) do
+    {zone_label, [start]} = starts(poll, [option_id])
+
+    passed =
+      if left == :outcome,
+        do: "",
+        else: ", but its start has passed, so it can no longer be picked"
+
+    "#{start} (#{zone_label}) leads#{passed}."
+  end
+
+  defp outcome(%DatePoll{leader: {:tie, option_ids}} = poll, _left) do
     {zone_label, starts} = starts(poll, option_ids)
     {others, [last]} = Enum.split(starts, -1)
     "It is a tie between #{Enum.join(others, ", ")} and #{last} (#{zone_label})."
   end
 
-  defp outcome(%DatePoll{leader: :none}), do: "Nobody is available on any of the date options."
+  defp outcome(%DatePoll{leader: :none}, _left),
+    do: "Nobody is available on any of the date options."
 
   # The starts of the date options `option_ids` on the poll's wall clock.
   defp starts(poll, option_ids) do
@@ -87,7 +130,14 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
     |> EventTime.local_moments(poll.time_zone)
   end
 
-  defp where_to_pick(%Event{
+  defp what_to_do(:outcome), do: "Pick the date"
+
+  defp what_to_do(:others),
+    do: "Pick another date option, open another date poll or set the date"
+
+  defp what_to_do(:none), do: "Open another date poll or set the date"
+
+  defp where(%Event{
          discord_server_id: discord_server_id,
          forum_post: %EventForumPost{post_id: post_id}
        }) do
@@ -100,7 +150,7 @@ defmodule Bot.Discord.Domain.PollClosedNotice do
         "/event view in its Discord server"
       )
 
-    "Pick the date from the event's setup card: #{ways}."
+    " from the event's setup card: #{ways}."
   end
 
   @doc """

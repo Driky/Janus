@@ -15,8 +15,11 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandler do
   When the deadline closed the poll, it then tells the organizers that the
   date is theirs to pick: each with a Discord account gets the poll-closed
   notice, a direct message
-  (`Bot.Discord.Application.NotifyPollClosed`). An organizer who closed it,
-  by closing it early, picking or setting a date or cancelling the event,
+  (`Bot.Discord.Application.NotifyPollClosed`). With auto-accept on, the
+  deadline of a poll with a clear leader scheduled the event as it closed
+  the poll, so there is no date to pick, and the confirm request, an
+  `EventScheduled`'s, tells everyone. An organizer who closed it, by
+  closing it early, picking or setting a date or cancelling the event,
   knows it, and nobody is told.
 
   **Critical**, by both rules: the notice is a one-time effect, and an
@@ -55,13 +58,20 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandler do
   @impl true
   def critical?, do: true
 
+  @doc """
+  Handles `domain_event`. `clock`, which a test may give, gives the current
+  instant.
+  """
   @impl true
-  def handle_event(%DatePollClosed{data: %{reason: "deadline"}} = closed) do
+  def handle_event(domain_event, clock \\ &DateTime.utc_now/0)
+
+  def handle_event(%DatePollClosed{data: %{reason: "deadline"}} = closed, clock) do
     request = %{
       envelope_id: closed.id,
       event_id: closed.data.event_id,
       event_version: closed.event_version,
-      date_poll_id: closed.data.date_poll_id
+      date_poll_id: closed.data.date_poll_id,
+      now: clock.()
     }
 
     case EventPosts.notify_poll_closed(request) do
@@ -79,14 +89,14 @@ defmodule Bot.Discord.Infrastructure.DatePollClosedHandler do
     end
   end
 
-  def handle_event(%DatePollClosed{data: %{event_id: event_id}}) do
+  def handle_event(%DatePollClosed{data: %{event_id: event_id}}, _clock) do
     with {:error, failure} = failed <- EventPosts.draw(event_id) do
       log_not_drawn(event_id, failure)
       failed
     end
   end
 
-  def handle_event(_domain_event), do: :ok
+  def handle_event(_domain_event, _clock), do: :ok
 
   defp log_not_drawn(event_id, failure) do
     Logger.error(

@@ -78,9 +78,9 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
               "Sat 13 Jun 2099, 18:00 (Europe/Paris) leads, but its start has passed, so it " <>
                 "can no longer be picked.\n\n" <>
                 "Pick another date option, open another date poll or set the date from the " <>
-                "event's setup card: on " <>
-                "[the event post](https://discord.com/channels/1100000000000000001/1578694137836750001), " <>
-                "click Details, then Setup card."}
+                "event's setup card: click Details on " <>
+                "[the event's post](https://discord.com/channels/1100000000000000001/1578694137836750001), " <>
+                "or use /event view in its Discord server, then Setup card."}
   end
 
   test "calls for the leading date to be picked while its start has not passed" do
@@ -107,9 +107,9 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
                 "every date option has passed. Its date is yours to set.",
               "It is a tie between Sat 13 Jun 2099, 18:00 and Sun 14 Jun 2099, 18:00 " <>
                 "(Europe/Paris).\n\n" <>
-                "Open another date poll or set the date from the event's setup card: on " <>
-                "[the event post](https://discord.com/channels/1100000000000000001/1578694137836750001), " <>
-                "click Details, then Setup card.",
+                "Open another date poll or set the date from the event's setup card: click Details on " <>
+                "[the event's post](https://discord.com/channels/1100000000000000001/1578694137836750001), " <>
+                "or use /event view in its Discord server, then Setup card.",
               %{
                 name: "Date poll",
                 value: "Closed at its deadline: none of its date options can be picked any more."

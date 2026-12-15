@@ -19,7 +19,8 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   2. The domain event may be handled long after the poll closed (a replay,
      the retry of a frozen Event, a bot down or lagging), so it reads the
      event again as it is now: one that no longer picks a date
-     (`{:not_picking_a_date, status}`), whose poll another one replaced
+     (`{:not_picking_a_date, status}`), as one whose clear leader the
+     deadline itself chose (auto-accept), whose poll another one replaced
      (`:poll_replaced`) or that the server no longer shows (`:event_gone`)
      leaves nobody a date to pick from this poll, and tells nobody. One with
      no post recorded, which only a drawing that failed leaves, has nothing
@@ -99,14 +100,16 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
 
   @typedoc """
   The `DatePollClosed` the notice is for: its envelope ID, which the
-  notice's marker names, the event, the Event version it produced, and the
-  date poll that closed.
+  notice's marker names, the event, the Event version it produced, the
+  date poll that closed, and the current instant (`now`), which says
+  which date options have passed.
   """
   @type request :: %{
           envelope_id: String.t(),
           event_id: String.t(),
           event_version: pos_integer(),
-          date_poll_id: String.t()
+          date_poll_id: String.t(),
+          now: DateTime.t()
         }
 
   @typedoc """
@@ -202,7 +205,7 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   defp claim_and_tell(_ports, _event, _request, []), do: {:ok, {:told, []}}
 
   defp claim_and_tell(ports, event, request, organizers) do
-    notice = PollClosedNotice.notice(event, request.envelope_id)
+    notice = PollClosedNotice.notice(event, request.envelope_id, request.now)
 
     OneTimeEffect.claimed(ports, @effect, request, fn
       # No run claimed it before: none can have sent any of it.
