@@ -51,6 +51,7 @@ defmodule Bot.Discord.Domain.DatesTabTest do
       picker: %{
         button_id: vote_id,
         placeholder: "Pick every date you can make",
+        min_values: 0,
         max_values: 3,
         options: [
           %{

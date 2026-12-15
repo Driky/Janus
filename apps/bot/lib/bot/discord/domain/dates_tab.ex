@@ -25,10 +25,10 @@ defmodule Bot.Discord.Domain.DatesTab do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DateOptionPicker
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
-  alias Bot.Discord.Domain.EventTime
   alias Bot.Discord.Domain.TallyText
 
   # Never renamed: the tabs already shown carry them (see the README's
@@ -54,10 +54,11 @@ defmodule Bot.Discord.Domain.DatesTab do
           default: boolean()
         }
 
-  @typedoc "The dropdown the viewer votes from: its ID, placeholder, options and how many may be picked."
+  @typedoc "The dropdown the viewer votes from: its ID, placeholder, options and how few and how many may be picked."
   @type picker :: %{
           button_id: ButtonId.t(),
           placeholder: String.t(),
+          min_values: 0,
           max_values: pos_integer(),
           options: [picker_option(), ...]
         }
@@ -210,28 +211,18 @@ defmodule Bot.Discord.Domain.DatesTab do
   defp your_vote(nil, false = _voting?), do: "You did not vote."
   defp your_vote(_answers, false = _voting?), do: "You voted."
 
-  # Discord's select menu: at most 25 options, which a poll never passes,
-  # a label and a description of at most 100 characters each, which a
-  # start and a tally never reach. Any number of them may be picked, none
-  # included.
+  # Any number of the date options may be picked, none included.
   defp picker(event_id, %DatePoll{} = poll) do
-    {zone_label, starts} =
-      EventTime.local_moments(Enum.map(poll.options, & &1.starts_at), poll.time_zone)
-
     {:ok, button_id} = ButtonId.new(@vote, event_id)
 
     %{
       button_id: button_id,
       placeholder: "Pick every date you can make",
+      min_values: 0,
       max_values: length(poll.options),
       options:
-        for {start, option} <- Enum.zip(starts, poll.options) do
-          %{
-            label: start,
-            description: zone_label <> " · " <> TallyText.counts(option),
-            value: option.option_id,
-            default: yes?(poll.own_answers, option.option_id)
-          }
+        for option <- DateOptionPicker.options(poll, poll.options, &TallyText.counts/1) do
+          Map.put(option, :default, yes?(poll.own_answers, option.value))
         end
     }
   end

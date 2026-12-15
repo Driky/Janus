@@ -10,12 +10,9 @@ defmodule Bot.Discord.Infrastructure.DatesTabMessage do
   tab's Refresh and a vote all draw it through this one edit.
   """
 
-  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DatesTab
   alias Bot.Discord.Infrastructure.ButtonRow
-
-  @action_row 1
-  @string_select 3
+  alias Bot.Discord.Infrastructure.DropdownRow
 
   @doc "The edit that shows `tab`, replacing whatever the reply held."
   @spec edit(DatesTab.t()) :: map()
@@ -29,27 +26,7 @@ defmodule Bot.Discord.Infrastructure.DatesTabMessage do
           footer: %{text: tab.footer}
         }
       ],
-      components: picker(tab.picker) ++ ButtonRow.components(tab.controls)
+      components: DropdownRow.components(tab.picker) ++ ButtonRow.components(tab.controls)
     }
-  end
-
-  defp picker(nil = _no_vote), do: []
-
-  defp picker(picker) do
-    [
-      %{
-        type: @action_row,
-        components: [
-          %{
-            type: @string_select,
-            custom_id: ButtonId.encode(picker.button_id),
-            placeholder: picker.placeholder,
-            min_values: 0,
-            max_values: picker.max_values,
-            options: picker.options
-          }
-        ]
-      }
-    ]
   end
 end

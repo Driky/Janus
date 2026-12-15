@@ -13,28 +13,23 @@ defmodule Bot.Discord.Domain.PickDateChoice do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DateOptionPicker
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.Event
-  alias Bot.Discord.Domain.EventTime
   alias Bot.Discord.Domain.TallyText
 
   # Never renamed: the dropdowns already shown carry it (see the README's
   # "Buttons").
   @pick "pick_date_option"
 
-  @typedoc """
-  One option of the dropdown: its label, the date option's start on the
-  poll's wall clock, its description, the zone and the tally, and its
-  value, the date option's ID.
-  """
-  @type picker_option :: %{label: String.t(), description: String.t(), value: String.t()}
-
-  @typedoc "The dropdown the organizer picks one date option from: its ID, placeholder and options."
+  @typedoc "The dropdown the organizer picks one date option from: its ID, placeholder, options and how many."
   @type picker :: %{
           button_id: ButtonId.t(),
           placeholder: String.t(),
-          options: [picker_option(), ...]
+          min_values: 1,
+          max_values: 1,
+          options: [DateOptionPicker.option(), ...]
         }
 
   @typedoc "The message: its text, and the dropdown under it."
@@ -110,29 +105,16 @@ defmodule Bot.Discord.Domain.PickDateChoice do
       "everyone Interested is asked to confirm they come." <> left_out
   end
 
-  # Discord's select menu: at most 25 options, which a poll never passes,
-  # a label and a description of at most 100 characters each, which a
-  # start and a tally never reach.
   defp picker(event_id, poll, options) do
-    {zone_label, starts} =
-      EventTime.local_moments(Enum.map(options, & &1.starts_at), poll.time_zone)
-
     {:ok, button_id} = ButtonId.new(@pick, event_id)
+    tally = &(TallyText.counts(&1) <> TallyText.mark(poll.leader, &1.option_id))
 
     %{
       button_id: button_id,
       placeholder: "Pick the date",
-      options:
-        for {start, option} <- Enum.zip(starts, options) do
-          %{
-            label: start,
-            description:
-              zone_label <>
-                " · " <>
-                TallyText.counts(option) <> TallyText.mark(poll.leader, option.option_id),
-            value: option.option_id
-          }
-        end
+      min_values: 1,
+      max_values: 1,
+      options: DateOptionPicker.options(poll, options, tally)
     }
   end
 end

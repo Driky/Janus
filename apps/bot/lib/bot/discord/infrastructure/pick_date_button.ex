@@ -31,11 +31,9 @@ defmodule Bot.Discord.Infrastructure.PickDateButton do
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DiscordCall
+  alias Bot.Discord.Infrastructure.DropdownRow
 
   require Logger
-
-  @action_row 1
-  @string_select 3
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id),
@@ -63,7 +61,7 @@ defmodule Bot.Discord.Infrastructure.PickDateButton do
   defp choice(interaction, event_id, person) do
     with {:ok, event} <- ReadEvent.run(server(), event_id, person),
          {:ok, message} <- PickDateChoice.message(event, DateTime.utc_now()) do
-      {:ok, %{content: message.content, components: [dropdown(message.picker)]}}
+      {:ok, %{content: message.content, components: DropdownRow.components(message.picker)}}
     end
   catch
     kind, reason ->
@@ -74,22 +72,6 @@ defmodule Bot.Discord.Infrastructure.PickDateButton do
       )
 
       {:error, :crashed}
-  end
-
-  defp dropdown(picker) do
-    %{
-      type: @action_row,
-      components: [
-        %{
-          type: @string_select,
-          custom_id: ButtonId.encode(picker.button_id),
-          placeholder: picker.placeholder,
-          min_values: 1,
-          max_values: 1,
-          options: picker.options
-        }
-      ]
-    }
   end
 
   defp say_not_offered(interaction, reason),
