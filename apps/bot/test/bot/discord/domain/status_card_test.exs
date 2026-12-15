@@ -267,20 +267,13 @@ defmodule Bot.Discord.Domain.StatusCardTest do
            ]
   end
 
-  # A closed poll takes no vote, nor does one left open by an event that
-  # no longer picks a date, so there is nothing to vote on.
-  for {label, status, poll_status} <- [
-        {"the date poll is closed", "picking_a_date", "closed"},
-        {"the event is scheduled", "scheduled", "open"},
-        {"the event is cancelled", "cancelled", "open"}
-      ] do
-    test "has no Vote once #{label}" do
-      poll = date_poll(%{status: unquote(poll_status)})
+  # A closed poll takes no vote. The buttons of an event that no longer
+  # picks a date, which comes with no poll, are pinned above and below,
+  # status by status, with no Vote among them.
+  test "has no Vote once the date poll is closed" do
+    card = StatusCard.card(picking_a_date(date_poll(%{status: "closed"})))
 
-      card = StatusCard.card(%{picking_a_date(poll) | status: unquote(status)})
-
-      refute "Vote" in Enum.map(card.controls, & &1.label)
-    end
+    assert Enum.map(card.controls, & &1.label) == ["Interested", "Can't make it", "Details"]
   end
 
   # Whoever opens the post sees first that the event is off: the line

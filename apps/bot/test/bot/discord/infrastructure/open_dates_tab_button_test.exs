@@ -59,15 +59,14 @@ defmodule Bot.Discord.Infrastructure.OpenDatesTabButtonTest do
 
   # A button drawn before the poll closed, or before the date was set, still
   # opens the tab, which says where the poll stands and takes no vote.
-  for {label, status} <- [
-        {"whose date poll closed since the button was drawn", "picking_a_date"},
-        {"scheduled since the button was drawn", "scheduled"}
+  for {label, change} <- [
+        {"whose date poll closed since the button was drawn", :poll_closed},
+        {"scheduled since the button was drawn", :date_set}
       ] do
     test "shows the Dates tab with the poll closed and no dropdown for an event #{label}" do
       interaction = button_interaction(@custom_id)
       closed = %{poll() | status: "closed"}
-      with_poll? = unquote(status) == "picking_a_date"
-      event = %{picking() | status: unquote(status), date_poll: if(with_poll?, do: closed)}
+      event = moved_on(unquote(change), closed)
       expected_edit = event |> DatesTab.card(closed) |> DatesTabMessage.edit()
       test_pid = self()
 
@@ -196,6 +195,11 @@ defmodule Bot.Discord.Infrastructure.OpenDatesTabButtonTest do
 
   defp arrange(:resolution_crashed),
     do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
+  # The event once its poll is `closed`, which comes with it only while it
+  # picks a date.
+  defp moved_on(:poll_closed, closed), do: %{picking() | date_poll: closed}
+  defp moved_on(:date_set, _closed), do: %{picking() | status: "scheduled", date_poll: nil}
 
   # An event picking a date, which comes with its poll.
   defp picking do

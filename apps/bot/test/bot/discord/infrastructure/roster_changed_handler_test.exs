@@ -85,34 +85,37 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   # The server counts the ballots of the participants on the roster now:
   # one who withdraws keeps their ballot, uncounted, and has it counted
   # again when they come back, so each roster change redraws the tally.
-  test "has the tally redrawn without the ballot of a voter who left, and with it again once they are back" do
-    expected_options = [
-      "Sat 12 Jun 2027, 18:00 · <t:1812816000:f> · nobody yet",
-      "Sat 12 Jun 2027, 18:00 · <t:1812816000:f> · 1 yes · leads"
-    ]
+  for {label, yes_count, leader, expected_tally} <- [
+        {"without the ballot of a voter who left", 0, :none, "nobody yet"},
+        {"with the ballot of a voter who came back", 1, {:clear_leader, @option_id},
+         "1 yes · leads"}
+      ] do
+    test "has the tally redrawn #{label}" do
+      picking = picking_a_date(unquote(yes_count), unquote(leader))
 
-    test_pid = self()
-    task_supervisor = start_supervised!(Task.Supervisor)
-    edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, window: 1)})
+      expected_options =
+        "Sat 12 Jun 2027, 18:00 · <t:1812816000:f> · " <> unquote(expected_tally)
 
-    for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
-        do: allow(mock, test_pid, edits)
+      test_pid = self()
+      task_supervisor = start_supervised!(Task.Supervisor)
+      edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, [])})
 
-    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
-      send(test_pid, {:redrawn, message})
-      :ok
-    end)
+      for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
+          do: allow(mock, test_pid, edits)
 
-    options =
-      for event <- [picking_a_date(0, :none), picking_a_date(1, {:clear_leader, @option_id})] do
-        stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event} end)
-        RosterChangedHandler.handle_event(roster_changed())
-        assert_receive {:redrawn, %{embed: %{fields: [%{value: options} | _more]}}}
-        await_redraws(task_supervisor)
-        options
-      end
+      stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, picking} end)
 
-    assert options == expected_options
+      expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+        send(test_pid, {:redrawn, message})
+        :ok
+      end)
+
+      RosterChangedHandler.handle_event(roster_changed())
+
+      assert_receive {:redrawn, %{embed: %{fields: [%{value: options} | _more]}}}
+      await_redraws(task_supervisor)
+      assert options == expected_options
+    end
   end
 
   # The redraw runs after the handler returned, so its failures are the
