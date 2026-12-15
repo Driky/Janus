@@ -3,6 +3,7 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
   use ExUnit.Case, async: false
 
   import Bot.Test.ProcessLog
+  import Bot.Test.StatusCardRedraws
   import Mox
 
   alias Bot.Discord.Domain.DatePoll
@@ -68,7 +69,7 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
     test_pid = self()
     task_supervisor = start_supervised!(Task.Supervisor)
 
-    edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, [])})
+    edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor)})
 
     for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
         do: allow(mock, test_pid, edits)
@@ -100,7 +101,7 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
     expected_options = "Sat 12 Jun 2027, 18:00 · <t:1812816000:f> · nobody yet"
     test_pid = self()
     task_supervisor = start_supervised!(Task.Supervisor)
-    edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, [])})
+    edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor)})
 
     for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
         do: allow(mock, test_pid, edits)
@@ -129,7 +130,7 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
       ] do
     test "leaves #{label} alone, drawing nothing" do
       task_supervisor = start_supervised!(Task.Supervisor)
-      edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, [])})
+      edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor)})
       attach_starts(edits)
 
       handled = ParticipationDeclinedHandler.handle_event(domain_event(unquote(domain_event)))
@@ -168,31 +169,6 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
     after
       0 -> []
     end
-  end
-
-  # Waits for every redraw under `task_supervisor` to end, so none calls
-  # a mock once the test is over.
-  defp await_redraws(task_supervisor) do
-    for redraw <- Task.Supervisor.children(task_supervisor) do
-      monitor = Process.monitor(redraw)
-      assert_receive {:DOWN, ^monitor, :process, ^redraw, _reason}
-    end
-  end
-
-  # The status card edits under their name, as the bot runs them, their
-  # redraws under `task_supervisor`, with `changes`.
-  defp edits_options(task_supervisor, changes) do
-    Keyword.merge(
-      [
-        name: StatusCardEdits,
-        task_supervisor: task_supervisor,
-        window: 2_000,
-        requests_per_second: 10,
-        timeout: 15_000,
-        discord_server_retention: 3_600_000
-      ],
-      changes
-    )
   end
 
   defp domain_event(:interest_declared) do

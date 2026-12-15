@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandlerTest do
   # Not async: the status card edits run under a fixed name.
   use ExUnit.Case, async: false
 
+  import Bot.Test.StatusCardRedraws
   import ExUnit.CaptureLog
   import Mox
 
@@ -136,37 +137,13 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandlerTest do
       redraw = fn event_id, _missing_post -> send(test_pid, {:redrawing, event_id}) end
 
       edits =
-        start_supervised!(
-          {StatusCardEdits, Keyword.put(edits_options(task_supervisor), :redraw, redraw)}
-        )
+        start_supervised!({StatusCardEdits, edits_options(task_supervisor, redraw: redraw)})
 
       assert PlaceSetHandler.handle_event(domain_event(unquote(domain_event))) == :ok
       _state = :sys.get_state(edits)
       await_redraws(task_supervisor)
       refute_received {:redrawing, _event_id}
     end
-  end
-
-  # Waits for every redraw under `task_supervisor` to end, so none calls
-  # a mock once the test is over.
-  defp await_redraws(task_supervisor) do
-    for redraw <- Task.Supervisor.children(task_supervisor) do
-      monitor = Process.monitor(redraw)
-      assert_receive {:DOWN, ^monitor, :process, ^redraw, _reason}
-    end
-  end
-
-  # The status card edits under their name, as the bot runs them, their
-  # redraws under `task_supervisor`.
-  defp edits_options(task_supervisor) do
-    [
-      name: StatusCardEdits,
-      task_supervisor: task_supervisor,
-      window: 2_000,
-      requests_per_second: 10,
-      timeout: 15_000,
-      discord_server_retention: 3_600_000
-    ]
   end
 
   defp domain_event(:roster_changed) do
