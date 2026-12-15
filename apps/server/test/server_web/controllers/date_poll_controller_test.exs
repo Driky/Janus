@@ -10,9 +10,9 @@ defmodule ServerWeb.DatePollControllerTest do
 
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f"
-  # Closing and picking are in the contract before the stories that build
-  # them: until then each answers that it is not built yet, which a client
-  # can tell from every answer the built operation will give.
+  # Picking is in the contract before the story that builds it: until then
+  # it answers that it is not built yet, which a client can tell from every
+  # answer the built operation will give.
   @not_built_body %{"errors" => %{"detail" => "This operation is not built yet."}}
 
   describe "getDatePoll" do
@@ -206,19 +206,6 @@ defmodule ServerWeb.DatePollControllerTest do
   describe "closeDatePoll" do
     @operation_id "closeDatePoll"
     @close_request %{"acting_person_id" => @person_id}
-
-    for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
-      test "POST /api/events/:event_id/date-poll/close, not built yet, answers #{label} the 501 the API spec describes",
-           %{conn: conn} do
-        conn =
-          conn
-          |> put_api_token(unquote(client))
-          |> post_json(~p"/api/events/#{@event_id}/date-poll/close", @close_request)
-
-        assert json_response(conn, 501) == @not_built_body
-        assert_operation_response(conn, @operation_id)
-      end
-    end
 
     # Closing early picks nothing: a date option named here would be taken
     # for a pick the operation does not make.

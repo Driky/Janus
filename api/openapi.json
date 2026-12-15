@@ -6177,16 +6177,6 @@
               }
             },
             "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A date option (option_id) is a field described nowhere here, refused like any other: closing picks no date. Nothing is recorded"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing"
           }
         },
         "summary": "Close an event's open date poll early, once and for good, without picking a date",

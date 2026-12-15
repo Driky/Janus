@@ -1,11 +1,10 @@
 defmodule ServerWeb.DatePollController do
   @moduledoc """
-  The date poll's operations. A poll is opened, read and voted on;
-  closing it and picking its date are in the contract before they are
-  built: each of those actions answers 501 until the story that builds it
-  replaces it, so both clients are generated from the operation's shape
-  meanwhile. The cast runs already, so a request the spec refuses gets
-  its 422.
+  The date poll's operations. A poll is opened, read, voted on and closed
+  early; picking its date is in the contract before it is built: the
+  action answers 501 until the story that builds it replaces it, so both
+  clients are generated from the operation's shape meanwhile. The cast
+  runs already, so a request the spec refuses gets its 422.
   """
 
   use ServerWeb, :controller
@@ -292,11 +291,17 @@ defmodule ServerWeb.DatePollController do
          "application/json", CloseDatePollConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A date option (option_id) is a field described nowhere here, refused like any other: closing picks no date. Nothing is recorded",
-         "application/json", ValidationErrorResponse},
-      not_implemented: @not_built
+         "application/json", ValidationErrorResponse}
     ]
 
-  def close(conn, _params), do: not_built(conn)
+  def close(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    with {:ok, view} <- Server.EventPlanning.close_date_poll(input) do
+      json(conn, DatePollBody.date_poll(view))
+    end
+  end
 
   operation :pick,
     operation_id: "pickDate",
