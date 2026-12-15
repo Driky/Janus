@@ -4,7 +4,8 @@ defmodule Bot.Discord.Infrastructure.ChannelMessages do
   `Bot.Discord.Infrastructure.DiscordApi`, as
   `Bot.Discord.Domain.PostMessage`s, for every port whose use case looks
   there for what the bot posted: the forum posts port
-  (`Bot.Discord.Infrastructure.ForumThreads`).
+  (`Bot.Discord.Infrastructure.ForumThreads`) and the direct messages port
+  (`Bot.Discord.Infrastructure.DirectMessageChannels`).
   """
 
   alias Bot.Discord.Domain.ForumSetup

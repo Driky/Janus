@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.DirectMessageChannels do
 
   @behaviour Bot.Discord.Application.DirectMessages
 
+  alias Bot.Discord.Infrastructure.ChannelMessages
   alias Bot.Discord.Infrastructure.DiscordRefusal
 
   @impl true
@@ -38,6 +39,10 @@ defmodule Bot.Discord.Infrastructure.DirectMessageChannels do
       {:error, error} -> {:error, DiscordRefusal.from_error(error)}
     end
   end
+
+  @impl true
+  def read_messages_after(channel_id, after_id),
+    do: ChannelMessages.read_after(channel_id, after_id)
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end
