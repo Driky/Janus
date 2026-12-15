@@ -15,6 +15,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @viewer_person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
   @viewer_discord_user_id "80351110224678912"
+  @other_organizer_person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e20"
 
   # Paris is on UTC+1 in December. The roster lists the viewer too, in
   # the order its participants joined.
@@ -407,7 +408,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     test "offers an organizer Setup card, open_setup_card:<event_id>, between Dates and Refresh, while the event is #{status}" do
       {:ok, setup_card_button_id} = ButtonId.decode("open_setup_card:#{@event_id}")
       {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
-      drafter = organizer("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10")
+      drafter = organizer(@other_organizer_person_id)
 
       expected_controls = [
         dates_control(),
@@ -448,7 +449,7 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     organized_by_another = %{
       event()
       | forum_post: forum_post(),
-        organizers: [organizer("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10")]
+        organizers: [organizer(@other_organizer_person_id)]
     }
 
     card = OverviewTab.card(view(%{event: organized_by_another}))
