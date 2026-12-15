@@ -85,8 +85,8 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
              {"Date options (Europe/Paris, then your time zone)", :done}
   end
 
-  test "opens the poll with Bump every day on when its box is checked" do
-    picked = %{"settings" => ["bump_every_day"]}
+  test "opens the poll with Bump every day and Auto-accept the clear leader on when their boxes are checked" do
+    picked = %{"settings" => ["bump_every_day", "auto_accept"]}
     interaction = label_modal_submit_interaction(@custom_id, @typed, picked)
     test_pid = self()
 
@@ -103,7 +103,7 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollSubmissionTest do
 
     {_ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
-    assert_received {:stated, %{bump_every_day: true}}
+    assert_received {:stated, %{bump_every_day: true, auto_accept: true}}
   end
 
   # The poll is open: opening it again would be refused, so the member is

@@ -240,7 +240,11 @@ defmodule Bot.Discord.Infrastructure.OpenDatePollButtonTest do
                      %{type: 9, data: %{custom_id: "open_date_poll:" <> @event_id} = form}}
 
     assert {input_values(form), List.last(form.components).component.options, ended} ==
-             {typed, [%{value: "bump_every_day", label: "Bump every day", default: true}], :done}
+             {typed,
+              [
+                %{value: "bump_every_day", label: "Bump every day", default: true},
+                %{value: "auto_accept", label: "Auto-accept the clear leader", default: false}
+              ], :done}
   end
 
   # A refusal that shows nothing entered, as one of a form the bot could

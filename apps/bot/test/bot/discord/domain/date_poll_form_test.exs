@@ -13,6 +13,7 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
     "deadline" => "2027-06-26 20:00"
   }
   @nothing_picked %{"settings" => []}
+  @auto_accept_label "Auto-accept the clear leader"
   @stated %{
     options: ["2027-07-03T19:30", "2027-07-04T14:00"],
     duration_minutes: 240,
@@ -23,9 +24,9 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
   }
 
   # The custom ID ties the form to the event, and the router routes its
-  # action: this pins it, with the five fields and the one box of Poll
-  # settings, unchecked.
-  test "is the form open_date_poll:<event_id>: Options, Duration, Time zone, Deadline and Poll settings, one box, Bump every day, unchecked" do
+  # action: this pins it, with the five fields and the two boxes of
+  # Poll settings, unchecked.
+  test "is the form open_date_poll:<event_id>: Options, Duration, Time zone, Deadline and Poll settings, two boxes, Bump every day and Auto-accept the clear leader, unchecked" do
     {:ok, expected_form_id} = ButtonId.new("open_date_poll", @event_id)
 
     form = DatePollForm.form(@event_id, %{})
@@ -39,7 +40,11 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
                 {:text, "time_zone", "Time zone"},
                 {:text, "deadline", "Deadline"},
                 {:checkboxes, "settings", "Poll settings"}
-              ], [%{value: "bump_every_day", label: "Bump every day", checked?: false}]}
+              ],
+              [
+                %{value: "bump_every_day", label: "Bump every day", checked?: false},
+                %{value: "auto_accept", label: @auto_accept_label, checked?: false}
+              ]}
   end
 
   # Discord refuses a label over 45 characters and a hint over 100.
@@ -78,19 +83,31 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
            }
   end
 
-  test "reads each line as a date option, in the order typed, with the duration, zone and deadline, Bump every day off when its box is unchecked" do
+  test "reads each line as a date option, in the order typed, with the duration, zone and deadline, and each setting off when its box is unchecked" do
     assert DatePollForm.read(@typed, @nothing_picked) == {:ok, @stated}
   end
 
-  test "reads Bump every day on when its box is checked" do
-    picked = %{"settings" => ["bump_every_day"]}
+  for {label, values, bump_every_day, auto_accept} <- [
+        {"Bump every day", ["bump_every_day"], true, false},
+        {"Auto-accept the clear leader", ["auto_accept"], false, true},
+        {"both settings", ["bump_every_day", "auto_accept"], true, true}
+      ] do
+    test "reads #{label} on, and nothing else, when that is what is checked" do
+      picked = %{"settings" => unquote(values)}
 
-    assert DatePollForm.read(@typed, picked) == {:ok, %{@stated | bump_every_day: true}}
+      stated = %{
+        @stated
+        | bump_every_day: unquote(bump_every_day),
+          auto_accept: unquote(auto_accept)
+      }
+
+      assert DatePollForm.read(@typed, picked) == {:ok, stated}
+    end
   end
 
   # A form whose Poll settings came back with nothing at all reads as
   # one with no box checked.
-  test "reads Bump every day off when Poll settings is not handed back" do
+  test "reads every setting off when Poll settings is not handed back" do
     assert DatePollForm.read(@typed, %{}) == {:ok, @stated}
   end
 
@@ -196,7 +213,7 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
   # Discord cannot open a form in answer to a form, and a custom ID cannot
   # carry what was typed: the refusal shows it, and Try again reads it
   # back from there, so nothing typed is lost.
-  test "shows what was entered under a refusal that offers Try again, each field as typed, the box as checked or not" do
+  test "shows what was entered under a refusal that offers Try again, each field as typed, each box as checked or not" do
     picked = %{"settings" => ["bump_every_day"]}
 
     assert DatePollForm.entered(:invalid_duration, @typed, picked) == %{
@@ -206,7 +223,10 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
                %{name: "Duration", value: "```\n4h\n```"},
                %{name: "Time zone", value: "```\nEurope/Lisbon\n```"},
                %{name: "Deadline", value: "```\n2027-06-26 20:00\n```"},
-               %{name: "Poll settings", value: "Bump every day: checked"}
+               %{
+                 name: "Poll settings",
+                 value: "Bump every day: checked\nAuto-accept the clear leader: unchecked"
+               }
              ]
            }
   end
@@ -224,21 +244,41 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
     assert DatePollForm.entered(:not_an_organizer, @typed, @nothing_picked) == nil
   end
 
-  test "opens the form again with what was entered, read back from the refusal" do
-    picked = %{"settings" => ["bump_every_day"]}
-    %{fields: fields} = DatePollForm.entered(:invalid_duration, @typed, picked)
+  for {label, values, bump_every_day, auto_accept} <- [
+        {"Bump every day checked", ["bump_every_day"], true, false},
+        {"Auto-accept the clear leader checked", ["auto_accept"], false, true},
+        {"both boxes checked", ["bump_every_day", "auto_accept"], true, true}
+      ] do
+    test "opens the form again with what was entered, read back from the refusal, #{label}" do
+      picked = %{"settings" => unquote(values)}
+      %{fields: fields} = DatePollForm.entered(:invalid_duration, @typed, picked)
+
+      form = DatePollForm.form_again(@event_id, fields)
+
+      assert {form.form_id == DatePollForm.form(@event_id, %{}).form_id, values(form),
+              checked(form)} ==
+               {true,
+                %{
+                  "options" => "2027-07-03 19:30\n2027-07-04 14:00",
+                  "duration" => "4h",
+                  "time_zone" => "Europe/Lisbon",
+                  "deadline" => "2027-06-26 20:00"
+                },
+                %{
+                  "bump_every_day" => unquote(bump_every_day),
+                  "auto_accept" => unquote(auto_accept)
+                }}
+    end
+  end
+
+  # A refusal posted by a bot older than the auto-accept setting shows
+  # Bump every day alone, and its Try again button still works.
+  test "opens the form again with Bump every day as a refusal that shows no other setting has it" do
+    fields = [%{name: "Poll settings", value: "Bump every day: checked"}]
 
     form = DatePollForm.form_again(@event_id, fields)
 
-    assert {form.form_id == DatePollForm.form(@event_id, %{}).form_id, values(form),
-            List.last(form.fields).boxes} ==
-             {true,
-              %{
-                "options" => "2027-07-03 19:30\n2027-07-04 14:00",
-                "duration" => "4h",
-                "time_zone" => "Europe/Lisbon",
-                "deadline" => "2027-06-26 20:00"
-              }, [%{value: "bump_every_day", label: "Bump every day", checked?: true}]}
+    assert checked(form) == %{"bump_every_day" => true, "auto_accept" => false}
   end
 
   # A field the refusal does not show, or shows in a shape the bot did
@@ -248,9 +288,9 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
 
     form = DatePollForm.form_again(@event_id, fields)
 
-    assert {values(form), List.last(form.fields).boxes} ==
+    assert {values(form), checked(form)} ==
              {%{"options" => nil, "duration" => nil, "time_zone" => "UTC", "deadline" => nil},
-              [%{value: "bump_every_day", label: "Bump every day", checked?: false}]}
+              %{"bump_every_day" => false, "auto_accept" => false}}
   end
 
   # What was typed comes back whatever it holds, a code fence included.
@@ -266,4 +306,6 @@ defmodule Bot.Discord.Domain.DatePollFormTest do
   defp values(form) do
     for %{kind: :text} = field <- form.fields, into: %{}, do: {field.id, field.value}
   end
+
+  defp checked(form), do: Map.new(List.last(form.fields).boxes, &{&1.value, &1.checked?})
 end
