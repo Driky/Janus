@@ -133,11 +133,7 @@ defmodule Bot.Discord.Domain.DatesTab do
       fields:
         EventCard.poll_fields(
           taken_as(poll, voting?),
-          fn option ->
-            " · " <>
-              TallyText.counts(option) <>
-              TallyText.mark(poll.leader, option.option_id) <> answer(poll, option)
-          end,
+          &(TallyText.after_start(&1, poll.leader) <> answer(poll, &1)),
           closed(event)
         ) ++ [EventCard.field("Your vote", your_vote(poll.own_answers, voting?))],
       footer: "Dates",

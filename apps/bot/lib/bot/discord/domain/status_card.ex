@@ -246,9 +246,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   # card and the Overview tab leave to the Dates tab. An event with
   # neither has no date yet.
   defp date_fields(%Event{schedule: nil, date_poll: %DatePoll{} = poll}) do
-    EventCard.poll_fields(poll, fn option ->
-      " · " <> TallyText.counts(option) <> TallyText.mark(poll.leader, option.option_id)
-    end)
+    EventCard.poll_fields(poll, &TallyText.after_start(&1, poll.leader))
   end
 
   defp date_fields(%Event{} = event) do

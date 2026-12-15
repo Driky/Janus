@@ -9,6 +9,15 @@ defmodule Bot.Discord.Domain.TallyText do
   alias Bot.Discord.Domain.DatePoll
 
   @doc """
+  What follows the start of `option` on its line, where a message lists
+  the options of a poll led by `leader`: its counts, then its mark, if any
+  (" · 5 yes · 2 if needed · leads").
+  """
+  @spec after_start(DatePoll.option(), DatePoll.leader()) :: String.t()
+  def after_start(option, leader),
+    do: " · " <> counts(option) <> mark(leader, option.option_id)
+
+  @doc """
   The tally of `option`: its yes, then its if needed, each left out at 0,
   or "nobody yet" when both are.
   """

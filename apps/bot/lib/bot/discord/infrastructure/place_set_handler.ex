@@ -26,8 +26,8 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandler do
 
   A change marked but not redrawn when the bot stops is not redrawn until
   the next change to the event's place or roster, the next ballot in its
-  date poll, or the organizer's Refresh on the setup card, which draws the whole post, since the
-  stream's checkpoint has moved past it.
+  date poll, or the organizer's Refresh on the setup card, which draws the
+  whole post, since the stream's checkpoint has moved past it.
 
   It is not critical (see `Bot.Discord.Infrastructure.DomainEventHandler`)
   and leaves `critical?/0` out, as `RosterChangedHandler` does: it fails

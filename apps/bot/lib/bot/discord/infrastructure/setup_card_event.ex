@@ -25,9 +25,9 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   differ, closes and locks a cancelled or done event's post again, and sweeps
   the forum for duplicates: it repairs what a change to the counts,
   the tally or the place, which only edits the status card, never does (a
-  status change that reached the bot through no domain event it handles, a duplicate whose
-  delete Discord refused, a sweep that stopped) and a status card redraw of
-  the status card edits that failed or was lost. The event is not read again:
+  status change that reached the bot through no domain event it handles, a
+  duplicate whose delete Discord refused, a sweep that stopped) and a status
+  card redraw of the status card edits that failed or was lost. The event is not read again:
   the server keeps the first post recorded, so the card names the same post.
   A draw that fails does not fail the card either: it shows the event as
   read, and the failure is logged, saying that another Refresh draws the post
