@@ -11,6 +11,7 @@ defmodule Bot.Discord.Domain do
     exports: [
       AttendanceReply,
       ButtonId,
+      ClosePollReply,
       ConfirmRequest,
       DateForm,
       DatesTab,
