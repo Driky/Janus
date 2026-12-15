@@ -288,6 +288,22 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
     assert NotifyPollClosed.run(ports(), request()) == {:ok, :event_gone}
   end
 
+  # A moderator deleted the post, which no other post can replace: the
+  # organizers still have a date to pick.
+  test "tells the organizers all the same when a moderator deleted the post" do
+    stub_draw(event(%{organizers: [@ada]}))
+    stub_channels()
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, :unknown_message}
+    end)
+
+    expect(Bot.DirectMessagesMock, :send_notice, fn @ada_channel, _notice -> :ok end)
+
+    assert NotifyPollClosed.run(ports(), request()) ==
+             {:ok, {:told, [{@ada.person_id, :sent}], []}}
+  end
+
   # Every organizer is a web-only Person: there is no notice to claim.
   test "claims nothing when no organizer has a Discord account" do
     stub_draw(event(%{organizers: [@cleo]}))
