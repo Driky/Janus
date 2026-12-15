@@ -5,6 +5,7 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   """
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Application.Retry
   alias Bot.Discord.Application.StoppedRunMessages
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.Event
@@ -15,8 +16,11 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
   @effect "poll_closed_notice"
 
   def run(ports, request) do
-    with {:ok, _drawn} <- draw(ports, request.event_id),
-         do: notify_if_waiting(ports, request)
+    with {:ok, _drawn} <- draw(ports, request.event_id) do
+      Retry.once(ports, notify_if_waiting(ports, request), fn ->
+        notify_if_waiting(ports, request)
+      end)
+    end
   end
 
   # Draws the whole post, handing how the drawing ended to the ports'
@@ -79,19 +83,32 @@ defmodule Bot.Discord.Application.NotifyPollClosed do
         &{&1.person_id, tell(ports, &1, notice, request.envelope_id, posted_in)}
       )
 
-    :ok = ports.server.complete_one_time_effect(effect_of(request))
-    {:ok, {:told, told, Enum.map(unreachable, & &1.person_id)}}
+    # An organizer the notice could not be sent to, for a failure a retry
+    # may get past, keeps it claimed and not completed: the others are told,
+    # and the run that resumes it tells them.
+    case for {_person_id, {:failed, failure}} <- told, do: failure do
+      [] ->
+        :ok = ports.server.complete_one_time_effect(effect_of(request))
+        {:ok, {:told, told, Enum.map(unreachable, & &1.person_id)}}
+
+      [failure | _more] ->
+        {:error, failure}
+    end
   end
 
   defp tell(ports, organizer, notice, envelope_id, posted_in) do
-    with {:ok, channel_id} <- ports.direct_messages.open_channel(organizer.discord_user_id),
-         {:ok, posted} <- posted_in.(channel_id),
+    %{direct_messages: direct_messages} = ports
+
+    with {:open_channel, {:ok, channel_id}} <-
+           {:open_channel, direct_messages.open_channel(organizer.discord_user_id)},
+         {:read_messages, {:ok, posted}} <- {:read_messages, posted_in.(channel_id)},
          false <- PollClosedNotice.sent?(posted, envelope_id),
-         :ok <- ports.direct_messages.send_notice(channel_id, notice) do
+         {:send_notice, :ok} <- {:send_notice, direct_messages.send_notice(channel_id, notice)} do
       :sent
     else
       true -> :sent_already
-      {:error, {:refused, _reason} = refused} -> refused
+      {_step, {:error, {:refused, _reason} = refused}} -> refused
+      {step, {:error, reason}} -> {:failed, {step, reason}}
     end
   end
 end
