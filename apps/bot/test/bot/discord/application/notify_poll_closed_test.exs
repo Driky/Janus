@@ -252,6 +252,34 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
     end
   end
 
+  # A step the server or Discord fails at keeps the notice from being
+  # completed, and fails the run with the step and why, so the Event
+  # freezes and the server's retry tells whoever is missing.
+  for step <- [
+        :read_event,
+        :claim_notice,
+        :open_channel,
+        :read_messages,
+        :send_notice,
+        :complete_notice
+      ] do
+    test "fails with #{step} when that step fails" do
+      reason = :nxdomain
+      stub_draw(event(%{}))
+      stub_claim({:resumed, @first_claimed_at})
+      stub_channels()
+
+      stub(Bot.DirectMessagesMock, :read_messages_after, fn _channel_id, _after_id ->
+        {:ok, []}
+      end)
+
+      stub(Bot.DirectMessagesMock, :send_notice, fn _channel_id, _notice -> :ok end)
+      fail(unquote(step), reason)
+
+      assert NotifyPollClosed.run(ports(), request()) == {:error, {unquote(step), reason}}
+    end
+  end
+
   # What the handler hands the use case of its DatePollClosed.
   defp request do
     %{
@@ -303,6 +331,31 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
       footer: notice.embed.footer
     }
   end
+
+  # `step` fails for `reason`: the read of the event once the drawing's own
+  # two are done, a call to Discord, or a call to the server.
+  defp fail(:read_event, reason) do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      reads = Process.get(:event_reads, 0) + 1
+      Process.put(:event_reads, reads)
+      if reads > 2, do: {:error, reason}, else: {:ok, event(%{})}
+    end)
+  end
+
+  defp fail(:claim_notice, reason),
+    do: stub(Bot.ServerMock, :claim_one_time_effect, fn _, _, _ -> {:error, reason} end)
+
+  defp fail(:open_channel, reason),
+    do: stub(Bot.DirectMessagesMock, :open_channel, fn _user_id -> {:error, reason} end)
+
+  defp fail(:read_messages, reason),
+    do: stub(Bot.DirectMessagesMock, :read_messages_after, fn _, _ -> {:error, reason} end)
+
+  defp fail(:send_notice, reason),
+    do: stub(Bot.DirectMessagesMock, :send_notice, fn _, _ -> {:error, reason} end)
+
+  defp fail(:complete_notice, reason),
+    do: stub(Bot.ServerMock, :complete_one_time_effect, fn _effect -> {:error, reason} end)
 
   # Every read of the event gives `event`, and the drawing of its recorded
   # post, open and already titled and tagged, goes through. The run is the
