@@ -2,7 +2,9 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
   use ExUnit.Case, async: true
 
   alias Bot.Discord.Domain.DatePoll
+  alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.PollClosedNotice
   alias Bot.Discord.Domain.PostMessage
@@ -110,6 +112,37 @@ defmodule Bot.Discord.Domain.PollClosedNoticeTest do
 
       assert PollClosedNotice.sent?([message], @envelope_id) == unquote(sent?)
     end
+  end
+
+  # Discord refuses a text over 2000 characters, an embed's description
+  # over 4096 and an embed over 6000: the most date options a poll holds,
+  # all tied, with the longest counts, and a title whose every grapheme is
+  # several characters, all escaped.
+  test "stays within Discord's limits with 25 tied date options and the longest title" do
+    most_text = 2000
+    most_description = 4096
+    most_embed = 6000
+
+    options =
+      for n <- 1..25 do
+        option_id = "0193f1a2-7b3c-7def-8123-4567890000#{10 + n}"
+        option(option_id, n, 9_999, 9_999)
+      end
+
+    event = event(options, {:tie, Enum.map(options, & &1.option_id)})
+    title = String.duplicate("*́̂̃", 100)
+
+    %{content: content, embed: embed} =
+      PollClosedNotice.notice(%{event | title: title}, @envelope_id)
+
+    texts =
+      [embed.title, embed.description, embed.footer] ++
+        Enum.flat_map(embed.fields, &[&1.name, &1.value])
+
+    assert DiscordText.character_count(content) <= most_text
+    assert DiscordText.character_count(embed.description) <= most_description
+    assert DiscordText.character_count(Enum.join(texts)) <= most_embed
+    assert Enum.all?(embed.fields, &EventCard.fits_in_field?(&1.value))
   end
 
   defp option(option_id, day, yes_count, if_needed_count) do
