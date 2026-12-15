@@ -5,8 +5,9 @@ defmodule Server.EventPlanning.Infrastructure do
   to the outbox, and the scheduler's jobs: the one that marks the events
   that ended as took place (`TookPlaceScheduler`), the one that archives
   the events that took place once their archiving delay has passed
-  (`ArchivingScheduler`), and the one that closes the date polls whose
-  deadline has passed (`PollDeadlineScheduler`). It may use the domain and
+  (`ArchivingScheduler`), the one that closes the date polls whose
+  deadline has passed (`PollDeadlineScheduler`), and the one that bumps the
+  open date polls a bump is due for (`PollBumpScheduler`). It may use the domain and
   application layers and the context's deps; see `Server.Layer`.
   """
 

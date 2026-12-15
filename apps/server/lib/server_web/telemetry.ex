@@ -128,6 +128,9 @@ defmodule ServerWeb.Telemetry do
         description:
           "Events that took place the archiving job archived as done, their archiving delay having passed"
       ),
+      sum("server.event_planning.poll_bump.bumped.count",
+        description: "Date polls the poll bump job recorded a bump due for"
+      ),
       sum("server.event_planning.poll_deadline.closed.count",
         description: "Date polls the poll deadline job closed, their deadline having passed"
       ),
