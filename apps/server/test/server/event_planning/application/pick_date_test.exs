@@ -16,6 +16,7 @@ defmodule Server.EventPlanning.Application.PickDateTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -91,6 +92,66 @@ defmodule Server.EventPlanning.Application.PickDateTest do
     {:ok, view} = EventPlanning.get_date_poll(acting(event_id, nil))
     assert Enum.map(view.counted, & &1.value) == [@voter_id]
   end
+
+  # Between the pick's read and its write: what it was decided on no longer
+  # holds, so it is decided again from what is stored.
+  describe "a pick another write overtakes" do
+    test "is refused as scheduled already when another pick committed first, recording one EventScheduled" do
+      %{event_id: event_id, options: [saturday, sunday]} = picking!()
+      {version_before, _recorded} = versions(event_id)
+      LateEventRepository.compete_before_pick_date(fn -> {:ok, _} = pick(event_id, saturday) end)
+
+      result = pick(event_id, sunday, events: LateEventRepository)
+
+      assert {result, poll_state(event_id), types_after(event_id, version_before)} ==
+               {{:error, :already_scheduled}, {:closed, :pick, saturday},
+                ["DatePollClosed", "DateChosen", "EventScheduled"]}
+    end
+
+    test "goes through when the deadline closed the poll first, recording one DatePollClosed" do
+      %{event_id: event_id, options: [_saturday, sunday]} = picking!()
+      {version_before, _recorded} = versions(event_id)
+      LateEventRepository.compete_before_pick_date(&close_at_deadline!/0)
+
+      {:ok, scheduled} = pick(event_id, sunday, events: LateEventRepository)
+
+      assert {scheduled.status, poll_state(event_id), types_after(event_id, version_before)} ==
+               {:scheduled, {:closed, :deadline, sunday},
+                ["DatePollClosed", "DateChosen", "EventScheduled"]}
+    end
+
+    # The option is the replaced poll's, whose ballots count for nothing:
+    # with the new poll closed too, no open poll tells that it was replaced.
+    for {label, status} <- [{"open", :open}, {"closed already too", :closed}] do
+      test "is refused, naming the date option, when a new poll, #{label}, replaced the closed one" do
+        %{event_id: event_id, options: [_saturday, sunday]} = picking!()
+        close_at_deadline!()
+        {version_before, _recorded} = versions(event_id)
+
+        LateEventRepository.compete_before_pick_date(fn ->
+          replace!(event_id, unquote(status))
+        end)
+
+        result = pick(event_id, sunday, events: LateEventRepository)
+
+        assert {result, "EventScheduled" in types_after(event_id, version_before)} ==
+                 {{:error,
+                   {:invalid, [:option_id], "the date option is not one of the current poll's"}},
+                  false}
+      end
+    end
+  end
+
+  # A new poll on the event, left open or closed by its deadline.
+  defp replace!(event_id, :open), do: open!(event_id)
+
+  defp replace!(event_id, :closed) do
+    open!(event_id)
+    close_at_deadline!()
+  end
+
+  defp types_after(event_id, version),
+    do: for({type, _version, _payload} <- recorded_after(event_id, version), do: type)
 
   defp date_chosen(event_id, poll_id, option_id),
     do: %{
