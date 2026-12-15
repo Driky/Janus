@@ -281,7 +281,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   Cancel event on the setup card asks again.
   """
   @spec published_since() :: String.t()
-  def published_since, do: @published_since <> " Cancel event on the setup card asks again."
+  def published_since,
+    do: @published_since <> " Cancel event on the setup card asks again. " <> open_again()
 
   defp cancel_consequence(%Event{status: "draft"}),
     do:
@@ -295,21 +296,24 @@ defmodule Bot.Discord.Domain.SetupCard do
   off, which everyone will see once it was published, while a draft
   cancelled before it was published, which keeps no forum post
   reference, is kept, cancelled, and nobody but its organizers ever sees
-  it; and the setup card, another message, shows it once refreshed. It
+  it; and the setup card, another message, shows it once refreshed, with
+  how to open the card again once the event was published. It
   names the event by its title escaped, as the confirmation does.
   """
   @spec cancelled(Event.t()) :: String.t()
   def cancelled(%Event{title: title} = event) do
     escaped_title = DiscordText.escape_markdown(title)
-    seen_by = seen_by(event)
-
-    "#{escaped_title} is cancelled: #{seen_by} Refresh the setup card to see it."
+    "#{escaped_title} is cancelled: #{seen_by_and_card(event)}"
   end
 
-  defp seen_by(%Event{forum_post: nil}),
-    do: "it was a draft, and nobody but its organizers ever sees it."
+  @see_on_card "Refresh the setup card to see it."
 
-  defp seen_by(%Event{}), do: "everyone will see it is off."
+  # A draft has no post, so no Details to open its card again from.
+  defp seen_by_and_card(%Event{forum_post: nil}),
+    do: "it was a draft, and nobody but its organizers ever sees it. " <> @see_on_card
+
+  defp seen_by_and_card(%Event{}),
+    do: "everyone will see it is off. #{@see_on_card} #{open_again()}"
 
   @doc """
   Whether `event` can still be cancelled, as a setup card drawn earlier
@@ -416,6 +420,18 @@ defmodule Bot.Discord.Domain.SetupCard do
   """
   @spec no_longer_available() :: String.t()
   def no_longer_available, do: "This event is no longer available to you."
+
+  @doc """
+  The way back to the setup card of a published event, for the end of an
+  answer that sends its organizer to the card from another private
+  message: the card is an ephemeral message, gone once dismissed or once
+  Discord reloads. A draft has no post, so no such way.
+  """
+  @spec open_again() :: String.t()
+  def open_again,
+    do:
+      "If the card is gone, click Details on the event's post, then Setup card, to open it " <>
+        "again."
 
   @doc """
   What the member is told, privately, when a refresh failed and the card

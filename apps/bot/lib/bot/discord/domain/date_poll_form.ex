@@ -19,6 +19,7 @@ defmodule Bot.Discord.Domain.DatePollForm do
   alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.SetupCard
 
   # Never renamed: a form a member has open carries it, and Discord hands
   # it back with the submission (see the README's "Buttons"). A form's
@@ -402,7 +403,7 @@ defmodule Bot.Discord.Domain.DatePollForm do
     do:
       @prefix <>
         "a date poll is already open on this event. Refresh the setup card and close it there " <>
-        "first, if you want another one."
+        "first, if you want another one. " <> SetupCard.open_again()
 
   def failure(:already_scheduled),
     do: @prefix <> "the event is scheduled already, its date fixed."
