@@ -123,10 +123,13 @@ defmodule Server.EventPlanning.Application.OpenDatePoll do
   # Another opening, a set date, a cancel or any other write that moved
   # the event on committed between the read above and the write: read
   # again, the opening is refused as the event and its current poll now
-  # say. An event never goes back to gauging interest, and a poll opened
-  # since is its current poll, so the domain refuses it. Events are never
-  # deleted, so it is found; a repository that answered it missing would
-  # find no event to open a poll on either.
+  # say. When the domain takes it all the same, the event takes a poll, so
+  # what the store met was an open one: closed since, or not the event's
+  # current poll, two openings at once storing their polls in another
+  # order than that of their IDs. The opening is refused for it, never
+  # tried again: the organizer sees what the other opening made first.
+  # Events are never deleted, so it is found; a repository that answered
+  # it missing would find no event to open a poll on either.
   defp as_it_is(events, polls, poll, acting_person_id) do
     case events.fetch(poll.event_id) do
       {:ok, event} ->
@@ -134,6 +137,7 @@ defmodule Server.EventPlanning.Application.OpenDatePoll do
 
         case Event.open_date_poll(event, poll, acting_person_id, current) do
           {:error, reason} -> {:error, reason}
+          {:ok, _picking, _recorded} -> {:error, :poll_already_open}
         end
 
       {:error, :not_found} ->
