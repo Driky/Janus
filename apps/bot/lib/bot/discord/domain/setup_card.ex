@@ -301,24 +301,22 @@ defmodule Bot.Discord.Domain.SetupCard do
   off, which everyone will see once it was published, while a draft
   cancelled before it was published, which keeps no forum post
   reference, is kept, cancelled, and nobody but its organizers ever sees
-  it; and the setup card, another message, shows it once refreshed, with
-  how to open the card again once the event was published. It
-  names the event by its title escaped, as the confirmation does.
+  it; and the setup card, another message, shows it once refreshed, or
+  opened again (`open_again/0`). It names the event by its title escaped, as the confirmation does.
   """
   @spec cancelled(Event.t()) :: String.t()
   def cancelled(%Event{title: title} = event) do
     escaped_title = DiscordText.escape_markdown(title)
-    "#{escaped_title} is cancelled: #{seen_by_and_card(event)}"
+    seen_by = seen_by(event)
+
+    "#{escaped_title} is cancelled: #{seen_by} Refresh the setup card to see it. " <>
+      open_again()
   end
 
-  @see_on_card "Refresh the setup card to see it."
+  defp seen_by(%Event{forum_post: nil}),
+    do: "it was a draft, and nobody but its organizers ever sees it."
 
-  # A draft has no post, so no Details to open its card again from.
-  defp seen_by_and_card(%Event{forum_post: nil}),
-    do: "it was a draft, and nobody but its organizers ever sees it. " <> @see_on_card
-
-  defp seen_by_and_card(%Event{}),
-    do: "everyone will see it is off. #{@see_on_card} #{open_again()}"
+  defp seen_by(%Event{}), do: "everyone will see it is off."
 
   @doc """
   Whether `event` can still be cancelled, as a setup card drawn earlier
@@ -427,16 +425,18 @@ defmodule Bot.Discord.Domain.SetupCard do
   def no_longer_available, do: "This event is no longer available to you."
 
   @doc """
-  The way back to the setup card of a published event, for the end of an
-  answer that sends its organizer to the card from another private
-  message: the card is an ephemeral message, gone once dismissed or once
-  Discord reloads. A draft has no post, so no such way.
+  The way back to a setup card, for the end of an answer that sends its
+  organizer to the card from another private message: the card is an
+  ephemeral message, gone once dismissed or once Discord reloads. Setup
+  card is on the event's Overview tab, which Details on the event's post
+  opens, or `/event view`, for a draft, or an event whose post is not
+  recorded yet, which have no Details.
   """
   @spec open_again() :: String.t()
   def open_again,
     do:
-      "If the card is gone, click Details on the event's post, then Setup card, to open it " <>
-        "again."
+      "If the card is gone, click Details on the event's post, or use /event view, then " <>
+        "Setup card, to open it again."
 
   @doc """
   What the member is told, privately, when a refresh failed and the card
