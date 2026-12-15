@@ -440,6 +440,31 @@ defmodule Bot.Discord.Domain.SetupCard do
         "it happens again, ask whoever runs the bot."
 
   @doc """
+  What the member is told, privately, in place of the card, when the
+  Overview tab's Setup card could not open it: there is no event they may
+  see (`:not_found`), or the server could not be reached or failed, or
+  could not say who acts (`:unavailable`), refused (`:rejected`), or the
+  bot failed (`:crashed`). Clicking again is safe, since it only reads.
+  """
+  @spec open_failure(:not_found | :unavailable | :rejected | :crashed) :: String.t()
+  def open_failure(:not_found), do: no_longer_available()
+
+  def open_failure(:unavailable),
+    do:
+      "Could not open the setup card: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def open_failure(:rejected),
+    do:
+      "Could not open the setup card: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def open_failure(:crashed),
+    do:
+      "Could not open the setup card: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
+  @doc """
   What the member is told, privately, when a click on Publish did not
   publish and the card was left as it was: the draft's start has passed
   (`:start_passed`), and since a draft's start cannot be changed yet, the
