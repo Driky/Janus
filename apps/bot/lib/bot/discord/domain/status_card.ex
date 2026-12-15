@@ -8,8 +8,10 @@ defmodule Bot.Discord.Domain.StatusCard do
   it takes place in its own time zone and in each viewer's (Discord
   timestamp markup), how long it lasts (or, while the event picks a date,
   its current date poll in their place: its date options, each in the
-  poll's zone and the viewer's, its deadline, or that it is closed and the
-  organizers pick the date, and its duration), where it takes place (or
+  poll's zone and the viewer's with its tally ("5 yes · 2 if needed"), the
+  leading one marked, or the tied ones, its deadline, or that it is closed
+  and the organizers pick the date, its tally then final, and its
+  duration), where it takes place (or
   that no place is set yet), how many participants are Going, then how many are
   Interested, then how many are Declined, as the server's participation
   counts give them (every participant, so they can briefly disagree with
@@ -48,11 +50,13 @@ defmodule Bot.Discord.Domain.StatusCard do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DatePoll
   alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.ForumLock
+  alias Bot.Discord.Domain.TallyText
 
   @typedoc "A button under the card: its label and the ID it carries."
   @type control :: %{label: String.t(), button_id: ButtonId.t()}
@@ -211,7 +215,16 @@ defmodule Bot.Discord.Domain.StatusCard do
     %{label: label, button_id: button_id}
   end
 
-  # An event with no schedule and no date poll has no date yet.
+  # An event picking a date has no schedule: its card shows its date poll
+  # in the date's place, each date option with its tally, which the setup
+  # card and the Overview tab leave to the Dates tab. An event with
+  # neither has no date yet.
+  defp date_fields(%Event{schedule: nil, date_poll: %DatePoll{} = poll}) do
+    EventCard.poll_fields(poll, fn option ->
+      " · " <> TallyText.counts(option) <> TallyText.mark(poll.leader, option.option_id)
+    end)
+  end
+
   defp date_fields(%Event{} = event) do
     case EventCard.date_fields(event) do
       [] -> [EventCard.field("When", "No date yet.")]

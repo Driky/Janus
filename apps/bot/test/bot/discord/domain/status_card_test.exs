@@ -455,7 +455,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert Enum.take(card.fields, 3) == expected_fields
   end
 
-  # A poll holds up to 25 date options, 41 characters a line: more than
+  # A poll holds up to 25 date options, over 50 characters a line: more than
   # the 1024 characters Discord takes in a field's value, and a line cut
   # in the middle would show broken timestamp markup.
   test "goes on in a second field, no line cut, when the date options of a poll do not fit in one" do
@@ -482,7 +482,8 @@ defmodule Bot.Discord.Domain.StatusCardTest do
 
     lines = Enum.flat_map(fields, &String.split(&1.value, "\n"))
 
-    assert {Enum.map(fields, & &1.name), length(lines), Enum.all?(lines, &(&1 =~ ~r/:f>$/)),
+    assert {Enum.map(fields, & &1.name), length(lines),
+            Enum.all?(lines, &(&1 =~ ~r/:f> · nobody yet$/)),
             Enum.all?(fields, &(String.length(&1.value) <= max_field_value))} ==
              {expected_names, 25, true, true}
   end
@@ -504,9 +505,9 @@ defmodule Bot.Discord.Domain.StatusCardTest do
       %{
         name: "Date options (UTC, then your time zone)",
         value:
-          "Sat 13 Jun 2099, 10:00 · <t:4085028000:f>\n" <>
-            "Sat 13 Jun 2099, 16:00 · <t:4085049600:f>\n" <>
-            "Sun 14 Jun 2099, 16:00 · <t:4085136000:f>"
+          "Sat 13 Jun 2099, 10:00 · <t:4085028000:f> · nobody yet\n" <>
+            "Sat 13 Jun 2099, 16:00 · <t:4085049600:f> · nobody yet\n" <>
+            "Sun 14 Jun 2099, 16:00 · <t:4085136000:f> · nobody yet"
       },
       %{
         name: "Vote by",
