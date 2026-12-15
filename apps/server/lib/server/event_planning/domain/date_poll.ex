@@ -231,13 +231,24 @@ defmodule Server.EventPlanning.Domain.DatePoll do
         %DateTime{} = now
       ) do
     if DateTime.before?(deadline_at, now),
-      do:
-        {:ok, %{poll | status: :closed, closed_reason: :deadline},
-         [%DatePollClosed{event_id: poll.event_id, date_poll_id: poll.id, reason: :deadline}]},
+      do: closed(poll, :deadline),
       else: {:error, :deadline_not_passed}
   end
 
   def close_at_deadline(%__MODULE__{status: :closed}, %DateTime{}), do: {:error, :not_open}
+
+  @spec close_early(Event.t(), t(), PersonId.t()) :: {:ok, t(), [DatePollClosed.t(), ...]}
+  def close_early(
+        %Event{status: :picking_a_date},
+        %__MODULE__{status: :open} = poll,
+        %PersonId{}
+      ),
+      do: closed(poll, :organizer)
+
+  defp closed(%__MODULE__{} = poll, reason) do
+    {:ok, %{poll | status: :closed, closed_reason: reason},
+     [%DatePollClosed{event_id: poll.event_id, date_poll_id: poll.id, reason: reason}]}
+  end
 
   @typedoc """
   One answer of a ballot as the voter states it: the ID of the date
