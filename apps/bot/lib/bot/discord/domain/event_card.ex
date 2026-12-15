@@ -10,8 +10,8 @@ defmodule Bot.Discord.Domain.EventCard do
 
   A date is marked tentative as the server says it is
   (`EventSchedule`'s `tentative`): a call for interest's, until one of its
-  organizers sets the date, which fixes it for good, whatever the event's
-  status since, a cancelled one included.
+  organizers sets the date or auto-accept chooses it, which fixes it for
+  good, whatever the event's status since, a cancelled one included.
   """
 
   alias Bot.Discord.Domain.DatePoll
