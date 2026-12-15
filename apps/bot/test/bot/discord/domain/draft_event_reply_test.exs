@@ -64,11 +64,12 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
   end
 
   # The server drafted the event and only drawing its card failed, so the
-  # member is told it exists and warned off drafting it a second time.
+  # member is told it exists, warned off drafting it a second time, and sent
+  # to its card: a draft has no post, so through /event view.
   test "says the event was drafted though its setup card could not be shown" do
     expected =
       "Your event was drafted, but something went wrong in the bot while showing its " <>
-        "setup card. Do not draft it again: ask whoever runs the bot, whose log names the event."
+        "setup card. Do not draft it again: use /event view, then Setup card, to open it."
 
     assert DraftEventReply.card_not_shown() == expected
   end
