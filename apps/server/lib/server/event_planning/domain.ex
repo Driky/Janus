@@ -8,6 +8,9 @@ defmodule Server.EventPlanning.Domain do
     layer: :domain,
     exports: [
       AttendanceConfirmed,
+      AvailabilityChanged,
+      AvailabilitySubmitted,
+      Ballot,
       ChannelId,
       DateOption,
       DateOptionId,

@@ -16,13 +16,26 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   once and for good; why it closed and the date option chosen, if any,
   come with the stories that close it and pick from it. Its options,
   deadline and settings are never changed.
+
+  While it is open, a participant on the event's roster votes (`vote/5`):
+  the poll holds one ballot per Person, in the order they first voted,
+  replaced whole by each vote. Its tally (`tally/2`) counts the ballots of
+  the participants on the roster, and ranks each date option by how many
+  are available for it (yes or if needed), then by how many answered
+  yes ([ADR 0065](docs/adr/0065-the-tally-counts-the-roster-available-first.md)).
   """
 
+  alias Server.EventPlanning.Domain.AvailabilityChanged
+  alias Server.EventPlanning.Domain.AvailabilitySubmitted
+  alias Server.EventPlanning.Domain.Ballot
   alias Server.EventPlanning.Domain.DateOption
   alias Server.EventPlanning.Domain.DateOptionId
   alias Server.EventPlanning.Domain.DatePollId
+  alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.Participation
+  alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.TimeZone
 
   @enforce_keys [
@@ -36,7 +49,7 @@ defmodule Server.EventPlanning.Domain.DatePoll do
     :bump_every_day,
     :options
   ]
-  defstruct @enforce_keys ++ [closed_reason: nil, chosen_option_id: nil]
+  defstruct @enforce_keys ++ [closed_reason: nil, chosen_option_id: nil, ballots: []]
 
   @typedoc """
   Why a poll closed, whichever came first: its deadline, an organizer
@@ -55,7 +68,8 @@ defmodule Server.EventPlanning.Domain.DatePoll do
           time_zone: TimeZone.t(),
           bump_every_day: boolean(),
           chosen_option_id: DateOptionId.t() | nil,
-          options: [DateOption.t(), ...]
+          options: [DateOption.t(), ...],
+          ballots: [Ballot.t()]
         }
 
   @typedoc """
@@ -187,4 +201,215 @@ defmodule Server.EventPlanning.Domain.DatePoll do
   @doc "Whether `poll` is open: votes are taken until it is closed."
   @spec open?(t()) :: boolean()
   def open?(%__MODULE__{status: status}), do: status == :open
+
+  @typedoc """
+  One answer of a ballot as the voter states it: the ID of the date
+  option it answers, as sent, and the answer.
+  """
+  @type stated_answer :: %{option_id: String.t(), answer: Ballot.answer()}
+
+  @typedoc """
+  A ballot that is not one answer for every date option of the poll, each
+  exactly once: the field at fault, an answer by its index in the order
+  stated, from 0, or the answers as a whole, and why.
+  """
+  @type invalid_ballot ::
+          {:invalid, [:answers | non_neg_integer() | :option_id, ...], String.t()}
+
+  @typedoc "Why a vote was refused, nothing being recorded."
+  @type vote_error ::
+          :not_published
+          | :no_longer_open
+          | :no_poll
+          | :poll_closed
+          | :not_on_roster
+          | invalid_ballot()
+
+  @doc """
+  The ballot `person_id` casts in `poll`, the current poll of `event`,
+  nil while none was ever opened on it, given their participation in the
+  event, nil while they have none, and `answers`, one per date option of
+  the poll in any order, with the domain events it records:
+  `AvailabilitySubmitted` for their first ballot in the poll,
+  `AvailabilityChanged` for one that differs from the ballot they cast
+  before, which it replaces whole, and nothing for the same answers
+  again, the ballot they cast before being answered.
+
+  Refused, recording nothing, in this order: a draft (`:not_published`);
+  an event that took place, is settling up, done or cancelled
+  (`:no_longer_open`); no poll ever opened (`:no_poll`); a poll closed,
+  or the poll of an event no longer picking a date (`:poll_closed`); a
+  Person not on the roster, with no participation, Declined or Withdrawn
+  (`:not_on_roster`); then a ballot that is not one answer for every date
+  option of the poll, each exactly once: the first answer whose date
+  option is not the poll's or was answered before, by its index, then a
+  date option left out. Whether the Person may see the event is the use
+  case's to check.
+  """
+  @spec vote(Event.t(), t() | nil, Participation.t() | nil, PersonId.t(), [stated_answer()]) ::
+          {:ok, Ballot.t(), [AvailabilitySubmitted.t() | AvailabilityChanged.t()]}
+          | {:error, vote_error()}
+  def vote(%Event{} = event, poll, participation, %PersonId{} = person_id, answers)
+      when is_list(answers) do
+    with :ok <- takes_votes(event, poll),
+         :ok <- on_roster(participation),
+         {:ok, ballot} <- ballot(poll, person_id, answers),
+         do: {:ok, ballot, recorded(event, poll, ballot)}
+  end
+
+  defp takes_votes(%Event{status: :draft}, _poll), do: {:error, :not_published}
+
+  defp takes_votes(%Event{status: status}, _poll)
+       when status in [:took_place, :settling_up, :done, :cancelled],
+       do: {:error, :no_longer_open}
+
+  defp takes_votes(%Event{}, nil), do: {:error, :no_poll}
+
+  # A poll is open only while its event picks a date: once a date is set
+  # or picked, the event is scheduled and the poll takes no vote, whatever
+  # it says.
+  defp takes_votes(%Event{status: :picking_a_date}, %__MODULE__{status: :open}), do: :ok
+  defp takes_votes(%Event{}, %__MODULE__{}), do: {:error, :poll_closed}
+
+  defp on_roster(%Participation{} = participation) do
+    if Participation.on_roster?(participation), do: :ok, else: {:error, :not_on_roster}
+  end
+
+  defp on_roster(nil), do: {:error, :not_on_roster}
+
+  # Each answer against the poll's date options and those answered before
+  # it: the first that breaks a rule is named; then every date option of
+  # the poll must be answered.
+  defp ballot(%__MODULE__{options: options}, person_id, answers) do
+    option_ids = Enum.map(options, & &1.id)
+
+    answers
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, %{}}, fn {answer, index}, {:ok, given} ->
+      case answered(answer, index, option_ids, given) do
+        {:ok, option_id, answer} -> {:cont, {:ok, Map.put(given, option_id, answer)}}
+        {:error, invalid} -> {:halt, {:error, invalid}}
+      end
+    end)
+    |> whole(person_id, option_ids)
+  end
+
+  defp answered(%{option_id: id, answer: answer}, index, option_ids, given) do
+    case DateOptionId.new(id) do
+      {:ok, option_id} ->
+        cond do
+          option_id not in option_ids ->
+            invalid_answer(index, "the date option is not one of the poll's")
+
+          Map.has_key?(given, option_id) ->
+            invalid_answer(index, "the date option is answered twice")
+
+          true ->
+            {:ok, option_id, answer}
+        end
+
+      {:error, _invalid} ->
+        invalid_answer(index, "the date option is not one of the poll's")
+    end
+  end
+
+  defp whole({:ok, given}, person_id, option_ids) when map_size(given) == length(option_ids),
+    do:
+      {:ok,
+       %Ballot{person_id: person_id, answers: Enum.map(option_ids, &{&1, Map.fetch!(given, &1)})}}
+
+  defp whole({:ok, _given}, _person_id, _option_ids),
+    do: {:error, {:invalid, [:answers], "the ballot leaves out a date option of the poll"}}
+
+  defp whole({:error, invalid}, _person_id, _option_ids), do: {:error, invalid}
+
+  defp invalid_answer(index, message),
+    do: {:error, {:invalid, [:answers, index, :option_id], message}}
+
+  defp recorded(event, poll, %Ballot{person_id: person_id} = ballot) do
+    case own_ballot(poll, person_id) do
+      nil ->
+        [%AvailabilitySubmitted{event_id: event.id, date_poll_id: poll.id, person_id: person_id}]
+
+      ^ballot ->
+        []
+
+      _different ->
+        [%AvailabilityChanged{event_id: event.id, date_poll_id: poll.id, person_id: person_id}]
+    end
+  end
+
+  @doc "The ballot `person_id` cast in `poll`, or nil while they have not voted in it."
+  @spec own_ballot(t(), PersonId.t() | nil) :: Ballot.t() | nil
+  def own_ballot(%__MODULE__{}, nil), do: nil
+
+  def own_ballot(%__MODULE__{ballots: ballots}, %PersonId{} = person_id),
+    do: Enum.find(ballots, &(&1.person_id == person_id))
+
+  @doc """
+  Whether the tally counts `ballot`: while its Person is on the roster,
+  `roster` being the PersonIds of the participants on it. One who
+  declined or withdrew keeps their ballot, uncounted, and it counts again
+  once they come back.
+  """
+  @spec counted?(Ballot.t(), [PersonId.t()]) :: boolean()
+  def counted?(%Ballot{person_id: person_id}, roster) when is_list(roster),
+    do: person_id in roster
+
+  @typedoc """
+  What leads a tally: one date option ahead (`:clear_leader`), several
+  equal on both counts (`:tie`, in the order of the poll's options), or
+  none while nobody is available.
+  """
+  @type leader :: {:clear_leader, DateOptionId.t()} | {:tie, [DateOptionId.t(), ...]} | :none
+
+  @typedoc """
+  A poll's tally: per date option, in the order of the poll's options,
+  how many counted ballots answer yes and how many if needed, and what
+  leads.
+  """
+  @type tally :: %{
+          options: [
+            %{option_id: DateOptionId.t(), yes: non_neg_integer(), if_needed: non_neg_integer()}
+          ],
+          leader: leader()
+        }
+
+  @doc """
+  The tally of `poll`, counting the ballots of `roster`, the PersonIds of
+  the participants on the event's roster (`counted?/2`). A date option's
+  rank is how many participants are available for it (yes or if needed),
+  then how many answered yes: one option ahead on both is the clear
+  leader, options equal on both are a tie, and there is no leader while
+  no option has anyone available, a poll with no ballot included.
+  """
+  @spec tally(t(), [PersonId.t()]) :: tally()
+  def tally(%__MODULE__{options: options, ballots: ballots}, roster) when is_list(roster) do
+    counted = Enum.filter(ballots, &counted?(&1, roster))
+
+    counts =
+      for %DateOption{id: option_id} <- options do
+        answers = Enum.map(counted, &Ballot.answer(&1, option_id))
+
+        %{
+          option_id: option_id,
+          yes: Enum.count(answers, &(&1 == :yes)),
+          if_needed: Enum.count(answers, &(&1 == :if_needed))
+        }
+      end
+
+    %{options: counts, leader: leader(counts)}
+  end
+
+  defp leader(counts) do
+    case counts |> Enum.map(&rank/1) |> Enum.max() do
+      {0, 0} -> :none
+      best -> leading(for count <- counts, rank(count) == best, do: count.option_id)
+    end
+  end
+
+  defp leading([option_id]), do: {:clear_leader, option_id}
+  defp leading(tied), do: {:tie, tied}
+
+  defp rank(%{yes: yes, if_needed: if_needed}), do: {yes + if_needed, yes}
 end

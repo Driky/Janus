@@ -1,6 +1,6 @@
 defmodule ServerWeb.DatePollController do
   @moduledoc """
-  The date poll's operations. A poll is opened and read; voting on it,
+  The date poll's operations. A poll is opened, read and voted on;
   closing it and picking its date are in the contract before they are
   built: each of those actions answers 501 until the story that builds it
   replaces it, so both clients are generated from the operation's shape
@@ -12,6 +12,7 @@ defmodule ServerWeb.DatePollController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
+  alias Server.EventPlanning.Application.DatePollView
   alias ServerWeb.DatePollBody
   alias ServerWeb.EventResponses
   alias ServerWeb.Schemas.CloseDatePollConflict
@@ -76,8 +77,8 @@ defmodule ServerWeb.DatePollController do
     input = %{event_id: params.event_id, acting_person_id: acting_person_id}
 
     with :ok <- acting_reader_exists(acting_person_id),
-         {:ok, poll} <- Server.EventPlanning.get_date_poll(input) do
-      json(conn, DatePollBody.date_poll(poll))
+         {:ok, view} <- Server.EventPlanning.get_date_poll(input) do
+      json(conn, DatePollBody.date_poll(view))
     else
       {:error, {:invalid, [:acting_person_id], message}} ->
         ServerWeb.RenderValidationErrors.call(conn, [
@@ -138,9 +139,11 @@ defmodule ServerWeb.DatePollController do
 
     with :ok <- acting_person_exists(request.acting_person_id),
          {:ok, poll} <- Server.EventPlanning.open_date_poll(input) do
+      # A poll just opened holds no ballot, so neither the roster nor the
+      # reader changes what it answers.
       conn
       |> put_status(:created)
-      |> json(DatePollBody.date_poll(poll))
+      |> json(DatePollBody.date_poll(DatePollView.of(poll, [], nil)))
     else
       {:error, {:invalid, field_path, message}} ->
         pointer = "/" <> Enum.join(field_path, "/")
@@ -212,11 +215,62 @@ defmodule ServerWeb.DatePollController do
          "application/json", VoteOnDatePollConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id), or the ballot is not one answer for every date option of the current poll, each exactly once: a date option that is not the poll's, or one answered twice (/answers/{index}/option_id), or a date option of the poll left out (/answers). The ballot is checked against the poll last, once every conflict is ruled out. Nothing is recorded",
-         "application/json", ValidationErrorResponse},
-      not_implemented: @not_built
+         "application/json", ValidationErrorResponse}
     ]
 
-  def vote(conn, _params), do: not_built(conn)
+  def vote(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      answers:
+        for answer <- request.answers do
+          %{option_id: answer.option_id, answer: answer(answer.answer)}
+        end
+    }
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, view} <- Server.EventPlanning.vote_on_date_poll(input) do
+      json(conn, DatePollBody.date_poll(view))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+
+      {:error, reason} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          errors: %{detail: vote_conflict_detail(reason), reason: Atom.to_string(reason)}
+        })
+    end
+  end
+
+  # The spec's enum, so the cast let through nothing else.
+  defp answer("yes"), do: :yes
+  defp answer("if_needed"), do: :if_needed
+  defp answer("no"), do: :no
+
+  defp vote_conflict_detail(:not_published),
+    do: "The event is a draft: its date poll takes votes once it is published."
+
+  defp vote_conflict_detail(:no_longer_open),
+    do: "The event took place, is settling up, done or cancelled: its date poll takes no vote."
+
+  defp vote_conflict_detail(:no_poll), do: "No date poll was ever opened on the event."
+
+  defp vote_conflict_detail(:poll_closed),
+    do: "The event's date poll is closed: it takes no vote."
+
+  defp vote_conflict_detail(:not_on_roster),
+    do:
+      "Only a participant on the event's roster votes: declare interest first (declareInterest)."
 
   operation :close,
     operation_id: "closeDatePoll",

@@ -10,9 +10,9 @@ defmodule ServerWeb.DatePollControllerTest do
 
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f"
-  # The date poll's operations are in the contract before the stories that
-  # build them: until then each answers that it is not built yet, which a
-  # client can tell from every answer the built operation will give.
+  # Closing and picking are in the contract before the stories that build
+  # them: until then each answers that it is not built yet, which a client
+  # can tell from every answer the built operation will give.
   @not_built_body %{"errors" => %{"detail" => "This operation is not built yet."}}
 
   describe "getDatePoll" do
@@ -132,30 +132,6 @@ defmodule ServerWeb.DatePollControllerTest do
         %{"option_id" => @sunday_id, "answer" => "if_needed"}
       ]
     }
-
-    for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
-      test "PUT /api/events/:event_id/date-poll/ballot, not built yet, answers #{label} the 501 the API spec describes",
-           %{conn: conn} do
-        conn =
-          conn
-          |> put_api_token(unquote(client))
-          |> put_json(~p"/api/events/#{@event_id}/date-poll/ballot", @vote_request)
-
-        assert json_response(conn, 501) == @not_built_body
-        assert_operation_response(conn, @operation_id)
-      end
-    end
-
-    # Discord's dropdown gives yes or no; the web grid, if needed too.
-    for answer <- ["yes", "if_needed", "no"] do
-      test "takes the answer #{answer}", %{conn: conn} do
-        request = put_in(@vote_request, ["answers", Access.at(0), "answer"], unquote(answer))
-
-        conn = put_json(conn, ~p"/api/events/#{@event_id}/date-poll/ballot", request)
-
-        assert json_response(conn, 501) == @not_built_body
-      end
-    end
 
     for {label, answers, pointer} <- [
           {"an answer other than yes, if_needed or no",

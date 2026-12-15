@@ -14,6 +14,7 @@ defmodule Bot.Discord.Infrastructure.EventListMessage do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Infrastructure.ButtonRow
+  alias Bot.Discord.Infrastructure.MessageAsReceived
 
   @action_row 1
   @string_select 3
@@ -40,16 +41,7 @@ defmodule Bot.Discord.Infrastructure.EventListMessage do
   update clears the pick and lets the member pick the same event again.
   """
   @spec as_received(Nostrum.Struct.Message.t()) :: map()
-  def as_received(message),
-    do: received(%{embeds: message.embeds, components: message.components})
-
-  defp received(list) when is_list(list), do: Enum.map(list, &received/1)
-  defp received(%_struct{} = struct), do: struct |> Map.from_struct() |> received()
-
-  defp received(%{} = map),
-    do: for({key, value} <- map, value != nil, into: %{}, do: {key, received(value)})
-
-  defp received(value), do: value
+  def as_received(message), do: MessageAsReceived.data(message)
 
   # A list with events has no description; Discord takes none rather
   # than an empty one.

@@ -2,12 +2,15 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
   @moduledoc """
   The handler of the Refresh button on the Overview tab of the personal
   event view (`refresh_event_view:<event_id>`, see
-  `Bot.Discord.Domain.OverviewTab`). A private card is a snapshot, so a
-  click reads the view again, for the Person who clicked
-  (`Bot.Discord.Application.ReadPersonalEventView`), and redraws the tab
-  in place, its Refresh included: the click is acknowledged with a
-  deferred update (type 6) of the message the button sits on. It only
-  reads: unlike the setup card's Refresh, it draws no forum post.
+  `Bot.Discord.Domain.OverviewTab`), and of the Overview button on its
+  Dates tab (`show_overview_tab:<event_id>`, see
+  `Bot.Discord.Domain.DatesTab`), which draws the Overview tab in the
+  Dates tab's place. A private card is a snapshot, so a click reads the
+  view again, for the Person who clicked
+  (`Bot.Discord.Application.ReadPersonalEventView`), and draws the
+  Overview tab in place, its Refresh included: the click is acknowledged
+  with a deferred update (type 6) of the message the button sits on. It
+  only reads: unlike the setup card's Refresh, it draws no forum post.
 
   No event the Person may see turns the tab into a line saying it is no
   longer available, with nothing left to click. When the server could
@@ -15,8 +18,9 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
   (`:unavailable`, `:rejected`), or the bot crashed reading the view or
   drawing the tab (`:crashed`, logged without its arguments), the tab
   stays as it was, still true as of its last draw, and a private
-  follow-up says it was not refreshed and what may fix it
-  (`Bot.Discord.Domain.OverviewTab.refresh_failure/1`). An edit or
+  follow-up says it was not refreshed, or the Overview tab not shown, and
+  what may fix it (`Bot.Discord.Domain.OverviewTab.refresh_failure/1`,
+  `Bot.Discord.Domain.OverviewTab.not_drawn_in_place/1`). An edit or
   follow-up Discord refuses, or whose call crashes, is logged.
   """
 
@@ -30,6 +34,8 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
   alias Bot.Discord.Infrastructure.OverviewTabMessage
 
   require Logger
+
+  @refresh OverviewTab.refresh_action()
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
@@ -50,17 +56,18 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
         )
 
       {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
-        say_not_refreshed(interaction, reason)
+        say_not_refreshed(interaction, button_id, reason)
     end
   end
 
   # Without the Person, the view cannot be read for them; the server
   # client and ActingPerson logged why. An unresolved Person is the
   # server's failure, and `:error` a crash of the resolution in the bot.
-  def handle(interaction, _button_id, {:unresolved, _member}),
-    do: say_not_refreshed(interaction, :unavailable)
+  def handle(interaction, button_id, {:unresolved, _member}),
+    do: say_not_refreshed(interaction, button_id, :unavailable)
 
-  def handle(interaction, _button_id, :error), do: say_not_refreshed(interaction, :crashed)
+  def handle(interaction, button_id, :error),
+    do: say_not_refreshed(interaction, button_id, :crashed)
 
   # Reading the view and drawing its tab are the risky steps: a crash of
   # either leaves the tab as it was, with a private notice.
@@ -81,8 +88,8 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
   # The tab stays as it was, still true as of its last draw: a private
   # message beside it says the refresh failed. Editing the tab instead
   # would drop the view it shows for an error.
-  defp say_not_refreshed(interaction, reason) do
-    message = %{content: OverviewTab.refresh_failure(reason), flags: 64}
+  defp say_not_refreshed(interaction, button_id, reason) do
+    message = %{content: failure(ButtonId.action(button_id), reason), flags: 64}
 
     # Nostrum answers {:ok} when it does not wait for the created message.
     case DiscordCall.guarded(fn ->
@@ -112,6 +119,9 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
         {:answer_unknown, {:refused, reason}}
     end
   end
+
+  defp failure(@refresh, reason), do: OverviewTab.refresh_failure(reason)
+  defp failure(_overview, reason), do: OverviewTab.not_drawn_in_place(reason)
 
   # The click is a new interaction, so Discord lets the bot edit the tab
   # for 15 minutes from now, however old the tab is.

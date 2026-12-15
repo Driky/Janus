@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Application do
       CancelEvent,
       ConfirmAttendance,
       CountParticipations,
+      DatePollView,
       DeclareInterest,
       DeclineParticipation,
       DraftEvent,
@@ -29,6 +30,7 @@ defmodule Server.EventPlanning.Application do
       RescheduleEvent,
       SetDate,
       SetPlace,
+      VoteOnDatePoll,
       WithdrawParticipation
     ]
 end

@@ -20,6 +20,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   """
 
   alias Bot.Discord.Domain.DatePollForm
+  alias Bot.Discord.Domain.DatesTab
   alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Domain.ModeChoice
   alias Bot.Discord.Domain.OverviewTab
@@ -31,6 +32,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.ConfirmAttendanceButton
   alias Bot.Discord.Infrastructure.ConfirmCancelEventButton
   alias Bot.Discord.Infrastructure.CustomIdRouting
+  alias Bot.Discord.Infrastructure.DatesTabButton
   alias Bot.Discord.Infrastructure.DeclareInterestButton
   alias Bot.Discord.Infrastructure.DeclineParticipationButton
   alias Bot.Discord.Infrastructure.DraftAgainButton
@@ -102,6 +104,9 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     StatusCard.open_event_view_action() => {OpenEventViewButton, :event},
     OverviewTab.refresh_action() => {RefreshEventViewButton, :event},
     OverviewTab.withdraw_action() => {WithdrawParticipationButton, :event},
+    DatesTab.open_action() => {DatesTabButton, :event},
+    DatesTab.refresh_action() => {DatesTabButton, :event},
+    DatesTab.overview_action() => {RefreshEventViewButton, :event},
     EventList.newer_action() => {EventListButton, :event},
     EventList.older_action() => {EventListButton, :event},
     EventList.refresh_action() => {EventListButton, :no_event}

@@ -51,6 +51,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.ConfirmAttendanceConflict
   alias Janus.Client.ConfirmAttendanceRequest
   alias Janus.Client.ConsumerPositionResponse
+  alias Janus.Client.DatePollBallotAnswer
   alias Janus.Client.DatePollNotFound
   alias Janus.Client.DeclareInterestConflict
   alias Janus.Client.DeclareInterestRequest
@@ -98,6 +99,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.SetPlaceRequest
   alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ValidationErrorResponse
+  alias Janus.Client.VoteOnDatePollConflict
+  alias Janus.Client.VoteOnDatePollRequest
   alias Janus.Client.WithdrawParticipationConflict
   alias Janus.Client.WithdrawParticipationRequest
 
@@ -353,8 +356,23 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   # that cannot be read fails the read of the event: a card drawn without
   # it would pass for the event's whole state.
   defp with_date_poll(%Event{status: "picking_a_date"} = event, person_id, timeout_ms, options) do
-    with {:ok, poll} <- get_date_poll(event.event_id, person_id, timeout_ms, options),
-         do: {:ok, %{event | date_poll: poll}}
+    case get_date_poll(event.event_id, person_id, timeout_ms, options) do
+      {:ok, poll} ->
+        {:ok, %{event | date_poll: poll}}
+
+      # Never expected of an event picking a date: the server is wrong.
+      {:error, :no_poll} ->
+        Logger.warning(
+          "Reading the date poll of event #{event.event_id} #{reader(person_id)} at " <>
+            "#{Application.get_env(:bot, :server_base_url)} failed: the event picks a date, " <>
+            "yet the server says no date poll was ever opened on it."
+        )
+
+        {:error, :rejected}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
   end
 
   defp with_date_poll(%Event{} = event, _person_id, _timeout_ms, _client_options),
@@ -364,13 +382,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   Reads the current date poll of the event `event_id` as the Person
   `person_id` may see the event, or as a reader acting for no Person
   (nil), giving up after `timeout_ms` milliseconds, with `client_options`
-  as for `ping/2`. Returns the poll, or a coarse reason, the whole cause
-  logged: an event the reader may not see is `:not_found`, and one with
-  no poll, which a caller that read it picking a date never expects, is
-  `:rejected`.
+  as for `ping/2`. Returns the poll, `:no_poll` for an event on which
+  none was ever opened, which is no failure and is not logged, or a
+  coarse reason, the whole cause logged: an event the reader may not see
+  is `:not_found`.
   """
   @spec get_date_poll(String.t(), String.t() | nil, pos_integer(), keyword()) ::
-          {:ok, DatePoll.t()} | {:error, Server.read_failure()}
+          {:ok, DatePoll.t()} | {:error, :no_poll | Server.read_failure()}
   def get_date_poll(event_id, person_id, timeout_ms, client_options \\ []) do
     options = [acting_person_id: person_id] ++ operation_options(timeout_ms, client_options)
 
@@ -378,23 +396,23 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       {:ok, poll} ->
         {:ok, to_date_poll(poll)}
 
-      {:error, %Error{reason: reason, details: details} = error} ->
+      {:error,
+       %Error{
+         reason: {:error_response, 404},
+         details: %DatePollNotFound{errors: %{reason: "no_poll"}}
+       }} ->
+        {:error, :no_poll}
+
+      {:error, %Error{reason: reason} = error} ->
         call = %{
           action: "Reading the date poll of event #{event_id} #{reader(person_id)}",
           response: "DatePoll"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, date_poll_read_failure(reason, details)}
+        {:error, read_failure(reason)}
     end
   end
-
-  defp date_poll_read_failure({:error_response, 404}, %DatePollNotFound{
-         errors: %{reason: "no_poll"}
-       }),
-       do: :rejected
-
-  defp date_poll_read_failure(reason, _details), do: read_failure(reason)
 
   defp to_date_poll(%Janus.Client.DatePoll{} = poll) do
     %DatePoll{
@@ -405,9 +423,103 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       time_zone: poll.time_zone,
       bump_every_day: poll.bump_every_day,
       options:
-        for(option <- poll.options, do: %{option_id: option.id, starts_at: option.starts_at})
+        for option <- poll.options do
+          %{
+            option_id: option.id,
+            starts_at: option.starts_at,
+            yes_count: option.yes_count,
+            if_needed_count: option.if_needed_count
+          }
+        end,
+      leader: to_leader(poll.leader),
+      own_answers: own_answers(poll.own_ballot)
     }
   end
+
+  defp to_leader(%Janus.Client.DatePollClearLeader{option_id: option_id}),
+    do: {:clear_leader, option_id}
+
+  defp to_leader(%Janus.Client.DatePollTie{option_ids: option_ids}), do: {:tie, option_ids}
+  defp to_leader(%Janus.Client.DatePollNoLeader{}), do: :none
+
+  defp own_answers(nil), do: nil
+
+  defp own_answers(%Janus.Client.DatePollBallot{answers: answers}),
+    do: Map.new(answers, &{&1.option_id, to_answer(&1.answer)})
+
+  # The spec's enum, which the generated client checks.
+  defp to_answer("yes"), do: :yes
+  defp to_answer("if_needed"), do: :if_needed
+  defp to_answer("no"), do: :no
+
+  @impl true
+  def get_date_poll(event_id, person_id), do: get_date_poll(event_id, person_id, @timeout_ms)
+
+  @impl true
+  def vote_on_date_poll(event_id, request),
+    do: vote_on_date_poll(event_id, request, @timeout_ms)
+
+  @doc """
+  Casts a ballot like `vote_on_date_poll/2`, giving up after `timeout_ms`
+  milliseconds, with `client_options` as for `ping/2`. A failure is
+  logged. The call is never tried again: one that timed out may have
+  committed, and a retry could land after a newer vote of the same
+  member and replace it. Such a failure is `:unavailable`, and the
+  member's next submission is their latest ballot.
+  """
+  @spec vote_on_date_poll(String.t(), Server.vote_request(), pos_integer(), keyword()) ::
+          {:ok, DatePoll.t()} | {:error, Server.vote_failure()}
+  def vote_on_date_poll(event_id, request, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    body = %VoteOnDatePollRequest{
+      acting_person_id: request.person_id,
+      answers:
+        for {option_id, answer} <- request.answers do
+          %DatePollBallotAnswer{option_id: option_id, answer: Atom.to_string(answer)}
+        end
+    }
+
+    case Operations.vote_on_date_poll(event_id, body, options) do
+      {:ok, poll} ->
+        {:ok, to_date_poll(poll)}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Voting on the date poll of event #{event_id} for Person #{request.person_id}",
+          response: "DatePoll"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, vote_failure(reason, details)}
+    end
+  end
+
+  # The 409 says why the vote is not taken, machine readably. A 422 naming
+  # an answer, or the answers as a whole, is a ballot that is not the
+  # current poll's: the bot sends every date option its dropdown was drawn
+  # with, so the poll was replaced since. A 409 or 422 the spec does not
+  # describe is refused otherwise.
+  @vote_conflicts %{
+    "not_published" => :not_published,
+    "no_longer_open" => :no_longer_open,
+    "no_poll" => :no_poll,
+    "poll_closed" => :poll_closed,
+    "not_on_roster" => :not_on_roster
+  }
+
+  defp vote_failure({:error_response, 409}, %VoteOnDatePollConflict{errors: %{reason: reason}})
+       when is_map_key(@vote_conflicts, reason),
+       do: Map.fetch!(@vote_conflicts, reason)
+
+  defp vote_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}) do
+    case errors.fields do
+      [%{pointer: "/answers" <> _answer} | _more] -> :poll_changed
+      _other_fields -> :rejected
+    end
+  end
+
+  defp vote_failure(reason, _details), do: read_failure(reason)
 
   @impl true
   def get_event_briefly(event_id), do: read_event(event_id, nil, @defaults_timeout_ms, [])

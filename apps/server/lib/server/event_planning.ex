@@ -13,7 +13,8 @@ defmodule Server.EventPlanning do
   # Interface code may use domain types, never the layers' modules that act
   # on them. The web layer reads the Event this API returns, with its
   # forum post reference, asks its Schedule for the instant it ends, reads
-  # the DatePoll an opening or a read of an event's poll returns, reads
+  # the DatePoll an opening returns, the DatePollView a read of an
+  # event's poll or a vote returns, with its Ballots, reads
   # the Participation a declaration of interest or a confirmation of
   # attendance returns, checks the cursor of a page of the event list with
   # Domain.EventId's new/1, and
@@ -22,6 +23,8 @@ defmodule Server.EventPlanning do
   use Boundary,
     deps: [Server.Repo, Server.DomainEvents],
     exports: [
+      Application.DatePollView,
+      Domain.Ballot,
       Domain.ChannelId,
       Domain.DatePoll,
       Domain.Event,
@@ -35,6 +38,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.CountParticipations
+  alias Server.EventPlanning.Application.DatePollView
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
@@ -52,6 +56,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.RescheduleEvent
   alias Server.EventPlanning.Application.SetDate
   alias Server.EventPlanning.Application.SetPlace
+  alias Server.EventPlanning.Application.VoteOnDatePoll
   alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.Domain.DatePoll
   alias Server.EventPlanning.Domain.Event
@@ -234,9 +239,33 @@ defmodule Server.EventPlanning do
   `Server.EventPlanning.Application.GetDatePoll`.
   """
   @spec get_date_poll(GetDatePoll.input()) ::
-          {:ok, DatePoll.t()} | {:error, :event_not_found | :no_poll}
+          {:ok, DatePollView.t()} | {:error, :event_not_found | :no_poll}
   def get_date_poll(input),
-    do: GetDatePoll.run(EctoEventRepository, EctoDatePollRepository, input)
+    do:
+      GetDatePoll.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        EctoParticipationRepository,
+        input
+      )
+
+  @doc """
+  Casts the acting Person's ballot in an event's open date poll, for a
+  participant on its roster, replacing the one they cast before:
+  `AvailabilitySubmitted` the first time, `AvailabilityChanged` for
+  different answers, nothing for the same ones; see
+  `Server.EventPlanning.Application.VoteOnDatePoll`.
+  """
+  @spec vote_on_date_poll(VoteOnDatePoll.input()) ::
+          {:ok, DatePollView.t()} | {:error, VoteOnDatePoll.error()}
+  def vote_on_date_poll(input),
+    do:
+      VoteOnDatePoll.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        EctoParticipationRepository,
+        input
+      )
 
   @doc """
   Reschedules a scheduled event, for one of its organizers, moving its

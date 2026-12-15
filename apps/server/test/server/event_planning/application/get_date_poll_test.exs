@@ -3,6 +3,7 @@ defmodule Server.EventPlanning.Application.GetDatePollTest do
 
   import Server.SnowflakeFixture
 
+  alias Server.EventPlanning.Application.DatePollView
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetDatePoll
   alias Server.EventPlanning.Application.OpenDatePoll
@@ -10,6 +11,7 @@ defmodule Server.EventPlanning.Application.GetDatePollTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoDatePollRepository
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -34,7 +36,14 @@ defmodule Server.EventPlanning.Application.GetDatePollTest do
       event = publish_call_for_interest!()
       opened = open!(event)
 
-      assert get(event.id.value, unquote(reader)) == {:ok, opened}
+      expected_tally = %{
+        options: for(option <- opened.options, do: %{option_id: option.id, yes: 0, if_needed: 0}),
+        leader: :none
+      }
+
+      assert get(event.id.value, unquote(reader)) ==
+               {:ok,
+                %DatePollView{poll: opened, tally: expected_tally, counted: [], own_ballot: nil}}
     end
   end
 
@@ -66,10 +75,12 @@ defmodule Server.EventPlanning.Application.GetDatePollTest do
 
   defp get(event_id, acting_person_id),
     do:
-      GetDatePoll.run(EctoEventRepository, EctoDatePollRepository, %{
-        event_id: event_id,
-        acting_person_id: acting_person_id
-      })
+      GetDatePoll.run(
+        EctoEventRepository,
+        EctoDatePollRepository,
+        EctoParticipationRepository,
+        %{event_id: event_id, acting_person_id: acting_person_id}
+      )
 
   defp open!(event) do
     {:ok, poll} =

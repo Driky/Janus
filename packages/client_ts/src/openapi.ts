@@ -4437,15 +4437,6 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
-      /** @description The operation is not built yet: the server has its route and checks the request against this description, but does nothing, and records nothing */
-      501: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
     };
   };
   closeDatePoll: {
