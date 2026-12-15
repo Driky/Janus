@@ -99,7 +99,9 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
   # any bump instant.
   for {label, command} <- [
         {"closed early", :close_date_poll},
-        {"whose event was cancelled", :cancel_event}
+        {"whose event was cancelled", :cancel_event},
+        {"one of whose options was picked", :pick_date},
+        {"whose event had its date set", :set_date}
       ] do
     test "leaves a poll #{label} alone, recording nothing" do
       %{event_id: event_id, poll_id: poll_id} = picking!()
@@ -138,12 +140,39 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
              {1, [first_poll_id, second_poll_id]}
   end
 
+  # An organizer closes the poll early and opens another from the setup
+  # card, with a later deadline: the new one was bumped for no instant, so
+  # it gets its own, and the first one no more.
+  test "bumps the poll opened after one closed early, whatever the closed one was bumped for" do
+    %{event_id: event_id, poll_id: first_poll_id} = picking!()
+    %{bumped: 1} = run(EctoDatePollRepository, @two_days_before)
+    move_on!(:close_date_poll, event_id, first_poll_id)
+    reopened_at = ~U[2027-06-08 15:00:00Z]
+    second_deadline_at_local = "2027-06-10T18:00"
+    # 24 hours before the second deadline.
+    second_bump_instant = ~U[2027-06-09 16:00:00Z]
+    # 24 hours before the first deadline, an hour after the second opened.
+    first_bump_instant = ~U[2027-06-08 16:00:00Z]
+
+    second_poll_id =
+      open_poll!(event_id, now: reopened_at, deadline_at_local: second_deadline_at_local)
+
+    at_the_first_ones_instant = run(EctoDatePollRepository, first_bump_instant)
+    at_its_own = run(EctoDatePollRepository, second_bump_instant)
+
+    assert {at_the_first_ones_instant.bumped, at_its_own.bumped,
+            Enum.map(recorded(), & &1["date_poll_id"])} ==
+             {0, 1, [first_poll_id, second_poll_id]}
+  end
+
   # Something else commits between the run's read of the poll and its bump:
   # another run bumps it for that instant, or the vote ends.
   for {label, competing, expected} <- [
         {"another run bumped", :bump, 1},
         {"an organizer closed", :close_date_poll, 0},
-        {"a cancel closed", :cancel_event, 0}
+        {"a cancel closed", :cancel_event, 0},
+        {"a pick closed", :pick_date, 0},
+        {"a set date closed", :set_date, 0}
       ] do
     test "skips a poll #{label} between the run's read and its bump" do
       %{event_id: event_id, poll_id: poll_id} = picking!()
@@ -282,6 +311,24 @@ defmodule Server.EventPlanning.Application.BumpDatePollsTest do
 
   defp move_on!(:cancel_event, event_id, _poll_id),
     do: {:ok, _cancelled} = event_id |> acting() |> EventPlanning.cancel_event()
+
+  defp move_on!(:pick_date, event_id, _poll_id) do
+    [option | _others] = current_poll(event_id).options
+
+    {:ok, _scheduled} =
+      event_id |> acting() |> Map.put(:option_id, option.id.value) |> EventPlanning.pick_date()
+  end
+
+  defp move_on!(:set_date, event_id, _poll_id) do
+    schedule = %{
+      starts_at_local: "2027-06-19T18:00",
+      duration_minutes: 180,
+      time_zone: "Europe/Paris"
+    }
+
+    {:ok, _scheduled} =
+      event_id |> acting() |> Map.put(:schedule, schedule) |> EventPlanning.set_date()
+  end
 
   defp acting(event_id), do: %{event_id: event_id, acting_person_id: @organizer_id}
 

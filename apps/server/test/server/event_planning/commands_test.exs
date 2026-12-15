@@ -211,7 +211,7 @@ defmodule Server.EventPlanning.CommandsTest do
       {1, SetPlace, tuple({constant(:set_place), organizer()})},
       {1, CancelEvent, tuple({constant(:cancel), organizer()})},
       {1, RecordForumPost, tuple({constant(:record_forum_post), post_id()})},
-      {1, BumpDatePolls, constant(:pass_bump_instant)},
+      {2, BumpDatePolls, constant(:pass_bump_instant)},
       {1, CloseDatePollsAtDeadline, constant(:pass_poll_deadline)},
       {1, MarkEventsTookPlace, constant(:take_place)},
       {1, ArchiveDueEvents, constant(:archive)}
