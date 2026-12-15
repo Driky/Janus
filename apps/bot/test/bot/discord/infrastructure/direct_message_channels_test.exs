@@ -57,4 +57,35 @@ defmodule Bot.Discord.Infrastructure.DirectMessageChannelsTest do
 
     assert DirectMessageChannels.send_notice(@channel_id, @notice) == :ok
   end
+
+  # A run that resumes a stopped one looks there for the notice it sent.
+  test "read_messages_after reads a page of the channel's messages, telling the bot's own apart" do
+    after_id = "1578694137836760000"
+
+    stub(Bot.DiscordApiMock, :bot_user_id, fn -> @bot_user_id end)
+
+    expect(Bot.DiscordApiMock, :list_messages_after, fn
+      1_578_694_137_836_790_001, 1_578_694_137_836_760_000, 100 ->
+        {:ok,
+         [
+           %Message{
+             id: 1_578_694_137_836_760_001,
+             author: %User{id: @bot_user_id},
+             content: @notice.content,
+             embeds: [%Embed{footer: %Embed.Footer{text: @notice.embed.footer}}]
+           }
+         ]}
+    end)
+
+    expected = [
+      %PostMessage{
+        id: "1578694137836760001",
+        own?: true,
+        content: @notice.content,
+        footer: @notice.embed.footer
+      }
+    ]
+
+    assert DirectMessageChannels.read_messages_after(@channel_id, after_id) == {:ok, expected}
+  end
 end
