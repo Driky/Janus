@@ -83,42 +83,47 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
     discord_user_id: nil
   }
 
-  # The post is drawn first, as for every handler of an event. Nothing is
-  # posted in it: the forum posts mock takes no message. Cleo has no
-  # Discord account: only email, once it exists, reaches them.
-  test "draws the post, then sends each organizer with a Discord account the notice, and completes it" do
+  # Cleo has no Discord account: only email, once it exists, reaches them.
+  # Nothing is posted in the event post: the forum posts mock takes no
+  # message.
+  test "sends each organizer with a Discord account the notice, and names those with none" do
     event = event(%{organizers: [@ada, @bea, @cleo]})
     notice = PollClosedNotice.notice(event, @envelope_id)
-    test_pid = self()
     stub_draw(event)
     stub_channels()
 
-    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
-      send(test_pid, :drawn)
-      :ok
-    end)
-
-    expect(Bot.DirectMessagesMock, :send_notice, 2, fn channel_id, notice ->
-      send(test_pid, {:sent, channel_id, notice})
-      :ok
-    end)
-
-    expect(Bot.ServerMock, :complete_one_time_effect, fn @effect ->
-      send(test_pid, :completed)
-      :ok
-    end)
+    expect(Bot.DirectMessagesMock, :send_notice, fn @ada_channel, ^notice -> :ok end)
+    expect(Bot.DirectMessagesMock, :send_notice, fn @bea_channel, ^notice -> :ok end)
 
     expected_told = [{@ada.person_id, :sent}, {@bea.person_id, :sent}]
 
     assert NotifyPollClosed.run(ports(), request()) ==
              {:ok, {:told, expected_told, [@cleo.person_id]}}
+  end
 
-    assert received_in_order(4) == [
-             :drawn,
-             {:sent, @ada_channel, notice},
-             {:sent, @bea_channel, notice},
-             :completed
-           ]
+  # As for every handler of an event, the post is drawn first.
+  test "draws the post before it sends the notice" do
+    stub_draw(event(%{organizers: [@ada]}))
+    stub_channels()
+    trace(Bot.ForumPostsMock, :edit_first_message, 2, :drawn)
+    trace(Bot.DirectMessagesMock, :send_notice, 2, :sent)
+
+    {:ok, _outcome} = NotifyPollClosed.run(ports(), request())
+
+    assert received_in_order(2) == [:drawn, :sent]
+  end
+
+  # Completed, the notice is never sent again: only once every organizer
+  # was tried.
+  test "completes the notice once it was sent to every organizer" do
+    stub_draw(event(%{organizers: [@ada, @bea]}))
+    stub_channels()
+    trace(Bot.DirectMessagesMock, :send_notice, 2, :sent)
+    trace(Bot.ServerMock, :complete_one_time_effect, 1, :completed)
+
+    {:ok, _outcome} = NotifyPollClosed.run(ports(), request())
+
+    assert received_in_order(3) == [:sent, :sent, :completed]
   end
 
   # The domain event may be handled long after the poll closed (a replay,
@@ -151,29 +156,34 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
   end
 
   # Bea refuses the bot's direct messages: no retry gets past it, so the
-  # run goes on to the others and succeeds, saying so for the log.
+  # run goes on to the others, saying so for the log.
   for {label, call} <- [
         {"opening the channel", :open_channel},
         {"sending the notice", :send_notice}
       ] do
-    test "goes on to the other organizers, and completes the notice, when Discord refuses #{label} for one" do
+    test "goes on to the other organizers when Discord refuses #{label} for one" do
       refusal = {:refused, "Cannot send messages to this user"}
-      test_pid = self()
       stub_draw(event(%{organizers: [@bea, @ada]}))
       stub_channels()
       stub(Bot.DirectMessagesMock, :send_notice, fn _channel_id, _notice -> :ok end)
       refuse_bea(unquote(call), refusal)
 
-      expect(Bot.ServerMock, :complete_one_time_effect, fn @effect ->
-        send(test_pid, :completed)
-        :ok
-      end)
-
       expected_told = [{@bea.person_id, refusal}, {@ada.person_id, :sent}]
 
       assert NotifyPollClosed.run(ports(), request()) == {:ok, {:told, expected_told, []}}
-      assert_received :completed
     end
+  end
+
+  # A refusal leaves nobody to tell on a retry.
+  test "completes the notice all the same when Discord refuses it for an organizer" do
+    stub_draw(event(%{organizers: [@bea]}))
+    stub_channels()
+    refuse_bea(:send_notice, {:refused, "Cannot send messages to this user"})
+    trace(Bot.ServerMock, :complete_one_time_effect, 1, :completed)
+
+    {:ok, _outcome} = NotifyPollClosed.run(ports(), request())
+
+    assert_received :completed
   end
 
   # A run sent Ada the notice and was stopped before Bea's (killed at its
@@ -181,58 +191,69 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
   # each organizer's direct message channel, from a minute before the
   # notice was first claimed, and sends only the one it does not find.
   test "sends a resumed notice only to the organizers a stopped run did not reach" do
-    test_pid = self()
     stub_draw(event(%{}))
     stub_claim({:resumed, @first_claimed_at})
     stub_channels()
-
-    stub(Bot.DirectMessagesMock, :read_messages_after, fn channel_id, @lookup_after ->
-      {:ok, Map.fetch!(%{@ada_channel => [sent_notice()], @bea_channel => []}, channel_id)}
-    end)
+    stub_sent_to_ada_alone()
 
     expect(Bot.DirectMessagesMock, :send_notice, fn @bea_channel, _notice -> :ok end)
-
-    expect(Bot.ServerMock, :complete_one_time_effect, fn @effect ->
-      send(test_pid, :completed)
-      :ok
-    end)
 
     expected_told = [{@ada.person_id, :sent_already}, {@bea.person_id, :sent}]
 
     assert NotifyPollClosed.run(ports(), request()) == {:ok, {:told, expected_told, []}}
+  end
+
+  # The stopped run told everyone, and did not get to complete it.
+  test "completes a resumed notice it finds sent to every organizer" do
+    stub_draw(event(%{organizers: [@ada]}))
+    stub_claim({:resumed, @first_claimed_at})
+    stub_channels()
+    stub_sent_to_ada_alone()
+    trace(Bot.ServerMock, :complete_one_time_effect, 1, :completed)
+
+    {:ok, _outcome} = NotifyPollClosed.run(ports(), request())
+
     assert_received :completed
   end
 
-  # Discord fails for a moment for Bea, the first organizer: Ada is told
-  # all the same, then the run tries once more, whole, its claim resumed,
-  # and finds Ada told already.
-  test "tells the other organizers when Discord fails for one, then tries once more" do
-    test_pid = self()
+  # Discord fails for Bea, the first organizer, with a failure a retry
+  # within the run would not get past: Ada need not wait for the server's.
+  test "sends the other organizers the notice when it failed for one" do
+    failure = :nxdomain
     stub_draw(event(%{organizers: [@bea, @ada]}))
     stub_channels()
 
-    stub(Bot.ServerMock, :claim_one_time_effect, fn @effect, @claimant, @claim_lease ->
-      {:ok, if(Process.put(:claimed, true), do: {:resumed, @first_claimed_at}, else: :first)}
+    expect(Bot.DirectMessagesMock, :send_notice, fn @bea_channel, _notice ->
+      {:error, failure}
     end)
 
-    stub(Bot.DirectMessagesMock, :send_notice, fn channel_id, _notice ->
-      send(test_pid, {:tried, channel_id})
+    expect(Bot.DirectMessagesMock, :send_notice, fn @ada_channel, _notice -> :ok end)
 
-      if channel_id == @bea_channel and Process.put(:bea_tried, true) == nil,
-        do: {:error, {:discord_unavailable, :timeout}},
-        else: :ok
+    assert NotifyPollClosed.run(ports(), request()) == {:error, {:send_notice, failure}}
+  end
+
+  # The run's own second claim of the notice resumes the first.
+  test "tries the notice once more after a failure that may pass" do
+    stub_draw(event(%{organizers: [@bea]}))
+    stub_channels()
+    stub_sent_to_ada_alone()
+
+    expect(Bot.ServerMock, :claim_one_time_effect, fn @effect, @claimant, _lease ->
+      {:ok, :first}
     end)
 
-    stub(Bot.DirectMessagesMock, :read_messages_after, fn channel_id, @lookup_after ->
-      {:ok, Map.fetch!(%{@ada_channel => [sent_notice()], @bea_channel => []}, channel_id)}
+    expect(Bot.ServerMock, :claim_one_time_effect, fn @effect, @claimant, _lease ->
+      {:ok, {:resumed, @first_claimed_at}}
     end)
 
-    expected_told = [{@bea.person_id, :sent}, {@ada.person_id, :sent_already}]
+    expect(Bot.DirectMessagesMock, :send_notice, fn @bea_channel, _notice ->
+      {:error, {:discord_unavailable, :timeout}}
+    end)
 
-    assert NotifyPollClosed.run(ports(), request()) == {:ok, {:told, expected_told, []}}
+    expect(Bot.DirectMessagesMock, :send_notice, fn @bea_channel, _notice -> :ok end)
 
-    assert received_in_order(4) ==
-             [{:tried, @bea_channel}, {:tried, @ada_channel}, {:tried, @bea_channel}, :nothing]
+    assert NotifyPollClosed.run(ports(), request()) ==
+             {:ok, {:told, [{@bea.person_id, :sent}], []}}
   end
 
   # Another run holds the notice, such as the one of a second bot of an
@@ -360,6 +381,33 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
     end)
   end
 
+  # Each organizer's direct message channel as a stopped run left it, Ada
+  # alone having got the notice.
+  defp stub_sent_to_ada_alone do
+    stub(Bot.DirectMessagesMock, :read_messages_after, fn channel_id, @lookup_after ->
+      {:ok, Map.fetch!(%{@ada_channel => [sent_notice()], @bea_channel => []}, channel_id)}
+    end)
+  end
+
+  # `function` of `mock` goes through, and tells the test `message`.
+  defp trace(mock, function, arity, message) do
+    test_pid = self()
+
+    stub(
+      mock,
+      function,
+      case arity do
+        1 -> fn _argument -> traced(test_pid, message) end
+        2 -> fn _first, _second -> traced(test_pid, message) end
+      end
+    )
+  end
+
+  defp traced(test_pid, message) do
+    send(test_pid, message)
+    :ok
+  end
+
   # `call` answers `reason` for Bea, and goes through for Ada.
   defp refuse_bea(:open_channel, reason) do
     stub(Bot.DirectMessagesMock, :open_channel, fn user_id ->
@@ -388,11 +436,8 @@ defmodule Bot.Discord.Application.NotifyPollClosedTest do
   # `step` fails for `reason`: the read of the event once the drawing's own
   # two are done, a call to Discord, or a call to the server.
   defp fail(:read_event, reason) do
-    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
-      reads = Process.get(:event_reads, 0) + 1
-      Process.put(:event_reads, reads)
-      if reads > 2, do: {:error, reason}, else: {:ok, event(%{})}
-    end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, reason} end)
   end
 
   defp fail(:claim_notice, reason),
